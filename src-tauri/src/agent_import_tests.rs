@@ -4160,8 +4160,9 @@ fn voucher_and_import_read_filters_use_literal_dates_independently_of_static_per
         &crate::agent::tally_date(from),
         &crate::agent::tally_date(to),
     );
+    let company = ValidatedCompanyName::new("Synthetic Book").expect("a valid company name");
     let requests = [
-        render_import_verification_read("Synthetic Book", typed.0, typed.1),
+        render_import_verification_read(&company, typed.0, typed.1),
         super::super::render_agent_vouchers("Synthetic Book", typed.0, typed.1, None).unwrap(),
     ];
     for request in requests {

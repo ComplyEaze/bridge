@@ -839,6 +839,8 @@ fn an_undivided_read_is_byte_identical_to_the_request_before_the_bound() {
 #[test]
 fn the_verification_read_refuses_a_company_name_the_type_refuses() {
     let (from, to) = (&tally_date("20260401"), &tally_date("20260430"));
+    let company = "Synthetic\u{1}Book";
+    assert!(ValidatedCompanyName::new(company.to_string()).is_err());
     for span in [
         None,
         Some(AlterIdSpan {
@@ -847,7 +849,7 @@ fn the_verification_read_refuses_a_company_name_the_type_refuses() {
         }),
     ] {
         assert_eq!(
-            VoucherReadShape::ImportVerification.render("Synthetic\u{1}Book", from, to, span),
+            VoucherReadShape::ImportVerification.render(company, from, to, span),
             Err("company_name_invalid".to_string())
         );
     }

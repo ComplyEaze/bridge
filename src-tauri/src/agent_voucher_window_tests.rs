@@ -804,7 +804,11 @@ fn an_undivided_read_is_byte_identical_to_the_request_before_the_bound() {
         VoucherReadShape::ImportVerification
             .render(company, from, to, None)
             .unwrap(),
-        super::super::agent_import::render_import_verification_read(company, from, to)
+        super::super::agent_import::render_import_verification_read(
+            &ValidatedCompanyName::new(company).expect("a valid company name"),
+            from,
+            to
+        )
     );
     assert_eq!(
         render_agent_vouchers_in_span(company, from, to, None).unwrap(),
@@ -828,6 +832,23 @@ fn an_undivided_read_is_byte_identical_to_the_request_before_the_bound() {
         assert!(
             part[..part.find("</SYSTEM>").unwrap()].ends_with(clause),
             "{shape:?}"
+        );
+    }
+}
+
+#[test]
+fn the_verification_read_refuses_a_company_name_the_type_refuses() {
+    let (from, to) = (&tally_date("20260401"), &tally_date("20260430"));
+    for span in [
+        None,
+        Some(AlterIdSpan {
+            after: 7,
+            through: 9,
+        }),
+    ] {
+        assert_eq!(
+            VoucherReadShape::ImportVerification.render("Synthetic\u{1}Book", from, to, span),
+            Err("company_name_invalid".to_string())
         );
     }
 }

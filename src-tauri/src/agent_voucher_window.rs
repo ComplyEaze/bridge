@@ -15,7 +15,7 @@
 //! Every estimate here is a planning figure, not a bound (§12a.8). The transport
 //! cap stays the final safeguard; this only stops Bridge from *asking* for a
 //! response it already expects to be too large.
-use super::failure_code::{CensusReuseCode, ReadCode, VoucherReadCode};
+use super::failure_code::{CensusReuseCode, CompanyReadCode, ReadCode, VoucherReadCode};
 use super::*;
 use bridge_tally_core::book_presence::WindowRead;
 use bridge_tally_core::{DateSpan, TallyDate};
@@ -167,12 +167,14 @@ impl VoucherReadShape {
         span: Option<AlterIdSpan>,
     ) -> Result<String, String> {
         match (self, span) {
-            (Self::ImportVerification, None) => Ok(
-                super::agent_import::render_import_verification_read(company, from, to),
-            ),
-            (Self::ImportVerification, Some(_)) => Ok(
-                super::agent_import::render_import_verification_in_span(company, from, to, span),
-            ),
+            (Self::ImportVerification, _) => {
+                let company = ValidatedCompanyName::new(company.to_string())
+                    .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+                // `None` is `render_import_verification_read` byte for byte.
+                Ok(super::agent_import::render_import_verification_in_span(
+                    &company, from, to, span,
+                ))
+            }
             (Self::Movement, None) => render_agent_movement_vouchers(company, from, to),
             (Self::Movement, Some(_)) => {
                 render_agent_movement_vouchers_in_span(company, from, to, span)

@@ -20,7 +20,7 @@ use bridge_tally_core::{ExactDecimal, TallyDate};
 use bridge_tally_protocol::import_envelope::{render_import_envelope, ImportReport};
 use bridge_tally_protocol::native_outstandings::parse_native_group_snapshot;
 use bridge_tally_protocol::outstandings_shared::DateBoundaryProfile;
-use bridge_tally_protocol::xml_read_profiles::compatibility::static_variables_for_unvalidated_company;
+use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use bridge_tally_protocol::xml_text::escape_text as xml_escape;
 use chrono::{SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
@@ -6080,7 +6080,7 @@ struct VerificationWindowRead {
 }
 
 pub(super) fn render_import_verification_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &bridge_tally_core::TallyDate,
     to: &bridge_tally_core::TallyDate,
 ) -> String {
@@ -6092,7 +6092,7 @@ pub(super) fn render_import_verification_read(
 /// a day too heavy for one read (protocol reference §11c). Every part is read
 /// and verified against; none is discarded.
 pub(super) fn render_import_verification_in_span(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &bridge_tally_core::TallyDate,
     to: &bridge_tally_core::TallyDate,
     span: Option<super::AlterIdSpan>,
@@ -6101,8 +6101,7 @@ pub(super) fn render_import_verification_in_span(
     // A quoted `$$Date:"…"` literal takes only a date: XML escaping cannot
     // protect it, since Tally decodes `&quot;` before evaluating (#861).
     let (from, to) = (from.as_str(), to.as_str());
-    let static_variables = static_variables_for_unvalidated_company(
-        company,
+    let static_variables = company.xml_static_variables(
         "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>",
         &format!(
             "<SVFROMDATE TYPE=\"Date\">{from}</SVFROMDATE><SVTODATE TYPE=\"Date\">{to}</SVTODATE>"

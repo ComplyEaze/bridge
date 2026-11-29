@@ -103,8 +103,66 @@ preserved byte for byte as a test fixture (bridge#1107). §11c.5 records the sam
 So in these runs `EXCEPTIONS` counted rejected vouchers, not missing ledgers, and the `LINEERROR`
 never identified every rejected voucher. The first and third answers are preserved byte for byte as
 test fixtures (`batch-import-all-missing-ledgers`,
-`batch-import-two-missing-ledgers-in-one-voucher`). Not measured: any other cause of rejection, Gold
-and Education.
+`batch-import-two-missing-ledgers-in-one-voucher`). Not measured here: other editions, and Education
+mode. A second cause of rejection is measured below.
+
+**Another cause of rejection — PARTIAL, one run** (2026-11-05, TallyPrime 7.2, licensed, one synthetic
+company with inventory integrated). A Journal with one line on a ledger under Stock-in-Hand, which
+ComplyEaze Bridge's own checks admit, was sent once: `CREATED 0, EXCEPTIONS 1`, every other counter 0,
+and a `LINEERROR` reading "Cannot use '<ledger>': Ledger under Stock-in-Hand!" placed ahead of the
+counters. The lab read, in the same sitting and without committing the answers, that the voucher mark did
+not move, that no voucher was added and that no dialog showed. A Journal with a
+line on the Cash ledger, sent the same way, was stored (`CREATED 1`). So `EXCEPTIONS` again counted
+the rejected voucher, here for a cause other than a missing ledger, and the `LINEERROR` again named
+a ledger, not a voucher. The answer is preserved byte for byte as a test fixture
+(`single-import-stock-in-hand-journal`). Not measured in that run: a book not integrated with
+inventory; a Bank ledger on a Journal; Payment, Receipt or Contra; TallyPrime 7.1. The same line
+through `post_import`, alone, in a batch and between twins, is measured next.
+
+**The same cause through `post_import` — PARTIAL, one run each** (TallyPrime 7.2, single-user
+edition, a synthetic company with accounts integrated with inventory, a master build reporting
+0.7.0, 2026-11-11; bridge#1108).
+
+The refused voucher was a Journal debiting a ledger under Stock-in-Hand, and Bridge's own checks
+before approval passed it. Tally refused it in the answer, with one `LINEERROR` naming the ledger.
+
+The counters below are from the import answers of these 2026-11-11 posts, which are committed.
+Every statement about these posts' marks, the created vouchers' IDs or the rows found is something
+the lab read, without committing the reads.
+
+- **Alone:** `CREATED 0, EXCEPTIONS 1`, `LASTVCHID` 0. The lab read, without committing the reads,
+  that neither mark moved.
+- **Second of three Journals:** `CREATED 2, EXCEPTIONS 1`, every other counter 0, `LASTVCHID` 3.
+  The lab read, without committing the reads, that:
+  - the voucher mark stepped by 2 and the master mark did not move;
+  - the two created vouchers took AlterID and MasterID 2 and 3, in request order;
+  - no row was found for the refused one.
+- **Between two identical Journals:** `CREATED 2, EXCEPTIONS 1`, `LASTVCHID` 5. The lab read,
+  without committing the reads, that both identical vouchers had a row.
+- **In all three:** all seven counters present, and `COMBINED` and `LASTMID` 0.
+
+So `EXCEPTIONS` counted the refused voucher for this cause too. Each request, as Bridge rendered it,
+and each answer is preserved byte for byte as a test fixture (`import_post_partial_landing_*`).
+Bridge's own span, mark and verification reads of these 2026-11-11 posts were not kept as bytes and
+are not committed.
+
+**Refused voucher first, and last, of three Journals: PARTIAL, one run each.** The second-of-three
+post was run again, and then with the refused voucher first and with it last, on 2026-11-12
+(TallyPrime 7.2, single-user edition, a synthetic book with accounts integrated with inventory; rows
+R0, R1 and R2 of #1108).
+
+- In all three the import answer is byte-identical to the second-of-three answer above:
+  `CREATED 2, EXCEPTIONS 1`, `LASTVCHID` 3.
+- The voucher mark stepped from 1 to 3 and the master mark stayed at 213.
+- The verification read after each post held exactly the two other vouchers, with AlterID and
+  MasterID 2 and 3, and no row for the refused one, whichever position it had.
+
+For these three posts the requests and Bridge's own mark and verification reads are committed, under
+`tests/fixtures/agent/partial-landing-rows/` of the protocol crate; its `PROVENANCE.md` says what was
+changed in the bytes.
+
+Not measured: two refusals, a refusal of one of two identical vouchers, another release, and a
+multi-user edition.
 
 ### 9.3 Voucher idempotency depends on `REMOTEID` — **this section's title used to say the opposite**
 
@@ -1126,7 +1184,68 @@ tell an ignore from an alteration; the evidence is the counter (`ALTERED 1`, `IG
 documented envelope the master mark's step of 1 is consistent with that; what an ignore does to the
 mark was not measured.
 
-**Not measured:**
+**A ledger `Create` of a new name carrying an opening balance, on TallyPrime 7.2 — VERIFIED for the
+import answers and the marks, on one book, one release and one sitting; PARTIAL for the
+`trial_balance` read-back, which is taken from the lab's results table** (measured 2026-11-04,
+licensed TallyPrime 7.2 Silver, `education_mode=false`). This is the case of step 1 above, a new
+name with an opening, not the `Create` on an existing name that this section's heading is about;
+§9.4i and §9.4k hold other measured `Create`s of a new name. Sheet `lab/738-a-sheet` at `7795e0b9`;
+answers `lab/738-a-answers` at `f6dbe046` (not for merge). The company, `BRIDGE ACCURACY LAB`, was
+new and synthetic: created on Tally's screen for this run, with books from 1 April 2025 and every
+other setting at Tally's default, and loaded alone. Each request is the text the lab writer's master
+import renders (the `lab-writes` build's builder, through the protocol crate's ledger `Create`
+message), sent once with `curl` and not through ComplyEaze Bridge's approved dispatch: an
+`Import Data` envelope, `REPORTNAME` `All Masters`, the company in `SVCURRENTCOMPANY`, and no import
+option.
+
+- **One ledger.** The request held one `LEDGER` with `ACTION="Create"`: `ACC Creditor 01`, `PARENT`
+  `Sundry Creditors`, `ISBILLWISEON` `No`, `OPENINGBALANCE` `1000.00`.
+  - Tally answered `CREATED 1`, every other counter 0, `LASTVCHID` 0 and `LASTMID` 0, with no
+    `LINEERROR`. Tally's screen showed the Gateway and no dialog.
+  - `ALTMSTID` stepped by exactly one, 207 to 208. Neither marks answer carried `ALTVCHID`.
+  - ComplyEaze Bridge's `trial_balance` tool, for 2025-04-01 to 2026-03-31, listed the ledger under
+    `Sundry Creditors` with opening `1000.00` present, debit and credit `present_empty`, and
+    closing `1000.00` present. The lab's table reads the positive figure as the credit side in
+    Tally's sign; step 1 above sent `-1000.00` under the same group, and neither run compared the
+    two. The other two rows were Tally's own Cash and Profit & Loss A/c, each with opening 0.00.
+- **Fourteen ledgers in one request**, sent next, to the same company. Eleven carried an
+  `OPENINGBALANCE`, of either sign, under `Sundry Creditors`, `Sundry Debtors`, `Unsecured Loans`
+  and `Fixed Assets` (from `-5000.00` to `4000.00`, including `1.00` and `-1.01`). Three omitted the
+  element: one under `Sundry Creditors`, one under `Indirect Expenses` and one under `Indirect
+  Incomes`. All were bill-wise `No`.
+  - Tally answered `CREATED 14`, every other counter 0, with no `LINEERROR`; `ALTMSTID` went from
+    208 to 222.
+  - No `trial_balance` read was taken between this request and the six Journals imported next (the
+    marks were read). After those Journals, `trial_balance` for the same period listed all 15
+    ledgers, each matching the sheet's table of expected rows by parent, opening, period debit,
+    period credit and closing. The tool gave each period debit as a negative figure and each period
+    credit as a positive one.
+  - The ledger under `Sundry Creditors` that was sent with no `OPENINGBALANCE` read back with
+    opening `0.00` and closing `present_empty`.
+  - The read's opening total was 0, as the openings of the two requests taken together are (the
+    fourteen alone sum to `-1000.00`).
+
+The requests, Tally's import answers and the marks answers are on the answers branch byte for byte:
+the requests as the sheet branch holds them, with the send log recording the sha256 of each file
+sent. The `trial_balance` answers carry the company number and stayed on the lab PC; the branch
+records the sha256 of each answer's `result` member as canonical JSON, so every `trial_balance`
+value above is from the lab's results table. So are the release, the edition, the date, the
+company's setup and what Tally's screen showed; the status answer also stayed on the lab PC.
+
+So, on this book, a ledger `Create` of a new name carrying an `OPENINGBALANCE` was counted as one
+create and read back through `trial_balance` with the opening as sent; the master mark moved by
+one for the one ledger and by 14 for the fourteen. It does not show:
+- a repeat of step 1's request: step 1 sent bill-wise `Yes` and `OPENINGBALANCE` `-1000.00`; these
+  sent bill-wise `No`;
+- the ledger's GUID or `ALTERID`, the mark's step for each of the fourteen, or that nothing else
+  changed: no ledger or group list was read;
+- the fourteen before any voucher: `trial_balance` first read them after the six Journals;
+- the opening through a `Ledger` collection read, with or without date variables: the read-back is
+  the `trial_balance` tool alone;
+- the `Create` on an existing name on 7.2: the overwrite above is still measured on 7.1 only;
+- a second company, sitting or release; Gold or Education.
+
+**Not measured, for the `Create` on an existing name (the 7.1 runs above):**
 - whether the parent and the bill-wise flag each change on their own: in the first run they changed
   together, with the opening, and the parent moved from a balance-sheet group to a nominal group;
 - a parent change within balance-sheet groups;

@@ -15,6 +15,7 @@
 //! Every estimate here is a planning figure, not a bound (§12a.8). The transport
 //! cap stays the final safeguard; this only stops Bridge from *asking* for a
 //! response it already expects to be too large.
+use super::failure_code::{CensusReuseCode, ReadCode, VoucherReadCode};
 use super::*;
 use bridge_tally_core::book_presence::WindowRead;
 use bridge_tally_core::{DateSpan, TallyDate};
@@ -160,18 +161,16 @@ impl VoucherReadShape {
     /// as it was before the bound existed.
     pub(super) fn render(
         self,
-        company: &str,
+        company: &ValidatedCompanyName,
         from: &TallyDate,
         to: &TallyDate,
         span: Option<AlterIdSpan>,
-    ) -> Result<String, String> {
+    ) -> String {
         match (self, span) {
-            (Self::ImportVerification, None) => Ok(
-                super::agent_import::render_import_verification_read(company, from, to),
-            ),
-            (Self::ImportVerification, Some(_)) => Ok(
-                super::agent_import::render_import_verification_in_span(company, from, to, span),
-            ),
+            (Self::ImportVerification, _) => {
+                // `None` is `render_import_verification_read` byte for byte.
+                super::agent_import::render_import_verification_in_span(company, from, to, span)
+            }
             (Self::Movement, None) => render_agent_movement_vouchers(company, from, to),
             (Self::Movement, Some(_)) => {
                 render_agent_movement_vouchers_in_span(company, from, to, span)
@@ -250,7 +249,7 @@ impl AlterIdSpan {
 /// caller, the bill trail's window start (`agent_bill_trail.rs`), and carried as
 /// a [`TallyDate`] into every request rendered from it (#861).
 pub(super) fn parse_window_date(value: &str) -> Result<TallyDate, ToolFailure> {
-    TallyDate::parse(value).map_err(|_| ToolFailure::from("invalid_date_range".to_string()))
+    TallyDate::parse(value).map_err(|_| ToolFailure::from(ReadCode::InvalidDateRange))
 }
 
 /// One request of a divided window: a date range, and for a part of one day, the
@@ -511,6 +510,214 @@ pub(super) struct WindowWitness {
     pub(super) census: Option<WindowCensus>,
 }
 
+/// How many bytes of censuses a server holds at once (#2399). A census row is a
+/// date, an AlterID and a GUID; a census above this is not held, and the read
+/// that counted it is unaffected.
+const HELD_CENSUS_MAX_BYTES: usize = 32 * 1024 * 1024;
+
+/// Memory counted for each voucher of a held census: its date entry, AlterID,
+/// GUID text and the map nodes holding them. An estimate, not a measurement.
+const HELD_CENSUS_BYTES_PER_VOUCHER: usize = 128;
+
+/// What a held census answers for (#2399): all five must equal the question.
+/// The window is exactly as sent, not a wider window narrowed, because nothing
+/// has measured Tally's date narrowing to agree between two windows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CensusKey {
+    company_guid: String,
+    from: TallyDate,
+    to: TallyDate,
+    /// The ledger whose vouchers were counted, or `None` for the whole book.
+    ledger: Option<String>,
+    /// The census capacity, which fixes the spans a census is sent in.
+    capacity: u64,
+}
+
+impl CensusKey {
+    fn of(
+        identity: &VerifiedCompanyIdentity,
+        scope: WindowScope<'_>,
+        (from, to): (&TallyDate, &TallyDate),
+        limits: WindowReadLimits,
+    ) -> Self {
+        Self {
+            company_guid: identity.company_guid().to_ascii_lowercase(),
+            from: from.clone(),
+            to: to.clone(),
+            ledger: match scope {
+                WindowScope::Book => None,
+                WindowScope::Ledger(ledger) => Some(ledger.as_str().to_string()),
+            },
+            capacity: limits.census_capacity(),
+        }
+    }
+}
+
+/// The company marks a window read took itself, in this call (#2399). The only
+/// lookup of a held census takes one, so a census is never found by marks from
+/// an earlier call or from a caller: the field is private, the type is neither
+/// `Clone` nor stored, and [`FreshMarks::read`] is its only constructor.
+struct FreshMarks(CompanyMarks);
+
+impl FreshMarks {
+    async fn read<R: WindowReader>(
+        reader: &R,
+        identity: &VerifiedCompanyIdentity,
+        evidence: &mut Option<Evidence>,
+        boundary: &mut Option<DateBoundaryProfile>,
+    ) -> Result<Self, ToolFailure> {
+        read_marks(reader, identity, evidence, boundary)
+            .await
+            .map(Self)
+    }
+}
+
+/// A census a finished window read may leave for the next one (#2399). The
+/// only store of it takes nothing else. It is made at one place, the end of a
+/// read that counted its census in that call and then stood: every part
+/// admitted against the census by AlterID and GUID, the union admitted, and a
+/// divided read closed on its opening marks. So a partial, refused or moved
+/// census cannot be held.
+struct AdmittedCensus {
+    key: CensusKey,
+    marks: CompanyMarks,
+    census: WindowCensus,
+}
+
+impl AdmittedCensus {
+    /// `None` for a census that does not name every voucher's GUID: such a
+    /// census admits on AlterIDs alone, which a substituted voucher can pass.
+    fn of(key: CensusKey, marks: CompanyMarks, census: &WindowCensus) -> Option<Self> {
+        census.names_every_guid().then(|| Self {
+            key,
+            marks,
+            census: census.clone(),
+        })
+    }
+}
+
+struct HeldCensus {
+    key: CensusKey,
+    marks: CompanyMarks,
+    census: WindowCensus,
+    read_at: String,
+    taken: std::time::Instant,
+    bytes: usize,
+}
+
+/// The censuses of finished window reads, held for the next read of the same
+/// question while the company's two marks are unchanged (#2399). In memory
+/// only. Same lifetime as the held `vouchers` windows: dropped after the TTL,
+/// when a later census of the same key replaces it, when a mark differs at a
+/// lookup, when a read that used it was refused, when a write through this
+/// server touches the company, or when the byte cap evicts the oldest.
+pub(super) struct HeldCensuses {
+    held: Vec<HeldCensus>,
+    ttl: std::time::Duration,
+    max_bytes: usize,
+}
+
+impl Default for HeldCensuses {
+    fn default() -> Self {
+        Self {
+            held: Vec::new(),
+            ttl: super::ledgers::LISTING_SNAPSHOT_TTL,
+            max_bytes: HELD_CENSUS_MAX_BYTES,
+        }
+    }
+}
+
+impl HeldCensuses {
+    fn purge_expired(&mut self) {
+        let ttl = self.ttl;
+        self.held.retain(|held| held.taken.elapsed() < ttl);
+    }
+
+    /// The census held for `key`, when the marks `fresh` read equal the marks
+    /// it was counted at, with when it was read. A held census whose marks
+    /// differ in either mark is dropped, whichever way they moved: equality is
+    /// the test, not order, because a restore of a copy can take them back (the
+    /// lab's restore did).
+    fn find(&mut self, fresh: &FreshMarks, key: &CensusKey) -> Option<(WindowCensus, String)> {
+        self.purge_expired();
+        let position = self.held.iter().position(|held| held.key == *key)?;
+        if self.held[position].marks != fresh.0 {
+            self.held.remove(position);
+            return None;
+        }
+        let held = &self.held[position];
+        Some((held.census.clone(), held.read_at.clone()))
+    }
+
+    /// Whether the census was kept: one above the byte cap is not.
+    fn hold(&mut self, admitted: AdmittedCensus) -> bool {
+        self.drop_key(&admitted.key);
+        let bytes = admitted
+            .census
+            .total()
+            .saturating_mul(HELD_CENSUS_BYTES_PER_VOUCHER as u64);
+        let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+        if bytes > self.max_bytes {
+            return false;
+        }
+        while self.held.iter().map(|held| held.bytes).sum::<usize>() + bytes > self.max_bytes {
+            let oldest = self
+                .held
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, held)| held.taken)
+                .map(|(index, _)| index)
+                .expect("a held census while over the cap");
+            self.held.remove(oldest);
+        }
+        self.held.push(HeldCensus {
+            key: admitted.key,
+            marks: admitted.marks,
+            census: admitted.census,
+            read_at: Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
+            taken: std::time::Instant::now(),
+            bytes,
+        });
+        true
+    }
+
+    fn drop_key(&mut self, key: &CensusKey) {
+        self.purge_expired();
+        self.held.retain(|held| held.key != *key);
+    }
+
+    /// Drops every census of a company, as a write through this server does
+    /// before it returns. The marks move on a write anyway; this is the belt.
+    pub(super) fn drop_company(&mut self, company_guid: &str) {
+        self.held
+            .retain(|held| !held.key.company_guid.eq_ignore_ascii_case(company_guid));
+    }
+
+    #[cfg(test)]
+    pub(super) fn limits_for_test(&mut self, ttl: std::time::Duration, max_bytes: usize) {
+        self.ttl = ttl;
+        self.max_bytes = max_bytes;
+    }
+
+    #[cfg(test)]
+    pub(super) fn held_count(&self) -> usize {
+        self.held.len()
+    }
+}
+
+/// A census store and the question a read asks it (#2399).
+struct CensusReuse<'a> {
+    store: &'a std::sync::Mutex<HeldCensuses>,
+    key: &'a CensusKey,
+}
+
+/// When the read that counted the census a read reused finished. The read's `timings` carry it,
+/// so a reader of the answer is never told a count was taken when it was not.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub(super) struct CensusReused {
+    pub(super) read_at: String,
+}
+
 /// Proof that a window read made a corroborating second read of itself
 /// redundant (#1241): it was divided, every part was admitted against a census
 /// that names every voucher's GUID (so each part held exactly the counted
@@ -705,7 +912,9 @@ impl WindowCensus {
     }
 
     /// Every counted day falls inside `[from, to]`. A count describing days
-    /// outside the window is not a count of this window.
+    /// outside the window is not a count of this window. Used only by the
+    /// test-only [`WindowPlanSource::Counted`].
+    #[cfg(test)]
     fn within(&self, from: NaiveDate, to: NaiveDate) -> bool {
         self.days.keys().all(|day| *day >= from && *day <= to)
     }
@@ -718,7 +927,7 @@ impl WindowCensus {
     ) -> Result<bool, ToolFailure> {
         let (from, to) = (day_of(from)?, day_of(to)?);
         if from > to {
-            return Err(ToolFailure::from("invalid_date_range".to_string()));
+            return Err(ToolFailure::from(ReadCode::InvalidDateRange));
         }
         Ok(self.days.range(from..=to).next().is_some())
     }
@@ -1077,13 +1286,18 @@ pub(super) enum WindowPlanSource {
     /// marks the caller has just read itself, which saves reading them again;
     /// they open the bracket exactly as a mark read here would.
     Estimate { known_marks: Option<CompanyMarks> },
-    /// Plan from a count the caller already holds for exactly this window, and
+    /// Test-only: plan from a count the test holds for exactly this window, and
     /// send no census. See [`WindowCensus`]. No high-water mark is read, so a
     /// divided read is not bracketed: the caller answers for the count being
-    /// current. No production caller holds such a count yet; this is the
-    /// interface one would use, proven by the tests.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// current. A shipped build has no such form (#2399): a census is reused
+    /// only through [`Self::EstimateReusing`], which reads the marks itself.
+    #[cfg(test)]
     Counted(WindowCensus),
+    /// [`Self::Estimate`] with no marks given, which may take its census from
+    /// `store` when the marks it reads equal the marks the census was counted
+    /// at (#2399), and leaves the census it counts there when it stands. Refused
+    /// for a reader that seals its reads.
+    EstimateReusing(Arc<std::sync::Mutex<HeldCensuses>>),
     /// Read exactly these parts again, as a corroborating second read of a
     /// window already planned and read once. A replay of a divided read must
     /// carry that read's [`WindowWitness`]: its parts are admitted against the
@@ -1312,7 +1526,7 @@ pub(super) fn master_id_of(value: Option<&str>) -> Result<Option<u64>, String> {
             value
                 .trim()
                 .parse::<u64>()
-                .map_err(|_| "voucher_master_id_invalid".to_string())
+                .map_err(|_| VoucherReadCode::MasterIdInvalid.as_str().to_string())
         })
         .transpose()
 }
@@ -1398,6 +1612,10 @@ pub(super) struct WindowReadTimings {
     pub(super) to: TallyDate,
     pub(super) marks: RequestTally,
     pub(super) census: RequestTally,
+    /// Set when the read took its census from the store instead of counting it
+    /// (#2399): `census.requests` is then 0 and this says when it was counted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) census_reused: Option<CensusReused>,
     pub(super) parts: Vec<PartTiming>,
     /// On a failed read only: the last request sent, when it failed — a
     /// deadline, a transport refusal. `None` on a read that stands, and on a
@@ -1415,6 +1633,7 @@ impl WindowReadTimings {
             to,
             marks: RequestTally::default(),
             census: RequestTally::default(),
+            census_reused: None,
             parts: Vec::new(),
             failed: None,
         }
@@ -1602,7 +1821,7 @@ const TALLY_DATE_OVERFLOW: &str = "tally_date_overflow";
 /// the typed refusal rather than a panic should that ever change.
 fn day_of(date: &TallyDate) -> Result<NaiveDate, ToolFailure> {
     NaiveDate::parse_from_str(date.as_str(), "%Y%m%d")
-        .map_err(|_| ToolFailure::from("invalid_date_range".to_string()))
+        .map_err(|_| ToolFailure::from(ReadCode::InvalidDateRange))
 }
 
 /// A planning day as the date a request carries. `NaiveDate` reaches far
@@ -1772,7 +1991,6 @@ impl<'a> AuditWindowReader<'a> {
     pub(super) async fn read_window<T, P>(
         self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -1786,7 +2004,6 @@ impl<'a> AuditWindowReader<'a> {
         let outcome = read_voucher_window_with(
             &self,
             identity,
-            company,
             from,
             to,
             shape,
@@ -1979,7 +2196,6 @@ impl Server {
     pub(super) async fn read_voucher_window<T, P>(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -1994,7 +2210,6 @@ impl Server {
         self.read_scoped_voucher_window(
             identity,
             WindowScope::Book,
-            company,
             from,
             to,
             shape,
@@ -2012,7 +2227,6 @@ impl Server {
         &self,
         identity: &VerifiedCompanyIdentity,
         scope: WindowScope<'_>,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -2028,7 +2242,6 @@ impl Server {
             &AgentReader(self),
             identity,
             scope,
-            company,
             from,
             to,
             shape,
@@ -2066,7 +2279,6 @@ impl Server {
 pub(super) async fn read_voucher_window_with<R, T, P>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2083,7 +2295,6 @@ where
         reader,
         identity,
         WindowScope::Book,
-        company,
         from,
         to,
         shape,
@@ -2104,7 +2315,6 @@ pub(super) async fn read_scoped_voucher_window_with<R, T, P>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2123,14 +2333,39 @@ where
     {
         return Err(AUDIT_WINDOW_NEEDS_ITS_OWN_MARKS.to_string().into());
     }
+    // The store and the question this read asks of it (#2399).
+    let held = match &source {
+        WindowPlanSource::EstimateReusing(store) => Some((
+            Arc::clone(store),
+            CensusKey::of(identity, scope, (from, to), limits),
+        )),
+        _ => None,
+    };
     let timed = TimedReader::new(reader, from, to);
     let read = read_voucher_window_timed(
-        &timed, identity, scope, company, from, to, shape, source, limits, parse,
+        &timed, identity, scope, from, to, shape, source, limits, parse,
     )
     .await;
     let timings = timed.into_timings();
     match read {
         Ok(mut outcome) => {
+            // The one place a census is left for the next read: this read
+            // counted it itself, and it stood (every part admitted against it,
+            // the union admitted, a divided read closed on its opening marks).
+            if let (Some((store, key)), None, Some(witness)) =
+                (&held, &timings.census_reused, &outcome.witness)
+            {
+                if let Some(admitted) = witness
+                    .census
+                    .as_ref()
+                    .and_then(|census| AdmittedCensus::of(key.clone(), witness.marks, census))
+                {
+                    store
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .hold(admitted);
+                }
+            }
             // `failed` is already `None`: a read that stands ended on a request
             // that succeeded, a part or the closing marks. A part Tally could
             // not serve and the read divided is in `parts`, not in `failed`.
@@ -2138,6 +2373,22 @@ where
             Ok(outcome)
         }
         Err(mut failure) => {
+            // A read that took a held census and was refused leaves none
+            // behind. One refused for a part the census did not describe says
+            // so: the census was not current, and the next call counts afresh.
+            if let (Some((store, key)), Some(_)) = (&held, &timings.census_reused) {
+                store
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .drop_key(key);
+                // Only the census disagreement is relabelled; a row outside its
+                // part or a repeated row says Tally did not honour a filter, and
+                // keeps saying so.
+                if failure.code == PART_NOT_ADMITTED && failure.cause == Some(PART_CENSUS_MISMATCH)
+                {
+                    failure.code = CensusReuseCode::Mismatch.as_str().to_string();
+                }
+            }
             failure.window_timings = Some(Box::new(timings));
             Err(failure)
         }
@@ -2150,7 +2401,6 @@ async fn read_voucher_window_timed<R, T, P>(
     reader: &TimedReader<'_, R>,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2166,13 +2416,15 @@ where
     let first = day_of(from)?;
     let last = day_of(to)?;
     if first > last {
-        return Err("invalid_date_range".to_string().into());
+        return Err(ReadCode::InvalidDateRange.into());
     }
     let mut preflight = None;
     let mut opening: Option<CompanyMarks> = None;
     // Observed by every read this window makes, at no request of its own.
     let mut boundary: Option<DateBoundaryProfile> = None;
     let mut census = None;
+    // When the census was counted, if this read took it from the store (#2399).
+    let mut reused: Option<String> = None;
     let mut ceiling = 0;
     // How many parts may be sent before one is measured ([`first_plan`]).
     let mut unmeasured = limits.max_reads;
@@ -2187,10 +2439,10 @@ where
         WindowPlanSource::Replay { parts, witness } => {
             for part in &parts {
                 if part.from > part.to {
-                    return Err("invalid_date_range".to_string().into());
+                    return Err(ReadCode::InvalidDateRange.into());
                 }
                 if part.from < *from || part.to > *to {
-                    return Err("window_not_honoured".to_string().into());
+                    return Err(ReadCode::WindowNotHonoured.into());
                 }
             }
             match witness {
@@ -2213,9 +2465,10 @@ where
         }
         source => {
             let estimate = match source {
+                #[cfg(test)]
                 WindowPlanSource::Counted(counted) => {
                     if !counted.within(first, last) {
-                        return Err("window_not_honoured".to_string().into());
+                        return Err(ReadCode::WindowNotHonoured.into());
                     }
                     whole_or_counted(counted, None, limits)
                 }
@@ -2223,17 +2476,48 @@ where
                     reader,
                     identity,
                     scope,
-                    company,
                     (from, to),
                     (first, last),
                     known_marks,
                     limits,
+                    None,
                     &mut preflight,
                     &mut opening,
                     &mut boundary,
                 )
                 .await
                 .map_err(|failure| with_prior(failure, &preflight, &None))?,
+                WindowPlanSource::EstimateReusing(store) => {
+                    let key = CensusKey::of(identity, scope, (from, to), limits);
+                    let estimated = estimate_window_volume(
+                        reader,
+                        identity,
+                        scope,
+                        (from, to),
+                        (first, last),
+                        None,
+                        limits,
+                        Some((
+                            CensusReuse {
+                                store: &store,
+                                key: &key,
+                            },
+                            &mut reused,
+                        )),
+                        &mut preflight,
+                        &mut opening,
+                        &mut boundary,
+                    )
+                    .await;
+                    // Recorded before anything can refuse the plan, so a refusal
+                    // of a read that took a held census drops it and says so.
+                    if let Some(read_at) = &reused {
+                        reader.timings().census_reused = Some(CensusReused {
+                            read_at: read_at.clone(),
+                        });
+                    }
+                    estimated.map_err(|failure| with_prior(failure, &preflight, &None))?
+                }
                 WindowPlanSource::Replay { .. } => unreachable!("handled above"),
             };
             match estimate {
@@ -2312,9 +2596,10 @@ where
                 .into_failure());
             }
             dispatched += 1;
+            let company = identity.company_name();
             let request = match scope {
                 WindowScope::Book => {
-                    voucher_window_part_read(shape, company, &part.from, &part.to, part.span)?
+                    voucher_window_part_read(shape, company, &part.from, &part.to, part.span)
                 }
                 WindowScope::Ledger(ledger) => {
                     ledger_part_read(shape, company, ledger, &part.from, &part.to, part.span)?
@@ -2449,7 +2734,7 @@ where
     let mut closing = None;
     let mut closed_on_opening_marks = false;
     if let (true, Some(opened)) = (is_divided(&reads) || reader.seals_its_reads(), opening) {
-        let closed = read_marks(reader, identity, company, &mut closing, &mut boundary)
+        let closed = read_marks(reader, identity, &mut closing, &mut boundary)
             .await
             .map_err(|failure| with_prior_closed(failure, &preflight, &evidence, &closing))?;
         if closed != opened {
@@ -2465,7 +2750,11 @@ where
     // The only place a `BracketedCount` is made (#1241). A replay never earns
     // one: it is itself the second read. A reader that does not seal closes
     // only a divided read, so closing the marks is what says the read was divided.
+    // A read that took its census from the store earns none: its census was not
+    // counted by this read, so the agreement the proof rests on is not two
+    // observations of this read (#2399).
     let bracketed = (!replaying
+        && reused.is_none()
         && matches!(scope, WindowScope::Book)
         && !reader.seals_its_reads()
         && closed_on_opening_marks
@@ -2496,18 +2785,10 @@ impl Server {
     pub(super) async fn read_company_marks_once(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
     ) -> Result<(CompanyMarks, Evidence), ToolFailure> {
         let mut evidence = None;
         let mut boundary = None;
-        let marks = read_marks(
-            &AgentReader(self),
-            identity,
-            company,
-            &mut evidence,
-            &mut boundary,
-        )
-        .await?;
+        let marks = read_marks(&AgentReader(self), identity, &mut evidence, &mut boundary).await?;
         Ok((marks, evidence.expect("a marks read leaves its evidence")))
     }
 }
@@ -2548,7 +2829,6 @@ pub(super) enum WindowCount {
 pub(super) async fn count_window_only<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     (from, to): (&TallyDate, &TallyDate),
     known_marks: Option<CompanyMarks>,
     limits: WindowReadLimits,
@@ -2560,7 +2840,7 @@ pub(super) async fn count_window_only<R: WindowReader>(
     }
     let days = (day_of(from)?, day_of(to)?);
     if days.0 > days.1 {
-        return Err("invalid_date_range".to_string().into());
+        return Err(ReadCode::InvalidDateRange.into());
     }
     let mut preflight = None;
     let mut opening = None;
@@ -2569,11 +2849,13 @@ pub(super) async fn count_window_only<R: WindowReader>(
         reader,
         identity,
         WindowScope::Book,
-        company,
         (from, to),
         days,
         known_marks,
         limits,
+        // A count-only read, and so the empty-window corroboration, is given no
+        // store: a census that corroborated itself would undercount twice (#2399).
+        None,
         &mut preflight,
         &mut opening,
         &mut boundary,
@@ -2596,7 +2878,7 @@ pub(super) async fn count_window_only<R: WindowReader>(
     let mut closing = None;
     let mut closing_marks = None;
     if let Some(opened) = opening {
-        let closed = read_marks(reader, identity, company, &mut closing, &mut boundary)
+        let closed = read_marks(reader, identity, &mut closing, &mut boundary)
             .await
             .map_err(|failure| with_prior_closed(failure, &preflight, &None, &closing))?;
         closing_marks = Some(closed);
@@ -2624,34 +2906,24 @@ impl Server {
     pub(super) async fn count_voucher_window(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         window: (&TallyDate, &TallyDate),
         known_marks: Option<CompanyMarks>,
         limits: WindowReadLimits,
     ) -> Result<WindowCount, ToolFailure> {
-        count_window_only(
-            &AgentReader(self),
-            identity,
-            company,
-            window,
-            known_marks,
-            limits,
-        )
-        .await
+        count_window_only(&AgentReader(self), identity, window, known_marks, limits).await
     }
 }
 
 async fn read_marks<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     evidence: &mut Option<Evidence>,
     boundary: &mut Option<DateBoundaryProfile>,
 ) -> Result<CompanyMarks, ToolFailure> {
     let (xml, read, observed) = reader
         .read(
             identity,
-            company_high_water_read(company),
+            company_high_water_read(identity.display_name()),
             WindowReadKind::Marks,
         )
         .await?;
@@ -2669,18 +2941,23 @@ async fn estimate_window_volume<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     window: (&TallyDate, &TallyDate),
     days: (NaiveDate, NaiveDate),
     known_marks: Option<CompanyMarks>,
     limits: WindowReadLimits,
+    reuse: Option<(CensusReuse<'_>, &mut Option<String>)>,
     preflight: &mut Option<Evidence>,
     observed_marks: &mut Option<CompanyMarks>,
     boundary: &mut Option<DateBoundaryProfile>,
 ) -> Result<Preflight, ToolFailure> {
-    let marks = match known_marks {
-        Some(marks) => marks,
-        None => read_marks(reader, identity, company, preflight, boundary).await?,
+    // Marks the caller gave are no `FreshMarks`, so a read given marks never
+    // finds a held census (#2399).
+    let (marks, fresh) = match known_marks {
+        Some(marks) => (marks, None),
+        None => {
+            let fresh = FreshMarks::read(reader, identity, preflight, boundary).await?;
+            (fresh.0, Some(fresh))
+        }
     };
     *observed_marks = Some(marks);
     let high_water = marks.vouchers();
@@ -2697,12 +2974,27 @@ async fn estimate_window_volume<R: WindowReader>(
             marks: None,
         });
     }
-    let rows = census_window(
-        reader, identity, scope, company, window, days, high_water, limits, preflight, boundary,
-    )
-    .await?;
-    let census = WindowCensus::from_census_rows(rows)
-        .ok_or_else(|| ToolFailure::from(VOLUME_UNESTIMATED.to_string()))?;
+    let held = match (reuse, &fresh) {
+        (Some((reuse, reused)), Some(fresh)) => reuse
+            .store
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .find(fresh, reuse.key)
+            .inspect(|(_, read_at)| *reused = Some(read_at.clone()))
+            .map(|(census, _)| census),
+        _ => None,
+    };
+    let census = match held {
+        Some(census) => census,
+        None => {
+            let rows = census_window(
+                reader, identity, scope, window, days, high_water, limits, preflight, boundary,
+            )
+            .await?;
+            WindowCensus::from_census_rows(rows)
+                .ok_or_else(|| ToolFailure::from(VOLUME_UNESTIMATED.to_string()))?
+        }
+    };
     // A sealed record admits its data against the census it seals beside it,
     // even when the whole window would fit one request.
     if reader.seals_its_reads() {
@@ -2745,7 +3037,6 @@ async fn census_window<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     (from, to): (&TallyDate, &TallyDate),
     days: (NaiveDate, NaiveDate),
     high_water: u64,
@@ -2763,9 +3054,10 @@ async fn census_window<R: WindowReader>(
     let mut spans = plan.spans().peekable();
     let mut rows = Vec::new();
     while let Some(span) = spans.next() {
+        let company = identity.company_name();
         let request = match scope {
-            WindowScope::Ledger(ledger) => ledger_census_read(company, ledger, from, to, span)?,
-            WindowScope::Book => voucher_census_read(company, from, to, span)?,
+            WindowScope::Ledger(ledger) => ledger_census_read(company, ledger, from, to, span),
+            WindowScope::Book => voucher_census_read(company, from, to, span),
         };
         let (xml, evidence) = match reader.read(identity, request, WindowReadKind::Census).await {
             Ok((xml, evidence, observed)) => {
@@ -3152,7 +3444,7 @@ pub(super) fn parse_voucher_census(
 ) -> Result<Vec<CensusRow>, String> {
     use quick_xml::events::Event;
     validate_agent_envelope(xml)?;
-    let invalid = || "agent_read_protocol_invalid".to_string();
+    let invalid = || ReadCode::ReadProtocolInvalid.as_str().to_string();
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut scope = NativeCollectionScope::default();
@@ -3228,7 +3520,7 @@ pub(super) fn parse_voucher_census(
                         .filter(|guid| !guid.is_empty())
                         .ok_or_else(invalid)?;
                     if day < first || day > last || span.is_some_and(|span| !span.holds(alter_id)) {
-                        return Err("window_not_honoured".to_string());
+                        return Err(ReadCode::WindowNotHonoured.as_str().to_string());
                     }
                     rows.push(CensusRow {
                         day,

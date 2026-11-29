@@ -1,5 +1,10 @@
-//! One user-approved voucher attempt (a Journal, Payment, Receipt or Contra);
+//! One user-approved voucher attempt (a Journal, Payment, Receipt or Contra,
+//! or one Sales invoice);
 //! subsequent calls only reconcile its identity.
+use super::super::failure_code::{
+    CompanyReadCode, ImportAckCode, ImportApprovalCode, ImportMastersCode, ImportPayloadCode,
+    ImportPostCode, InvoiceMastersCode, ReadCode, StockItemCreateCode, ToolRequestCode,
+};
 use super::approval::{self, ApprovalBinding, Begin, HeldRequest, Joined, PreviewForm};
 use super::*;
 use crate::agent::evidence_from_runtime_read;
@@ -21,8 +26,9 @@ pub(super) const IMPORT_POST_WINDOW_NOT_BOUNDED: &str = "import_post_window_not_
 /// read's parts together are its size. A verification that reported nothing is
 /// refused, not assumed small.
 /// Which saved batches a caller may post. The agent's `post_import` posts one
-/// Journal, Payment, Receipt or Contra (ADR 0004, amended 2026-09-22); the
-/// desktop's review and approval were built for one Journal and stay so.
+/// Journal, Payment, Receipt or Contra (ADR 0004, amended 2026-09-22), or one
+/// Sales invoice (#2162); the desktop's review and approval were built for one
+/// Journal and stay so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::agent) enum PostScope {
     JournalOnly,
@@ -46,8 +52,8 @@ impl PostScope {
 
     fn refusal(self) -> &'static str {
         match self {
-            Self::JournalOnly => "import_post_requires_one_journal",
-            Self::Vouchers => "import_post_requires_one_voucher",
+            Self::JournalOnly => ImportPostCode::RequiresOneJournal.as_str(),
+            Self::Vouchers => ImportPostCode::RequiresOneVoucher.as_str(),
         }
     }
 }
@@ -237,12 +243,12 @@ impl Server {
         let mut evidence =
             evidence_from_runtime_read(crate::tally::runtime::RuntimeReadEvidence::empty());
         evidence.state = "partial";
-        evidence.reason_code = Some("request_cancelled".into());
+        evidence.reason_code = Some(ToolRequestCode::RequestCancelled.as_str().into());
         Ok(ToolOutcome {
             payload: json!({"result":{
                 "batch_id":batch_id,"attempt_recorded":attempted,
                 "dispatch":{"state":if attempted == Some(false) { "not_dispatched" } else { "reconciliation_required" },"resent":false},
-                "error":{"code":"request_cancelled","message":if attempted == Some(false) {
+                "error":{"code":ToolRequestCode::RequestCancelled.as_str(),"message":if attempted == Some(false) {
                     "The request was cancelled. No posting attempt is recorded for this saved batch."
                 } else {
                     "The request was cancelled with an uncertain outcome. Reconcile this original batch with verify_import; never rebuild or resend it."
@@ -532,7 +538,12 @@ impl Server {
                 // (#852).
                 let answered_at_join = dialog.answered().is_some();
                 let waited = match wait_for_answer(dialog, call_budget(call_started)).await {
-                    Waited::Cancelled => return Err("request_cancelled".to_string().into()),
+                    Waited::Cancelled => {
+                        return Err(ToolRequestCode::RequestCancelled
+                            .as_str()
+                            .to_string()
+                            .into())
+                    }
                     Waited::Open(dialog) => Err(dialog),
                     Waited::Answered(answer) => Ok(*answer),
                 };
@@ -591,7 +602,10 @@ impl Server {
             vouchers,
         } = *target;
         match wait_for_answer(asked, call_budget(call_started)).await {
-            Waited::Cancelled => Err("request_cancelled".to_string().into()),
+            Waited::Cancelled => Err(ToolRequestCode::RequestCancelled
+                .as_str()
+                .to_string()
+                .into()),
             Waited::Open(dialog) => {
                 let remaining = dialog.remaining();
                 self.post_approvals
@@ -674,7 +688,9 @@ impl Server {
                 {
                     Pass::Done(outcome) => Ok(outcome),
                     // Unreachable: only a Join hands on a redeem.
-                    Pass::Redeem { .. } => Err("import_approval_revoked".to_string().into()),
+                    Pass::Redeem { .. } => {
+                        Err(ImportApprovalCode::Revoked.as_str().to_string().into())
+                    }
                 }
             }
         }
@@ -736,12 +752,15 @@ impl Server {
         let admitted: Result<_, ToolFailure> = (|| {
             let snapshot = self
                 .latest_import_snapshot(batch_id)?
-                .ok_or_else(|| "import_batch_not_found".to_string())?;
+                .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
             if expected_sha256.is_some_and(|expected| snapshot.batch.sha256 != expected) {
                 return Err("import_batch_changed".to_string().into());
             }
             if !batch_guid_matches(&snapshot.batch.company_guid, guid) {
-                return Err("import_batch_company_mismatch".to_string().into());
+                return Err(ImportAckCode::BatchCompanyMismatch
+                    .as_str()
+                    .to_string()
+                    .into());
             }
             Ok(snapshot)
         })();
@@ -831,7 +850,7 @@ impl Server {
             // Decidable from the record alone, so refused after the file check
             // and before any Tally request (#239): a batch saved before Bridge
             // recorded its ledgers' GUIDs has nothing to check them against.
-            if line.ledger_identities.is_none() {
+            if line.binding.ledgers().is_none() {
                 return Err(BuildBindingRefusal::Unbound.code().to_string().into());
             }
             // Nor can a batch saved before Bridge recorded the ledgers its bank
@@ -856,7 +875,7 @@ impl Server {
                 // dialog below, so it is refused before anything could ask
                 // (#725 slice 2.0).
                 PostScope::JournalOnly if redeem_only => {
-                    return Err("import_approval_revoked".to_string().into())
+                    return Err(ImportApprovalCode::Revoked.as_str().to_string().into())
                 }
                 PostScope::JournalOnly => (false, PreviewForm::Listed),
                 // Re-entered to redeem what its Join found: only that
@@ -891,7 +910,7 @@ impl Server {
                 self.import_remote_ids_recorded_while_admitted(remote_ids.as_slice())?
             };
             if recorded {
-                return Err("import_remote_id_reused".to_string().into());
+                return Err(ImportPostCode::RemoteIdReused.as_str().to_string().into());
             }
             // A row another batch already sent to Tally is refused here too,
             // before the person is asked to approve it (#876); the check that
@@ -901,7 +920,7 @@ impl Server {
                 self.import_rows_already_posted_while_admitted(&line)?
             };
             if row_posted.is_some() {
-                return Err("import_txn_already_posted".to_string().into());
+                return Err(ImportPostCode::TxnAlreadyPosted.as_str().to_string().into());
             }
             // The transfer view, as the build judged it, against the journal as it
             // is now: refused before the person is asked, with the build's code.
@@ -944,13 +963,17 @@ impl Server {
                 .collect::<Vec<_>>();
             let native = native_post_request(&line, remote_ids)?;
             let xml = native.xml.clone();
+            let verification_company = ValidatedCompanyName::new(
+                line.company
+                    .as_ref()
+                    .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?
+                    .name
+                    .clone(),
+            )
+            .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
             let verification_request = crate::tally::agent_read_request::AgentReadRequest::parse(
                 render_import_verification_read(
-                    &line
-                        .company
-                        .as_ref()
-                        .ok_or_else(|| "import_post_company_missing".to_string())?
-                        .name,
+                    &verification_company,
                     &line.date_from,
                     &line.date_to,
                 ),
@@ -970,7 +993,7 @@ impl Server {
                 .iter()
                 .any(|item| item["match_state"] != "exact")
             {
-                return Err("import_masters_changed".to_string().into());
+                return Err(ImportPostCode::MastersChanged.as_str().to_string().into());
             }
             // A ledger that now folds equal to another live ledger could be
             // taken for it by Tally's import lookup (bridge#626). Refused as the
@@ -994,28 +1017,29 @@ impl Server {
             if line_break_twins.len() < twins.len()
                 || (scope == PostScope::JournalOnly && !twins.is_empty())
             {
-                return Err("ledger_has_folded_twin".to_string().into());
+                return Err(ImportPostCode::LedgerHasFoldedTwin
+                    .as_str()
+                    .to_string()
+                    .into());
             }
             let ledger_binding = catalogue_identities
                 .catalog()
                 .bind_selected(requested.clone())
-                .map_err(|_| "import_masters_changed".to_string())?;
+                .map_err(|_| ImportPostCode::MastersChanged.as_str().to_string())?;
             // The same ledgers must still carry the GUIDs the build bound them
             // to (#239): a name alone cannot tell a ledger renamed and replaced
             // under its old name between build and post.
-            admit_build_binding(line.ledger_identities.as_deref(), &ledger_binding).map_err(
-                |refusal| {
-                    if let BuildBindingRefusal::Changed(ledgers) = &refusal {
-                        // Before the list is cut to the few a refusal names.
-                        ledgers_changed = Some(in_batch_order(
-                            ledgers.clone(),
-                            &payload.vouchers,
-                            |ledger| ledger.as_str(),
-                        ));
-                    }
-                    ToolFailure::from(refusal.code().to_string())
-                },
-            )?;
+            admit_build_binding(line.binding.ledgers(), &ledger_binding).map_err(|refusal| {
+                if let BuildBindingRefusal::Changed(ledgers) = &refusal {
+                    // Before the list is cut to the few a refusal names.
+                    ledgers_changed = Some(in_batch_order(
+                        ledgers.clone(),
+                        &payload.vouchers,
+                        |ledger| ledger.as_str(),
+                    ));
+                }
+                ToolFailure::from(refusal.code().to_string())
+            })?;
             // The other ledger of each shown pair joins the binding, so the
             // approval and the queue's GUID check hold it too, and the queue
             // refuses a twin this dialog did not name.
@@ -1033,7 +1057,7 @@ impl Server {
                     catalogue_identities
                         .catalog()
                         .bind_selected(requested.iter().cloned().chain(others))
-                        .map_err(|_| "import_masters_changed".to_string())?,
+                        .map_err(|_| ImportPostCode::MastersChanged.as_str().to_string())?,
                     shown.text,
                     shown.lists_vouchers,
                 )
@@ -1047,7 +1071,7 @@ impl Server {
                 &super::bill_wise::named_ledgers(&payload),
                 line.on_account_approved.as_deref().unwrap_or_default(),
             ) {
-                return Err("import_bill_wise_changed".to_string().into());
+                return Err(ImportPostCode::BillWiseChanged.as_str().to_string().into());
             }
             // A Payment, Receipt or Contra is only the right type while every
             // leg classifies as its build found it. The build's own check is
@@ -1061,7 +1085,7 @@ impl Server {
             if line
                 .vouchers
                 .iter()
-                .any(|voucher| voucher.voucher_type.is_invoice())
+                .any(|voucher| voucher.voucher_type.invoice_class().is_some())
             {
                 let (evidence, plan) = Box::pin(self.recheck_sales_invoice(
                     &identity,
@@ -1075,13 +1099,15 @@ impl Server {
                 invoice_plan = Some(plan);
             }
             let group_collection_request = if renders_bank_shape(&payload.vouchers) {
-                let (groups, evidence) =
-                    self.read_group_collection(&identity, &company.name).await?;
+                let (groups, evidence) = self.read_group_collection(&identity).await?;
                 accumulated = combine_evidence(accumulated.clone(), evidence);
                 let observed =
                     ObservedMasters::new(catalogue_identities.catalog().parents(), groups);
                 if cash_bank_refusals(&payload, &observed, RECHECK_REFUSAL_BUDGET).is_refused() {
-                    return Err("import_bank_classification_changed".to_string().into());
+                    return Err(ImportPostCode::BankClassificationChanged
+                        .as_str()
+                        .to_string()
+                        .into());
                 }
                 // A ledger a cash answer named as cash in hand must still be
                 // one: under Bank Accounts its Contra moves the cash bank to
@@ -1094,11 +1120,26 @@ impl Server {
                     RECHECK_REFUSAL_BUDGET,
                 ) {
                     cash_in_hand_refused = Some(refused);
-                    return Err("cash_ledger_not_cash_in_hand".to_string().into());
+                    return Err(ImportPostCode::CashLedgerNotCashInHand
+                        .as_str()
+                        .to_string()
+                        .into());
+                }
+                // The book the deposit was projected on must still be the book
+                // (#1761). This asks before the dialog; the read is repeated
+                // after the answer, and from there to the send nothing watches
+                // the book.
+                if let Some(record) = line.binding.cash_projection() {
+                    let evidence = Box::pin(self.cash_book_unmoved(&identity, record))
+                        .await
+                        .map_err(|failure| {
+                            ToolFailure::from(failure).with_prior_evidence(accumulated.clone())
+                        })?;
+                    accumulated = combine_evidence(accumulated.clone(), evidence);
                 }
                 Some(
                     crate::tally::agent_read_request::AgentReadRequest::parse(
-                        native_group_snapshot_read(&company.name).into_xml(),
+                        native_group_snapshot_read(identity.company_name()).into_xml(),
                     )
                     .map_err(|error| error.to_string())?,
                 )
@@ -1107,10 +1148,13 @@ impl Server {
                 .as_deref()
                 .is_some_and(|recorded| !recorded.is_empty())
             {
-                // A cash-in-hand ledger rides only on a business-cash Contra,
+                // A cash-in-hand ledger rides only on a Contra out of cash,
                 // a bank voucher: one recorded without one would skip the
                 // check above, so the record is refused as inconsistent (#815).
-                return Err("import_post_admission_inconsistent".to_string().into());
+                return Err(ImportPostCode::AdmissionInconsistent
+                    .as_str()
+                    .to_string()
+                    .into());
             } else {
                 None
             };
@@ -1119,7 +1163,7 @@ impl Server {
             // Read before approval, so a refused book is never asked about, and
             // sent with the approval so the queue reads it again.
             let (currencies, evidence) = self
-                .post_read(&identity, company_currency_read(&company.name))
+                .post_read(&identity, company_currency_read(identity.company_name()))
                 .await?;
             accumulated = combine_evidence(accumulated.clone(), evidence);
             admit_post_currency(&currencies).map_err(|refusal| {
@@ -1127,7 +1171,7 @@ impl Server {
                 ToolFailure::from(refusal.to_string())
             })?;
             let currency_request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                company_currency_read(&company.name).into_xml(),
+                company_currency_read(identity.company_name()).into_xml(),
             )
             .map_err(|error| error.to_string())?;
             let mode = self.qualified_import_profile().await?;
@@ -1218,7 +1262,7 @@ impl Server {
                     if line
                         .vouchers
                         .iter()
-                        .any(|voucher| voucher.voucher_type.is_invoice())
+                        .any(|voucher| voucher.voucher_type.invoice_class().is_some())
                     {
                         // The catalogue read before the dialog is as old as the
                         // dialog: read it again, so the party's bill-wise flag
@@ -1239,6 +1283,15 @@ impl Server {
                         accumulated = combine_evidence(accumulated.clone(), evidence);
                         invoice_plan = Some(plan);
                     }
+                    // And a deposit's cash book, with the approval unspent (#1761).
+                    if let Some(record) = line.binding.cash_projection() {
+                        let evidence = Box::pin(self.cash_book_unmoved(&identity, record))
+                            .await
+                            .map_err(|failure| {
+                                ToolFailure::from(failure).with_prior_evidence(accumulated.clone())
+                            })?;
+                        accumulated = combine_evidence(accumulated.clone(), evidence);
+                    }
                     let (taken, request, held) =
                         self.post_approvals.take_for_dispatch(batch_id, &binding)?;
                     redemption = Some(taken);
@@ -1247,7 +1300,10 @@ impl Server {
                     // fault, refused as a changed binding with the approval
                     // unspent (the redemption lapses as this returns).
                     let HeldRequest::Vouchers(native) = held else {
-                        return Err("import_approval_binding_changed".to_string().into());
+                        return Err(ImportApprovalCode::BindingChanged
+                            .as_str()
+                            .to_string()
+                            .into());
                     };
                     (request.with_invoice(invoice_plan.clone()), native)
                 }
@@ -1300,12 +1356,16 @@ impl Server {
                             &numbering_admission,
                         )
                     },
-                    || {
+                    |()| {
                         // The file lock covers only the admission+synced append. It is not
                         // held over approval or network I/O. A competing process loses here.
-                        let _lock = self
-                            .lock_import_admission()
-                            .map_err(BeforeDispatchError::Other)?;
+                        // Its refusal is named: it comes before any byte of
+                        // the intent is written.
+                        let _lock = super::admit_exclusively(&self.settings.data_dir).map_err(
+                            |refusal| {
+                                BeforeDispatchError::Refused(UnderLockRefusal::Admission(refusal))
+                            },
+                        )?;
                         let current = self
                             .import_snapshot_while_admitted(Some(batch_id))
                             .map_err(BeforeDispatchError::Other)?
@@ -1796,18 +1856,18 @@ impl Server {
             // admission. Observe it only while that dispatch lane is idle.
             let _lease = dispatch_lease::acquire_observation(&self.settings.endpoint)?;
             self.latest_import_snapshot(batch_id)?
-                .ok_or_else(|| "import_batch_not_found".to_string())?
+                .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?
         };
         if snapshot.batch.sha256 != expected_sha256 {
             return Err("import_batch_changed".to_string().into());
         }
         if !snapshot.dispatched {
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| "host_setting_invalid".to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
             if snapshot.batch.endpoint_origin.as_deref() != Some(origin.as_str()) {
-                return Err("import_post_endpoint_mismatch".to_string().into());
+                return Err(ImportPostCode::EndpointMismatch.as_str().to_string().into());
             }
-            return Err("import_not_dispatched".to_string().into());
+            return Err(ImportPostCode::NotDispatched.as_str().to_string().into());
         }
         self.reconcile_dispatched_import(args, snapshot).await
     }
@@ -1819,7 +1879,10 @@ impl Server {
     ) -> Result<ToolOutcome, ToolFailure> {
         let guid = required_string(args, "company_guid")?;
         if !batch_guid_matches(&snapshot.batch.company_guid, guid) {
-            return Err("import_batch_company_mismatch".to_string().into());
+            return Err(ImportAckCode::BatchCompanyMismatch
+                .as_str()
+                .to_string()
+                .into());
         }
         // Retain batch and endpoint integrity without applying approval-only
         // display restrictions or constructing an approval request.
@@ -1934,42 +1997,42 @@ pub(super) fn refusal_code(error: &anyhow::Error) -> &'static str {
             Some(ApprovedImportAdmissionError::EducationVoucherDateUnsupported)
         )
     }) {
-        "education_voucher_date_unsupported"
+        ImportPayloadCode::EducationDateUnsupported.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
             Some(ApprovedImportAdmissionError::PreexistingIdentity)
         )
     }) {
-        "import_preexisting_identity"
+        ImportPostCode::PreexistingIdentity.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
             Some(ApprovedImportAdmissionError::LedgerIdentityChanged)
         )
     }) {
-        "import_masters_changed"
+        ImportPostCode::MastersChanged.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
             Some(ApprovedImportAdmissionError::BankClassificationChanged)
         )
     }) {
-        "import_bank_classification_changed"
+        ImportPostCode::BankClassificationChanged.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
             Some(ApprovedImportAdmissionError::InvoiceMastersChanged { .. })
         )
     }) {
-        "import_invoice_masters_changed"
+        InvoiceMastersCode::Changed.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
             Some(ApprovedImportAdmissionError::CashLedgerNotCashInHand { .. })
         )
     }) {
-        "cash_ledger_not_cash_in_hand"
+        ImportPostCode::CashLedgerNotCashInHand.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
@@ -1990,21 +2053,21 @@ pub(super) fn refusal_code(error: &anyhow::Error) -> &'static str {
             Some(ApprovedImportAdmissionError::BillWiseChanged)
         )
     }) {
-        "import_bill_wise_changed"
+        ImportPostCode::BillWiseChanged.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
             Some(ApprovedImportAdmissionError::LedgerFoldedTwin)
         )
     }) {
-        "ledger_has_folded_twin"
+        ImportPostCode::LedgerHasFoldedTwin.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
             Some(ApprovedImportAdmissionError::AdmissionInconsistent)
         )
     }) {
-        "import_post_admission_inconsistent"
+        ImportPostCode::AdmissionInconsistent.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
@@ -2060,7 +2123,7 @@ pub(super) fn refusal_code(error: &anyhow::Error) -> &'static str {
             Some(ApprovedImportAdmissionError::GroupExportInvalid { .. })
         )
     }) {
-        "group_export_invalid"
+        ImportMastersCode::GroupExportInvalid.as_str()
     } else if error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<ApprovedImportAdmissionError>(),
@@ -2149,6 +2212,11 @@ const BUSY_BEFORE_ATTEMPT_NEXT_STEP: &str = "Nothing was posted: Tally's port wa
 /// (#2142): nothing was posted, and the approval has lapsed.
 const DRAINING_BEFORE_ATTEMPT_NEXT_STEP: &str = "Nothing was posted: Tally was still busy with an earlier request that did not finish. Call post_import with this same batch again after retry_after_s seconds; this clears by itself within 10 minutes of the earlier request. Any approval already given has lapsed, so the person is asked to approve it again. Do not rebuild the batch.";
 
+/// What a caller does when another action of this computer held the import
+/// journal and the journal shows nothing was sent: the lock is tried once, so
+/// this is a retry of the same batch, never a rebuild.
+const ADMISSION_BUSY_BEFORE_ATTEMPT_NEXT_STEP: &str = "Nothing was posted: another action of ComplyEaze Bridge held the import journal. Call post_import with this same batch again once that action has finished. Any approval already given has lapsed, so the person is asked to approve it again. Do not rebuild the batch.";
+
 /// What a caller does when the port was busy and whether the post was sent
 /// could not be observed.
 const BUSY_UNKNOWN_ATTEMPT_NEXT_STEP: &str = "Whether the post was sent could not be observed. Call verify_import with this original batch after retry_after_s seconds. Never rebuild the batch and never call post_import again before it says the batch is not in Tally.";
@@ -2198,6 +2266,11 @@ fn reconciliation_failure_payload(
     if code == "import_txn_already_posted" {
         payload["result"]["error"]["message"] = json!("Nothing was sent: another batch of this company already sent, or was found to have posted, a row of this batch.");
         payload["result"]["error"]["next_step"] = json!(TXN_ALREADY_POSTED_NEXT_STEP);
+    }
+    // Only with nothing recorded: the same code after a send (its answer could
+    // not be journaled) is reconciled, never posted again.
+    if code == "import_admission_busy" && attempted == Some(false) {
+        payload["result"]["error"]["next_step"] = json!(ADMISSION_BUSY_BEFORE_ATTEMPT_NEXT_STEP);
     }
     if code == "invoice_company_stopped" {
         payload["result"]["error"]["message"] = json!("Nothing was sent: an earlier invoice of this company was sent to Tally and is not verified posted, so no further invoice is posted until a person decides about it.");
@@ -2290,8 +2363,41 @@ pub(super) fn attach_next_step(
     }
 }
 
+/// Where to look when no answer to the post was kept (bridge#852). `egress_log`
+/// returns the most recent receipts; the sending `post_import` call's receipt is
+/// there only if recent enough. A receipt names no batch and is matched by time
+/// and company. Any trail (`request_trail::RequestTrail`) holds the send durations
+/// and outcomes the batch record lacks, but no field identifies the import send.
+/// A later tool re-check leaves its own receipt and read-only trail. A receipt not
+/// returned may be older than the read window, or may never have been written:
+/// the process may have ended first.
+pub(super) const RESPONSE_MISSING_NEXT_STEP: &str = "ComplyEaze Bridge has no record of Tally's answer to this post. egress_log returns the most recent receipts. The sending post_import call's receipt is there only if recent enough. A receipt names no batch; match it by its time and company. If its receipt has a request_trail, that lists the last 32 sends with held_ms, how long each send held the endpoint, and its outcome, but does not mark which send was the post. A later post_import or verify_import tool call on this batch does not post it again and also leaves a receipt; its request_trail lists only that call's reads. A receipt not returned may be older than egress_log reads, or may never have been written: the process may have ended first. Reconcile this original batch without resending it.";
+
 fn mark_reconciliation_required(payload: &mut Value) {
     payload["result"]["error"] = json!({"code":"import_reconciliation_required", "message":"The saved attempt has not been confirmed as the intended new voucher. Reconcile this original batch without resending it."});
+}
+
+/// Attach the lost-response step only if every page's never-cut part fits it.
+pub(super) fn attach_response_missing_next_step(payload: &mut Value, max_bytes: usize) {
+    if payload["result"]["dispatch"]["response_state"] != "response_missing"
+        || payload["result"]["error"]["code"] != "import_reconciliation_required"
+    {
+        return;
+    }
+    let mut candidate = payload.clone();
+    candidate["result"]["error"]["next_step"] = json!(RESPONSE_MISSING_NEXT_STEP);
+    // Every page repeats the same never-cut parts; only its offset differs, and
+    // a later page's offset is the caller's, unchecked against the row count.
+    // The largest offset and a stand-in hash of a real hash's 64 characters
+    // make this page the largest any page of the proof can be.
+    let page = super::verification::verification_response_page(
+        &candidate["result"],
+        &"0".repeat(64),
+        usize::MAX,
+    );
+    if super::verification_page_essential_bytes(&page) <= max_bytes {
+        payload["result"]["error"]["next_step"] = json!(RESPONSE_MISSING_NEXT_STEP);
+    }
 }
 
 /// A clean response creates exactly the batch's `voucher_count` vouchers and
@@ -2477,7 +2583,7 @@ fn require_absent_verification_result(result: &Value, voucher_count: usize) -> R
         || result["counts"]["not_found"].as_u64() != Some(voucher_count as u64)
         || result["vouchers"].as_array().map(Vec::len) != Some(voucher_count)
     {
-        return Err("import_preexisting_identity".into());
+        return Err(ImportPostCode::PreexistingIdentity.as_str().into());
     }
     Ok(())
 }
@@ -2712,7 +2818,7 @@ fn recheck_import_admission(
     {
         let today = bridge_tally_core::TallyDate::parse(super::super::tally_host_today()).map_err(
             |_| ApprovedImportAdmissionError::InvoiceReadUnusable {
-                code: "current_date_invalid".to_string(),
+                code: ReadCode::CurrentDateInvalid.as_str().to_string(),
             },
         )?;
         super::invoice::admit_queued_invoice(
@@ -3021,7 +3127,7 @@ impl RemoteIds {
     /// discarded, and a run of repeats refuses rather than loop.
     pub(super) fn mint(count: usize) -> Result<Self, String> {
         if count == 0 {
-            return Err("import_post_requires_one_voucher".into());
+            return Err(ImportPostCode::RequiresOneVoucher.as_str().into());
         }
         #[cfg(test)]
         if let Ok(scripted) = SCRIPTED_REMOTE_IDS.try_with(Clone::clone) {
@@ -3032,7 +3138,7 @@ impl RemoteIds {
         // No more than the journal will admit on read, so an intent is never
         // written that the next journal read would refuse.
         if count > ledger::MAX_BATCH_POST_VOUCHERS {
-            return Err("import_post_batch_too_large".into());
+            return Err(ImportPostCode::BatchTooLarge.as_str().into());
         }
         let mut ids = Vec::with_capacity(count);
         let mut repeats = 0;
@@ -3041,7 +3147,7 @@ impl RemoteIds {
             if ids.contains(&id) {
                 repeats += 1;
                 if repeats > 3 {
-                    return Err("import_remote_id_reused".into());
+                    return Err(ImportPostCode::RemoteIdReused.as_str().into());
                 }
             } else {
                 ids.push(id);
@@ -3077,9 +3183,9 @@ pub(super) fn native_post_request(
     let company = line
         .company
         .as_ref()
-        .ok_or_else(|| "import_post_company_missing".to_string())?;
+        .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?;
     if remote_ids.as_slice().len() != line.vouchers.len() {
-        return Err("import_post_remote_ids_mismatch".into());
+        return Err(ImportPostCode::RemoteIdsMismatch.as_str().into());
     }
     let xml = render_native_vouchers_xml(
         &company.name,
@@ -3099,7 +3205,7 @@ pub(super) fn native_post_request(
 
 pub(super) fn require_native_numbering(voucher: &ImportVoucher) -> Result<(), String> {
     if voucher.voucher_number.is_some() {
-        return Err("import_post_numbered_journal_unsupported".into());
+        return Err(ImportPostCode::NumberedJournalUnsupported.as_str().into());
     }
     Ok(())
 }
@@ -3131,19 +3237,22 @@ pub(super) fn admit_saved_voucher_integrity(
         return Err(scope.refusal().into());
     }
     if line.vouchers.len() > max_vouchers.min(ledger::MAX_BATCH_POST_VOUCHERS) {
-        return Err("import_post_batch_too_large".into());
+        return Err(ImportPostCode::BatchTooLarge.as_str().into());
     }
     // A native post uses a fresh private REMOTEID, so it can only create. An
     // amendment exists to alter a voucher already in the book in place.
     if line.amends_batch_id.is_some() {
-        return Err("import_post_amendment_requires_file_import".into());
+        return Err(ImportPostCode::AmendmentRequiresFileImport.as_str().into());
     }
-    let origin =
-        super::super::canonical_loopback_origin(endpoint).map_err(|_| "host_setting_invalid")?;
+    let origin = super::super::canonical_loopback_origin(endpoint)
+        .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str())?;
     if line.endpoint_origin.as_deref() != Some(origin.as_str()) {
-        return Err("import_post_endpoint_mismatch".into());
+        return Err(ImportPostCode::EndpointMismatch.as_str().into());
     }
-    let company = line.company.as_ref().ok_or("import_post_company_missing")?;
+    let company = line
+        .company
+        .as_ref()
+        .ok_or(ImportPostCode::CompanyMissing.as_str())?;
     let payload = ImportPayload {
         company_guid: line.company_guid.clone(),
         vouchers: line.vouchers.clone(),
@@ -3153,14 +3262,14 @@ pub(super) fn admit_saved_voucher_integrity(
     // An invoice renders only from what its build observed in Tally: one saved
     // without that is not postable, and is never rendered as an empty message.
     if line.vouchers.iter().any(|voucher| {
-        voucher.voucher_type.is_invoice()
+        voucher.voucher_type.invoice_class().is_some()
             && voucher
                 .invoice
                 .as_ref()
                 .and_then(|detail| detail.observed.as_ref())
                 .is_none()
     }) {
-        return Err("import_invoice_not_observed".into());
+        return Err(ImportPostCode::InvoiceNotObserved.as_str().into());
     }
     // A saved voucher of a type that is not qualified is never posted, however
     // it came to be saved: the same list the build refuses on.
@@ -3303,6 +3412,24 @@ pub(super) fn review_preview_for_form(
     }
 }
 
+/// Whether an invoice's e-invoice details are what pushed its approval text
+/// past the window's limit: with them removed, the same batch fits (#2574).
+/// It measures as [`admit_saved_voucher`] does for an invoice's build, which
+/// takes no form: a single invoice's text has one form.
+pub(super) fn e_invoice_details_pushed_review_over(
+    line: &ImportLedgerLine,
+    endpoint: &super::super::TallyEndpointConfig,
+) -> bool {
+    let mut without_details = line.clone();
+    let mut had_details = false;
+    for voucher in &mut without_details.vouchers {
+        if let Some(detail) = voucher.invoice.as_mut() {
+            had_details |= detail.e_invoice.take().is_some();
+        }
+    }
+    had_details && review_preview_for(&without_details, endpoint, PostScope::Vouchers).is_ok()
+}
+
 /// [`review_preview_for_form`] of a post whose ledgers have line-break twins,
 /// which only the post's own catalogue read finds.
 fn review_preview_with_twins(
@@ -3375,15 +3502,18 @@ fn review_text(
     footer: &[String],
     form: PreviewForm,
 ) -> Result<ReviewText, String> {
-    let company = line.company.as_ref().ok_or("import_post_company_missing")?;
-    let origin =
-        super::super::canonical_loopback_origin(endpoint).map_err(|_| "host_setting_invalid")?;
+    let company = line
+        .company
+        .as_ref()
+        .ok_or(ImportPostCode::CompanyMissing.as_str())?;
+    let origin = super::super::canonical_loopback_origin(endpoint)
+        .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str())?;
     let (debit, credit) = totals(&line.vouchers)?;
     if line.vouchers.len() > 1 {
         return batch_review_text(line, company, &origin, &debit, &credit, footer, form);
     }
     let voucher = &line.vouchers[0];
-    if voucher.voucher_type.is_invoice() {
+    if voucher.voucher_type.invoice_class().is_some() {
         return invoice_review_preview(
             line,
             company,
@@ -3471,7 +3601,7 @@ fn review_text(
         || preview.lines().count() > ONE_VOUCHER_MAX_LINES
         || preview.lines().any(|line| line.chars().count() > 100)
     {
-        return Err("import_review_too_large".into());
+        return Err(ImportPostCode::ReviewTooLarge.as_str().into());
     }
     marks.seal(line, preview)
 }
@@ -3523,36 +3653,36 @@ fn invoice_review_preview(
     let detail = voucher
         .invoice
         .as_ref()
-        .ok_or("import_invoice_not_observed")?;
+        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
     let observed = detail
         .observed
         .as_ref()
-        .ok_or("import_invoice_not_observed")?;
+        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
     let number = voucher
         .voucher_number
         .as_deref()
-        .ok_or("import_invoice_not_observed")?;
+        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
     let mut review_text = std::iter::once(company.name.as_str())
         .chain(std::iter::once(number))
         .chain(std::iter::once(detail.voucher_type_name.as_str()))
         .chain(voucher.narration.iter().map(String::as_str))
         .chain(voucher.entries.iter().map(|entry| entry.ledger.as_str()));
     if review_text.clone().any(has_unsafe_review_layout_character) {
-        return Err("import_review_layout_text".into());
+        return Err(StockItemCreateCode::ReviewLayoutText.as_str().into());
     }
     if review_text.any(has_unreviewable_format_character) {
-        return Err("import_review_format_text".into());
+        return Err(StockItemCreateCode::ReviewFormatText.as_str().into());
     }
     if super::invoice::InvoiceNumber::parse(number).is_none() {
-        return Err("import_review_layout_text".into());
+        return Err(StockItemCreateCode::ReviewLayoutText.as_str().into());
     }
     let marks = OnAccountMarks::of(line);
     let quoted = |text: &str| serde_json::to_string(text).expect("string serialization");
     let party = super::invoice::party_entry(voucher)
         .map(|entry| entry.ledger.as_str())
-        .ok_or("import_invoice_not_observed")?;
+        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
     if marks.marks(party) {
-        return Err("import_invoice_not_observed".into());
+        return Err(ImportPostCode::InvoiceNotObserved.as_str().into());
     }
     let registration = match observed.party_gstin.as_deref() {
         Some(gstin) => format!("Regular, GSTIN {gstin}"),
@@ -3593,6 +3723,19 @@ fn invoice_review_preview(
     } else {
         format!("{legend}\n")
     };
+    // The e-invoice details, when the invoice carries them (#2162 item 9): the IRN on a line of
+    // its own under the customer's registration, and the acknowledgement after the bill
+    // allocation, so a five-leg invoice still fits the dialog. That line is at most 97
+    // characters: the longer allocation (46), two spaces, and an acknowledgement of a 20-digit
+    // number (49).
+    let (e_invoice_irn, e_invoice_ack) = detail
+        .e_invoice
+        .as_ref()
+        .map(|details| {
+            let [irn, ack] = details.review_lines();
+            (format!("{irn}\n"), format!("  {ack}"))
+        })
+        .unwrap_or_default();
     let warned = observed
         .hsn_warnings
         .iter()
@@ -3604,7 +3747,7 @@ fn invoice_review_preview(
     } else {
         invoice_checked_hsn_line(warned)
     };
-    let preview = format!("Create ONE Sales invoice in {}\nCompany GUID: {}\nCompany number: {}  Books from: {}\nTally: {origin}  {VOUCHER_TEXT_CUE}\nVoucher type: {}  Date: {}  Number: {}\nCustomer: {}\n{registration}  Place of supply: {}\nBill allocation: {allocation}\n{}\n{under}Total debit: {debit}  Total credit: {credit}\n{checked}\nBatch: {}\nLedgers checked by identity against the build; narrations sent as prepared, nothing added.\nDo not post a file already imported manually. Pause other edits/imports in this company.\nAfter a timeout, reconcile this batch; do not rebuild or resend it.",
+    let preview = format!("Create ONE Sales invoice in {}\nCompany GUID: {}\nCompany number: {}  Books from: {}\nTally: {origin}  {VOUCHER_TEXT_CUE}\nVoucher type: {}  Date: {}  Number: {}\nCustomer: {}\n{registration}  Place of supply: {}\n{e_invoice_irn}Bill allocation: {allocation}{e_invoice_ack}\n{}\n{under}Total debit: {debit}  Total credit: {credit}\n{checked}\nBatch: {}\nLedgers checked by identity against the build; narrations sent as prepared, nothing added.\nDo not post a file already imported manually. Pause other edits/imports in this company.\nAfter a timeout, reconcile this batch; do not rebuild or resend it.",
         quoted(&company.name), company.guid, company.company_number, shown_date(company.books_from.as_str()),
         quoted(&detail.voucher_type_name), shown_date(voucher.date.as_str()), quoted(number),
         quoted(party), detail.place_of_supply, entries, line.batch_id);
@@ -3628,7 +3771,7 @@ fn invoice_review_preview(
         || preview.lines().count() > ONE_VOUCHER_MAX_LINES
         || preview.lines().any(|line| line.chars().count() > 100)
     {
-        return Err("import_review_too_large".into());
+        return Err(ImportPostCode::ReviewTooLarge.as_str().into());
     }
     marks.seal(line, preview)
 }
@@ -3680,7 +3823,7 @@ pub(super) fn narration_lines(value: Option<&str>) -> Result<Vec<String>, Vouche
 /// [`narration_lines`] for the approval: a refusal as the import code.
 fn approval_narration_lines(value: Option<&str>) -> Result<Vec<String>, String> {
     narration_lines(value).map_err(|refusal| match refusal {
-        VoucherTextRefusal::DoesNotFit => "import_review_too_large".to_string(),
+        VoucherTextRefusal::DoesNotFit => ImportPostCode::ReviewTooLarge.as_str().to_string(),
         VoucherTextRefusal::Layout => ReviewTextRefusal::Layout.import_code(),
     })
 }
@@ -3874,7 +4017,7 @@ fn voucher_review_lines(
         {
             value = value
                 .checked_add(entry.amount.decimal())
-                .map_err(|_| "voucher_amount_overflow".to_string())?;
+                .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?;
         }
         let shown = |name: &str| {
             ReviewLedgerName::parse(name)
@@ -3995,7 +4138,7 @@ fn batch_review_text(
     let add = |total: &mut ExactDecimal, amount: &ImportAmount| -> Result<(), String> {
         *total = total
             .checked_add(amount.decimal())
-            .map_err(|_| "voucher_amount_overflow".to_string())?;
+            .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?;
         Ok(())
     };
     let mut by_type = BTreeMap::<&str, usize>::new();
@@ -4006,7 +4149,9 @@ fn batch_review_text(
     for voucher in &line.vouchers {
         *by_type.entry(voucher.voucher_type.as_str()).or_default() += 1;
         for entry in &voucher.entries {
-            let name = admitted.next().ok_or("import_review_layout_text")?;
+            let name = admitted
+                .next()
+                .ok_or(StockItemCreateCode::ReviewLayoutText.as_str())?;
             let totals = ledgers
                 .entry(name)
                 .or_insert_with(|| (ExactDecimal::zero(), ExactDecimal::zero(), 0));
@@ -4145,7 +4290,7 @@ fn batch_review_text(
     };
     let summary = whole(vec![reason.to_string()]);
     if !fits(&summary) {
-        return Err("import_review_too_large".into());
+        return Err(ImportPostCode::ReviewTooLarge.as_str().into());
     }
     marks.seal(line, summary.join("\n"))
 }
@@ -4172,8 +4317,8 @@ impl ReviewTextRefusal {
     /// The code an approval dialog refuses with.
     fn import_code(self) -> String {
         match self {
-            Self::Layout => "import_review_layout_text".into(),
-            Self::Format => "import_review_format_text".into(),
+            Self::Layout => StockItemCreateCode::ReviewLayoutText.as_str().into(),
+            Self::Format => StockItemCreateCode::ReviewFormatText.as_str().into(),
         }
     }
 }

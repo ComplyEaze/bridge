@@ -231,6 +231,12 @@ pub const PORTED: &[PortedTest] = &[
         run_on: |e, b, r, _| crate::stock_on(e, b, r),
     },
     PortedTest {
+        id: "tds_interest_201",
+        // The seventeen figures of README §5, on every book (no row: the synthetic read).
+        min_figures: 17,
+        run_on: |e, b, r, _| crate::tds_interest_201_on(e, b, r),
+    },
+    PortedTest {
         id: "tds_payees",
         min_figures: 30,
         run_on: |e, b, r, _| crate::tds_payees_on(e, b, r),
@@ -279,7 +285,7 @@ pub fn find(id: &str) -> Option<&'static PortedTest> {
 /// Read, verify and build the book, then run test `id` on it: its canonical parity dump.
 pub fn run_canonical(
     id: &str,
-    engagement: &Engagement,
+    engagement: &crate::DirectoryEngagement,
     rules: &Rules,
     caller: &CallerData,
 ) -> Result<serde_json::Value> {

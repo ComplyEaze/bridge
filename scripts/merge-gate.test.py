@@ -629,6 +629,62 @@ class MergeGateControls(unittest.TestCase):
     def test_known_public_agent_address_in_a_well_formed_crlf_commit_trailer_is_identity_metadata(self):
         self.assert_pass("public-agent-coauthor-trailer-crlf", "the owner's MERGE-VERDICT CLEAN and MERGE-ADVERSARY RECOMMEND stand at head")
 
+    def test_dependabots_signoff_line_in_a_well_formed_commit_trailer_is_identity_metadata(self):
+        self.assert_pass("bot-signoff-trailer")
+
+    def test_dependabots_signoff_line_in_a_well_formed_crlf_commit_trailer_is_identity_metadata(self):
+        self.assert_pass("bot-signoff-trailer-crlf")
+
+    def test_dependabots_signoff_line_without_a_final_newline_is_identity_metadata(self):
+        self.assert_pass("bot-signoff-trailer-no-final-newline")
+
+    def test_dependabots_signoff_line_beside_the_public_agent_trailer_is_identity_metadata(self):
+        self.assert_pass("bot-signoff-with-agent-trailer")
+
+    def test_dependabots_signoff_line_outside_a_commit_trailer_still_blocks(self):
+        for scenario in (
+            "bot-signoff-in-pr-body",
+            "bot-signoff-in-source-payload",
+            "bot-signoff-nonfooter",
+            "bot-signoff-before-another-paragraph",
+            "bot-signoff-with-malformed-line",
+        ):
+            with self.subTest(scenario=scenario):
+                self.assert_blocked(scenario, "customer email shape")
+
+    def test_dependabots_signoff_line_with_another_key_name_or_spelling_still_blocks(self):
+        for scenario in (
+            "bot-signoff-other-key",
+            "bot-signoff-coauthor-key",
+            "bot-signoff-lowercase-key",
+            "bot-signoff-prefixed-key",
+            "bot-signoff-other-name",
+            "bot-signoff-name-case",
+            "bot-signoff-name-with-address",
+            "bot-signoff-double-space",
+        ):
+            with self.subTest(scenario=scenario):
+                self.assert_blocked(scenario, "customer email shape")
+
+    def test_dependabots_signoff_line_with_anything_after_the_bracket_or_no_bracket_still_blocks(self):
+        for scenario in (
+            "bot-signoff-extra-payload",
+            "bot-signoff-unclosed",
+            "bot-signoff-trailing-space",
+            "bot-signoff-second-address",
+        ):
+            with self.subTest(scenario=scenario):
+                self.assert_blocked(scenario, "customer email shape")
+
+    def test_another_address_under_dependabots_signoff_line_still_blocks(self):
+        self.assert_blocked("bot-signoff-other-address", "customer email shape")
+
+    def test_mixed_line_endings_around_dependabots_signoff_line_still_block(self):
+        self.assert_blocked("bot-signoff-mixed-line-endings", "customer email shape")
+
+    def test_a_customer_trailer_beside_dependabots_signoff_line_still_blocks(self):
+        self.assert_blocked("bot-signoff-with-customer-trailer", "customer email shape")
+
     # -- AI attribution is a note, never a block (owner practice of 25 Oct 2026) ------------
 
     def assert_noted(self, scenario, text):
@@ -828,6 +884,16 @@ class MergeGateControls(unittest.TestCase):
         self.assertIn("at docs/example.md:5: privacy scan found 0 identifier shape(s) and 1 unexplained long digit run(s)", result.stdout)
         self.assertNotIn("12345" + "678901", result.stdout + result.stderr)
         self.assertNotIn("harmless", result.stdout)
+
+    def test_a_lockfile_integrity_value_is_masked_as_a_digest(self):
+        # #2367: the gate's own exit code is the finding's kind (0 passes, 1 blocks).
+        result = self.assert_pass("lockfile-integrity")
+        self.assertIn("1 lockfile integrity value(s) were masked as generated digests", result.stdout)
+
+    def test_the_same_integrity_line_outside_a_lockfile_still_blocks(self):
+        result = self.run_gate("lockfile-integrity-outside-lockfile")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("lockfile integrity value(s) were masked", result.stdout)
 
     def test_a_privacy_hit_in_pr_metadata_is_located_by_source_and_line(self):
         result = self.assert_blocked("privacy-email-blocker", "customer email shape")
@@ -1635,6 +1701,20 @@ class MergeGateControls(unittest.TestCase):
         result = self.assert_pass("author-email-localhost")
         self.assertNotIn("could not prove complete head-bound PR commit metadata", result.stdout)
 
+    def test_2388_github_bot_noreply_author_email_is_accepted(self):
+        # Dependabot authors as <digits>+dependabot[bot]@users.noreply.github.com. The
+        # plain email class admits no bracket, so every Dependabot PR went INDETERMINATE.
+        result = self.assert_pass("author-email-bot-noreply")
+        self.assertNotIn("could not prove complete head-bound PR commit metadata", result.stdout)
+
+    def test_2388_a_bracket_outside_the_bot_noreply_form_is_refused(self):
+        for scenario in ("author-email-bracket-elsewhere", "author-email-bot-other-domain"):
+            with self.subTest(scenario=scenario):
+                self.assert_indeterminate(scenario, "could not prove complete head-bound PR commit metadata")
+
+    def test_2388_an_empty_author_email_is_refused(self):
+        self.assert_indeterminate("author-email-empty", "could not prove complete head-bound PR commit metadata")
+
     def test_finding374_helpers_resolve_relative_to_the_script(self):
         """#374: the gate must locate its own helper scripts by $script_dir.
 
@@ -2106,6 +2186,17 @@ class PrivacyLocationAndCommentBlockTests(unittest.TestCase):
         self.assertTrue(self.redacted(message).endswith("\n\n# Conflicts:\n#\tdocs/a.json\n#\ttools/b.rs"), "the block is returned unchanged")
         crlf = message.replace("\n", "\r\n")
         self.assertEqual(self.emails(crlf), 0)
+
+    def test_dependabots_signoff_before_a_git_conflict_comment_block_is_still_the_terminal_trailer(self):
+        support = "support" + "@" + "github.com"
+        bot = "Signed-off-by: dependabot[bot] <" + support + ">"
+        message = "Merge master\n\n" + bot + "\n\n# Conflicts:\n#\tdocs/a.json\n#\ttools/b.rs"
+        self.assertEqual(self.emails(message), 0)
+        self.assertTrue(self.redacted(message).endswith("\n\n# Conflicts:\n#\tdocs/a.json\n#\ttools/b.rs"), "the block is returned unchanged")
+        self.assertEqual(self.emails(message.replace("\n", "\r\n")), 0)
+        self.assertEqual(self.emails("Merge\n\n" + bot + "\n\n# Conflicts:\n# " + self.CUSTOMER), 1, "an address in the block still counts")
+        self.assertEqual(self.emails("Merge\n\n# Conflicts:\n#\ta\n\n" + bot), 0, "a terminal sign-off after the block is unchanged behaviour")
+        self.assertEqual(self.emails("Merge\n\nnote: see <" + support + ">\n\n# Conflicts:\n#\ta"), 1, "the address outside a sign-off line still counts")
 
     def test_an_address_inside_or_after_the_comment_block_is_still_counted(self):
         inside = "Merge\n\nCo-Authored-By: Claude <" + self.AGENT + ">\n\n# Conflicts:\n# " + self.CUSTOMER
@@ -3099,6 +3190,131 @@ class PrivacyMutationRecordDigests(unittest.TestCase):
         for text in (self.line(pan, self.with_run, key="note"), "party %s" % pan):
             blockers = self.blockers(text)
             self.assertTrue(any("identifier shape" in b for b in blockers), (text, blockers))
+
+
+class PrivacyLockfileIntegrity(unittest.TestCase):
+    """#2367: a registry integrity value in a JavaScript lockfile is masked as a generated digest, only in a lockfile and
+    only in the exact form the lockfile writes; anything else in a lockfile, and the same text elsewhere, is scanned as
+    before. Each assertion is on the kind of finding (the record's buckets), never on message text. The identifier-shaped
+    run is built from parts, because this file is scanned like any other added text."""
+
+    RUN = "AB" + "CDE" + "12" + "34" + "F"
+
+    def setUp(self):
+        self.privacy = load_privacy_module()
+
+    def body(self, length=86):
+        return "Q" * 30 + self.RUN + "Q" * (length - 30 - len(self.RUN))
+
+    def pnpm_line(self):
+        return "    resolution: {integrity: sha512-" + self.body() + "==}"
+
+    def record(self, path, text):
+        lines, masked = self.privacy.mask_lockfile_payload([{"path": path, "text": text}])
+        return self.privacy.scan("\n".join(lines), HEAD), masked
+
+    def assert_clean(self, record):
+        self.assertEqual((record["blockers"], record["indeterminate"]), ([], []), record)
+
+    def assert_blocks(self, record):
+        self.assertTrue(record["blockers"], record)
+        self.assertEqual(record["indeterminate"], [], record)
+
+    def test_the_unmasked_integrity_line_blocks_as_the_issue_reports(self):
+        self.assert_blocks(self.privacy.scan(self.pnpm_line(), HEAD))
+
+    def test_a_pnpm_integrity_value_in_a_pnpm_lockfile_passes(self):
+        record, masked = self.record("pnpm-lock.yaml", self.pnpm_line())
+        self.assert_clean(record)
+        self.assertEqual(masked, 1)
+
+    def test_an_npm_integrity_value_is_not_masked(self):
+        # Only pnpm's root lockfile is exempt: npm's form is scanned as before, in any file.
+        line = '      "integrity": "sha512-' + self.body() + '==",'
+        for path in ("package-lock.json", "web/npm-shrinkwrap.json", "pnpm-lock.yaml"):
+            record, masked = self.record(path, line)
+            self.assert_blocks(record)
+            self.assertEqual(masked, 0, path)
+
+    def test_the_same_line_outside_a_lockfile_still_blocks(self):
+        for path in ("docs/notes.md", "pnpm-lock.yaml.md", "scripts/pnpm-lock.yaml.bak", "sub/pnpm-lock.yaml", "frontend/pnpm-lock.yaml", "./pnpm-lock.yaml"):
+            record, masked = self.record(path, self.pnpm_line())
+            self.assert_blocks(record)
+            self.assertEqual(masked, 0, path)
+
+    def test_an_identifier_shape_in_another_lockfile_field_still_blocks(self):
+        for line in ("    version: " + self.RUN, "    tarball: " + self.RUN):
+            record, masked = self.record("pnpm-lock.yaml", line)
+            self.assert_blocks(record)
+            self.assertEqual(masked, 0, line)
+
+    def test_a_value_not_in_the_exact_form_still_blocks(self):
+        for line in (
+            "    resolution: {integrity: sha512-" + self.body(85) + "==}",  # one character short
+            "    resolution: {integrity: sha512-" + self.body() + "==QQ}",  # runs past the value
+            "    resolution: {integrity: sha1-" + self.body() + "==}",  # another algorithm
+            "    integrity: sha512-" + self.body() + "==",  # not inside the resolution form
+        ):
+            record, masked = self.record("pnpm-lock.yaml", line)
+            self.assert_blocks(record)
+            self.assertEqual(masked, 0, line)
+
+    def test_the_rest_of_an_integrity_line_is_still_scanned(self):
+        line = self.pnpm_line()[:-1] + ", tarball: " + self.RUN + "}"
+        record, masked = self.record("pnpm-lock.yaml", line)
+        self.assert_blocks(record)
+        self.assertEqual(masked, 1)
+
+    # The other shape a random base64 body can hold: a long digit run (RUN above is an identifier shape). Built from
+    # parts for the same reason.
+    DIGITS = "4081" + "7362" + "951"
+
+    def digit_body(self, length):
+        return "Q" * 10 + self.DIGITS + "Q" * (length - 10 - len(self.DIGITS))
+
+    def digit_line(self):
+        return "    resolution: {integrity: sha512-" + self.digit_body(86) + "==}"
+
+    def sha256_digit_line(self):
+        return "    resolution: {integrity: sha256-" + self.digit_body(43) + "=}"
+
+    def assert_a_digit_run_and_nothing_else(self, text):
+        # The fixture's own shape, measured with each pattern the scan applies, so a pass below cannot come from another
+        # shape: exactly one long digit run, no identifier, and none of the shapes whose digits the scan adds.
+        normalized = self.privacy.normalize_whitespace(text)
+        self.assertEqual(self.privacy.nonplaceholder_count(self.privacy.LONG_RUN_RE, text), 1, text)
+        self.assertEqual(self.privacy.nonplaceholder_count(self.privacy.IDENTIFIER_RE, text), 0, text)
+        for pattern in (self.privacy.PHONE_RE, self.privacy.LANDLINE_RE, self.privacy.STANDARD_LANDLINE_RE):
+            self.assertIsNone(pattern.search(normalized), (pattern.pattern, text))
+        self.assertEqual(self.privacy.grouped_numbers(text), "", text)
+
+    def test_a_long_digit_run_in_a_pnpm_integrity_value_is_masked(self):
+        for line in (self.digit_line(), self.sha256_digit_line()):
+            self.assert_a_digit_run_and_nothing_else(line)
+            self.assert_blocks(self.privacy.scan(line, HEAD))
+            record, masked = self.record("pnpm-lock.yaml", line)
+            self.assert_clean(record)
+            self.assertEqual(masked, 1, line)
+
+    def test_the_same_digit_run_outside_the_integrity_value_still_blocks(self):
+        for path, line, expected_masked in (
+            ("pnpm-lock.yaml", "    version: " + self.DIGITS, 0),
+            ("pnpm-lock.yaml", self.digit_line()[:-1] + ", tarball: " + self.DIGITS + "}", 1),
+            ("pnpm-lock.yaml", '      "integrity": "sha512-' + self.digit_body(86) + '==",', 0),
+            ("package-lock.json", '      "integrity": "sha512-' + self.digit_body(86) + '==",', 0),
+            ("sub/pnpm-lock.yaml", self.digit_line(), 0),
+        ):
+            record, masked = self.record(path, line)
+            self.assert_blocks(record)
+            self.assertEqual(masked, expected_masked, (path, line))
+
+    def test_explain_masks_by_each_line_s_own_path(self):
+        document = {"sources": [], "added": [
+            {"path": "pnpm-lock.yaml", "line": 7, "text": self.pnpm_line()},
+            {"path": "docs/notes.md", "line": 3, "text": self.pnpm_line()},
+        ]}
+        located = self.privacy.explain(document, HEAD)
+        self.assertEqual([hit["where"] for hit in located["hits"]], ["docs/notes.md:3"])
 
 
 if __name__ == "__main__":

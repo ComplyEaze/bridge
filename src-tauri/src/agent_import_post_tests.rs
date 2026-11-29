@@ -3,6 +3,7 @@
     clippy::disallowed_methods,
     reason = "test doubles: local sockets, servers and processes"
 )]
+use super::super::cash_projection::CashProjectionRecord;
 use super::super::statement_facts::{
     statement_record, ContraRow, RowDirection, SkipRow, StatementFacts, StatementWindow,
 };
@@ -363,6 +364,113 @@ fn exact_readback_requires_a_clean_persisted_response_to_reconcile() {
             expected_state == "reconciliation_required"
         );
     }
+}
+
+/// A batch with no response record points at the receipt of the call that sent
+/// it, and says what its absence means (bridge#852); a batch whose answer is on
+/// record gets no such step.
+#[test]
+fn a_missing_response_points_at_the_calls_receipt_and_promises_none() {
+    let clean = dispatch_response("success", 1, 0);
+    let altered = dispatch_response("success", 0, 1);
+    let unverified = || json!({"result": {"counts": {"posted_verified": 0}, "duplicates": []}});
+    for (response, pointed) in [(None, true), (Some(&altered), false), (Some(&clean), false)] {
+        let mut previous = unverified();
+        finalize_previous_attempt_reconciliation(&mut previous, response, None, 1);
+        attach_response_missing_next_step(&mut previous, 200_000);
+        let mut current = unverified();
+        finalize_current_dispatch(&mut current, response, None, 1);
+        attach_response_missing_next_step(&mut current, 200_000);
+        for payload in [previous, current] {
+            let error = &payload["result"]["error"];
+            assert_eq!(error["code"], "import_reconciliation_required");
+            if pointed {
+                assert_eq!(error["next_step"], RESPONSE_MISSING_NEXT_STEP);
+            } else {
+                assert!(error.get("next_step").is_none());
+            }
+        }
+    }
+    let verified = || json!({"result": {"counts": {"posted_verified": 1}, "duplicates": []}});
+    let mut previous = verified();
+    finalize_previous_attempt_reconciliation(&mut previous, None, None, 1);
+    attach_response_missing_next_step(&mut previous, 200_000);
+    let mut current = verified();
+    finalize_current_dispatch(&mut current, None, None, 1);
+    attach_response_missing_next_step(&mut current, 200_000);
+    for payload in [previous, current] {
+        let result = &payload["result"];
+        assert_eq!(result["dispatch"]["state"], "reconciliation_required");
+        assert_eq!(result["error"]["code"], "import_reconciliation_required");
+        assert_eq!(result["error"]["next_step"], RESPONSE_MISSING_NEXT_STEP);
+    }
+    let step = RESPONSE_MISSING_NEXT_STEP;
+    // The log returns only recent receipts, with the trail's two fields named.
+    for part in [
+        "egress_log returns the most recent receipts",
+        "The sending post_import call's receipt is there only if recent enough",
+        "request_trail",
+        "held_ms",
+        "how long each send held the endpoint",
+        "outcome",
+        "but does not mark which send was the post",
+        "A later post_import or verify_import tool call on this batch does not post it again and also leaves a receipt",
+        "its request_trail lists only that call's reads",
+        "A receipt not returned may be older than egress_log reads",
+        "or may never have been written: the process may have ended first",
+        "without resending it",
+    ] {
+        assert!(step.contains(part), "{part}");
+    }
+    assert!(!step.contains("the post's among them"));
+    // It promises no receipt and no cause, and reasons about neither.
+    // The cap the text names is the trail's own.
+    let cap = format!("the last {} sends", crate::request_trail::TRAIL_LAST);
+    assert!(step.contains(&cap), "{cap}");
+    for word in ["always", "will be", "because", "caused"] {
+        assert!(!step.contains(word), "{word}");
+    }
+}
+
+/// The step is attached at exactly the budget the largest page with it needs,
+/// and not one byte below (#2556).
+#[test]
+fn response_missing_step_is_attached_only_within_the_largest_pages_budget() {
+    let unverified = || json!({"result": {"counts": {"posted_verified": 0}, "duplicates": []}});
+    let mut with_step = unverified();
+    finalize_current_dispatch(&mut with_step, None, None, 1);
+    with_step["result"]["error"]["next_step"] = json!(RESPONSE_MISSING_NEXT_STEP);
+    let largest = super::super::verification::verification_response_page(
+        &with_step["result"],
+        &"0".repeat(64),
+        usize::MAX,
+    );
+    let needed = super::super::verification_page_essential_bytes(&largest);
+    for (max_bytes, attached) in [(needed, true), (needed - 1, false)] {
+        let mut payload = unverified();
+        finalize_current_dispatch(&mut payload, None, None, 1);
+        attach_response_missing_next_step(&mut payload, max_bytes);
+        let error = &payload["result"]["error"];
+        assert_eq!(error["code"], "import_reconciliation_required");
+        assert_eq!(
+            error.get("next_step").is_some(),
+            attached,
+            "max_bytes {max_bytes}"
+        );
+    }
+}
+
+#[test]
+fn response_missing_step_says_how_to_match_a_receipt_without_a_batch_id() {
+    assert!(RESPONSE_MISSING_NEXT_STEP
+        .contains("A receipt names no batch; match it by its time and company"));
+}
+
+#[test]
+fn response_missing_step_allows_a_receipt_without_a_trail() {
+    assert!(!RESPONSE_MISSING_NEXT_STEP.contains("Its request_trail lists the last 32 sends"));
+    assert!(RESPONSE_MISSING_NEXT_STEP
+        .contains("If its receipt has a request_trail, that lists the last 32 sends"));
 }
 
 #[test]
@@ -2660,18 +2768,19 @@ fn a_post_admits_only_the_ledgers_its_build_bound() {
 fn a_record_without_ledger_identities_reads_as_built_before_binding() {
     // An older record, exactly as it was serialized: no `ledger_identities`.
     let (mut line, _) = batch();
-    line.ledger_identities = None;
+    line.binding = LedgerBinding::bound(None);
     let json = serde_json::to_value(&line).unwrap();
     assert!(json.get("ledger_identities").is_none(), "{json}");
     assert!(json.get("ledger_identities_2").is_none(), "{json}");
     assert!(json.get("ledger_identities_3").is_none(), "{json}");
+    assert!(json.get("ledger_identities_4").is_none(), "{json}");
     let reread: ImportLedgerLine = serde_json::from_value(json).unwrap();
-    assert_eq!(reread.ledger_identities, None);
+    assert_eq!(reread.binding, LedgerBinding::Unbound);
     // And a current record keeps them across a round trip.
-    line.ledger_identities = Some(recorded(&[("Cash", "g")]));
+    line.binding = LedgerBinding::bound(Some(recorded(&[("Cash", "g")])));
     let reread: ImportLedgerLine =
         serde_json::from_value(serde_json::to_value(&line).unwrap()).unwrap();
-    assert_eq!(reread.ledger_identities, line.ledger_identities);
+    assert_eq!(reread.binding, line.binding);
 }
 
 /// Every key of a saved batch, by its path in the record, with every optional
@@ -2699,21 +2808,25 @@ fn record_key_paths(value: &Value, at: &str, into: &mut std::collections::BTreeS
 }
 
 /// A saved batch holds exactly these records, and its ledger binding is
-/// written as `ledger_identities_3`, never as the `ledger_identities_2` that
-/// the releases after 0.4.2 read or the `ledger_identities` that releases
-/// 0.3.0 to 0.4.2 read. Those releases refuse a batch with no binding they can
-/// read and know nothing of the cash-in-hand, bill-wise and statement records,
-/// so this name is what keeps them from posting a batch saved here without
-/// those checks (ADR 0004).
+/// written as `ledger_identities_3`, or as `ledger_identities_4` on a deposit
+/// from the cash box, which alone carries `cash_projection`; never as the
+/// `ledger_identities_2` that the releases after 0.4.2 read or the
+/// `ledger_identities` that releases 0.3.0 to 0.4.2 read. Those releases
+/// refuse a batch with no binding they can read and know nothing of the
+/// cash-in-hand, bill-wise and statement records, so this name is what keeps
+/// them from posting a batch saved here without those checks (ADR 0004).
+/// Releases up to `mcp-v0.7.0` read `_3` and know nothing of the projection,
+/// so `_4` is what keeps them from posting a deposit whose cash book they
+/// cannot check, while every other batch stays one they read.
 ///
 /// `withdrawn_skips` was added in the same unreleased change as `statement`
 /// and the `_3` name, so no release holds `_3` without it.
 ///
 /// If this test stops compiling or its list has to change because a field
 /// was added, removed or renamed, the releases before that change will not
-/// read the new record either: give the binding a new written name again
-/// (`ledger_identities_4`, keeping every earlier name as a `serde` alias) in
-/// the same change, and update the name here. A release that cannot check a
+/// read the new record either: give the binding a new written name again on
+/// the batches that carry the record (keeping every earlier name as a `serde`
+/// alias) in the same change, and update the name here. A release that cannot check a
 /// batch must find no binding in it.
 ///
 /// The destructurings name every field and have no `..`, so a field added to
@@ -2750,12 +2863,26 @@ fn a_saved_batch_holds_exactly_these_records() {
             status: _,
             pre_import_mark,
             vouchers,
-            ledger_identities,
+            binding,
             cash_in_hand_ledgers,
             on_account_approved,
             statement,
             withdrawn_skips: _,
         } = line;
+        let ledgers = match binding {
+            LedgerBinding::Unbound => None,
+            LedgerBinding::Bound(ledgers) => Some(ledgers),
+            LedgerBinding::CashBox {
+                ledgers,
+                projection:
+                    CashProjectionRecord {
+                        ledgers: _,
+                        from: _,
+                        to: _,
+                        book_sha256: _,
+                    },
+            } => Some(ledgers),
+        };
         if let Some(ImportCompanyTuple {
             name: _,
             guid: _,
@@ -2784,6 +2911,7 @@ fn a_saved_batch_holds_exactly_these_records() {
                 voucher_type_name: _,
                 place_of_supply: _,
                 round_off_ledger: _,
+                e_invoice: _,
                 observed:
                     Some(super::super::invoice::InvoiceObserved {
                         voucher_type_guid: _,
@@ -2813,7 +2941,7 @@ fn a_saved_batch_holds_exactly_these_records() {
                 } = entry;
             }
         }
-        for bound in ledger_identities.iter().flatten() {
+        for bound in ledgers.into_iter().flatten() {
             let BoundLedger { name: _, guid: _ } = bound;
         }
         for cash in cash_in_hand_ledgers.iter().flatten() {
@@ -2860,7 +2988,7 @@ fn a_saved_batch_holds_exactly_these_records() {
     }
     let (mut line, _) = batch();
     line.amends_batch_id = Some("bridge-00000000-0000-4000-8000-000000000009".into());
-    line.ledger_identities = Some(recorded(&[("Cash", "g")]));
+    line.binding = LedgerBinding::bound(Some(recorded(&[("Cash", "g")])));
     line.cash_in_hand_ledgers =
         serde_json::from_value(json!([{"bridge_txn_id":"journal-test","ledger":"Cash"}])).unwrap();
     line.on_account_approved =
@@ -2990,9 +3118,148 @@ fn a_saved_batch_holds_exactly_these_records() {
         ],
         "{written}"
     );
-    let reread: ImportLedgerLine = serde_json::from_value(written).unwrap();
-    assert_eq!(reread.ledger_identities, line.ledger_identities);
+    let reread: ImportLedgerLine = serde_json::from_value(written.clone()).unwrap();
+    assert_eq!(reread.binding, line.binding);
     assert_eq!(reread.statement, line.statement);
+
+    // A deposit from the cash box: the binding moves to the new name and the
+    // projection is the one record added.
+    line.binding = LedgerBinding::CashBox {
+        ledgers: recorded(&[("Cash", "g")]),
+        projection: CashProjectionRecord {
+            ledgers: vec!["Cash".into()],
+            from: TallyDate::parse("20260901").unwrap(),
+            to: TallyDate::parse("20270331").unwrap(),
+            book_sha256: "0".repeat(64),
+        },
+    };
+    every_field_is_named(&line);
+    let deposit = serde_json::to_value(&line).unwrap();
+    let mut deposit_paths = std::collections::BTreeSet::new();
+    record_key_paths(&deposit, "", &mut deposit_paths);
+    let bound_paths = [
+        "ledger_identities_3",
+        "ledger_identities_3[].guid",
+        "ledger_identities_3[].name",
+    ];
+    let mut expected: std::collections::BTreeSet<String> = paths
+        .iter()
+        .filter(|path| !bound_paths.contains(&path.as_str()))
+        .cloned()
+        .collect();
+    expected.extend(
+        [
+            "cash_projection",
+            "cash_projection.book_sha256",
+            "cash_projection.from",
+            "cash_projection.ledgers",
+            "cash_projection.to",
+            "ledger_identities_4",
+            "ledger_identities_4[].guid",
+            "ledger_identities_4[].name",
+        ]
+        .map(String::from),
+    );
+    assert_eq!(deposit_paths, expected, "{deposit}");
+    let reread: ImportLedgerLine = serde_json::from_value(deposit).unwrap();
+    assert_eq!(reread.binding, line.binding);
+}
+
+/// No build writes a binding whose name disagrees with its projection, and a
+/// line holding one does not parse. The journal reader refuses it by its own
+/// code, so it is told apart from a line that does not parse at all.
+#[test]
+fn a_binding_whose_name_disagrees_with_its_projection_does_not_parse() {
+    let (mut line, _) = batch();
+    line.binding = LedgerBinding::CashBox {
+        ledgers: recorded(&[("Cash", "g")]),
+        projection: CashProjectionRecord {
+            ledgers: vec!["Cash".into()],
+            from: TallyDate::parse("20260901").unwrap(),
+            to: TallyDate::parse("20270331").unwrap(),
+            book_sha256: "0".repeat(64),
+        },
+    };
+    let deposit = serde_json::to_value(&line).unwrap();
+    let ledgers = deposit["ledger_identities_4"].clone();
+    let mut under_the_old_name = deposit.clone();
+    let fields = under_the_old_name.as_object_mut().unwrap();
+    fields.remove("ledger_identities_4");
+    fields.insert("ledger_identities_3".into(), ledgers.clone());
+    let mut without_its_projection = deposit.clone();
+    without_its_projection
+        .as_object_mut()
+        .unwrap()
+        .remove("cash_projection");
+    let mut under_both_names = deposit;
+    under_both_names["ledger_identities_3"] = ledgers;
+    // A bad amount alone, under a binding that agrees, is a line that does not parse.
+    let mut amount_only = serde_json::to_value(&line).unwrap();
+    amount_only["vouchers"][0]["entries"][0]["amount"] = json!("-1.00");
+    assert_eq!(
+        ImportLedgerLine::from_journal(amount_only).map(drop),
+        Err(BatchLineRefusal::Unreadable),
+    );
+    for (written, mismatch) in [
+        (
+            under_the_old_name,
+            LedgerBindingMismatch::ProjectionWithoutName,
+        ),
+        (
+            without_its_projection,
+            LedgerBindingMismatch::NameWithoutProjection,
+        ),
+        (under_both_names, LedgerBindingMismatch::TwoNames),
+    ] {
+        assert!(
+            serde_json::from_value::<ImportLedgerLine>(written.clone()).is_err(),
+            "{written}"
+        );
+        assert_eq!(
+            ImportLedgerLine::from_journal(written.clone()).map(drop),
+            Err(BatchLineRefusal::Binding(mismatch)),
+            "{written}"
+        );
+        // the journal reader refuses the whole history on it, by its own code
+        let text = format!("{written}\n");
+        assert_eq!(
+            super::super::ledger::read_snapshot(std::io::Cursor::new(text.as_bytes()), None)
+                .map(drop),
+            Err(IMPORT_LEDGER_BINDING_MISMATCH.to_string()),
+            "{written}"
+        );
+        // and a mismatch is named before another defect of the same line
+        let mut also_a_bad_amount = written.clone();
+        also_a_bad_amount["vouchers"][0]["entries"][0]["amount"] = json!("-1.00");
+        assert_eq!(
+            ImportLedgerLine::from_journal(also_a_bad_amount).map(drop),
+            Err(BatchLineRefusal::Binding(mismatch)),
+        );
+    }
+    // Two earlier names for the binding are a line that does not parse, as before.
+    let (mut line, _) = batch();
+    line.binding = LedgerBinding::bound(Some(recorded(&[("Cash", "g")])));
+    let mut two_earlier = serde_json::to_value(&line).unwrap();
+    two_earlier["ledger_identities_2"] = two_earlier["ledger_identities_3"].clone();
+    assert_eq!(
+        ImportLedgerLine::from_journal(two_earlier.clone()).map(drop),
+        Err(BatchLineRefusal::Unreadable),
+    );
+    assert_eq!(
+        super::super::ledger::read_snapshot(
+            std::io::Cursor::new(format!("{two_earlier}\n").as_bytes()),
+            None
+        )
+        .map(drop),
+        Err("import_ledger_invalid".to_string()),
+    );
+    // The new code tells the person what the old one does.
+    let step = crate::agent::refusal_remediation(IMPORT_LEDGER_BINDING_MISMATCH);
+    assert!(step.is_some());
+    assert_eq!(
+        step,
+        crate::agent::refusal_remediation("import_ledger_invalid")
+    );
 }
 
 /// A batch an earlier release saved, as that release journaled it (a captured
@@ -3011,13 +3278,17 @@ fn a_batch_an_earlier_release_saved_keeps_its_ledger_binding() {
         .len();
     assert!(bound > 0);
     let line: ImportLedgerLine = serde_json::from_value(captured).unwrap();
-    assert_eq!(line.ledger_identities.as_ref().map(Vec::len), Some(bound));
+    assert_eq!(line.binding.ledgers().map(<[_]>::len), Some(bound));
     assert_eq!(line.cash_in_hand_ledgers, None);
     assert_eq!(line.on_account_approved, None);
     let rewritten = serde_json::to_value(&line).unwrap();
     assert!(rewritten.get("ledger_identities").is_none(), "{rewritten}");
     assert!(
         rewritten.get("ledger_identities_2").is_none(),
+        "{rewritten}"
+    );
+    assert!(
+        rewritten.get("ledger_identities_4").is_none(),
         "{rewritten}"
     );
     assert_eq!(
@@ -4343,6 +4614,91 @@ fn invoice_batch(entries: serde_json::Value) -> (ImportLedgerLine, TallyEndpoint
     (line, endpoint)
 }
 
+fn add_e_invoice_details(line: &mut ImportLedgerLine) {
+    line.vouchers[0].invoice.as_mut().unwrap().e_invoice = Some(
+        serde_json::from_value(json!({
+            "irn": "c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0",
+            "ack_no": "445566",
+            "ack_date": "2025-04-03"
+        }))
+        .unwrap(),
+    );
+}
+
+/// The detailed invoice is refused, and its details are what pushed it over.
+fn assert_details_pushed_it_over(line: &ImportLedgerLine, endpoint: &TallyEndpointConfig) {
+    assert_eq!(
+        review_preview_for_form(line, endpoint, PostScope::Vouchers, PreviewForm::Listed).err(),
+        Some("import_review_too_large".to_string())
+    );
+    assert!(e_invoice_details_pushed_review_over(line, endpoint));
+}
+
+#[test]
+fn the_e_invoice_details_push_a_six_leg_invoice_over_the_limit() {
+    let (plain, endpoint) = invoice_batch(json!([
+        {"ledger":"Walk-in Customers","amount":"1050.00","side":"Dr"},
+        {"ledger":"Sales - Consulting Services (SAC 998311)","amount":"500.00","side":"Cr"},
+        {"ledger":"Sales - Training Services (SAC 999293)","amount":"300.00","side":"Cr"},
+        {"ledger":"Sales - Other Services (SAC 999799)","amount":"200.00","side":"Cr"},
+        {"ledger":"Output CGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"},
+        {"ledger":"Output SGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"}
+    ]));
+    let accepted =
+        review_preview_for_form(&plain, &endpoint, PostScope::Vouchers, PreviewForm::Listed)
+            .expect("the six-leg invoice without details fits");
+    assert_eq!(accepted.text.lines().count(), 24);
+
+    let mut detailed = plain;
+    add_e_invoice_details(&mut detailed);
+    assert_details_pushed_it_over(&detailed, &endpoint);
+}
+
+#[test]
+fn the_e_invoice_details_push_an_on_account_invoice_over_the_limit() {
+    let (mut plain, endpoint) = invoice_batch(json!([
+        {"ledger":"Customer A","amount":"11200.40","side":"Dr"},
+        {"ledger":"Sales","amount":"10000.00","side":"Cr"},
+        {"ledger":"Output CGST","amount":"600.00","side":"Cr"},
+        {"ledger":"Output SGST","amount":"600.00","side":"Cr"},
+        {"ledger":"Round Off","amount":"0.40","side":"Cr"}
+    ]));
+    plain.on_account_approved =
+        serde_json::from_value(json!([{"ledger":"Sales","party_digest":"a".repeat(64)}])).unwrap();
+    let accepted =
+        review_preview_for_form(&plain, &endpoint, PostScope::Vouchers, PreviewForm::Listed)
+            .expect("the On Account invoice without details fits");
+    assert_eq!(accepted.text.lines().count(), 24);
+
+    let mut detailed = plain;
+    add_e_invoice_details(&mut detailed);
+    assert_details_pushed_it_over(&detailed, &endpoint);
+}
+
+/// An invoice over the limit without its details is not said to be pushed over
+/// by them, and one with no details at all is never said to be.
+#[test]
+fn e_invoice_details_are_named_only_when_removing_them_makes_the_text_fit() {
+    let (plain, endpoint) = invoice_batch(json!([
+        {"ledger":"Walk-in Customers","amount":"1150.00","side":"Dr"},
+        {"ledger":"Sales - Consulting Services (SAC 998311)","amount":"500.00","side":"Cr"},
+        {"ledger":"Sales - Training Services (SAC 999293)","amount":"300.00","side":"Cr"},
+        {"ledger":"Sales - Other Services (SAC 999799)","amount":"200.00","side":"Cr"},
+        {"ledger":"Sales - Extra Services (SAC 999799)","amount":"100.00","side":"Cr"},
+        {"ledger":"Output CGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"},
+        {"ledger":"Output SGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"}
+    ]));
+    assert_eq!(
+        review_preview_for_form(&plain, &endpoint, PostScope::Vouchers, PreviewForm::Listed).err(),
+        Some("import_review_too_large".to_string()),
+        "seven legs are over the limit without details"
+    );
+    assert!(!e_invoice_details_pushed_review_over(&plain, &endpoint));
+    let mut detailed = plain;
+    add_e_invoice_details(&mut detailed);
+    assert!(!e_invoice_details_pushed_review_over(&detailed, &endpoint));
+}
+
 /// An invoice of up to three sales legs (a customer, the sales ledgers and the
 /// two tax heads: the most the window holds, since the line under the entries is
 /// not printed when no ledger is marked) is shown whole, inside the caps, with
@@ -4444,7 +4800,7 @@ fn an_hsn_warning_changes_the_checked_line_and_never_the_windows_size() {
 
 /// The approval a person gives to a GST invoice shows what they are agreeing to,
 /// inside the dialog's caps, with a round off (five legs, one sales leg),
-/// and a saved invoice is not posted while Sales is not a qualified type.
+/// and a saved invoice is posted only while Sales is a qualified type.
 #[test]
 fn an_invoice_shows_what_a_gst_document_needs_and_is_not_posted_while_unqualified() {
     let (line, endpoint) = invoice_batch(json!([
@@ -4531,6 +4887,42 @@ fn an_invoice_shows_what_a_gst_document_needs_and_is_not_posted_while_unqualifie
         )
     );
     assert_eq!(preview.lines().count(), 23, "{preview}");
+    // E-invoice details add the IRN as one line under the registration and the acknowledgement
+    // after the bill allocation, so the five-leg invoice with a round off still fits (#2162
+    // item 9; the details are row 2162-IRN9's, as Tally stored them).
+    let mut detailed = line.clone();
+    detailed.vouchers[0].invoice.as_mut().unwrap().e_invoice = Some(
+        serde_json::from_value(json!({
+            "irn": "c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0",
+            "ack_no": "445566",
+            "ack_date": "2025-04-03"
+        }))
+        .unwrap(),
+    );
+    let with_details = review_preview_for(&detailed, &endpoint, PostScope::Vouchers)
+        .expect("a five-leg invoice with e-invoice details fits the dialog");
+    let mut expected = text(
+        [
+            "Dr 11200.40  \"Customer A\"",
+            "Cr 10000.00  \"Sales\"",
+            "Cr 600.00  \"Output CGST\"",
+            "Cr 600.00  \"Output SGST\"",
+            "Cr 0.40  \"Round Off\"",
+        ],
+        "",
+    );
+    let allocation = expected
+        .iter()
+        .position(|shown| shown == "Bill allocation: New Ref \"278\"")
+        .unwrap();
+    expected[allocation].push_str("  E-invoice ack: 445566 of 2025-04-03");
+    expected.insert(
+        allocation,
+        "E-invoice IRN: c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0"
+            .to_string(),
+    );
+    assert_eq!(with_details.lines().collect::<Vec<_>>(), expected);
+    assert_eq!(with_details.lines().count(), 24, "{with_details}");
     // A leg the batch records as approved On Account is marked on its own line
     // and on no other, and the legend takes the blank line's place: the dialog
     // still fits with a round off.
@@ -4587,9 +4979,21 @@ fn an_invoice_shows_what_a_gst_document_needs_and_is_not_posted_while_unqualifie
         with(&|voucher| voucher.narration = Some("many words ".repeat(60))),
         "import_review_too_large"
     );
-    // Not postable, however the batch came to be saved, until Sales is qualified.
+    // Postable now that Sales is qualified, and not against the list before it
+    // was, however the batch came to be saved.
+    assert!(admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1).is_ok());
+    // The desktop's review was built for one Journal: its scope refuses the
+    // invoice itself, not only the numbering guard behind it.
     assert_eq!(
-        admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1).unwrap_err(),
+        admit_saved_journal(&line, &endpoint).unwrap_err(),
+        "import_post_requires_one_journal"
+    );
+    assert_eq!(
+        super::super::TEST_QUALIFIED_VOUCHER_TYPES
+            .sync_scope(super::super::PRE_SALES_QUALIFIED_VOUCHER_TYPES, || {
+                admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1)
+            })
+            .unwrap_err(),
         "import_voucher_type_unqualified"
     );
     // A registered customer that is not bill-wise says so, and a long customer name still fits.
@@ -5809,7 +6213,7 @@ fn the_voucher_recheck_given_a_masters_admission_refuses_and_aims_nothing() {
     let error = recheck_voucher_queue(
         QueuedAdmission::Masters {
             batch: &crate::tally::ledger_create_item::LedgerCreateItem::new(
-                crate::tally::ledger_create_item::MasterName::new("Some Party").unwrap(),
+                crate::tally::master_name::MasterName::new("Some Party").unwrap(),
                 crate::tally::ledger_create_item::AdmittedLedgerKind::Suspense,
             )
             .into(),

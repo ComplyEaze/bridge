@@ -11,6 +11,7 @@
 //!
 //! A voucher's status is read from the second read's own flags. The count is a count, not a
 //! source: nothing is classified from it.
+use super::failure_code::{GstUncertainCode, PartialReasonCode};
 use super::gst_status::{
     counts_json, gst_status_item_status, status_arguments, status_counts, GstStatus, Node,
     StatusRow,
@@ -170,16 +171,14 @@ impl Server {
         // The first read is the status read of `gst_status`, which counts the window's
         // vouchers (about 3.4 KB a voucher on the lab's book) before the wide read is made.
         // Nothing is classified from it.
-        let lean = gst_status_read(&gate.company.name, from, to, type_name).map_err(|code| {
-            ToolFailure::from(code.to_string()).with_prior_evidence(gate.evidence.clone())
-        })?;
+        let lean = gst_status_read(gate.company_name(), from, to, type_name);
         let (counted, evidence) = self
             .read_status_window(&gate, &arguments, lean, gate.evidence.clone(), |_| ())
             .await?;
         let counted = counted.len() as u64;
         if counted > UNCERTAIN_MAX_WINDOW_VOUCHERS {
-            let mut failure = ToolFailure::from("gst_uncertain_window_too_large".to_string())
-                .with_prior_evidence(evidence);
+            let mut failure =
+                ToolFailure::from(GstUncertainCode::WindowTooLarge).with_prior_evidence(evidence);
             failure.counts = Some(Box::new(RowCounts {
                 returned: 0,
                 counted,
@@ -187,9 +186,7 @@ impl Server {
             return Err(failure);
         }
 
-        let wide = gst_uncertain_read(&gate.company.name, from, to, type_name).map_err(|code| {
-            ToolFailure::from(code.to_string()).with_prior_evidence(evidence.clone())
-        })?;
+        let wide = gst_uncertain_read(gate.company_name(), from, to, type_name);
         let (rows, mut evidence) = self
             .read_status_window(&gate, &arguments, wide, evidence, wide_fields)
             .await?;
@@ -198,8 +195,8 @@ impl Server {
         // window (an empty one would read as "none found"). More than counted is not refused: a
         // voucher saved between the two reads is allowed for in the limitations.
         if (rows.len() as u64) < counted {
-            let mut failure = ToolFailure::from("gst_uncertain_wide_read_short".to_string())
-                .with_prior_evidence(evidence);
+            let mut failure =
+                ToolFailure::from(GstUncertainCode::WideReadShort).with_prior_evidence(evidence);
             failure.counts = Some(Box::new(RowCounts {
                 returned: rows.len() as u64,
                 counted,
@@ -231,8 +228,8 @@ impl Server {
             }
         }
         if items.len() > self.settings.max_rows {
-            let mut failure = ToolFailure::from("gst_uncertain_rows_over_limit".to_string())
-                .with_prior_evidence(evidence);
+            let mut failure =
+                ToolFailure::from(GstUncertainCode::RowsOverLimit).with_prior_evidence(evidence);
             failure.counts = Some(Box::new(RowCounts {
                 returned: 0,
                 counted: items.len() as u64,
@@ -246,10 +243,14 @@ impl Server {
         let total = rows.len() as u64;
         let (state, line) = if unread > 0 {
             evidence.state = "partial";
-            evidence.reason_code = Some("gst_uncertain_voucher_unread".to_string());
+            evidence.reason_code = Some(
+                PartialReasonCode::GstUncertainVoucherUnread
+                    .as_str()
+                    .to_string(),
+            );
             (
                 "partial",
-                json!({"withheld": "gst_uncertain_voucher_unread"}),
+                json!({"withheld": PartialReasonCode::GstUncertainVoucherUnread.as_str()}),
             )
         } else if total == 0 {
             ("complete", json!({"withheld": NO_VOUCHERS_READ}))

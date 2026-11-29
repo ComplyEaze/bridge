@@ -754,27 +754,34 @@ fn an_open_cash_line_written_by_the_parse_is_refused_where_the_build_reads_it() 
         "suspense_ledger": "Suspense"
     });
     let request = OwnedRequest::from_args(&args).unwrap();
-    let open = parsed_with(&request.cash_answers);
-    let summary_open = summary(&request, &open, "statement-x", "0", 200_000);
+    let open = parsed_with(&request.choices.cash_answers);
+    let summary_open = summary(&request.record(), &open, "statement-x", "0", 200_000);
     assert_eq!(summary_open["cash_questions"].as_array().unwrap().len(), 1);
     let id = summary_open["cash_questions"][0]["bridge_txn_id"]
         .as_str()
         .unwrap()
         .to_string();
     let (proposals_id, digest) =
-        persist(directory.path(), &request, &open, &"0".repeat(64)).unwrap();
+        persist(directory.path(), &request.record(), &open, &"0".repeat(64)).unwrap();
     let build_args = |proposals_id: &str, digest: &str| json!({"company_guid": "00000000-0000-4000-8000-000000000002", "proposals_id": proposals_id, "proposals_sha256": digest});
     assert_eq!(
-        resolve_import_arguments(directory.path(), &build_args(&proposals_id, &digest)).err(),
+        resolve_import_arguments(directory.path(), &build_args(&proposals_id, &digest))
+            .err()
+            .map(|failure| failure.code),
         Some("cash_questions_open".to_string())
     );
 
     args["cash_answers"] =
         json!([{"bridge_txn_id": id, "answer": "owner_use", "ledger": "Drawings"}]);
     let request = OwnedRequest::from_args(&args).unwrap();
-    let answered = parsed_with(&request.cash_answers);
-    let (proposals_id, digest) =
-        persist(directory.path(), &request, &answered, &"0".repeat(64)).unwrap();
+    let answered = parsed_with(&request.choices.cash_answers);
+    let (proposals_id, digest) = persist(
+        directory.path(),
+        &request.record(),
+        &answered,
+        &"0".repeat(64),
+    )
+    .unwrap();
     let resolved =
         resolve_import_arguments(directory.path(), &build_args(&proposals_id, &digest)).unwrap();
     // Drawings is carried to build for the Suspense-group check, not as cash
@@ -800,7 +807,7 @@ fn an_open_cash_line_written_by_the_parse_is_refused_where_the_build_reads_it() 
     assert_eq!(drawn["voucher_type"], "Payment");
     assert_eq!(drawn["entries"][0]["ledger"], "Drawings");
     assert_eq!(drawn["entries"][0]["side"], "Dr");
-    let summary = summary(&request, &answered, "statement-x", "0", 200_000);
+    let summary = summary(&request.record(), &answered, "statement-x", "0", 200_000);
     assert_eq!(summary["cash_questions"], json!([]));
     // Only the unidentified transfer went to suspense; the answered cash line
     // did not.
@@ -814,9 +821,9 @@ fn an_open_cash_line_written_by_the_parse_is_refused_where_the_build_reads_it() 
     args["cash_answers"] =
         json!([{"bridge_txn_id": id, "answer": "business_cash", "ledger": "Cash"}]);
     let request = OwnedRequest::from_args(&args).unwrap();
-    let kept = parsed_with(&request.cash_answers);
+    let kept = parsed_with(&request.choices.cash_answers);
     let (proposals_id, digest) =
-        persist(directory.path(), &request, &kept, &"0".repeat(64)).unwrap();
+        persist(directory.path(), &request.record(), &kept, &"0".repeat(64)).unwrap();
     let resolved =
         resolve_import_arguments(directory.path(), &build_args(&proposals_id, &digest)).unwrap();
     let named = resolved
@@ -831,6 +838,174 @@ fn an_open_cash_line_written_by_the_parse_is_refused_where_the_build_reads_it() 
         })
         .collect::<Vec<_>>();
     assert_eq!(named, [(id.as_str(), "Cash", true)]);
+
+    // Cash paid to someone binds three legs: the cash ledger the row's Contra
+    // fills, the same ledger on the cash Payment, and the payee, none of them
+    // a deposit from the cash box.
+    args["cash_answers"] = json!([{"bridge_txn_id": id, "answer": "paid_to_someone",
+        "ledger": "Synthetic Wages", "cash_ledger": "Cash"}]);
+    let request = OwnedRequest::from_args(&args).unwrap();
+    let paid = parsed_with(&request.choices.cash_answers);
+    let (proposals_id, digest) =
+        persist(directory.path(), &request.record(), &paid, &"0".repeat(64)).unwrap();
+    let resolved =
+        resolve_import_arguments(directory.path(), &build_args(&proposals_id, &digest)).unwrap();
+    let payment = format!("{id}-cash");
+    let named = resolved
+        .cash_ledgers
+        .iter()
+        .map(|need| {
+            (
+                need.bridge_txn_id.as_str(),
+                need.ledger.as_str(),
+                need.cash_in_hand,
+                need.cash_out,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        named,
+        [
+            (id.as_str(), "Cash", true, false),
+            (payment.as_str(), "Cash", true, false),
+            (payment.as_str(), "Synthetic Wages", false, false),
+        ]
+    );
+    assert_eq!(resolved.args["vouchers"].as_array().unwrap().len(), 3);
+    let result = super::summary(&request.record(), &paid, "statement-x", "0", 200_000);
+    assert_eq!(result["vouchers"], 3);
+    assert_eq!(result["cash_payments_over_limit"], 0);
+    assert_eq!(result["cash_questions"], json!([]));
+
+    // Only paid_to_someone takes cash_ledger, and it needs one.
+    args["cash_answers"] = json!([{"bridge_txn_id": id, "answer": "business_cash",
+        "ledger": "Cash", "cash_ledger": "Cash"}]);
+    assert_eq!(
+        OwnedRequest::from_args(&args)
+            .err()
+            .map(|failure| failure.code),
+        Some("statement_cash_ledger_not_used".to_string())
+    );
+    args["cash_answers"] = json!([{"bridge_txn_id": id, "answer": "paid_to_someone",
+        "ledger": "Synthetic Wages"}]);
+    assert_eq!(
+        OwnedRequest::from_args(&args)
+            .err()
+            .map(|failure| failure.code),
+        Some("statement_cash_answer_without_cash_ledger".to_string())
+    );
+}
+
+/// A paid_to_someone record is bound to both its vouchers: a file whose
+/// record names no cash Payment, or whose Payment debits another ledger than
+/// the payee it records, is refused.
+#[test]
+fn a_cash_payment_answer_binds_its_contra_and_its_cash_payment() {
+    let directory = tempfile::tempdir().unwrap();
+    let publish = |paid_to: Value, payment_debit: &str| {
+        let proposals_id = format!("statement-{}", uuid::Uuid::new_v4());
+        let document = json!({
+            "schema": PROPOSALS_SCHEMA,
+            "proposals_id": proposals_id,
+            "bank_ledger": "SBI",
+            "coverage": null,
+            "vouchers": [
+                {"bridge_txn_id":"st-1","date":"2026-08-01","voucher_type":"Contra",
+                 "narration":"ATM WDL to Cash | SBI SB xx1234 | 01-Aug-2026",
+                 "entries":[{"ledger":"Cash","amount":"500.00","side":"Dr"},
+                            {"ledger":"SBI","amount":"500.00","side":"Cr"}]},
+                {"bridge_txn_id":"st-1-cash","date":"2026-08-01","voucher_type":"Payment",
+                 "narration":"Cash paid to Synthetic Wages from Cash | withdrawn ATM WDL | SBI SB xx1234 | 01-Aug-2026",
+                 "entries":[{"ledger":payment_debit,"amount":"500.00","side":"Dr"},
+                            {"ledger":"Cash","amount":"500.00","side":"Cr"}]}],
+            "records": [{"row":1,"date":"2026-08-01","disposition":{"voucher":"Contra"},"amount":"500.00",
+                "party":"ATM CASH WITHDRAWAL","ledger":"Cash","suspense":false,"bridge_txn_id":"st-1",
+                "cash_movement":"withdrawal","cash_answer":"paid_to_someone","paid_to":paid_to,
+                "direction":"outflow","reversed_same_day":false}],
+        });
+        let bytes = serde_json::to_vec_pretty(&document).unwrap();
+        let statements = directory.path().join(PROPOSALS_DIRECTORY);
+        fs::create_dir_all(&statements).unwrap();
+        fs::write(statements.join(format!("{proposals_id}.json")), &bytes).unwrap();
+        json!({"company_guid": "00000000-0000-4000-8000-000000000002", "proposals_id": proposals_id, "proposals_sha256": sha256_hex(&bytes)})
+    };
+    let paid_to =
+        json!({"ledger":"Synthetic Wages","bridge_txn_id":"st-1-cash","over_cash_limit":false});
+    let resolved = resolve_import_arguments(
+        directory.path(),
+        &publish(paid_to.clone(), "Synthetic Wages"),
+    )
+    .unwrap();
+    assert_eq!(resolved.cash_ledgers.len(), 3);
+    for (paid_to, debit) in [
+        (Value::Null, "Synthetic Wages"),
+        (paid_to.clone(), "Other Payee"),
+        (
+            json!({"ledger":"Synthetic Wages","bridge_txn_id":"st-2-cash","over_cash_limit":false}),
+            "Synthetic Wages",
+        ),
+    ] {
+        assert_eq!(
+            resolve_import_arguments(directory.path(), &publish(paid_to, debit))
+                .err()
+                .map(|failure| failure.code),
+            Some("proposals_file_invalid".to_string())
+        );
+    }
+}
+
+/// A record's cash Payment must be its own row's: one that names another
+/// row's Payment, present in the same file, is refused, not bound twice.
+#[test]
+fn a_cash_payment_answer_cannot_bind_another_rows_cash_payment() {
+    let directory = tempfile::tempdir().unwrap();
+    let publish = |first_paid_to: &str| {
+        let proposals_id = format!("statement-{}", uuid::Uuid::new_v4());
+        let row = |number: u64, day: &str| {
+            let id = format!("st-{number}");
+            (
+                [
+                    json!({"bridge_txn_id":id,"date":day,"voucher_type":"Contra",
+                     "narration":format!("ATM WDL to Cash | SBI SB xx1234 | {day}"),
+                     "entries":[{"ledger":"Cash","amount":"500.00","side":"Dr"},
+                                {"ledger":"SBI","amount":"500.00","side":"Cr"}]}),
+                    json!({"bridge_txn_id":format!("{id}-cash"),"date":day,"voucher_type":"Payment",
+                     "narration":format!("Cash paid to Synthetic Wages from Cash | withdrawn ATM WDL | SBI SB xx1234 | {day}"),
+                     "entries":[{"ledger":"Synthetic Wages","amount":"500.00","side":"Dr"},
+                                {"ledger":"Cash","amount":"500.00","side":"Cr"}]}),
+                ],
+                json!({"row":number,"date":day,"disposition":{"voucher":"Contra"},"amount":"500.00",
+                    "party":"ATM CASH WITHDRAWAL","ledger":"Cash","suspense":false,"bridge_txn_id":id,
+                    "cash_movement":"withdrawal","cash_answer":"paid_to_someone",
+                    "paid_to":{"ledger":"Synthetic Wages","bridge_txn_id":format!("{id}-cash"),"over_cash_limit":false},
+                    "direction":"outflow","reversed_same_day":false}),
+            )
+        };
+        let (first_vouchers, mut first) = row(1, "2026-08-01");
+        let (second_vouchers, second) = row(2, "2026-08-02");
+        first["paid_to"]["bridge_txn_id"] = json!(first_paid_to);
+        let document = json!({
+            "schema": PROPOSALS_SCHEMA,
+            "proposals_id": proposals_id,
+            "bank_ledger": "SBI",
+            "coverage": null,
+            "vouchers": [first_vouchers[0], first_vouchers[1], second_vouchers[0], second_vouchers[1]],
+            "records": [first, second],
+        });
+        let bytes = serde_json::to_vec_pretty(&document).unwrap();
+        let statements = directory.path().join(PROPOSALS_DIRECTORY);
+        fs::create_dir_all(&statements).unwrap();
+        fs::write(statements.join(format!("{proposals_id}.json")), &bytes).unwrap();
+        json!({"company_guid": "00000000-0000-4000-8000-000000000002", "proposals_id": proposals_id, "proposals_sha256": sha256_hex(&bytes)})
+    };
+    let resolved = resolve_import_arguments(directory.path(), &publish("st-1-cash")).unwrap();
+    assert_eq!(resolved.cash_ledgers.len(), 6);
+    assert_eq!(
+        resolve_import_arguments(directory.path(), &publish("st-2-cash"))
+            .err()
+            .map(|failure| failure.code),
+        Some("proposals_file_invalid".to_string())
+    );
 }
 
 /// A statement with hundreds of open cash lines and suspense lines keeps a
@@ -911,7 +1086,7 @@ fn every_list_in_the_summary_is_bounded_and_counts_what_it_left_out() {
     }))
     .unwrap();
     let max_bytes = 40_000;
-    let summary = summary(&request, &parsed, "statement-x", "0", max_bytes);
+    let summary = summary(&request.record(), &parsed, "statement-x", "0", max_bytes);
     let listed = |key: &str| summary[key].as_array().unwrap().len();
     let omitted = |key: &str| usize::try_from(summary[key].as_u64().unwrap()).unwrap();
     assert_eq!(summary["cash_questions_open"], 300);
@@ -988,7 +1163,9 @@ fn a_deposit_answer_binds_the_credit_leg_of_its_receipt() {
         .collect::<Vec<_>>();
     assert_eq!(named, [("st-1", "Synthetic Customer", false)]);
     assert_eq!(
-        resolve_import_arguments(directory.path(), &publish("Dr")).err(),
+        resolve_import_arguments(directory.path(), &publish("Dr"))
+            .err()
+            .map(|failure| failure.code),
         Some("proposals_file_invalid".to_string())
     );
 }
@@ -1075,8 +1252,13 @@ fn a_parsed_statement_is_published_as_version_two_and_resolved_with_its_facts() 
         "suspense_ledger": "Suspense"
     }))
     .unwrap();
-    let (proposals_id, digest) =
-        persist(directory.path(), &request, &parsed, &"0".repeat(64)).unwrap();
+    let (proposals_id, digest) = persist(
+        directory.path(),
+        &request.record(),
+        &parsed,
+        &"0".repeat(64),
+    )
+    .unwrap();
     let document: Value = serde_json::from_slice(
         &fs::read(
             directory
@@ -1187,7 +1369,8 @@ fn version_two_facts_are_read_strictly_and_a_skip_only_file_is_told() {
     let none_skipped = publish(v2, &|document| document["records"] = json!([])).unwrap();
     assert!(!none_skipped.statement.unwrap().is_skip_only());
 
-    let invalid = |result: Result<ResolvedImport, String>| result.err();
+    let invalid =
+        |result: Result<ResolvedImport, ToolFailure>| result.err().map(|failure| failure.code);
     let bad = Some("proposals_file_invalid".to_string());
     assert_eq!(
         invalid(publish(v2, &|document| {
@@ -1320,7 +1503,7 @@ fn the_ledgers_to_validate_are_bounded_and_counted() {
     }))
     .unwrap();
     let max_bytes = 40_000;
-    let summary = summary(&request, &parsed, "statement-x", "0", max_bytes);
+    let summary = summary(&request.record(), &parsed, "statement-x", "0", max_bytes);
     let listed = summary["ledgers_to_validate"].as_array().unwrap().len();
     let omitted =
         usize::try_from(summary["ledgers_to_validate_omitted"].as_u64().unwrap()).unwrap();
@@ -1435,7 +1618,7 @@ fn only_an_open_cash_lines_id_date_amount_and_party_leave() {
                 account_number: "00000000001234",
                 date_from: None,
                 date_to: None,
-                cash_answers: &request.cash_answers,
+                cash_answers: &request.choices.cash_answers,
             },
         )
         .unwrap();
@@ -1467,7 +1650,7 @@ fn only_an_open_cash_lines_id_date_amount_and_party_leave() {
     assert!(records[4..]
         .iter()
         .all(|record| record.cash_answer.is_some()));
-    let mut summary = summary(&request, &parsed, "statement-x", "0", 200_000);
+    let mut summary = summary(&request.record(), &parsed, "statement-x", "0", 200_000);
 
     // Every key the summary carries, so a new one cannot slip past the scan.
     let mut top: Vec<&str> = summary
@@ -1482,6 +1665,7 @@ fn only_an_open_cash_lines_id_date_amount_and_party_leave() {
         [
             "account_last4",
             "bank",
+            "cash_payments_over_limit",
             "cash_questions",
             "cash_questions_omitted",
             "cash_questions_open",
@@ -1733,7 +1917,7 @@ fn the_parse_result_carries_no_amount_but_the_callers_own() {
                 account_number: "00000000001234",
                 date_from: None,
                 date_to: None,
-                cash_answers: &request.cash_answers,
+                cash_answers: &request.choices.cash_answers,
             },
         )
         .unwrap();
@@ -1756,7 +1940,7 @@ fn the_parse_result_carries_no_amount_but_the_callers_own() {
     }]);
     let request = OwnedRequest::from_args(&args).unwrap();
     let parsed = parsed_with(&request);
-    let summary = summary(&request, &parsed, "statement-x", "0", 200_000);
+    let summary = summary(&request.record(), &parsed, "statement-x", "0", 200_000);
     assert_eq!(summary["cash_questions"].as_array().unwrap().len(), 1);
 
     // Every leaf of the result, by path (array positions as *), so no field
@@ -1801,6 +1985,7 @@ fn the_parse_result_carries_no_amount_but_the_callers_own() {
         "",
         "/account_last4",
         "/bank",
+        "/cash_payments_over_limit",
         "/cash_questions",
         "/cash_questions/*",
         "/cash_questions/*/amount",
@@ -1871,6 +2056,7 @@ fn the_parse_result_carries_no_amount_but_the_callers_own() {
     assert_eq!(
         numbers,
         [
+            "/cash_payments_over_limit",
             "/cash_questions_omitted",
             "/cash_questions_open",
             "/counterparties/*/rows",
@@ -2030,8 +2216,8 @@ fn parse_of(
         "suspense_ledger": "Suspense"
     });
     let mut request = OwnedRequest::from_args(&args).unwrap();
-    request.date_from = date_from;
-    request.date_to = date_to;
+    request.choices.date_from = date_from;
+    request.choices.date_to = date_to;
     let build = build(
         rows,
         Bank::Hdfc,
@@ -2043,7 +2229,7 @@ fn parse_of(
             account_number: "00000000004321",
             date_from,
             date_to,
-            cash_answers: &request.cash_answers,
+            cash_answers: &request.choices.cash_answers,
         },
     )
     .unwrap();
@@ -2109,7 +2295,7 @@ pub(in crate::agent) fn persisted_august_of_a_longer_statement(
     bank_ledger: &str,
 ) -> (String, String) {
     let (request, parsed) = august_parse(bank_ledger);
-    persist(data_dir, &request, &parsed, &"0".repeat(64)).unwrap()
+    persist(data_dir, &request.record(), &parsed, &"0".repeat(64)).unwrap()
 }
 
 /// The id and digest of a proposals file written by `persist`, the code
@@ -2120,12 +2306,13 @@ pub(in crate::agent) fn persisted_synthetic_statement(
     bank_ledger: &str,
 ) -> (String, String) {
     let (request, parsed) = windowed_parse(bank_ledger, None, None);
-    persist(data_dir, &request, &parsed, &"0".repeat(64)).unwrap()
+    persist(data_dir, &request.record(), &parsed, &"0".repeat(64)).unwrap()
 }
 
 fn persisted_document(request: &OwnedRequest, parsed: &ParsedStatement) -> Value {
     let directory = tempfile::tempdir().unwrap();
-    let (proposals_id, _) = persist(directory.path(), request, parsed, &"0".repeat(64)).unwrap();
+    let (proposals_id, _) =
+        persist(directory.path(), &request.record(), parsed, &"0".repeat(64)).unwrap();
     let path = directory
         .path()
         .join(PROPOSALS_DIRECTORY)
@@ -2208,7 +2395,7 @@ fn a_build_with_no_span_writes_no_window_field() {
 #[test]
 fn the_window_never_reaches_the_summary() {
     let (request, parsed) = windowed_parse("Synthetic Bank Ledger", None, None);
-    let summary = summary(&request, &parsed, "statement-x", "0", 200_000).to_string();
+    let summary = summary(&request.record(), &parsed, "statement-x", "0", 200_000).to_string();
     for needle in [
         "\"window\"",
         "first_row_date",
@@ -2258,7 +2445,7 @@ fn the_build_is_told_which_bank_and_suspense_ledgers_the_file_was_parsed_for() {
             account_number: "00000000004321",
             date_from: None,
             date_to: None,
-            cash_answers: &request.cash_answers,
+            cash_answers: &request.choices.cash_answers,
         },
     )
     .unwrap();
@@ -2272,8 +2459,13 @@ fn the_build_is_told_which_bank_and_suspense_ledgers_the_file_was_parsed_for() {
         coverage: None,
         build,
     };
-    let (proposals_id, digest) =
-        persist(directory.path(), &request, &parsed, &"0".repeat(64)).unwrap();
+    let (proposals_id, digest) = persist(
+        directory.path(),
+        &request.record(),
+        &parsed,
+        &"0".repeat(64),
+    )
+    .unwrap();
     let build_args = |proposals_id: &str, digest: &str| json!({"company_guid": "00000000-0000-4000-8000-000000000002", "proposals_id": proposals_id, "proposals_sha256": digest});
     let resolved =
         resolve_import_arguments(directory.path(), &build_args(&proposals_id, &digest)).unwrap();
@@ -2431,7 +2623,7 @@ fn a_skipped_rows_ledger_is_listed_to_validate() {
         "suspense_ledger": "Suspense"
     }))
     .unwrap();
-    let summary = summary(&request, &parsed, "statement-x", "0", 40_000);
+    let summary = summary(&request.record(), &parsed, "statement-x", "0", 40_000);
     // Each name is listed as the summary lists every ledger: a marked party name.
     let expected: Vec<Value> = [
         "Synthetic Bank Ledger",

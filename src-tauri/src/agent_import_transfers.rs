@@ -9,6 +9,7 @@
 //! returns is the one it was admitted on. Every row is named by its
 //! `bridge_txn_id` and date: no amount, reference, instrument, party or ledger
 //! leaves this module.
+use super::super::failure_code::{BankStatementCode, ImportLedgerCode};
 use super::*;
 use crate::agent::transfer_pairing::{
     transfer_pairing_view, with_days_read, BatchId, BatchStatus, ContraKey, DayReader,
@@ -25,7 +26,11 @@ pub(super) const WITHDRAW_SKIPS_KEY: &str = "withdraw_skips";
 /// The `withdraw_skips` argument, taken out of the build's arguments. Each is a
 /// statement row id, once, and no more than a build can hold vouchers.
 pub(super) fn take_withdraw_skips(args: &mut Value) -> Result<BTreeSet<String>, String> {
-    let invalid = || "argument_schema_invalid".to_string();
+    let invalid = || {
+        BankStatementCode::ArgumentSchemaInvalid
+            .as_str()
+            .to_string()
+    };
     let Some(value) = args
         .as_object_mut()
         .and_then(|map| map.remove(WITHDRAW_SKIPS_KEY))
@@ -511,7 +516,6 @@ impl Admitted {
         self,
         reader: &R,
         identity: &crate::tally::VerifiedCompanyIdentity,
-        company: &str,
         ledgers: &bridge_tally_protocol::StandardLedgerCatalog,
         voucher_mark: Option<u64>,
         evidence: &mut Evidence,
@@ -525,8 +529,7 @@ impl Admitted {
                 .identified_parents()
                 .map(|(name, guid, _)| (guid, name)),
         );
-        let (view, reads) =
-            with_days_read(reader, identity, company, &input, &names, voucher_mark).await;
+        let (view, reads) = with_days_read(reader, identity, &input, &names, voucher_mark).await;
         if let Some(read) = &reads.evidence {
             *evidence = combine_evidence(evidence.clone(), read.clone());
         }
@@ -741,7 +744,7 @@ impl Server {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 Ok(Box::new(std::io::empty()))
             }
-            Err(_) => Err("import_ledger_unavailable".to_string()),
+            Err(_) => Err(ImportLedgerCode::Unavailable.as_str().to_string()),
         }
     }
 

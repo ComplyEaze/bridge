@@ -18,6 +18,7 @@
 //! [`judge`] decides; the verdict is appended to the masters journal (the
 //! first terminal verdict of a batch is its last: the journal refuses a later
 //! one), and the answer reports the state, the GUID when found and each check.
+use super::super::super::failure_code::MasterLedgerCode;
 use super::super::master_ledger::{read_pre_image, MasterMark, MasterVerdict, MasterVerdictState};
 use super::verdict::{
     judge, party_read_needed, Facts, Judgement, Moment, OrderCoverage, PartyRead, PartyView,
@@ -156,7 +157,10 @@ pub(super) fn not_read_back_next_step(code: &str) -> &'static str {
         | "company_identity_ambiguous"
         | "company_identity_incomplete"
         | "company_identity_mismatch"
-        | "company_number_invalid" => NEXT_LOAD_SAME_COMPANIES,
+        | "company_number_invalid"
+        // A name Bridge cannot send: renaming the company in Tally back to the
+        // name the create was recorded under is the remedy.
+        | "company_name_invalid" => NEXT_LOAD_SAME_COMPANIES,
         "master_batch_invalid" | "master_batch_too_large" | "master_intent_missing" => {
             NEXT_RECORD_NOT_READABLE
         }
@@ -355,7 +359,10 @@ impl Server {
                 *evidence = combine_evidence(evidence.clone(), ledger_evidence);
                 profile = Some(boundary);
                 match self
-                    .post_read(identity, native_group_snapshot_read(company))
+                    .post_read(
+                        identity,
+                        native_group_snapshot_read(identity.company_name()),
+                    )
                     .await
                 {
                     Err(failure) => status["group_index"] = unavailable(&failure.code),
@@ -431,7 +438,7 @@ impl Server {
             .map_err(|_| "period_unsupported".to_string())?;
         let part = single_parent_part(parent).ok_or("parent_unsupported".to_string())?;
         let request = crate::agent::read_profiles::party_ledger_master_for_parent_read(
-            identity.display_name(),
+            identity.company_name(),
             &period,
             &part,
         );
@@ -469,7 +476,7 @@ impl Server {
         let intent = state
             .intent
             .as_ref()
-            .ok_or_else(|| "master_intent_missing".to_string())?;
+            .ok_or_else(|| MasterLedgerCode::IntentMissing.as_str().to_string())?;
         let counters = answer.counters;
         let pre_image = read_pre_image(
             &self.settings.data_dir,
@@ -600,7 +607,7 @@ impl Server {
         };
         let held = journal
             .state(&state.batch.batch_id)
-            .ok_or_else(|| "master_batch_not_found".to_string())?;
+            .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
         *answer_recorded = held.response.is_some();
         if let (Some(response), false) = (unrecorded, *answer_recorded) {
             append(

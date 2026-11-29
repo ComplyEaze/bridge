@@ -32,6 +32,7 @@
 //! whether the answer is on file. The call that got Tally's answer never says
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
+use super::super::failure_code::MasterLedgerCode;
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
     append, append_intent, read_journal, remove_pre_image, write_pre_image, BatchState,
@@ -54,11 +55,14 @@ use crate::tally::approved_import::{
 };
 use crate::tally::ledger_create_item::{
     AdmittedDutyHead, AdmittedLedgerKind, GstinError, LedgerCreateBatch, LedgerCreateBatchError,
-    LedgerCreateItem, MasterName, MasterNameError, PartySide, VerifiedGstin,
+    LedgerCreateItem, PartySide, VerifiedGstin,
 };
+use crate::tally::master_name::{MasterName, MasterNameError};
 use bridge_tally_protocol::GstDutyHead;
 use std::sync::Mutex;
 
+#[path = "agent_master_stock_tools.rs"]
+mod stock_tools;
 #[path = "agent_master_verdict.rs"]
 pub(super) mod verdict;
 #[path = "agent_master_verify.rs"]
@@ -145,11 +149,11 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
     let (side, gstin, duty_head) = (text("side")?, text("gstin")?, text("duty_head")?);
     let kind = match kind {
         "party" | "suspense" | "gst_duty" => kind,
-        _ => return Err("master_kind_not_admitted".into()),
+        _ => return Err(MasterLedgerCode::KindNotAdmitted.as_str().into()),
     };
     let name = MasterName::new(text("name")?.ok_or_else(invalid)?)
         .map_err(|error| master_name_code(error).to_string())?;
-    let not_for_kind = || "ledger_field_not_for_kind".to_string();
+    let not_for_kind = || MasterLedgerCode::FieldNotForKind.as_str().to_string();
     let kind = match kind {
         "party" => {
             if duty_head.is_some() {
@@ -158,8 +162,8 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
             let side = match side {
                 Some("sundry_debtors") => PartySide::SundryDebtors,
                 Some("sundry_creditors") => PartySide::SundryCreditors,
-                Some(_) => return Err("party_side_invalid".into()),
-                None => return Err("party_side_required".into()),
+                Some(_) => return Err(MasterLedgerCode::PartySideInvalid.as_str().into()),
+                None => return Err(MasterLedgerCode::PartySideRequired.as_str().into()),
             };
             let gstin = gstin
                 .map(VerifiedGstin::new)
@@ -181,14 +185,22 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
             if side.is_some() || gstin.is_some() || bill_wise.is_some() {
                 return Err(not_for_kind());
             }
-            let spelled = duty_head.ok_or_else(|| "gst_duty_head_required".to_string())?;
+            let spelled = duty_head
+                .ok_or_else(|| MasterLedgerCode::GstDutyHeadRequired.as_str().to_string())?;
             let head = GstDutyHead::ALL
                 .into_iter()
                 .find(|head| head.tally_spelling() == spelled)
-                .ok_or_else(|| "gst_duty_head_not_admitted".to_string())?;
+                .ok_or_else(|| {
+                    MasterLedgerCode::GstDutyHeadNotAdmitted
+                        .as_str()
+                        .to_string()
+                })?;
             AdmittedLedgerKind::GstDuty {
-                head: AdmittedDutyHead::new(head)
-                    .map_err(|_| "gst_duty_head_not_admitted".to_string())?,
+                head: AdmittedDutyHead::new(head).map_err(|_| {
+                    MasterLedgerCode::GstDutyHeadNotAdmitted
+                        .as_str()
+                        .to_string()
+                })?,
             }
         }
     };
@@ -217,7 +229,7 @@ fn parse_ledger_creates(args: &Value) -> Result<LedgerCreateBatch, String> {
             .iter()
             .map(parse_ledger_item)
             .collect::<Result<Vec<_>, _>>()?,
-        (None, None) => return Err("ledger_required".into()),
+        (None, None) => return Err(MasterLedgerCode::LedgerRequired.as_str().into()),
         _ => return Err("argument_invalid:ledgers".into()),
     };
     LedgerCreateBatch::new(items).map_err(|error| batch_code(error).to_string())
@@ -268,7 +280,7 @@ fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, String> 
     LedgerCreateBatch::new(items).map_err(|error| {
         match error {
             LedgerCreateBatchError::TooMany => batch_code(error),
-            _ => "master_batch_invalid",
+            _ => MasterLedgerCode::BatchInvalid.as_str(),
         }
         .to_string()
     })
@@ -276,7 +288,7 @@ fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, String> 
 
 /// One stored item, parsed as a caller's input is.
 fn item_from_stored(stored: &StoredLedgerCreate) -> Result<LedgerCreateItem, String> {
-    let refused = || "master_batch_invalid".to_string();
+    let refused = || MasterLedgerCode::BatchInvalid.as_str().to_string();
     let name = MasterName::new(&stored.name).map_err(|_| refused())?;
     let party = |side| -> Result<AdmittedLedgerKind, String> {
         Ok(AdmittedLedgerKind::Party {
@@ -364,19 +376,7 @@ fn counters_json(counters: Option<&MasterCounters>) -> Value {
 fn reported_counters(
     outcome: Option<&bridge_tally_protocol::TallyImportOutcome>,
 ) -> Option<MasterCounters> {
-    let counters = outcome?.counters();
-    counters
-        .counter_presence
-        .all_reported()
-        .then_some(MasterCounters {
-            created: counters.created,
-            altered: counters.altered,
-            deleted: counters.deleted,
-            ignored: counters.ignored,
-            errors: counters.errors,
-            cancelled: counters.cancelled,
-            exceptions: counters.exceptions,
-        })
+    outcome?.counters().reported_counters()
 }
 
 fn empty_evidence() -> Evidence {
@@ -529,6 +529,13 @@ impl Server {
         })
     }
 
+    /// The Tally endpoint a master preview names: the configured endpoint's
+    /// canonical loopback origin.
+    fn master_preview_origin(&self) -> Result<String, ToolFailure> {
+        super::super::canonical_loopback_origin(&self.settings.endpoint)
+            .map_err(|_| "host_setting_invalid".to_string().into())
+    }
+
     /// Prepare ONE ledger for creation. Nothing is written to Tally.
     pub(in crate::agent) async fn prepare_ledger_creates(
         &self,
@@ -539,8 +546,7 @@ impl Server {
         let creates = parse_ledger_creates(args)?;
         let (company, identity, identity_evidence) = self.verified_company(guid).await?;
         let mut accumulated = identity_evidence;
-        let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
-            .map_err(|_| "host_setting_invalid".to_string())?;
+        let origin = self.master_preview_origin()?;
         // The proposed name against the book as it stands, once. The queue
         // makes the binding check again, twice, at the post.
         let (ledgers, evidence, profile) = self
@@ -551,7 +557,10 @@ impl Server {
             .await?;
         accumulated = combine_evidence(accumulated, evidence);
         let (groups, evidence) = self
-            .post_read(&identity, native_group_snapshot_read(&company.name))
+            .post_read(
+                &identity,
+                native_group_snapshot_read(identity.company_name()),
+            )
             .await?;
         accumulated = combine_evidence(accumulated, evidence);
         require_licensed_mode(profile)?;
@@ -677,7 +686,7 @@ impl Server {
             let state = journal
                 .state(batch_id)
                 .cloned()
-                .ok_or_else(|| "master_batch_not_found".to_string())?;
+                .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
             Ok(state)
         })();
         let state = admitted?;
@@ -745,7 +754,7 @@ impl Server {
                 .await?;
             accumulated = combine_evidence(accumulated.clone(), evidence);
             let (groups, evidence) = self
-                .post_read(&identity, native_group_snapshot_read(&company.name))
+                .post_read(&identity, native_group_snapshot_read(identity.company_name()))
                 .await?;
             accumulated = combine_evidence(accumulated.clone(), evidence);
             require_licensed_mode(profile)?;
@@ -823,15 +832,14 @@ impl Server {
                 return Err("import_approval_binding_changed".to_string().into());
             }
             let _endpoint_dispatch_lease = dispatch_lease::acquire(&self.settings.endpoint)?;
-            let aim = Mutex::new(None::<MasterAim>);
             let posted = self
                 .runtime
                 .post_approved_import(
                     self.tally_config(),
                     &identity,
                     approved,
-                    |queued| recheck_master_for_dispatch(queued, &aim),
-                    || self.record_master_intent(&batch, &request, taken.id(), &aim, &under_lock),
+                    recheck_master_for_dispatch,
+                    |aim| self.record_master_intent(&batch, &request, taken.id(), aim, &under_lock),
                 )
                 .await;
             // An approval this post did not spend lapses: it is never offered
@@ -920,7 +928,7 @@ impl Server {
                         )
                         .await
                     }
-                    None => Err("master_batch_not_found".to_string()),
+                    None => Err(MasterLedgerCode::BatchNotFound.as_str().to_string()),
                 },
                 Err(code) => Err(code.clone()),
             };
@@ -1019,6 +1027,7 @@ impl Server {
     }
 
     /// `before_dispatch` of a master post, under the exclusive admission lock.
+    /// `aimed` is what the queue's recheck saw last before the POST.
     ///
     /// Refuses a batch the journal shows dispatched or changed, spends the
     /// approval, writes the pre-image sidecar and appends the dispatch intent;
@@ -1031,12 +1040,13 @@ impl Server {
         batch: &MasterBatch,
         request: &MasterPostRequest,
         approval: Uuid,
-        aim: &Mutex<Option<MasterAim>>,
+        aimed: MasterAim,
         under_lock: &Mutex<Option<UnderLockView>>,
     ) -> Result<RecordedIntent, BeforeDispatchError> {
         use BeforeDispatchError::{Other, Refused};
         let data_dir = &self.settings.data_dir;
-        let lock = ExclusiveAdmission::acquire(data_dir).map_err(Other)?;
+        let lock = ExclusiveAdmission::acquire_or_refuse(data_dir)
+            .map_err(|refusal| Refused(UnderLockRefusal::Admission(refusal)))?;
         let journal = read_journal(data_dir)
             .map_err(|_| Refused(UnderLockRefusal::MasterJournalUnavailable))?;
         // Each refusal below is made before any byte of the intent is written,
@@ -1058,12 +1068,6 @@ impl Server {
         if current.batch.batch_sha256 != batch.batch_sha256 || current.batch != *batch {
             return Err(refused(UnderLockRefusal::BatchChanged));
         }
-        // What the queue's recheck saw last before the POST; none is a fault.
-        let aimed = aim
-            .lock()
-            .ok()
-            .and_then(|mut aimed| aimed.take())
-            .ok_or_else(|| refused(UnderLockRefusal::PreImageUnrecorded))?;
         let pre_image = PreImage::new(aimed.pre_image)
             .map_err(|_| refused(UnderLockRefusal::PreImageUnrecorded))?;
         // Every refusal the journal would raise for this intent, decided against
@@ -1253,7 +1257,7 @@ impl Server {
 /// How the master journal's refusal of a dispatch intent is told apart: `Ok` for
 /// one raised before any byte of the intent was written (nothing is recorded),
 /// `Err` with its code for one after which the intent may be in the file.
-fn journal_refusal(error: MasterLedgerError) -> Result<UnderLockRefusal, String> {
+pub(super) fn journal_refusal(error: MasterLedgerError) -> Result<UnderLockRefusal, String> {
     match error {
         MasterLedgerError::OpenDispatchOverlaps => Ok(UnderLockRefusal::MasterOverlapsOpenDispatch),
         MasterLedgerError::DuplicateDispatch => Ok(UnderLockRefusal::AlreadyAttempted),
@@ -1608,11 +1612,20 @@ fn master_failure_outcome(
     }
     match attempted {
         Some(false) => {
-            if let Some(next_step) = master_next_step(&failure.code).or_else(|| {
-                failure
-                    .unanswered
-                    .and_then(|unanswered| master_unanswered_next_step(unanswered.0))
-            }) {
+            // A kept refusal's step (#2516) comes first: the code's own step
+            // reads as if this call's box had been answered.
+            let kept = failure
+                .cause
+                .filter(|cause| *cause == crate::agent::APPROVAL_ANSWERED_EARLIER)
+                .and_then(crate::agent::refusal_remediation);
+            if let Some(next_step) =
+                kept.or_else(|| master_next_step(&failure.code))
+                    .or_else(|| {
+                        failure
+                            .unanswered
+                            .and_then(|unanswered| master_unanswered_next_step(unanswered.0))
+                    })
+            {
                 error["next_step"] = json!(next_step);
             }
         }

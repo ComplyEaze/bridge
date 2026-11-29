@@ -124,8 +124,8 @@ pub(super) use transfers::{check_not_run_section, counts_only_section, trim_sect
 mod verification;
 use super::failure_code::{
     CompanyReadCode, FailureCode, ImportAckCode, ImportBuildCode, ImportFileCode, ImportLedgerCode,
-    ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportVerifyCode, ProposalsCode,
-    ReadCode, ToolRequestCode,
+    ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportVerificationCode, ImportVerifyCode,
+    ProposalsCode, ReadCode, ToolRequestCode,
 };
 use crate::local_files::visible_path::user_visible_path;
 use std::path::{Path, PathBuf};
@@ -1309,8 +1309,9 @@ impl ImportReadSource {
             }
             let master_id = super::parse_optional_tally_u64(
                 row.master_id.as_deref(),
-                "import_verification_master_id_invalid",
-            )?;
+                ImportVerificationCode::MasterIdInvalid.into(),
+            )
+            .map_err(|code| code.as_str().to_string())?;
             identities
                 .admit(row.guid.as_deref(), master_id)
                 .map_err(|_| ImportVerifyCode::IdentityInvalid.as_str().to_string())?;

@@ -93,7 +93,7 @@ const COMPANY_NAME_ATTRIBUTE: &str = "@NAME";
 fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, String> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml)?;
+    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
     let invalid = || ReadCode::ReadProtocolInvalid.as_str().to_string();
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
@@ -137,11 +137,12 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                     current = Some(row);
                 }
                 if scope.row("COMPANY") && scalar(&name) {
-                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)?;
+                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)
+                        .map_err(|code| code.as_str().to_string())?;
                 }
                 scope.start(name.clone());
                 if empty {
-                    scope.end(&name)?;
+                    scope.end(&name).map_err(|code| code.as_str().to_string())?;
                     tag.clear();
                 } else {
                     tag = name;
@@ -152,7 +153,11 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                     .as_mut()
                     .filter(|_| scope.field("COMPANY") && scalar(&tag))
                 {
-                    append_agent_text(row, &tag, decoded_agent_text(text)?);
+                    append_agent_text(
+                        row,
+                        &tag,
+                        decoded_agent_text(text).map_err(|code| code.as_str().to_string())?,
+                    );
                 }
             }
             Ok(Event::GeneralRef(reference)) => {
@@ -160,7 +165,12 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                     .as_mut()
                     .filter(|_| scope.field("COMPANY") && scalar(&tag))
                 {
-                    append_agent_text(row, &tag, decoded_agent_reference(reference)?);
+                    append_agent_text(
+                        row,
+                        &tag,
+                        decoded_agent_reference(reference)
+                            .map_err(|code| code.as_str().to_string())?,
+                    );
                 }
             }
             Ok(Event::CData(text)) => {
@@ -176,7 +186,7 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                 if scope.row("COMPANY") {
                     rows.push(current.take().ok_or_else(invalid)?);
                 }
-                scope.end(&end)?;
+                scope.end(&end).map_err(|code| code.as_str().to_string())?;
                 tag.clear();
             }
             Ok(Event::Eof) => break,
@@ -184,7 +194,7 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
             _ => {}
         }
     }
-    scope.finish()?;
+    scope.finish().map_err(|code| code.as_str().to_string())?;
     Ok(rows)
 }
 

@@ -6,7 +6,8 @@
 //! Moved out of `agent_import.rs` with only visibility and `super::` paths changed;
 //! nothing here dispatches to Tally.
 use super::super::failure_code::{
-    ImportBuildCode, ImportVerificationCode, ImportVerifyCode, ReadCode, VoucherReadCode,
+    FailureCode, ImportBuildCode, ImportVerificationCode, ImportVerifyCode, ReadCode,
+    VoucherReadCode,
 };
 use super::*;
 
@@ -14,7 +15,9 @@ pub(super) fn parse_import_vouchers(
     xml: &str,
     company_guid: &str,
 ) -> Result<ImportReadSource, String> {
-    ImportReadSource::admit(parse_import_voucher_rows(xml, company_guid)?)
+    ImportReadSource::admit(
+        parse_import_voucher_rows(xml, company_guid).map_err(|code| code.as_str().to_string())?,
+    )
 }
 
 /// Parse one verification response into rows **without admitting them.**
@@ -27,39 +30,40 @@ pub(super) fn parse_import_vouchers(
 pub(super) fn parse_import_voucher_rows(
     xml: &str,
     company_guid: &str,
-) -> Result<Vec<ReadVoucher>, String> {
+) -> Result<Vec<ReadVoucher>, FailureCode> {
     let parsed =
         super::super::parse_import_verification_rows(xml, company_guid).map_err(|code| {
-            match code.as_str() {
-                // Preserve the import error contract while sharing scalar admission.
-                "agent_read_protocol_invalid"
-                    if super::super::validate_agent_envelope(xml).is_err() =>
-                {
-                    ImportVerificationCode::ProtocolInvalid.as_str()
-                }
-                "agent_read_protocol_invalid"
-                | "change_row_core_field_invalid"
-                | "voucher_date_invalid"
-                | "voucher_effective_date_invalid"
-                | "voucher_reference_date_invalid"
-                | "voucher_accounting_state_not_observed" => {
-                    ImportVerificationCode::ExportInvalid.as_str()
-                }
-                "change_row_identity_invalid"
-                | "voucher_source_identity_invalid"
-                | "voucher_company_identity_invalid" => ImportVerifyCode::IdentityInvalid.as_str(),
-                "voucher_amount_invalid" => ImportVerificationCode::AmountInvalid.as_str(),
-                "voucher_master_id_invalid" => ImportVerificationCode::MasterIdInvalid.as_str(),
-                _ => return code,
+            let any_of = |codes: &[FailureCode]| codes.contains(&code);
+            // Preserve the import error contract while sharing scalar admission.
+            if code == ReadCode::ReadProtocolInvalid.into()
+                && super::super::validate_agent_envelope(xml).is_err()
+            {
+                ImportVerificationCode::ProtocolInvalid.into()
+            } else if any_of(&[
+                ReadCode::ReadProtocolInvalid.into(),
+                VoucherReadCode::ChangeRowCoreFieldInvalid.into(),
+                VoucherReadCode::DateInvalid.into(),
+                VoucherReadCode::EffectiveDateInvalid.into(),
+                VoucherReadCode::ReferenceDateInvalid.into(),
+                VoucherReadCode::AccountingStateNotObserved.into(),
+            ]) {
+                ImportVerificationCode::ExportInvalid.into()
+            } else if any_of(&[
+                VoucherReadCode::SourceIdentityInvalid.into(),
+                VoucherReadCode::CompanyIdentityInvalid.into(),
+            ]) {
+                ImportVerifyCode::IdentityInvalid.into()
+            } else if code == ReadCode::VoucherAmountInvalid.into() {
+                ImportVerificationCode::AmountInvalid.into()
+            } else if code == VoucherReadCode::MasterIdInvalid.into() {
+                ImportVerificationCode::MasterIdInvalid.into()
+            } else {
+                code
             }
-            .to_string()
         })?;
     let mut rows: Vec<ReadVoucher> = parsed
         .into_iter()
-        .map(|row| {
-            serde_json::from_value(row)
-                .map_err(|_| ImportVerificationCode::ExportInvalid.as_str().to_string())
-        })
+        .map(|row| serde_json::from_value(row).map_err(|_| ImportVerificationCode::ExportInvalid))
         .collect::<Result<_, _>>()?;
     // The shared parser has validated these lexemes; comparisons use canonical
     // Yes/No while preserving original amount strings for proof output.

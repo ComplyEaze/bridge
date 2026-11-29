@@ -176,7 +176,8 @@ pub(super) fn read_rows(xml: &str, company_guid: &str) -> Result<Vec<Value>, Str
         crate::agent::GstDetailsShown::Withheld,
         crate::agent::NamedVoucherFields::E_INVOICE_AS_RETURNED,
         crate::agent::StockLines::NotAsked,
-    )?
+    )
+    .map_err(|code| code.as_str().to_string())?
     .iter()
     .map(|row| row.row().clone())
     .collect())

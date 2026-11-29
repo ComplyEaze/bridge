@@ -1248,10 +1248,13 @@ fn a_ledger_whose_chain_cannot_be_walked_refuses_the_whole_group_summary_with_th
         selected_ledger: None,
         placements: None,
     };
-    assert_eq!(
-        summarise(&rows, &none).err().unwrap(),
-        SummaryRefusal::NoPlacements
-    );
+    let refusal = summarise(&rows, &none).err().unwrap();
+    assert_eq!(refusal, SummaryRefusal::NoPlacements);
+    // It names its cause and no ledger.
+    let failure = super::super::vouchers::summary_failure(refusal);
+    assert_eq!(failure.code, "summary_group_unresolved");
+    assert_eq!(failure.cause, Some("no_placements"));
+    assert!(failure.read_detail.is_none());
 }
 
 /// A ledger's name travels as a field of the refusal, never inside a code: a name that looks like a

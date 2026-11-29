@@ -13,10 +13,14 @@
 //! the last step deletes `From<String>` for `ToolFailure` and the receipt's string checks.
 //!
 //! A second table, [`STRING_ERRORS_PINNED`], counts per production file what still keeps a code a
-//! `String` once a site is typed: each return type written `-> Result<…, String>` (a function or a
-//! closure whose error is a `String`), and each declared code turned straight back into a string
+//! `String` once a site is typed: each return type written `-> Result<…, String>` (on a function,
+//! a closure, a trait method's declaration, an `impl Fn(..) -> ..` bound or a `fn(..) -> ..`
+//! pointer type), and each declared code turned straight back into a string
 //! (`…Code::Variant.as_str()` followed by `.to_string()`, `.into()` or `.to_owned()`, the chain
-//! split over lines or not). Comments, string literals and test modules never count, as above.
+//! split over lines or not, whatever type `.into()` makes, and for any enum whose name ends in
+//! `Code`). Comments, string literals and test modules never count, as above; a `#[cfg(test)]`
+//! function outside a test module does count, and so does a test module whose `#[cfg(test)]`
+//! line is indented.
 //! These pins are exact: a file's count may only fall, and its pin falls with it in the same
 //! change, so a pin never stands above what the file holds.
 //!
@@ -24,7 +28,8 @@
 //! position other than a written return type (a `let`, a field, an inferred closure), nested in
 //! another type (`-> Option<Result<T, String>>`, `-> impl Future<Output = Result<T, String>>`),
 //! spelt `std::string::String`, or with a path-qualified `Result`; a code whose enum's name does
-//! not end in `Code`, or that is held in a variable or returned by a call before `.as_str()`
+//! not end in `Code`, or that is named through `Self` (`Self::Variant.as_str().to_string()`), or
+//! that is held in a variable or returned by a call before `.as_str()`
 //! (`lease_refusal(error).as_str().to_string()`); and a code made a string another way
 //! (`String::from(..)`, `format!`, `ToString::to_string(&..)`).
 

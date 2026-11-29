@@ -255,6 +255,7 @@ fn persist_lab_exchange(
         "response_sha256": response_sha256,
     });
     append_egress_line(&dir.join("lab-manifest.jsonl"), &record.to_string())
+        .map_err(|code| code.as_str().to_string())
 }
 
 /// The guards a kept audit read must pass, before the read is made: the
@@ -316,6 +317,7 @@ pub(super) fn persist_audit_read(
         &lab_evidence_dir(server)?.join("lab-manifest.jsonl"),
         &record.to_string(),
     )
+    .map_err(|code| code.as_str().to_string())
 }
 
 /// The read's own folder under `reads`, made new, then its manifest and parts.

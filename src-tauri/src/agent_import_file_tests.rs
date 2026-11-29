@@ -107,11 +107,11 @@ fn assert_alias_refused(symbolic: bool) {
             _ => {
                 assert_eq!(
                     super::super::egress::append_egress_line(&path, "{}"),
-                    Err("egress_record_write_failed".into())
+                    Err(super::super::failure_code::EgressCode::RecordWriteFailed)
                 );
                 assert_eq!(
                     super::super::egress::read_egress_tail(&path, 1).err(),
-                    Some("egress_log_unreadable".into())
+                    Some(super::super::failure_code::EgressCode::LogUnreadable)
                 );
             }
         }

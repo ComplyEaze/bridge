@@ -3838,7 +3838,7 @@ impl Server {
             .min(self.settings.max_rows)
             .min(MAX_EVIDENCE_RECORDS);
         let path = self.settings.data_dir.join("agent-egress.jsonl");
-        let tail = read_egress_tail(&path, take)?;
+        let tail = read_egress_tail(&path, take).map_err(|code| code.as_str().to_string())?;
         let evidence = Evidence {
             request_sha256: sha256_hex(b"egress_log"),
             // The records, and any torn records and unrepaired tail returned beside them.

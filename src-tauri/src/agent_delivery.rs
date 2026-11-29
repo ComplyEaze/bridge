@@ -340,7 +340,7 @@ impl Server {
         };
         let line = serde_json::to_string(&receipt)
             .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
-        append_egress_line(&path, &line)?;
+        append_egress_line(&path, &line).map_err(|code| code.as_str().to_string())?;
         Ok(PreparedReceipt {
             receipt_id: receipt.receipt_id,
             response_sha256: receipt.response_sha256,
@@ -379,6 +379,7 @@ impl Server {
         let line = serde_json::to_string(&receipt)
             .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
         append_egress_line(&self.settings.data_dir.join("agent-egress.jsonl"), &line)
+            .map_err(|code| code.as_str().to_string())
     }
 
     pub(super) fn append_stdio_write_completed(
@@ -396,6 +397,7 @@ impl Server {
             &self.settings.data_dir.join("agent-egress.jsonl"),
             &record.to_string(),
         )
+        .map_err(|code| code.as_str().to_string())
     }
 }
 

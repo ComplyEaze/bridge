@@ -1206,8 +1206,8 @@ option.
   - ComplyEaze Bridge's `trial_balance` tool, for 2025-04-01 to 2026-03-31, listed the ledger under
     `Sundry Creditors` with opening `1000.00` present, debit and credit `present_empty`, and
     closing `1000.00` present. The lab's table reads the positive figure as the credit side in
-    Tally's sign; step 1 above sent `-1000.00` under the same group. The other two rows were
-    Tally's own Cash and Profit & Loss A/c, each with opening 0.00.
+    Tally's sign; step 1 above sent `-1000.00` under the same group, and neither run compared the
+    two. The other two rows were Tally's own Cash and Profit & Loss A/c, each with opening 0.00.
 - **Fourteen ledgers in one request**, sent next, to the same company. Eleven carried an
   `OPENINGBALANCE`, of either sign, under `Sundry Creditors`, `Sundry Debtors`, `Unsecured Loans`
   and `Fixed Assets` (from `-5000.00` to `4000.00`, including `1.00` and `-1.01`). Three omitted the
@@ -1215,7 +1215,7 @@ option.
   Incomes`. All were bill-wise `No`.
   - Tally answered `CREATED 14`, every other counter 0, with no `LINEERROR`; `ALTMSTID` went from
     208 to 222.
-  - - No `trial_balance` read was taken between this request and the six Journals imported next (the
+  - No `trial_balance` read was taken between this request and the six Journals imported next (the
     marks were read). After those Journals, `trial_balance` for the same period listed all 15
     ledgers, each matching the sheet's table of expected rows by parent, opening, period debit,
     period credit and closing. The tool gave each period debit as a negative figure and each period

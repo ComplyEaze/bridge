@@ -989,7 +989,11 @@ fn an_invoice_with_nothing_observed_has_no_cancel_request() {
     };
     let id = RemoteId::parse(&uuid::Uuid::new_v4().to_string()).unwrap();
     assert_eq!(
-        render_native_cancel_xml("Synthetic company", &voucher(), id),
+        render_native_cancel_xml(
+            &crate::synthetic_company_name("Synthetic company"),
+            &voucher(),
+            id
+        ),
         Err(CancelRenderRefusal::VoucherNotRenderable)
     );
 }

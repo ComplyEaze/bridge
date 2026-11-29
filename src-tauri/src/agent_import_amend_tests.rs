@@ -32,7 +32,7 @@ fn build(batch_id: &str, amends: Option<&str>, amount: &str, date: &str) -> Impo
     line.amends_batch_id = amends.map(str::to_string);
     line.sha256 = sha256_hex(
         render_import_xml(
-            "Synthetic Accounts",
+            &crate::synthetic_company_name("Synthetic Accounts"),
             &line.vouchers,
             line.identity_batch_id(),
         )
@@ -134,7 +134,7 @@ fn an_amendment_carries_the_original_batch_identity_and_nothing_else_does() {
     // The file itself carries the original REMOTEID, which is what makes a
     // file import alter the voucher rather than create another.
     let xml = render_import_xml(
-        "Synthetic Accounts",
+        &crate::synthetic_company_name("Synthetic Accounts"),
         &amendment.vouchers,
         amendment.identity_batch_id(),
     );
@@ -277,7 +277,7 @@ fn a_proposal_may_not_change_a_reference_against_any_build() {
         line.vouchers[0].reference = reference.map(str::to_string);
         line.sha256 = sha256_hex(
             render_import_xml(
-                "Synthetic Accounts",
+                &crate::synthetic_company_name("Synthetic Accounts"),
                 &line.vouchers,
                 line.identity_batch_id(),
             )
@@ -365,7 +365,7 @@ fn a_padded_saved_narration_is_compared_as_the_text_the_import_wrote() {
     original.vouchers[0].narration = Some("  Paid rent\u{a0}".into());
     original.sha256 = sha256_hex(
         render_import_xml(
-            "Synthetic Accounts",
+            &crate::synthetic_company_name("Synthetic Accounts"),
             &original.vouchers,
             original.identity_batch_id(),
         )
@@ -526,7 +526,7 @@ fn an_amendment_is_never_eligible_for_native_posting() {
     .unwrap();
     line.sha256 = sha256_hex(
         render_import_xml(
-            "Synthetic Accounts",
+            &crate::synthetic_company_name("Synthetic Accounts"),
             &line.vouchers,
             line.identity_batch_id(),
         )
@@ -542,7 +542,12 @@ fn an_amendment_is_never_eligible_for_native_posting() {
     line.amends_batch_id = None;
     line.batch_id = ORIGINAL.into();
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     assert!(post::admit_saved_journal_integrity(&line, &endpoint()).is_ok());
 }
@@ -1537,7 +1542,7 @@ fn an_admitted_journal_carries_no_effective_date_caveat() {
     original.vouchers[0].voucher_type = VoucherType::Journal;
     original.sha256 = sha256_hex(
         render_import_xml(
-            "Synthetic Accounts",
+            &crate::synthetic_company_name("Synthetic Accounts"),
             &original.vouchers,
             original.identity_batch_id(),
         )

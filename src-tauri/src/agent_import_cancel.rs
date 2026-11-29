@@ -8,6 +8,7 @@ use super::{
     render_import_envelope, render_voucher_xml, ImportReport, ImportVoucher, NarrationAttribution,
     VoucherAction,
 };
+use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use uuid::Uuid;
 
 /// The REMOTEID of a voucher a native post created, as its dispatch intent
@@ -43,7 +44,7 @@ impl RemoteId {
 /// as nothing (an invoice with nothing observed) is refused, never sent as an
 /// empty request.
 pub(super) fn render_native_cancel_xml(
-    company: &str,
+    company: &ValidatedCompanyName,
     voucher: &ImportVoucher,
     remote_id: RemoteId,
 ) -> Result<String, CancelRenderRefusal> {

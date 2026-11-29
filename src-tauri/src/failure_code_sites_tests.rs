@@ -377,7 +377,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_import_numbering.rs", 1),
     ("src/agent_import_numbering_fixtures.rs", 1),
     ("src/agent_import_persistence.rs", 29),
-    ("src/agent_import_post.rs", 75),
+    ("src/agent_import_post.rs", 73),
     ("src/agent_import_post_on_account.rs", 1),
     ("src/agent_import_release.rs", 5),
     ("src/agent_import_settle.rs", 5),

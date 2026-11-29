@@ -247,7 +247,12 @@ fn service_debiting(
         "vouchers":[{"bridge_txn_id":"journal-test","date":"20260901","voucher_type":"Journal","voucher_number":voucher_number,"entries":[{"ledger":debit_ledger,"amount":"12.50","side":"Dr"},{"ledger":"Cash","amount":"12.50","side":"Cr"}]}]
     })).unwrap();
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     if line.on_account_approved.is_none() {
         // A record from before the bill-wise field had the older fields: the
@@ -289,7 +294,11 @@ async fn a_saved_journal_without_bill_wise_approvals_is_refused_in_plain_words()
         Value::Null,
     );
     assert_eq!(line.on_account_approved, None);
-    let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     std::fs::write(
         service
             .server
@@ -356,7 +365,12 @@ async fn a_saved_journal_refused_for_its_text_says_to_build_it_again() {
     line.batch_id = "bridge-00000000-0000-4000-8000-000000000003".into();
     line.vouchers[0].narration = Some("Synthetic \u{fffd}#4; test only".into());
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     service
         .server
@@ -417,7 +431,11 @@ async fn post_with_journals_at(at: &super::split_journal::tests::Layout) -> Valu
     line.batch_id = "bridge-00000000-0000-4000-8000-000000000002".into();
     line.binding = LedgerBinding::bound(Some(Vec::new()));
     line.cash_in_hand_ledgers = Some(Vec::new());
-    let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(xml.as_bytes());
     service
         .server
@@ -462,7 +480,11 @@ async fn a_journal_whose_approval_window_is_too_large_says_so() {
     line.vouchers[0].entries = (0..15)
         .flat_map(|_| [leg("Dr", "1.00"), leg("Cr", "1.00")])
         .collect();
-    let rendered = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     service
         .server
@@ -587,7 +609,11 @@ async fn reconcile_without_durable_intent_requires_an_idle_dispatch_lane() {
 fn review_details_come_from_the_admitted_saved_journal() {
     let directory = tempfile::tempdir().unwrap();
     let (service, line) = service(directory.path().join("agent"));
-    let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     std::fs::write(
         service
             .server
@@ -627,7 +653,11 @@ fn review_details_come_from_the_admitted_saved_journal() {
 fn review_refuses_selected_xml_from_a_superseded_full_record() {
     let directory = tempfile::tempdir().unwrap();
     let (service, mut line) = service(directory.path().join("agent"));
-    let original_xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let original_xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     let path = service
         .server
         .imports_dir()
@@ -638,7 +668,11 @@ fn review_refuses_selected_xml_from_a_superseded_full_record() {
     // Legacy history accepts changed full records before dispatch. The file
     // still contains the original bytes while the latest saved batch changes.
     line.vouchers[0].narration = Some("Updated Journal".into());
-    let latest_xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let latest_xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(latest_xml.as_bytes());
     service
         .server
@@ -688,7 +722,11 @@ fn review_marks_each_entry_on_a_ledger_approved_on_account() {
             },
             approved,
         );
-        let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+        let xml = render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        );
         std::fs::write(
             service
                 .server
@@ -734,7 +772,11 @@ fn review_shows_each_narration_as_the_post_sends_it() {
         let directory = tempfile::tempdir().unwrap();
         let (service, mut line) = service(directory.path().join("agent"));
         line.vouchers[0].narration = saved.map(str::to_owned);
-        let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+        let xml = render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        );
         line.sha256 = sha256_hex(xml.as_bytes());
         service
             .server
@@ -755,7 +797,11 @@ fn review_shows_each_narration_as_the_post_sends_it() {
 fn review_refuses_fresh_numbered_journal_but_retains_dispatched_reconciliation() {
     let directory = tempfile::tempdir().unwrap();
     let (service, line) = service_with_voucher_number(directory.path().join("agent"), Some("JV-1"));
-    let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     std::fs::write(
         service
             .server
@@ -799,7 +845,11 @@ async fn review_refuses_fresh_unreviewable_text_but_retains_dispatched_reconcili
     )
     .unwrap();
     line.vouchers[0].entries[0].ledger = "Cash\u{200d}".into();
-    let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(xml.as_bytes());
     service
         .server
@@ -909,7 +959,11 @@ fn a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop
         json!([]),
         "Expense\r\n",
     );
-    let xml = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     std::fs::write(
         service
             .server

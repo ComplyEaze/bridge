@@ -513,7 +513,7 @@ fn built_requests() -> Vec<(String, String)> {
         };
         row(
             format!("render_import_envelope/{name}"),
-            render_import_envelope(COMPANY, report, "<TALLYMESSAGE/>"),
+            render_import_envelope(&company, report, "<TALLYMESSAGE/>"),
         );
     }
     // Not `NativeMasterKind::ALL`: nothing makes that list name every kind.

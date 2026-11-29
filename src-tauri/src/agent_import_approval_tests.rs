@@ -305,7 +305,11 @@ async fn a_second_call_joins_the_open_dialog_and_a_decline_ends_it() {
 fn saved_other_batch(server: &Server, saved: &ImportLedgerLine) -> Value {
     let mut line = saved.clone();
     line.batch_id = "bridge-00000000-0000-4000-8000-000000000586".into();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     server.append_import_ledger(&line).unwrap();
     fs::write(
@@ -2274,7 +2278,7 @@ fn the_dialog_shows_each_narration_exactly_as_the_post_sends_it() {
     };
     let posted = |line: &ImportLedgerLine| {
         let xml = super::super::render_native_vouchers_xml(
-            "Synthetic company",
+            &crate::synthetic_company_name("Synthetic company"),
             line.vouchers.iter().map(|voucher| (voucher, Uuid::nil())),
         );
         let start = xml.find("<NARRATION>").expect("a narration element") + "<NARRATION>".len();
@@ -2424,8 +2428,14 @@ fn journal_of(saved: &ImportLedgerLine, entries: usize) -> ImportLedgerLine {
     credit.amount = ImportAmount::parse(&(format!("{}.00", entries - 1))).unwrap();
     lines.push(credit);
     line.vouchers[0].entries = lines;
-    line.sha256 =
-        sha256_hex(render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id).as_bytes());
+    line.sha256 = sha256_hex(
+        render_import_xml(
+            &crate::synthetic_company_name("WR2 Unicode Lab"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
+    );
     line
 }
 

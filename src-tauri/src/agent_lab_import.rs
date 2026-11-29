@@ -868,7 +868,7 @@ fn render_stock_item_xml(s: &BookStockItem) -> String {
 }
 
 fn render_master_batch_xml(
-    company: &str,
+    company: &ValidatedCompanyName,
     kind: MasterKind,
     masters: &BookMasters,
 ) -> Result<String, LabMastersRefusal> {
@@ -1489,7 +1489,7 @@ async fn import_admitted_masters(
 
             let chunk_masters = chunked_masters(&creatable, kind, chunk_start, MAX_MASTER_BATCH);
             let chunk_len = kind.count(&chunk_masters);
-            let xml = render_master_batch_xml(identity.display_name(), kind, &chunk_masters)
+            let xml = render_master_batch_xml(identity.company_name(), kind, &chunk_masters)
                 .map_err(|refusal| ToolFailure::from(refusal.code()))?;
             let (response, post_evidence) =
                 post_lab_batch(server, &identity, "lab_import_masters.write", xml).await?;
@@ -1598,7 +1598,7 @@ async fn import_admitted_masters(
             .map(|(ledger, fields)| render_ledger_alter_xml(&ledger.name, fields))
             .collect();
         let xml =
-            render_import_envelope(identity.display_name(), ImportReport::AllMasters, &messages);
+            render_import_envelope(identity.company_name(), ImportReport::AllMasters, &messages);
         let (response, post_evidence) =
             post_lab_batch(server, &identity, "lab_import_masters.write.reconcile", xml).await?;
         evidence = combine_evidence(evidence.clone(), post_evidence);
@@ -2303,7 +2303,7 @@ fn render_voucher_message(
 }
 
 fn render_voucher_batch_xml(
-    company: &str,
+    company: &ValidatedCompanyName,
     vouchers: &[BookVoucher],
     attribution_ids: &[Uuid],
 ) -> Result<String, String> {
@@ -2826,7 +2826,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
             .iter()
             .map(|v| lab_marker_id(&v.source_guid))
             .collect();
-        let xml = render_voucher_batch_xml(identity.display_name(), batch, &attribution_ids)
+        let xml = render_voucher_batch_xml(identity.company_name(), batch, &attribution_ids)
             .map_err(ToolFailure::from)?;
         let (response, post_evidence) =
             post_lab_batch(server, &identity, "lab_import_vouchers.write", xml).await?;

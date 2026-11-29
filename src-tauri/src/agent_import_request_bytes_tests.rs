@@ -328,6 +328,7 @@ fn built_requests() -> Vec<(String, String)> {
     let (from, to) = year();
     let span = Some(SPAN);
     let ledger = ledger();
+    let company = ValidatedCompanyName::new(COMPANY).expect("the table's company name is valid");
     let mut rows: Vec<(String, String)> = Vec::new();
     let mut row = |label: &str, request: Result<String, String>| {
         let request = request.unwrap_or_else(|code| panic!("{label} refused: {code}"));
@@ -336,12 +337,12 @@ fn built_requests() -> Vec<(String, String)> {
 
     row(
         "render_import_verification_read",
-        Ok(render_import_verification_read(COMPANY, &from, &to)),
+        Ok(render_import_verification_read(&company, &from, &to)),
     );
     row(
         "render_import_verification_in_span/span",
         Ok(render_import_verification_in_span(
-            COMPANY, &from, &to, span,
+            &company, &from, &to, span,
         )),
     );
     row(
@@ -455,7 +456,6 @@ fn built_requests() -> Vec<(String, String)> {
         ["abc-b", "abc-a"].map(|guid| LedgerGuid::parse(guid).expect("a ledger GUID")),
     )
     .expect("a ledger part");
-    let company = ValidatedCompanyName::new(COMPANY).expect("the table's company name is valid");
     row(
         "render_voucher_types_request",
         Ok(render_voucher_types_request(&company)),

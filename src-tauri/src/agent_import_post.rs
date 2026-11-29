@@ -2,8 +2,8 @@
 //! or one Sales invoice);
 //! subsequent calls only reconcile its identity.
 use super::super::failure_code::{
-    ImportAckCode, ImportApprovalCode, ImportMastersCode, ImportPayloadCode, ImportPostCode,
-    InvoiceMastersCode, ReadCode, StockItemCreateCode, ToolRequestCode,
+    CompanyReadCode, ImportAckCode, ImportApprovalCode, ImportMastersCode, ImportPayloadCode,
+    ImportPostCode, InvoiceMastersCode, ReadCode, StockItemCreateCode, ToolRequestCode,
 };
 use super::approval::{self, ApprovalBinding, Begin, HeldRequest, Joined, PreviewForm};
 use super::*;
@@ -963,13 +963,17 @@ impl Server {
                 .collect::<Vec<_>>();
             let native = native_post_request(&line, remote_ids)?;
             let xml = native.xml.clone();
+            let verification_company = ValidatedCompanyName::new(
+                line.company
+                    .as_ref()
+                    .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?
+                    .name
+                    .clone(),
+            )
+            .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
             let verification_request = crate::tally::agent_read_request::AgentReadRequest::parse(
                 render_import_verification_read(
-                    &line
-                        .company
-                        .as_ref()
-                        .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?
-                        .name,
+                    &verification_company,
                     &line.date_from,
                     &line.date_to,
                 ),

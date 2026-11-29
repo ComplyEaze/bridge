@@ -1406,6 +1406,18 @@ failure_codes! {
 }
 
 failure_codes! {
+    /// The reasons a `company_features` or `gst_uncertain_vouchers` answer gives when it is
+    /// partial (`agent_company_features.rs`, `agent_gst_uncertain.rs`). Neither is a refusal.
+    pub(crate) enum PartialReasonCode {
+        /// A partial-evidence reason, not a refusal: Tally did not report a company setting.
+        CompanyFeaturesSettingNotReported = "company_features_setting_not_reported",
+        /// A partial-evidence reason, not a refusal: at least one voucher of the window is unread
+        /// (its flags, or a listed voucher's party or amount, were not read).
+        GstUncertainVoucherUnread = "gst_uncertain_voucher_unread",
+    }
+}
+
+failure_codes! {
     /// The refusals of the bank-statement parse and proposals-loading tools.
     /// `build_import_xml` also refuses a malformed `withdraw_skips` with `ArgumentSchemaInvalid`.
     pub(crate) enum BankStatementCode {

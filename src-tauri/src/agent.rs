@@ -4374,23 +4374,20 @@ fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, String> 
 }
 
 fn add_decimal(left: &str, right: &str) -> Result<String, String> {
-    let left = bridge_tally_core::ExactDecimal::parse(left.to_string()).map_err(|_| {
+    sum_decimal(left, right).map_err(|code| code.as_str().to_string())
+}
+
+/// The exact sum of two decimal texts, or the declared code of an amount that does not parse or a
+/// sum out of range.
+fn sum_decimal(left: &str, right: &str) -> Result<String, failure_code::ReadCode> {
+    fn invalid<E>(_: E) -> failure_code::ReadCode {
         failure_code::ReadCode::VoucherAmountInvalid
-            .as_str()
-            .to_string()
-    })?;
-    let right = bridge_tally_core::ExactDecimal::parse(right.to_string()).map_err(|_| {
-        failure_code::ReadCode::VoucherAmountInvalid
-            .as_str()
-            .to_string()
-    })?;
+    }
+    let left = bridge_tally_core::ExactDecimal::parse(left.to_string()).map_err(invalid)?;
+    let right = bridge_tally_core::ExactDecimal::parse(right.to_string()).map_err(invalid)?;
     left.checked_add(&right)
         .map(|value| value.as_str().to_string())
-        .map_err(|_| {
-            failure_code::ReadCode::VoucherAmountInvalid
-                .as_str()
-                .to_string()
-        })
+        .map_err(invalid)
 }
 
 /// A refusal's `candidates`: the longest prefix whose serialised size fits

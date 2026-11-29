@@ -18,9 +18,12 @@
 //! pointer type), and each declared code turned straight back into a string
 //! (`…Code::Variant.as_str()` followed by `.to_string()`, `.into()` or `.to_owned()`, the chain
 //! split over lines or not, whatever type `.into()` makes, and for any enum whose name ends in
-//! `Code`). Comments, string literals and test modules never count, as above; a `#[cfg(test)]`
-//! function outside a test module does count, and so does a test module whose `#[cfg(test)]`
-//! line is indented.
+//! `Code`), and each error a `map_err` closure turns straight into a string through `.as_str()`
+//! (`.map_err(|code| code.as_str().to_string())`, with the same three endings, the closure or the
+//! chain split over lines or not, whatever its one argument is called, with `move` or a type on
+//! the argument or without, and whatever type `.into()` makes). Comments, string literals
+//! and test modules never count, as above; a `#[cfg(test)]` function outside a test module does
+//! count, and so does a test module whose `#[cfg(test)]` line is indented.
 //! These pins are exact: a file's count may only fall, and its pin falls with it in the same
 //! change, so a pin never stands above what the file holds.
 //!
@@ -29,9 +32,16 @@
 //! another type (`-> Option<Result<T, String>>`, `-> impl Future<Output = Result<T, String>>`),
 //! spelt `std::string::String`, or with a path-qualified `Result`; a code whose enum's name does
 //! not end in `Code`, or that is named through `Self` (`Self::Variant.as_str().to_string()`), or
-//! that is held in a variable or returned by a call before `.as_str()`
-//! (`lease_refusal(error).as_str().to_string()`); and a code made a string another way
-//! (`String::from(..)`, `format!`, `ToString::to_string(&..)`).
+//! that is held in a variable or returned by a call before `.as_str()` (`let c = ..;
+//! c.as_str().to_string()`, `lease_refusal(error).as_str().to_string()`), unless it is the one
+//! argument of a `map_err` closure whose whole body is that chain; a `map_err` closure whose body
+//! is a block or a `match`, goes on after the ending (`.to_string() + ".."`), or whose argument is
+//! a pattern (`|&code|`, `|mut code|`); `map_err` called by path or with a turbofish; a closure
+//! given to another method (`ok_or_else`, `unwrap_or_else`); a receiver in parentheses
+//! (`(code).as_str()`); and a code made a string another way
+//! (`String::from(..)`, `format!`, `ToString::to_string(&..)`,
+//! `.map_err(|refusal| refusal.code().to_string())`). That third form reads the closure's text
+//! only: it counts the chain on any argument, whatever its type.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -351,7 +361,7 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, which may only fall.
 const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
-    ("src/agent.rs", 66),
+    ("src/agent.rs", 68),
     ("src/agent_audit_run.rs", 2),
     ("src/agent_bank_statement.rs", 4),
     ("src/agent_bill_trail.rs", 2),
@@ -361,7 +371,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_company.rs", 6),
     ("src/agent_company_checkpoint.rs", 14),
     ("src/agent_company_features.rs", 1),
-    ("src/agent_delivery.rs", 5),
+    ("src/agent_delivery.rs", 8),
     ("src/agent_desktop_journal.rs", 15),
     ("src/agent_desktop_journal_review.rs", 5),
     ("src/agent_egress.rs", 0),
@@ -377,7 +387,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_import_numbering.rs", 1),
     ("src/agent_import_numbering_fixtures.rs", 1),
     ("src/agent_import_persistence.rs", 29),
-    ("src/agent_import_post.rs", 73),
+    ("src/agent_import_post.rs", 75),
     ("src/agent_import_post_on_account.rs", 1),
     ("src/agent_import_release.rs", 5),
     ("src/agent_import_settle.rs", 5),
@@ -385,7 +395,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_import_stop.rs", 9),
     ("src/agent_import_transfers.rs", 6),
     ("src/agent_import_verification.rs", 19),
-    ("src/agent_lab.rs", 53),
+    ("src/agent_lab.rs", 55),
     ("src/agent_lab_import.rs", 26),
     ("src/agent_ledger_candidates.rs", 2),
     ("src/agent_ledgers.rs", 14),
@@ -403,7 +413,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_stock_by_batch.rs", 1),
     ("src/agent_stock_by_godown.rs", 1),
     ("src/agent_stock_summary.rs", 2),
-    ("src/agent_terms.rs", 1),
+    ("src/agent_terms.rs", 2),
     ("src/agent_transfer_pairing.rs", 3),
     ("src/agent_voucher_parse.rs", 59),
     ("src/agent_voucher_scalars.rs", 7),
@@ -493,11 +503,68 @@ fn declared_codes_made_strings(code: &str) -> usize {
         .count()
 }
 
+/// How many errors in `code` a `map_err` closure turns straight into a string through `.as_str()`:
+/// `.map_err(|name| name.as_str())` followed by `.to_string()`, `.into()` or `.to_owned()`, the
+/// closure split over lines or not, whatever its one argument is called, with `move` or a type
+/// on the argument or without. The chain is the closure's whole body: one that starts any other
+/// way (a block, a `match`, another name) or goes on after the ending is not counted.
+fn closure_codes_made_strings(code: &str) -> usize {
+    fn identifier(text: &str) -> &str {
+        let end = text
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .unwrap_or(text.len());
+        &text[..end]
+    }
+    code.match_indices("map_err(")
+        .filter(|(at, call)| {
+            if !code[..*at].trim_end().ends_with('.') {
+                return false;
+            }
+            let closure = code[at + call.len()..].trim_start();
+            let closure = match closure.strip_prefix("move") {
+                Some(after) if identifier(after).is_empty() => after.trim_start(),
+                _ => closure,
+            };
+            let Some(rest) = closure.strip_prefix('|') else {
+                return false;
+            };
+            let rest = rest.trim_start();
+            let name = identifier(rest);
+            if name.is_empty() || name == "_" {
+                return false;
+            }
+            // A type on the argument (`|code: EgressCode|`) runs to the closing bar.
+            let after_name = rest[name.len()..].trim_start();
+            let after_name = match after_name.strip_prefix(':') {
+                Some(typed) => &typed[typed.find('|').unwrap_or(typed.len())..],
+                None => after_name,
+            };
+            let Some(body) = after_name.strip_prefix('|') else {
+                return false;
+            };
+            let body = body.trim_start();
+            body.strip_prefix(name)
+                .filter(|after| identifier(after).is_empty())
+                .and_then(|after| after.trim_start().strip_prefix(".as_str()"))
+                .is_some_and(|after| {
+                    let after = after.trim_start();
+                    // The closure ends at the call's `)`, or at a `,` before it.
+                    [".to_string()", ".to_owned()", ".into()"]
+                        .iter()
+                        .filter_map(|made| after.strip_prefix(made))
+                        .any(|end| end.trim_start().starts_with([')', ',']))
+                })
+        })
+        .count()
+}
+
 /// How many `String` errors `source` keeps, in code outside its comments, literals and test
 /// modules.
 fn string_error_sites(source: &str) -> usize {
     let (code, _) = crate::hand_entry_texts_tests::lex(&without_inline_test_modules(source));
-    string_error_returns(&code) + declared_codes_made_strings(&code)
+    string_error_returns(&code)
+        + declared_codes_made_strings(&code)
+        + closure_codes_made_strings(&code)
 }
 
 #[test]
@@ -592,6 +659,175 @@ fn the_string_error_scan_counts_returns_and_declared_codes_made_strings() {
     assert_eq!(
         string_error_sites("String::from(ImportFileCode::Busy.as_str())"),
         0
+    );
+}
+
+#[test]
+fn the_string_error_scan_counts_a_code_a_map_err_closure_makes_a_string() {
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_string())?"),
+        1
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_owned())?"),
+        1
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().into())?"),
+        1
+    );
+    assert_eq!(
+        string_error_sites(
+            "f()\n    .map_err(|code| code\n        .as_str()\n        .to_string())"
+        ),
+        1,
+        "a chain split over lines still counts"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(\n    |code| code.as_str().to_string(),\n)"),
+        1,
+        "a closure split over lines still counts"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|refusal| refusal.as_str().to_string())"),
+        1,
+        "whatever the argument is called"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code|code.as_str().to_string())"),
+        1,
+        "no space after the bar"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(move |code| code.as_str().to_string())"),
+        1,
+        "a `move` closure"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code: EgressCode| code.as_str().to_string())"),
+        1,
+        "a type on the argument"
+    );
+    assert_eq!(
+        string_error_sites(
+            "f().map_err(|_| ImportFileCode::PersistedFileUnavailable.as_str().to_string())"
+        ),
+        1,
+        "a named variant in a closure is the declared-code form's, counted once"
+    );
+    assert_eq!(
+        string_error_sites("x.map(|code| code.as_str().to_string())"),
+        0,
+        "a value mapped is not an error"
+    );
+    assert_eq!(
+        string_error_sites("x.try_map_err(|code| code.as_str().to_string())"),
+        0,
+        "another method whose name ends the same way"
+    );
+    assert_eq!(
+        string_error_sites("Result::map_err(r, |code| code.as_str().to_string())"),
+        0,
+        "called by path, which the module documentation lists as not seen"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_string().len())"),
+        0,
+        "the chain is not the whole body: no string is made"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_string() + \"x\")"),
+        0,
+        "a body that goes on after the ending, listed as not seen"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| other.as_str().to_string())"),
+        0,
+        "the body names another value than the argument"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| codes.as_str().to_string())"),
+        0,
+        "a name that merely starts with the argument's"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|e| e.to_string())"),
+        0,
+        "not made a string through `.as_str()`"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str())"),
+        0,
+        "a borrowed `&'static str` is not a `String`"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|refusal| refusal.code().to_string())"),
+        0
+    );
+    assert_eq!(string_error_sites("f().map_err(ImportFileCode::as_str)"), 0);
+    assert_eq!(
+        string_error_sites(
+            "// f().map_err(|code| code.as_str().to_string())\nlet a = \"f().map_err(|code| code.as_str().to_string())\";"
+        ),
+        0,
+        "comments and literals never count"
+    );
+    assert_eq!(
+        string_error_sites(
+            "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() { h().map_err(|code| code.as_str().to_string()); }\n}"
+        ),
+        0,
+        "a test module never counts"
+    );
+    // Shapes the module documentation lists as not seen: these pin that gap.
+    assert_eq!(
+        string_error_sites("f().map_err(|code| { code.as_str().to_string() })"),
+        0
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| match code.as_str() { c => c.to_string() })"),
+        0
+    );
+    assert_eq!(string_error_sites("let s = code.as_str().to_string();"), 0);
+    assert_eq!(
+        string_error_sites("f().map_err(|&code| code.as_str().to_string())"),
+        0,
+        "a pattern argument"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|mut code| code.as_str().to_string())"),
+        0,
+        "a pattern argument"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err::<String, _>(|code| code.as_str().to_string())"),
+        0,
+        "a turbofish"
+    );
+    assert_eq!(
+        string_error_sites("f().unwrap_or_else(|code| code.as_str().to_string())"),
+        0,
+        "a closure given to another method"
+    );
+    assert_eq!(
+        string_error_sites("f().ok_or_else(|| code.as_str().to_string())"),
+        0,
+        "a closure given to another method"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| (code).as_str().to_string())"),
+        0,
+        "a receiver in parentheses"
+    );
+    // What follows the call does not matter, and the argument's type is not read.
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_string()).map(g)"),
+        1
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|text: String| text.as_str().to_string())"),
+        1,
+        "a `String` copied through `.as_str()` counts too: the argument's type is not read"
     );
 }
 

@@ -79,6 +79,7 @@
 use super::ledger::{self, MAX_RECORD_BYTES};
 use super::persistence::{self, RecordOnce};
 use super::{append_private_import_ledger, set_private_file, valid_batch_id};
+use crate::agent::failure_code::ImportLedgerCode;
 use crate::agent::{local_file, sha256_hex};
 use crate::tally::approved_import::AdmissionLockRefusal;
 use bridge_tally_core::master_binding::{absence_key, canonical_master_key, MasterNameKeys};
@@ -1221,10 +1222,10 @@ impl<B: JournalBatch> Journal<B> {
     }
 }
 
-fn read_error(code: String) -> MasterLedgerError {
-    match code.as_str() {
-        "import_ledger_invalid" => MasterLedgerError::Invalid(Invalid::Unterminated),
-        "import_ledger_record_too_large" => MasterLedgerError::RecordTooLarge,
+fn read_error(code: ImportLedgerCode) -> MasterLedgerError {
+    match code {
+        ImportLedgerCode::Invalid => MasterLedgerError::Invalid(Invalid::Unterminated),
+        ImportLedgerCode::RecordTooLarge => MasterLedgerError::RecordTooLarge,
         _ => MasterLedgerError::Unavailable,
     }
 }

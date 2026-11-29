@@ -190,14 +190,14 @@ fn compact_status_hydrates_legacy_full_records_and_rejects_unknown_builds() {
         }
         assert_eq!(
             ledger::parse_snapshots(&format!("{existing}{value}\n")).err(),
-            Some("import_ledger_invalid".into())
+            Some(ImportLedgerCode::Invalid)
         );
     }
     let mut unknown_record = serde_json::to_value(&original).unwrap();
     unknown_record["record_type"] = json!("future_record");
     assert_eq!(
         ledger::parse_snapshots(&format!("{unknown_record}\n")).err(),
-        Some("import_ledger_invalid".into())
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -487,7 +487,7 @@ fn a_verdict_that_breaks_a_rule_makes_the_journal_invalid() {
     let posted = posted_journal(&line);
     let good = verdict_json(&line, &bound(&line));
     let invalid = |text: String| ledger::parse_snapshots(&text).err();
-    let expect = Some("import_ledger_invalid".to_string());
+    let expect = Some(ImportLedgerCode::Invalid);
     // Before any response.
     let intent_only = posted
         .lines()
@@ -579,7 +579,7 @@ fn a_pre_post_mark_belongs_only_to_a_native_intent() {
     let marked_response = lines.iter().map(record).collect::<String>();
     assert_eq!(
         ledger::parse_snapshots(&marked_response).err(),
-        Some("import_ledger_invalid".to_string())
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -623,14 +623,14 @@ fn a_proof_is_named_only_by_a_verification_record_and_the_latest_decides() {
     misplaced[2]["proof"] = json!(String::from(name));
     assert_eq!(
         ledger::parse_snapshots(&text(&misplaced)).err(),
-        Some("import_ledger_invalid".to_string())
+        Some(ImportLedgerCode::Invalid)
     );
     let mut malformed = lines;
     let last = malformed.len() - 1;
     malformed[last]["proof"] = json!("../batch.proof.json");
     assert_eq!(
         ledger::parse_snapshots(&text(&malformed)).err(),
-        Some("import_ledger_invalid".to_string())
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -806,12 +806,12 @@ fn a_stored_date_that_is_not_yyyymmdd_refuses_the_journal() {
             let text = format!("{edited}\n");
             assert_eq!(
                 ledger::parse_snapshots(&text).err(),
-                Some("import_ledger_invalid".to_string()),
+                Some(ImportLedgerCode::Invalid),
                 "{pointer} {date:?}"
             );
             assert_eq!(
                 ledger::settlement(text.as_bytes()).err(),
-                Some("import_ledger_invalid".to_string()),
+                Some(ImportLedgerCode::Invalid),
                 "{pointer} {date:?}"
             );
         }

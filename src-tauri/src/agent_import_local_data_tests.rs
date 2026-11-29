@@ -952,7 +952,7 @@ fn the_report_names_the_line_of_a_binding_that_disagrees_with_its_projection() {
     let journal_text = format!("{first}{bad}{}", with_id("b3"));
     assert_eq!(
         super::super::ledger::settlement(std::io::Cursor::new(journal_text.as_bytes())).map(drop),
-        Err(super::super::IMPORT_LEDGER_BINDING_MISMATCH.to_string())
+        Err(ImportLedgerCode::BindingMismatch)
     );
     write(&path, journal_text.as_bytes());
     assert_eq!(

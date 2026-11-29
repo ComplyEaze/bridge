@@ -3231,7 +3231,7 @@ fn a_binding_whose_name_disagrees_with_its_projection_does_not_parse() {
         assert_eq!(
             super::super::ledger::read_snapshot(std::io::Cursor::new(text.as_bytes()), None)
                 .map(drop),
-            Err(IMPORT_LEDGER_BINDING_MISMATCH.to_string()),
+            Err(crate::agent::failure_code::ImportLedgerCode::BindingMismatch),
             "{written}"
         );
         // and a mismatch is named before another defect of the same line
@@ -3257,10 +3257,12 @@ fn a_binding_whose_name_disagrees_with_its_projection_does_not_parse() {
             None
         )
         .map(drop),
-        Err("import_ledger_invalid".to_string()),
+        Err(crate::agent::failure_code::ImportLedgerCode::Invalid),
     );
     // The new code tells the person what the old one does.
-    let step = crate::agent::refusal_remediation(IMPORT_LEDGER_BINDING_MISMATCH);
+    let step = crate::agent::refusal_remediation(
+        crate::agent::failure_code::ImportLedgerCode::BindingMismatch.as_str(),
+    );
     assert!(step.is_some());
     assert_eq!(
         step,

@@ -1473,6 +1473,8 @@ failure_codes! {
     pub(crate) enum ImportLedgerCode {
         /// A journal record or its place in the journal is invalid.
         Invalid = "import_ledger_invalid",
+        /// A batch line's ledger binding is one no build writes.
+        BindingMismatch = "import_ledger_binding_mismatch",
         /// One persisted request digest names more than one batch.
         BatchDigestAmbiguous = "import_batch_digest_ambiguous",
         /// The journal's bytes could not be read.

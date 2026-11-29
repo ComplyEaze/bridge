@@ -116,7 +116,8 @@ impl DesktopJournalService {
     fn snapshot_for_sha256(&self, sha256: &str) -> Result<Option<ledger::BatchSnapshot>, String> {
         let _lock = self.server.lock_import_admission_shared()?;
         let batch_id = match self.server.import_journal_while_admitted()? {
-            Some(reader) => ledger::find_batch_id_by_sha256(reader, sha256)?,
+            Some(reader) => ledger::find_batch_id_by_sha256(reader, sha256)
+                .map_err(|code| code.as_str().to_string())?,
             None => None,
         };
         match batch_id {

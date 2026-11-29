@@ -57,12 +57,14 @@ mod erased {
 }
 
 fn lineage_of(text: &str, named: &str) -> Result<amend::Lineage, String> {
-    let named = ledger::read_snapshot(std::io::Cursor::new(text.as_bytes()), Some(named))?
+    let named = ledger::read_snapshot(std::io::Cursor::new(text.as_bytes()), Some(named))
+        .map_err(|code| code.as_str().to_string())?
         .ok_or("import_amend_batch_not_found")?;
     let builds = ledger::read_lineage(
         std::io::Cursor::new(text.as_bytes()),
         named.batch.identity_batch_id(),
-    )?;
+    )
+    .map_err(|code| code.as_str().to_string())?;
     amend::admit_lineage(&named, builds, GUID, &origin())
 }
 

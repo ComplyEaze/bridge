@@ -283,7 +283,9 @@ impl Server {
         batch_id: &str,
     ) -> Result<Option<ledger::ReviewedBinding>, String> {
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::content_review(reader, batch_id),
+            Some(reader) => {
+                ledger::content_review(reader, batch_id).map_err(|code| code.as_str().to_string())
+            }
             None => Ok(None),
         }
     }

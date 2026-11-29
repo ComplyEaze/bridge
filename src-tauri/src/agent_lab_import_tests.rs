@@ -925,7 +925,7 @@ fn a_non_voucher_child_of_collection_is_refused() {
 <CMPINFO><VOUCHER>1</VOUCHER></CMPINFO></COLLECTION></DATA></BODY></ENVELOPE>";
     assert_eq!(
         parse_voucher_readback_nested(xml),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid)
     );
 }
 

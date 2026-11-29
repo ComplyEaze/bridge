@@ -22,7 +22,7 @@
 //! refused as before, and remembered in the same way: its next ask shows the
 //! totals only, as an ordinary ask of that text. Nothing is shown twice in one
 //! call, and no call chooses the form.
-use super::super::failure_code::{ImportApprovalCode, ToolRequestCode};
+use super::super::failure_code::{FailureCode, ImportApprovalCode, ToolRequestCode};
 use super::master_post::MasterPostRequest;
 use super::master_review::HeldStockItem;
 use super::post::NativePostRequest;
@@ -702,7 +702,7 @@ impl PostApprovals {
     /// 2.0). Only this batch's approval, still in its time, lets it go on:
     /// anything else is refused, and nothing is asked, so such a call can
     /// never show a second dialog.
-    pub(super) fn begin_redeem(&self, batch_id: &str) -> Result<PreviewForm, String> {
+    pub(super) fn begin_redeem(&self, batch_id: &str) -> Result<PreviewForm, ImportApprovalCode> {
         let mut slot = self.slot();
         let expired = matches!(
             slot.as_ref(),
@@ -711,16 +711,16 @@ impl PostApprovals {
         );
         self.settle(&mut slot);
         if expired {
-            return Err(ImportApprovalCode::Expired.as_str().into());
+            return Err(ImportApprovalCode::Expired);
         }
         match slot.as_ref() {
             Some((held_batch, Held::Approved { binding, .. })) if held_batch == batch_id => {
                 Ok(binding.form)
             }
             Some((held_batch, Held::Redeeming { .. })) if held_batch == batch_id => {
-                Err(ImportApprovalCode::InUse.as_str().into())
+                Err(ImportApprovalCode::InUse)
             }
-            _ => Err(ImportApprovalCode::Revoked.as_str().into()),
+            _ => Err(ImportApprovalCode::Revoked),
         }
     }
 
@@ -801,16 +801,16 @@ impl PostApprovals {
         binding: ApprovalBinding,
         dialog: PendingPostApproval,
         held: impl Into<HeldRequest>,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         let mut slot = self.slot();
         // Checked under the lock: a withdrawal cancels before it revokes, so
         // a hold either lands before the revocation or sees the cancellation.
         if call_withdrawn() {
-            return Err(ToolRequestCode::RequestCancelled.as_str().into());
+            return Err(ToolRequestCode::RequestCancelled.into());
         }
         if slot.is_some() {
             // Dropping `dialog` closes it: nothing can hold two.
-            return Err(ImportApprovalCode::Busy.as_str().into());
+            return Err(ImportApprovalCode::Busy.into());
         }
         *slot = Some((
             batch_id.to_string(),
@@ -872,13 +872,13 @@ impl PostApprovals {
         request: ApprovedImport,
         held: impl Into<HeldRequest>,
         answered: Answered,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         let mut slot = self.slot();
         if call_withdrawn() {
-            return Err(ToolRequestCode::RequestCancelled.as_str().into());
+            return Err(ToolRequestCode::RequestCancelled.into());
         }
         if slot.is_some() {
-            return Err(ImportApprovalCode::Busy.as_str().into());
+            return Err(ImportApprovalCode::Busy.into());
         }
         *slot = Some((
             batch_id.to_string(),
@@ -896,7 +896,7 @@ impl PostApprovals {
         &self,
         batch_id: &str,
         fresh: &ApprovalBinding,
-    ) -> Result<(Redemption<'_>, ApprovedImport, HeldRequest), String> {
+    ) -> Result<(Redemption<'_>, ApprovedImport, HeldRequest), ImportApprovalCode> {
         let mut slot = self.slot();
         let expired = matches!(
             slot.as_ref(),
@@ -905,7 +905,7 @@ impl PostApprovals {
         );
         self.settle(&mut slot);
         if expired {
-            return Err(ImportApprovalCode::Expired.as_str().into());
+            return Err(ImportApprovalCode::Expired);
         }
         match slot.take() {
             Some((
@@ -931,7 +931,7 @@ impl PostApprovals {
                     || request.voucher_count() != fresh.voucher_count()
                 {
                     self.write_lapse_note(batch_id, answered, "approval_binding_changed");
-                    return Err(ImportApprovalCode::BindingChanged.as_str().into());
+                    return Err(ImportApprovalCode::BindingChanged);
                 }
                 *slot = Some((batch_id.to_string(), Held::Redeeming { id, answered }));
                 Ok((
@@ -955,9 +955,7 @@ impl PostApprovals {
                     ImportApprovalCode::InUse
                 } else {
                     ImportApprovalCode::Revoked
-                }
-                .as_str()
-                .into())
+                })
             }
         }
     }

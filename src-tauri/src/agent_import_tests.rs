@@ -7148,3 +7148,29 @@ async fn an_unmarked_company_builds_beside_a_marked_one() {
         "the same reads as before"
     );
 }
+
+/// Each dispatch lease refusal answers with its declared code, and the failure it makes carries
+/// the same bytes as the string the lease returned before it was typed (#1942).
+#[test]
+fn a_dispatch_lease_refusal_answers_with_its_declared_admission_code() {
+    for (refusal, code, text) in [
+        (
+            LockSetError::Busy,
+            ImportFileCode::AdmissionBusy,
+            "import_admission_busy",
+        ),
+        (
+            LockSetError::Unavailable,
+            ImportFileCode::AdmissionLockUnavailable,
+            "import_admission_lock_unavailable",
+        ),
+    ] {
+        assert_eq!(lease_refusal(refusal), code);
+        let failure = super::super::ToolFailure::from(lease_refusal(refusal));
+        assert_eq!(failure.code, text);
+        assert_eq!(
+            failure.code,
+            super::super::ToolFailure::from(text.to_string()).code
+        );
+    }
+}

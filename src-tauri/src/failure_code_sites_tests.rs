@@ -21,10 +21,12 @@
 //! change, so a pin never stands above what the file holds.
 //!
 //! Not seen by that count: a `String` error behind an alias (`type R = Result<T, String>`), in a
-//! position other than a written return type (a `let`, a field, an inferred closure), or spelt
-//! `std::string::String`, or with a path-qualified `Result`; a code whose enum's name does not end in `Code`, or that is held in a
-//! variable before `.as_str()`; and a code made a string another way (`String::from(..)`,
-//! `format!`, `ToString::to_string(&..)`).
+//! position other than a written return type (a `let`, a field, an inferred closure), nested in
+//! another type (`-> Option<Result<T, String>>`, `-> impl Future<Output = Result<T, String>>`),
+//! spelt `std::string::String`, or with a path-qualified `Result`; a code whose enum's name does
+//! not end in `Code`, or that is held in a variable or returned by a call before `.as_str()`
+//! (`lease_refusal(error).as_str().to_string()`); and a code made a string another way
+//! (`String::from(..)`, `format!`, `ToString::to_string(&..)`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -97,7 +99,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/agent_voucher_window.rs", 1),
     ("src/agent_vouchers.rs", 0),
     ("src/commands.rs", 3),
-    ("src/endpoint_coordination.rs", 3),
+    ("src/endpoint_coordination.rs", 0),
     ("src/sync/reconciliation.rs", 27),
     ("src/sync/snapshot.rs", 8),
     ("src/tally/approved_import.rs", 24),
@@ -407,7 +409,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/commands.rs", 25),
     ("src/commands/all_clients.rs", 3),
     ("src/desktop_terms.rs", 1),
-    ("src/endpoint_coordination.rs", 9),
+    ("src/endpoint_coordination.rs", 0),
     ("src/reports/bulk_party_statement.rs", 5),
     ("src/tally/approved_import.rs", 9),
     ("src/tally/validators.rs", 4),

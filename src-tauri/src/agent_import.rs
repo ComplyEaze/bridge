@@ -61,6 +61,16 @@ pub(crate) mod desktop_journal_review;
 mod desktop_journal_tests;
 use crate::endpoint_coordination as dispatch_lease;
 use crate::local_files::file::lock_error as import_admission_lock_error;
+use crate::local_files::lock_set::LockSetError;
+
+/// The declared code a dispatch lease refusal answers with (#1942): the one
+/// place the two outcomes of [`dispatch_lease`] become failure codes.
+fn lease_refusal(error: LockSetError) -> ImportFileCode {
+    match error {
+        LockSetError::Busy => ImportFileCode::AdmissionBusy,
+        LockSetError::Unavailable => ImportFileCode::AdmissionLockUnavailable,
+    }
+}
 #[path = "agent_import_ack.rs"]
 mod ack;
 #[path = "agent_import_amend.rs"]

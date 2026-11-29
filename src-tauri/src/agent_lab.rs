@@ -2335,7 +2335,7 @@ mod tests {
         let to = bridge_tally_core::TallyDate::parse("20251231").unwrap();
         let identity = crate::tally::VerifiedCompanyIdentity::test_fixture(
             "BRIDGE GST LEDGER LAB",
-            "aaaaaaaa-0000-4000-8000-bbbbbbbbbbbb",
+            "00000000-0000-4000-8000-000000000002",
         );
         let company = identity.company_name();
         let narrow = render_agent_lab_purchase_identity_vouchers(company, &from, &to);

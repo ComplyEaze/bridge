@@ -22,7 +22,7 @@
 //! refused as before, and remembered in the same way: its next ask shows the
 //! totals only, as an ordinary ask of that text. Nothing is shown twice in one
 //! call, and no call chooses the form.
-use super::super::failure_code::ImportApprovalCode;
+use super::super::failure_code::{ImportApprovalCode, ToolRequestCode};
 use super::master_post::MasterPostRequest;
 use super::master_review::HeldStockItem;
 use super::post::NativePostRequest;
@@ -806,7 +806,7 @@ impl PostApprovals {
         // Checked under the lock: a withdrawal cancels before it revokes, so
         // a hold either lands before the revocation or sees the cancellation.
         if call_withdrawn() {
-            return Err("request_cancelled".into());
+            return Err(ToolRequestCode::RequestCancelled.as_str().into());
         }
         if slot.is_some() {
             // Dropping `dialog` closes it: nothing can hold two.
@@ -875,7 +875,7 @@ impl PostApprovals {
     ) -> Result<(), String> {
         let mut slot = self.slot();
         if call_withdrawn() {
-            return Err("request_cancelled".into());
+            return Err(ToolRequestCode::RequestCancelled.as_str().into());
         }
         if slot.is_some() {
             return Err(ImportApprovalCode::Busy.as_str().into());

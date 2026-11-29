@@ -11,7 +11,7 @@
 //!
 //! A voucher's status is read from the second read's own flags. The count is a count, not a
 //! source: nothing is classified from it.
-use super::failure_code::GstUncertainCode;
+use super::failure_code::{GstUncertainCode, PartialReasonCode};
 use super::gst_status::{
     counts_json, gst_status_item_status, status_arguments, status_counts, GstStatus, Node,
     StatusRow,
@@ -243,10 +243,14 @@ impl Server {
         let total = rows.len() as u64;
         let (state, line) = if unread > 0 {
             evidence.state = "partial";
-            evidence.reason_code = Some("gst_uncertain_voucher_unread".to_string());
+            evidence.reason_code = Some(
+                PartialReasonCode::GstUncertainVoucherUnread
+                    .as_str()
+                    .to_string(),
+            );
             (
                 "partial",
-                json!({"withheld": "gst_uncertain_voucher_unread"}),
+                json!({"withheld": PartialReasonCode::GstUncertainVoucherUnread.as_str()}),
             )
         } else if total == 0 {
             ("complete", json!({"withheld": NO_VOUCHERS_READ}))

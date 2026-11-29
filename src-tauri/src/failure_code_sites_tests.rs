@@ -24,8 +24,13 @@
 //! the argument or without, and whatever type `.into()` makes). Comments, string literals
 //! and test modules never count, as above; a `#[cfg(test)]` function outside a test module does
 //! count, and so does a test module whose `#[cfg(test)]` line is indented.
-//! These pins are exact: a file's count may only fall, and its pin falls with it in the same
-//! change, so a pin never stands above what the file holds.
+//! These pins are exact: a pin moves with its file's count in the same change, so it never stands
+//! above what the file holds. A file's count falls when its own sites are typed. It rises only when
+//! a function the file calls is typed and the caller, which still returns a `String`, turns the
+//! code into text at the call: the conversion has moved from the callee to its caller and is
+//! counted there, by the number of such calls. The table's total may only fall. A test of one tree
+//! cannot hold that, so the total is written out as [`STRING_ERRORS_TOTAL`] and a change that moves
+//! it shows the direction in review.
 //!
 //! Not seen by that count: a `String` error behind an alias (`type R = Result<T, String>`), in a
 //! position other than a written return type (a `let`, a field, an inferred closure), nested in
@@ -358,8 +363,12 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
     }
 }
 
+/// The sum of [`STRING_ERRORS_PINNED`], written out so that a change shows which way the total
+/// moved. It may only be lowered.
+const STRING_ERRORS_TOTAL: usize = 854;
+
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
-/// documentation describes: exact counts, which may only fall.
+/// documentation describes: exact counts, whose total may only fall.
 const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent.rs", 68),
     ("src/agent_audit_run.rs", 2),
@@ -875,10 +884,10 @@ fn a_string_error_pin_above_or_below_its_count_fails() {
     assert_eq!(check(&[("src/a.rs", 2), ("src/b.rs", 0)]), 0);
 }
 
-/// The pins are exact, so a pin above its file's count fails as a pin below it does: a site
-/// converted lowers its file's pin in the same change.
+/// The pins are exact, so a pin above its file's count fails as a pin below it does: a pin moves
+/// with its file's count in the same change. Their sum must equal [`STRING_ERRORS_TOTAL`].
 #[test]
-fn string_errors_only_fall_and_their_pins_stay_exact() {
+fn string_error_pins_stay_exact_and_sum_to_the_recorded_total() {
     let mut found = BTreeMap::new();
     let mut visited = BTreeSet::new();
     scan(
@@ -904,6 +913,12 @@ fn string_errors_only_fall_and_their_pins_stay_exact() {
         ));
     }
     problems.extend(exact_pin_problems(&pinned, &found));
+    let pinned_total: usize = pinned.values().sum();
+    if pinned_total != STRING_ERRORS_TOTAL {
+        problems.push(format!(
+            "the pins sum to {pinned_total}, not to STRING_ERRORS_TOTAL ({STRING_ERRORS_TOTAL})"
+        ));
+    }
     let table: String = found
         .iter()
         .map(|(file, sites)| format!("    (\"{file}\", {sites}),\n"))
@@ -911,8 +926,9 @@ fn string_errors_only_fall_and_their_pins_stay_exact() {
     let total: usize = found.values().sum();
     assert!(
         problems.is_empty(),
-        "A failure site returns a typed error, never a `String` (#1942). The pins are exact and \
-         may only be lowered.\n{}\nPins as they stand now ({total} in all):\n{table}",
+        "A failure site returns a typed error, never a `String` (#1942). The pins are exact: a \
+         file's pin rises only by the conversions a typed callee moves to it, and the recorded \
+         total may only be lowered.\n{}\nPins as they stand now ({total} in all):\n{table}",
         problems.join("\n")
     );
 }

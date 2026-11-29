@@ -2720,8 +2720,10 @@ fn recheck_import_admission(
     if line.on_account_approved.is_none() {
         return Err(ApprovedImportAdmissionError::BillWiseNotRecorded.into());
     }
-    let observed = parse_import_vouchers(first, company_guid).map_err(anyhow::Error::msg)?;
-    let corroboration = parse_import_vouchers(second, company_guid).map_err(anyhow::Error::msg)?;
+    let observed = parse_import_vouchers(first, company_guid)
+        .map_err(|code| anyhow::Error::msg(code.as_str()))?;
+    let corroboration = parse_import_vouchers(second, company_guid)
+        .map_err(|code| anyhow::Error::msg(code.as_str()))?;
     corroborate_verification_window(
         &observed,
         &corroboration,
@@ -2730,7 +2732,7 @@ fn recheck_import_admission(
     )
     .map_err(anyhow::Error::msg)?;
     let result = verify_batch_as(line, &observed, Attribution::Tag, invoice_identity)
-        .map_err(anyhow::Error::msg)?;
+        .map_err(|code| anyhow::Error::msg(code.as_str()))?;
     require_absent_verification_result(&result, line.vouchers.len()).map_err(|code| match code
         .as_str()
     {

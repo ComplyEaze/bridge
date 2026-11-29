@@ -91,7 +91,7 @@ fn identical_expected_vouchers_verify_only_with_unique_full_attribution() {
         if has_tag {
             assert_eq!(
                 verify_observed_batch(&line, &[observed.clone(), vec![extra]].concat()),
-                Err("import_verification_tag_ambiguous".into())
+                Err(ImportVerifyCode::TagAmbiguous.into())
             );
             continue;
         }
@@ -119,7 +119,7 @@ fn identical_expected_vouchers_verify_only_with_unique_full_attribution() {
     repeated_identity[1].guid = repeated_identity[0].guid.clone();
     assert_eq!(
         verify_observed_batch(&line, &repeated_identity),
-        Err("import_verification_identity_invalid".into())
+        Err(ImportVerifyCode::IdentityInvalid.into())
     );
 }
 
@@ -137,7 +137,7 @@ fn overlapping_expected_tags_remain_ambiguous_in_both_payload_orders() {
             }
             assert_eq!(
                 verify_observed_batch(&line, source),
-                Err("import_verification_tag_ambiguous".into())
+                Err(ImportVerifyCode::TagAmbiguous.into())
             );
         }
     }
@@ -161,7 +161,7 @@ fn repeated_transaction_tags_across_pre_and_post_mark_rows_refuse_attribution() 
         }
         assert_eq!(
             verify_observed_batch(&line, &source),
-            Err("import_verification_tag_ambiguous".into())
+            Err(ImportVerifyCode::TagAmbiguous.into())
         );
     }
 }

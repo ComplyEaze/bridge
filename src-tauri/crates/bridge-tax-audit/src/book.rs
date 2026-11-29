@@ -413,7 +413,8 @@ pub enum OpeningStock {
     /// so whether the values follow the request's window or the books' first day is not
     /// separated]. An item with no opening value counts as zero.
     Valued(i64),
-    /// Integrated inventory, but the amount is not known; see [`OpeningStockUnknown`].
+    /// Integrated inventory, or an unread integration flag, but the amount is not known; see
+    /// [`OpeningStockUnknown`].
     Unknown(OpeningStockUnknown),
 }
 
@@ -514,7 +515,8 @@ pub enum ClosingStock {
     /// values follow the request's window, a costing method that changes value, and a window
     /// across years are not measured.
     Valued(i64),
-    /// Integrated inventory, but the amount is not known; see [`ClosingStockUnknown`].
+    /// Integrated inventory, or an unread integration flag, but the amount is not known; see
+    /// [`ClosingStockUnknown`].
     Unknown(ClosingStockUnknown),
 }
 

@@ -1400,7 +1400,8 @@ failure_codes! {
     pub(crate) enum PartialReasonCode {
         /// A partial-evidence reason, not a refusal: Tally did not report a company setting.
         CompanyFeaturesSettingNotReported = "company_features_setting_not_reported",
-        /// A partial-evidence reason, not a refusal: a listed voucher was not fully read.
+        /// A partial-evidence reason, not a refusal: at least one voucher of the window is unread
+        /// (its flags, or a listed voucher's party or amount, were not read).
         GstUncertainVoucherUnread = "gst_uncertain_voucher_unread",
     }
 }

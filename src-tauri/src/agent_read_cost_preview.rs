@@ -167,7 +167,7 @@ impl Server {
         // The marks read every windowed call opens with: one paired read with an
         // identity check on either side, and no census or voucher request.
         let (marks, marks_evidence) = self
-            .read_company_marks_once(&identity, &company.name)
+            .read_company_marks_once(&identity)
             .await
             .map_err(|failure| failure.with_prior_evidence(prior.clone()))?;
         let evidence = combine_evidence(prior, marks_evidence);

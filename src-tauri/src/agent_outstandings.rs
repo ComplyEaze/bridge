@@ -59,7 +59,7 @@ impl Server {
             let detail_target = match (detail_request, &party_argument) {
                 (Some(kind), Some(party)) => {
                     let (marks, evidence) = self
-                        .read_company_marks_once(&identity, &company.name)
+                        .read_company_marks_once(&identity)
                         .await?;
                     result_evidence = combine_evidence(result_evidence.clone(), evidence);
                     Some((kind, party, marks))

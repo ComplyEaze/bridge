@@ -542,7 +542,7 @@ fn with_census_a_small_book_now_sends(
         .position(|request| request["request_id"] == "Bridge Agent Vouchers")
         .expect("the record holds a voucher window read");
     let census_request = render_agent_voucher_census(
-        STOCK_LAB_COMPANY,
+        &ValidatedCompanyName::new(STOCK_LAB_COMPANY).unwrap(),
         &tally_date(arguments["from"].as_str().unwrap()),
         &tally_date(arguments["to"].as_str().unwrap()),
         // The census the code sends now: spanned to the mark the record read (3).
@@ -550,8 +550,7 @@ fn with_census_a_small_book_now_sends(
             after: 0,
             through: 3,
         },
-    )
-    .unwrap();
+    );
     let mut census = requests[window].clone();
     census["request_id"] = json!(census_id);
     census["fixture"] = json!(format!("{prefix}_voucher_census_response.utf16le.xml"));

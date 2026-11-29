@@ -1130,12 +1130,11 @@ impl Server {
                 // after the answer, and from there to the send nothing watches
                 // the book.
                 if let Some(record) = line.binding.cash_projection() {
-                    let evidence =
-                        Box::pin(self.cash_book_unmoved(&identity, &company.name, record))
-                            .await
-                            .map_err(|failure| {
-                                ToolFailure::from(failure).with_prior_evidence(accumulated.clone())
-                            })?;
+                    let evidence = Box::pin(self.cash_book_unmoved(&identity, record))
+                        .await
+                        .map_err(|failure| {
+                            ToolFailure::from(failure).with_prior_evidence(accumulated.clone())
+                        })?;
                     accumulated = combine_evidence(accumulated.clone(), evidence);
                 }
                 Some(
@@ -1286,13 +1285,11 @@ impl Server {
                     }
                     // And a deposit's cash book, with the approval unspent (#1761).
                     if let Some(record) = line.binding.cash_projection() {
-                        let evidence =
-                            Box::pin(self.cash_book_unmoved(&identity, &company.name, record))
-                                .await
-                                .map_err(|failure| {
-                                    ToolFailure::from(failure)
-                                        .with_prior_evidence(accumulated.clone())
-                                })?;
+                        let evidence = Box::pin(self.cash_book_unmoved(&identity, record))
+                            .await
+                            .map_err(|failure| {
+                                ToolFailure::from(failure).with_prior_evidence(accumulated.clone())
+                            })?;
                         accumulated = combine_evidence(accumulated.clone(), evidence);
                     }
                     let (taken, request, held) =

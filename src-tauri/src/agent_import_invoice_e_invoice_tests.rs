@@ -6,6 +6,12 @@ use serde_json::{json, Value};
 /// at 9cb3ebd0, `s3r`).
 const IRN9_IRN: &str = "c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0";
 
+/// The lab book's name, as the identity read admits it.
+fn lab_company() -> bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName {
+    bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("BRIDGE EINVOICE LAB")
+        .expect("the lab book's name is one a request can carry")
+}
+
 fn irn9() -> EInvoiceDetails {
     serde_json::from_value(json!({"irn": IRN9_IRN, "ack_no": "445566", "ack_date": "2025-04-03"}))
         .expect("IRN9's details parse")
@@ -106,17 +112,15 @@ fn the_review_lines_show_every_detail() {
 #[test]
 fn the_e_invoice_read_is_the_measured_vouchers_read_over_one_date() {
     let date = bridge_tally_core::TallyDate::parse("20250403".to_string()).expect("date");
-    let request =
-        crate::agent::invoice_e_invoice_read("BRIDGE EINVOICE LAB", &date).expect("renders");
+    let company = lab_company();
+    let request = crate::agent::invoice_e_invoice_read(&company, &date);
     let asked = crate::agent::NamedVoucherFields {
         e_invoice: crate::agent::EInvoiceFields::Asked,
         gst: crate::agent::VoucherGstFields::NotAsked,
     };
     let shape = crate::agent::VoucherReadShape::EntryWildcard.asking(asked);
     assert_eq!(shape.named_fields(), asked);
-    let vouchers_call = shape
-        .render("BRIDGE EINVOICE LAB", &date, &date, None)
-        .expect("renders");
+    let vouchers_call = shape.render(&company, &date, &date, None);
     assert_eq!(request.as_str(), vouchers_call);
     assert!(vouchers_call.contains(",IRN,IRNACKNO,IRNACKDATE</FETCH>"));
     assert!(vouchers_call.contains("<SVFROMDATE TYPE=\"Date\">20250403</SVFROMDATE>"));
@@ -140,8 +144,8 @@ fn utf16le(bytes: &[u8]) -> String {
 #[test]
 fn the_captured_request_is_the_e_invoice_read() {
     let date = bridge_tally_core::TallyDate::parse("20250403".to_string()).expect("date");
-    let request =
-        crate::agent::invoice_e_invoice_read("BRIDGE EINVOICE LAB", &date).expect("renders");
+    let company = lab_company();
+    let request = crate::agent::invoice_e_invoice_read(&company, &date);
     let sent = utf16le(include_bytes!(
         "../crates/bridge-tally-protocol/tests/fixtures/agent/einvoice-lab-readback/einvoice-day-read.request.utf16le.xml"
     ));

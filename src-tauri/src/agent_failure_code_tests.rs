@@ -811,6 +811,7 @@ const IMPORT_FILE: &[(ImportFileCode, &str)] = &[
         ImportFileCode::AdmissionLockUnavailable,
         "import_admission_lock_unavailable",
     ),
+    (ImportFileCode::AdmissionBusy, "import_admission_busy"),
     (
         ImportFileCode::PostMastersRecordUnavailable,
         "post_masters_record_unavailable",
@@ -2024,7 +2025,7 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        77, 4, 2, 1, 1, 4, 25, 6, 3, 20, 3, 7, 4, 5, 10, 5, 14, 21, 2, 21, 8, 11, 19, 13, 4, 17, 8,
+        77, 4, 2, 1, 1, 4, 25, 6, 3, 20, 3, 7, 4, 5, 10, 5, 14, 21, 2, 21, 8, 11, 19, 13, 4, 17, 9,
         6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 3, 2, 2, 2,
     ]
     .iter()
@@ -2032,7 +2033,7 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
         80, 4, 2, 1, 1, 4, 25, 6, 3, 20, 3, 7, 4, 5, 10, 5, 14, 21, 2, 21, 8, 11, 21, 19, 13, 4,
-        17, 8, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 9, 3, 2, 2, 2,
+        17, 9, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 9, 3, 2, 2, 2,
     ]
     .iter()
     .sum();

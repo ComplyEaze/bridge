@@ -61,6 +61,16 @@ pub(crate) mod desktop_journal_review;
 mod desktop_journal_tests;
 use crate::endpoint_coordination as dispatch_lease;
 use crate::local_files::file::lock_error as import_admission_lock_error;
+use crate::local_files::lock_set::LockSetError;
+
+/// The declared code a dispatch lease refusal answers with (#1942): the one
+/// place the two outcomes of [`dispatch_lease`] become failure codes.
+fn lease_refusal(error: LockSetError) -> ImportFileCode {
+    match error {
+        LockSetError::Busy => ImportFileCode::AdmissionBusy,
+        LockSetError::Unavailable => ImportFileCode::AdmissionLockUnavailable,
+    }
+}
 #[path = "agent_import_ack.rs"]
 mod ack;
 #[path = "agent_import_amend.rs"]
@@ -1878,7 +1888,7 @@ impl Server {
             let projection = if outflows.is_empty() {
                 None
             } else {
-                match self.project_cash_book(&identity, &company.name, &outflows).await {
+                match self.project_cash_book(&identity, &outflows).await {
                     Ok((projection, evidence)) => {
                         accumulated = combine_evidence(accumulated.clone(), evidence);
                         Some(projection)
@@ -1915,7 +1925,6 @@ impl Server {
                 .summary_with_days_read(
                     &super::voucher_window::AgentReader(self),
                     &identity,
-                    &company.name,
                     ledger_masters.catalog(),
                     mark.value,
                     &mut accumulated,
@@ -1966,7 +1975,6 @@ impl Server {
             let preflight_read = self
                 .read_verification_window(
                     &identity,
-                    &company.name,
                     (&date_from, &date_to),
                     super::WindowPlanSource::Estimate {
                         known_marks: mark.value.zip(mark.master_value).map(
@@ -2344,7 +2352,6 @@ impl Server {
             .summary_with_days_read(
                 &super::voucher_window::AgentReader(self),
                 &identity,
-                &company.name,
                 ledger_masters.catalog(),
                 None,
                 &mut accumulated,
@@ -2586,7 +2593,6 @@ impl Server {
             let observed_read = self
                 .read_verification_window(
                     &identity,
-                    &company.name,
                     window,
                     super::WindowPlanSource::Estimate { known_marks: None },
                 )
@@ -2629,7 +2635,7 @@ impl Server {
             ) {
                 super::SecondRead::Replay(replay) => {
                     let corroboration_read = self
-                        .read_verification_window(&identity, &company.name, window, replay)
+                        .read_verification_window(&identity, window, replay)
                         .await?;
                     let (corroboration, corroboration_evidence) =
                         (corroboration_read.source, corroboration_read.evidence);
@@ -3269,7 +3275,6 @@ impl Server {
     async fn read_verification_window(
         &self,
         identity: &super::VerifiedCompanyIdentity,
-        company: &str,
         (from, to): (&TallyDate, &TallyDate),
         source: super::WindowPlanSource,
     ) -> Result<VerificationWindowRead, ToolFailure> {
@@ -3277,7 +3282,6 @@ impl Server {
         let read = self
             .read_voucher_window(
                 identity,
-                company,
                 from,
                 to,
                 shape,

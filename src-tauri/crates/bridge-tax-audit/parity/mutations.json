@@ -13628,8 +13628,8 @@
   "by": "author",
   "what": "book.rs: an unknown integration flag read as integrated",
   "file": "src/book.rs",
-  "from": "    if is_integrated != Some(true) {\n        return OpeningStock::NotApplicable;",
-  "to": "    if is_integrated == Some(false) {\n        return OpeningStock::NotApplicable;"
+  "from": "    match is_integrated {\n        Some(false) => return OpeningStock::NotApplicable,\n",
+  "to": "    match is_integrated.or(Some(true)) {\n        Some(false) => return OpeningStock::NotApplicable,\n"
  },
  {
   "id": "OS-2",
@@ -13756,8 +13756,8 @@
   "by": "author",
   "what": "cash_book_integrity.rs: an unknown opening stock is not named in the finding's limits",
   "file": "src/cash_book_integrity.rs",
-  "from": "            limits.push(format!(\n",
-  "to": "            drop(format!(\n"
+  "from": "            limits.push(match why {\n",
+  "to": "            drop(match why {\n"
  },
  {
   "id": "OS-18",
@@ -13900,8 +13900,8 @@
   "by": "author",
   "what": "book.rs: an unknown integration flag read as integrated for closing stock",
   "file": "src/book.rs",
-  "from": "    if is_integrated != Some(true) {\n        return ClosingStock::NotApplicable;",
-  "to": "    if is_integrated == Some(false) {\n        return ClosingStock::NotApplicable;"
+  "from": "    match is_integrated {\n        Some(false) => return ClosingStock::NotApplicable,\n",
+  "to": "    match is_integrated.or(Some(true)) {\n        Some(false) => return ClosingStock::NotApplicable,\n"
  },
  {
   "id": "CS-2",
@@ -14068,8 +14068,8 @@
   "by": "author",
   "what": "financial_statements.rs: the finding for an unknown stock reads as a computed tie",
   "file": "src/financial_statements.rs",
-  "from": "            confidence: Confidence::NeedsDocument,\n            limits,\n            ask_client: why.iter()",
-  "to": "            confidence: Confidence::Computed,\n            limits,\n            ask_client: why.iter()"
+  "from": "            confidence: Confidence::NeedsDocument,\n            limits,\n            ask_client,\n",
+  "to": "            confidence: Confidence::Computed,\n            limits,\n            ask_client,\n"
  },
  {
   "id": "STB-15",
@@ -16046,5 +16046,45 @@
   "file": "src/lib.rs",
   "from": "                read.names.clone().map(Some).map_err(AuditError::Config)\n",
   "to": "                read.names.clone().map(Some).or(Ok(None))\n"
+ },
+ {
+  "id": "S1605-1",
+  "by": "author",
+  "what": "#1605: an opening stock whose integration flag was not read is taken as not integrated",
+  "file": "src/book.rs",
+  "from": "        None => return OpeningStock::Unknown(OpeningStockUnknown::IntegrationNotRead),\n",
+  "to": "        None => return OpeningStock::NotApplicable,\n"
+ },
+ {
+  "id": "S1605-2",
+  "by": "author",
+  "what": "#1605: a closing stock whose integration flag was not read is taken as not integrated",
+  "file": "src/book.rs",
+  "from": "        None => return ClosingStock::Unknown(ClosingStockUnknown::IntegrationNotRead),\n",
+  "to": "        None => return ClosingStock::NotApplicable,\n"
+ },
+ {
+  "id": "S1605-3",
+  "by": "author",
+  "what": "#1605: an unread integration flag takes the ledger basis",
+  "file": "src/financial_statements.rs",
+  "from": "        return StockBasis::IntegrationNotRead;\n",
+  "to": "        return StockBasis::Ledgers;\n"
+ },
+ {
+  "id": "S1605-4",
+  "by": "author",
+  "what": "#1605: an unread integration flag gives the item basis's limits",
+  "file": "src/financial_statements.rs",
+  "from": "        StockBasis::IntegrationNotRead => Vec::new(),\n        StockBasis::Items { .. } | StockBasis::Unknown { .. } => vec![\n",
+  "to": "        StockBasis::Items { .. } | StockBasis::Unknown { .. } | StockBasis::IntegrationNotRead => vec![\n"
+ },
+ {
+  "id": "S1605-5",
+  "by": "author",
+  "what": "#1605: an unread integration flag says the opening stock is held on the stock items",
+  "file": "src/cash_book_integrity.rs",
+  "from": "                OpeningStockUnknown::IntegrationNotRead => \"Whether the company keeps its stock \\\non the stock items (Tally's ISINTEGRATED) was not read, so part of this difference may be opening \\\nstock.\"\n                    .to_string(),\n",
+  "to": "                OpeningStockUnknown::IntegrationNotRead => format!(\n                    \"Opening stock is held on the stock items, not on a ledger, and was {}; part \\\nof this difference may be opening stock.\",\n                    why.as_str()\n                ),\n"
  }
 ]

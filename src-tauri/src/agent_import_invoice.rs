@@ -2070,7 +2070,7 @@ impl super::super::Server {
                 return Ok((differences, alter_id, guid, lines, evidence));
             };
             let (found, read_evidence) = self
-                .read_back_e_invoice(identity, company, voucher, details, guid)
+                .read_back_e_invoice(identity, voucher, details, guid)
                 .await;
             differences.extend(found);
             if let Some(read_evidence) = read_evidence {
@@ -2087,16 +2087,13 @@ impl super::super::Server {
     async fn read_back_e_invoice(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         voucher: &ImportVoucher,
         details: &EInvoiceDetails,
         guid: &str,
     ) -> (Vec<String>, Option<super::super::Evidence>) {
         use crate::agent::failure_code::EInvoiceReadbackCode;
         let failed = |code: EInvoiceReadbackCode| vec![code.as_str().to_string()];
-        let Ok(request) = super::super::invoice_e_invoice_read(&company.name, &voucher.date) else {
-            return (failed(EInvoiceReadbackCode::ReadFailed), None);
-        };
+        let request = super::super::invoice_e_invoice_read(identity.company_name(), &voucher.date);
         let Ok((xml, evidence)) = self.post_read(identity, request).await else {
             return (failed(EInvoiceReadbackCode::ReadFailed), None);
         };

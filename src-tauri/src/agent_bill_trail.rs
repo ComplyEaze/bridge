@@ -1101,7 +1101,6 @@ impl Server {
         let book = self
             .read_voucher_window(
                 identity,
-                &company.name,
                 &from,
                 as_of,
                 VoucherReadShape::EntryWildcard,
@@ -1134,7 +1133,6 @@ impl Server {
                     .read_scoped_voucher_window(
                         identity,
                         WindowScope::Ledger(&ledger),
-                        &company.name,
                         &from,
                         as_of,
                         VoucherReadShape::EntryWildcard,
@@ -1163,7 +1161,6 @@ impl Server {
         };
         self.finish_party_detail(
             identity,
-            company,
             as_of,
             &from,
             &resolved,
@@ -1186,7 +1183,6 @@ impl Server {
     pub(super) async fn finish_party_detail(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &TallyCompany,
         as_of: &TallyDate,
         from: &TallyDate,
         resolved: &LedgerMatch,
@@ -1211,7 +1207,7 @@ impl Server {
         // otherwise moved) between the reads this detail ties together by name. An undivided
         // window read reports no marks of its own, so this closing read is the check.
         let (closing, closing_evidence) = self
-            .read_company_marks_once(identity, &company.name)
+            .read_company_marks_once(identity)
             .await
             .map_err(|failure| scoped(with_evidence(failure, &evidence)))?;
         evidence = combine_evidence(evidence, closing_evidence);

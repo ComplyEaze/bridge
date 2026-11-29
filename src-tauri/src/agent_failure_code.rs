@@ -1071,8 +1071,11 @@ failure_codes! {
         /// The imports directory, or an import file, could not be made private to the user.
         #[cfg_attr(not(unix), allow(dead_code))]
         FilePermissionsFailed = "import_file_permissions_failed",
-        /// The import admission lock file could not be opened for a shared lock.
+        /// The import admission lock file could not be opened for a shared lock, or the endpoint's
+        /// dispatch lease could not be taken (`endpoint_coordination`'s `Unavailable`).
         AdmissionLockUnavailable = "import_admission_lock_unavailable",
+        /// Another holder has the endpoint's dispatch lease (`endpoint_coordination`'s `Busy`).
+        AdmissionBusy = "import_admission_busy",
         /// The imports directory for a post's pending check record could not be prepared, or the
         /// record could not be written.
         PostMastersRecordUnavailable = "post_masters_record_unavailable",

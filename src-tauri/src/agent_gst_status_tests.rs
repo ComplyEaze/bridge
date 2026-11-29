@@ -385,21 +385,19 @@ fn the_renderer_reproduces_the_request_the_lab_sent_character_for_character() {
     let sent = decode_utf16(AUGUST_REQUEST);
     let sent = sent.strip_prefix('\u{feff}').expect("a byte order mark");
     let rendered = read_profiles::render_gst_status_window(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &tally_date("20260801"),
         &tally_date("20260831"),
         &type_name(LAB_TYPE),
-    )
-    .unwrap();
+    );
     assert_eq!(rendered, sent);
     // The read built for the tool is the same text.
     let request = read_profiles::gst_status_read(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &tally_date("20260801"),
         &tally_date("20260831"),
         &type_name(LAB_TYPE),
-    )
-    .unwrap();
+    );
     assert_eq!(request.into_xml(), sent);
 }
 
@@ -408,12 +406,11 @@ fn the_earlier_request_differs_only_by_the_cancelled_optional_and_post_dated_fie
     let earlier = decode_utf16(EARLIER_REQUEST);
     let earlier = earlier.strip_prefix('\u{feff}').expect("a byte order mark");
     let rendered = read_profiles::render_gst_status_window(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &tally_date("20260802"),
         &tally_date("20260803"),
         &type_name(LAB_TYPE),
-    )
-    .unwrap();
+    );
     assert_ne!(rendered, earlier);
     assert_eq!(
         rendered,
@@ -470,12 +467,11 @@ fn a_type_name_is_admitted_only_when_it_cannot_break_the_string_literal_it_is_qu
 fn the_renderer_quotes_the_type_name_and_an_unsafe_one_is_refused_at_the_argument() {
     let (from, to) = (tally_date("20260802"), tally_date("20260803"));
     let rendered = read_profiles::render_gst_status_window(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &from,
         &to,
         &type_name("BRIDGE Sales"),
-    )
-    .unwrap();
+    );
     assert!(
         rendered.contains("AND $VoucherTypeName = \"BRIDGE Sales\"</SYSTEM>"),
         "{rendered}"

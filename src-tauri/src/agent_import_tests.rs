@@ -4163,7 +4163,12 @@ fn voucher_and_import_read_filters_use_literal_dates_independently_of_static_per
     let company = ValidatedCompanyName::new("Synthetic Book").expect("a valid company name");
     let requests = [
         render_import_verification_read(&company, typed.0, typed.1),
-        super::super::render_agent_vouchers("Synthetic Book", typed.0, typed.1, None).unwrap(),
+        super::super::render_agent_vouchers(
+            &ValidatedCompanyName::new("Synthetic Book").unwrap(),
+            typed.0,
+            typed.1,
+            None,
+        ),
     ];
     for request in requests {
         let mut reader = quick_xml::Reader::from_str(&request);
@@ -7142,4 +7147,30 @@ async fn an_unmarked_company_builds_beside_a_marked_one() {
         QUALIFIED_BUILD_REQUESTS,
         "the same reads as before"
     );
+}
+
+/// Each dispatch lease refusal answers with its declared code, and the failure it makes carries
+/// the same bytes as the string the lease returned before it was typed (#1942).
+#[test]
+fn a_dispatch_lease_refusal_answers_with_its_declared_admission_code() {
+    for (refusal, code, text) in [
+        (
+            LockSetError::Busy,
+            ImportFileCode::AdmissionBusy,
+            "import_admission_busy",
+        ),
+        (
+            LockSetError::Unavailable,
+            ImportFileCode::AdmissionLockUnavailable,
+            "import_admission_lock_unavailable",
+        ),
+    ] {
+        assert_eq!(lease_refusal(refusal), code);
+        let failure = super::super::ToolFailure::from(lease_refusal(refusal));
+        assert_eq!(failure.code, text);
+        assert_eq!(
+            failure.code,
+            super::super::ToolFailure::from(text.to_string()).code
+        );
+    }
 }

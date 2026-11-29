@@ -968,8 +968,7 @@ pub(super) async fn lab_read_inventory(
             masters.insert(kind.result_key().to_string(), Value::Array(items));
         }
 
-        let voucher_request = lab_inventory_vouchers_read(identity.display_name(), &from, &to)
-            .map_err(ToolFailure::from)?;
+        let voucher_request = lab_inventory_vouchers_read(identity.company_name(), &from, &to);
         let (voucher_xml, voucher_evidence) = lab_post_read(
             server,
             &identity,
@@ -1145,14 +1144,13 @@ pub(super) async fn lab_read_purchase_identity(
         for (label, request) in [
             (
                 "lab_read_purchase_identity.agent",
-                lab_agent_class_vouchers_read(identity.display_name(), &from, &to),
+                lab_agent_class_vouchers_read(identity.company_name(), &from, &to),
             ),
             (
                 "lab_read_purchase_identity.narrow",
-                lab_purchase_identity_vouchers_read(identity.display_name(), &from, &to),
+                lab_purchase_identity_vouchers_read(identity.company_name(), &from, &to),
             ),
         ] {
-            let request = request.map_err(ToolFailure::from)?;
             let (xml, read_evidence) = lab_post_read(server, &identity, label, request).await?;
             evidence = combine_evidence(evidence.clone(), read_evidence);
             // A refusal of the narrow answer by the parser is a finding of this tool, not a
@@ -2335,11 +2333,13 @@ mod tests {
     fn the_narrow_purchase_identity_read_differs_from_the_agent_read_only_in_its_entry_fields() {
         let from = bridge_tally_core::TallyDate::parse("20251201").unwrap();
         let to = bridge_tally_core::TallyDate::parse("20251231").unwrap();
-        let narrow =
-            render_agent_lab_purchase_identity_vouchers("BRIDGE GST LEDGER LAB", &from, &to)
-                .unwrap();
-        let agent =
-            render_agent_class_vouchers_in_span("BRIDGE GST LEDGER LAB", &from, &to, None).unwrap();
+        let identity = crate::tally::VerifiedCompanyIdentity::test_fixture(
+            "BRIDGE GST LEDGER LAB",
+            "00000000-0000-4000-8000-000000000002",
+        );
+        let company = identity.company_name();
+        let narrow = render_agent_lab_purchase_identity_vouchers(company, &from, &to);
+        let agent = render_agent_class_vouchers_in_span(company, &from, &to, None);
         let entries = "ALLLEDGERENTRIES.LEDGERNAME,ALLLEDGERENTRIES.AMOUNT,\
 ALLLEDGERENTRIES.ISDEEMEDPOSITIVE,ALLLEDGERENTRIES.BILLALLOCATIONS.*,";
         assert_eq!(narrow.matches(entries).count(), 1, "{narrow}");

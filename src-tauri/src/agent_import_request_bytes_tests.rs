@@ -347,35 +347,46 @@ fn built_requests() -> Vec<(String, String)> {
     );
     row(
         "render_agent_voucher_census",
-        render_agent_voucher_census(COMPANY, &from, &to, SPAN),
+        Ok(render_agent_voucher_census(&company, &from, &to, SPAN)),
     );
     row(
         "render_agent_ledger_census",
-        render_agent_ledger_census(COMPANY, &ledger, &from, &to, SPAN),
+        Ok(render_agent_ledger_census(
+            &company, &ledger, &from, &to, SPAN,
+        )),
     );
     row(
         "render_agent_movement_vouchers",
-        render_agent_movement_vouchers(COMPANY, &from, &to),
+        Ok(render_agent_movement_vouchers(&company, &from, &to)),
     );
     row(
         "render_agent_movement_vouchers_in_span/span",
-        render_agent_movement_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_movement_vouchers_in_span(
+            &company, &from, &to, span,
+        )),
     );
     row(
         "render_agent_vouchers/no_alter_id",
-        render_agent_vouchers(COMPANY, &from, &to, None),
+        Ok(render_agent_vouchers(&company, &from, &to, None)),
     );
     row(
         "render_agent_vouchers/alter_id_2",
-        render_agent_vouchers(COMPANY, &from, &to, Some(SPAN.through)),
+        Ok(render_agent_vouchers(
+            &company,
+            &from,
+            &to,
+            Some(SPAN.through),
+        )),
     );
     row(
         "render_agent_vouchers_in_span/span",
-        render_agent_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_vouchers_in_span(&company, &from, &to, span)),
     );
     row(
         "render_agent_class_vouchers_in_span/span",
-        render_agent_class_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_class_vouchers_in_span(
+            &company, &from, &to, span,
+        )),
     );
     // `plain/plain/no_classes` reaches the same request as the
     // `render_agent_vouchers_in_span/span` row, and `plain/plain/classes` the
@@ -390,7 +401,7 @@ fn built_requests() -> Vec<(String, String)> {
                     EInvoiceFields::AskedAsReturned => {
                         let render = |e_invoice| {
                             render_agent_named_vouchers_in_span(
-                                COMPANY,
+                                &company,
                                 &from,
                                 &to,
                                 span,
@@ -409,21 +420,23 @@ fn built_requests() -> Vec<(String, String)> {
                 let c = if classes { "classes" } else { "no_classes" };
                 row(
                     &format!("render_agent_named_vouchers_in_span/span/{e}/{g}/{c}"),
-                    render_agent_named_vouchers_in_span(
-                        COMPANY,
+                    Ok(render_agent_named_vouchers_in_span(
+                        &company,
                         &from,
                         &to,
                         span,
                         NamedVoucherFields { e_invoice, gst },
                         classes,
-                    ),
+                    )),
                 );
             }
         }
     }
     row(
         "render_agent_stock_line_vouchers_in_span/span",
-        render_agent_stock_line_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_stock_line_vouchers_in_span(
+            &company, &from, &to, span,
+        )),
     );
     for fields in every!(LedgerVoucherFields: Movement, Window) {
         let name = match fields {
@@ -432,17 +445,21 @@ fn built_requests() -> Vec<(String, String)> {
         };
         row(
             &format!("render_agent_ledger_vouchers/{name}"),
-            render_agent_ledger_vouchers(COMPANY, &ledger, fields, &from, &to),
+            Ok(render_agent_ledger_vouchers(
+                &company, &ledger, fields, &from, &to,
+            )),
         );
     }
     let type_name = GstStatusTypeName::parse("BRIDGE Sales").expect("an admitted type name");
     row(
         "render_gst_status_window",
-        render_gst_status_window(COMPANY, &from, &to, &type_name),
+        Ok(render_gst_status_window(&company, &from, &to, &type_name)),
     );
     row(
         "render_gst_uncertain_window",
-        render_gst_uncertain_window(COMPANY, &from, &to, &type_name),
+        Ok(render_gst_uncertain_window(
+            &company, &from, &to, &type_name,
+        )),
     );
     row(
         "render_agent_company_high_water",
@@ -578,6 +595,7 @@ fn built_lab_requests() -> Vec<(String, String)> {
     use bridge_tally_protocol::outstandings_shared::DateBoundaryProfile;
 
     let (from, to) = year();
+    let company = ValidatedCompanyName::new(COMPANY).expect("the table's company name is valid");
     // The book-start period a lab master read carries: both bounds the first day.
     let period = NativeLedgerExportPeriod::new(
         DateBoundaryProfile::ModeAgnostic,
@@ -593,11 +611,13 @@ fn built_lab_requests() -> Vec<(String, String)> {
 
     row(
         "render_agent_lab_inventory_vouchers",
-        render_agent_lab_inventory_vouchers(COMPANY, &from, &to),
+        Ok(render_agent_lab_inventory_vouchers(&company, &from, &to)),
     );
     row(
         "render_agent_lab_purchase_identity_vouchers",
-        render_agent_lab_purchase_identity_vouchers(COMPANY, &from, &to),
+        Ok(render_agent_lab_purchase_identity_vouchers(
+            &company, &from, &to,
+        )),
     );
     for kind in every!(MasterKind: Unit, Godown, StockGroup, Group, Ledger, StockItem) {
         let name = match kind {

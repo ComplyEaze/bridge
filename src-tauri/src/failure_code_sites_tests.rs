@@ -11,6 +11,27 @@
 //! `String` after the match, and a code built by `format!` with its name before an underscore
 //! (`"{key}_invalid"`). The steps of #1942 that convert those sites remove them without a count;
 //! the last step deletes `From<String>` for `ToolFailure` and the receipt's string checks.
+//!
+//! A second table, [`STRING_ERRORS_PINNED`], counts per production file what still keeps a code a
+//! `String` once a site is typed: each return type written `-> Result<…, String>` (on a function,
+//! a closure, a trait method's declaration, an `impl Fn(..) -> ..` bound or a `fn(..) -> ..`
+//! pointer type), and each declared code turned straight back into a string
+//! (`…Code::Variant.as_str()` followed by `.to_string()`, `.into()` or `.to_owned()`, the chain
+//! split over lines or not, whatever type `.into()` makes, and for any enum whose name ends in
+//! `Code`). Comments, string literals and test modules never count, as above; a `#[cfg(test)]`
+//! function outside a test module does count, and so does a test module whose `#[cfg(test)]`
+//! line is indented.
+//! These pins are exact: a file's count may only fall, and its pin falls with it in the same
+//! change, so a pin never stands above what the file holds.
+//!
+//! Not seen by that count: a `String` error behind an alias (`type R = Result<T, String>`), in a
+//! position other than a written return type (a `let`, a field, an inferred closure), nested in
+//! another type (`-> Option<Result<T, String>>`, `-> impl Future<Output = Result<T, String>>`),
+//! spelt `std::string::String`, or with a path-qualified `Result`; a code whose enum's name does
+//! not end in `Code`, or that is named through `Self` (`Self::Variant.as_str().to_string()`), or
+//! that is held in a variable or returned by a call before `.as_str()`
+//! (`lease_refusal(error).as_str().to_string()`); and a code made a string another way
+//! (`String::from(..)`, `format!`, `ToString::to_string(&..)`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -83,7 +104,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/agent_voucher_window.rs", 1),
     ("src/agent_vouchers.rs", 0),
     ("src/commands.rs", 3),
-    ("src/endpoint_coordination.rs", 3),
+    ("src/endpoint_coordination.rs", 0),
     ("src/sync/reconciliation.rs", 27),
     ("src/sync/snapshot.rs", 8),
     ("src/tally/approved_import.rs", 24),
@@ -174,6 +195,7 @@ fn string_code_sites(source: &str) -> usize {
 fn scan(
     directory: &Path,
     relative: &str,
+    count: fn(&str) -> usize,
     found: &mut BTreeMap<String, usize>,
     visited: &mut BTreeSet<String>,
 ) {
@@ -185,13 +207,13 @@ fn scan(
         let relative_path = format!("{relative}/{name}");
         if path.is_dir() {
             if name != "tests" {
-                scan(&path, &relative_path, found, visited);
+                scan(&path, &relative_path, count, found, visited);
             }
         } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
             let source = fs::read_to_string(&path).expect("a production source file is readable");
             let relative_path = relative_path.trim_start_matches('/').to_string();
             visited.insert(relative_path.clone());
-            let sites = string_code_sites(&source);
+            let sites = count(&source);
             if sites > 0 {
                 found.insert(relative_path, sites);
             }
@@ -260,6 +282,7 @@ fn string_failure_codes_only_fall() {
     scan(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
         "src",
+        string_code_sites,
         &mut found,
         &mut visited,
     );
@@ -323,4 +346,337 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
     ] {
         assert_eq!(string_code_sites(kept), 1, "{kept:?}");
     }
+}
+
+/// `String` errors per production file under `src`, relative to the crate directory, as the module
+/// documentation describes: exact counts, which may only fall.
+const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
+    ("src/agent.rs", 69),
+    ("src/agent_audit_run.rs", 2),
+    ("src/agent_bank_statement.rs", 4),
+    ("src/agent_bill_trail.rs", 2),
+    ("src/agent_cash_projection.rs", 4),
+    ("src/agent_catalog.rs", 3),
+    ("src/agent_change_parse.rs", 1),
+    ("src/agent_company.rs", 6),
+    ("src/agent_company_checkpoint.rs", 14),
+    ("src/agent_company_features.rs", 1),
+    ("src/agent_delivery.rs", 5),
+    ("src/agent_desktop_journal.rs", 15),
+    ("src/agent_desktop_journal_review.rs", 5),
+    ("src/agent_egress.rs", 34),
+    ("src/agent_gst_status.rs", 1),
+    ("src/agent_gst_uncertain.rs", 1),
+    ("src/agent_import.rs", 193),
+    ("src/agent_import_amend.rs", 14),
+    ("src/agent_import_approval.rs", 16),
+    ("src/agent_import_content_review.rs", 6),
+    ("src/agent_import_invoice.rs", 25),
+    ("src/agent_import_invoice_e_invoice.rs", 3),
+    ("src/agent_import_ledger.rs", 64),
+    ("src/agent_import_numbering.rs", 1),
+    ("src/agent_import_numbering_fixtures.rs", 1),
+    ("src/agent_import_persistence.rs", 29),
+    ("src/agent_import_post.rs", 75),
+    ("src/agent_import_post_on_account.rs", 1),
+    ("src/agent_import_release.rs", 5),
+    ("src/agent_import_settle.rs", 5),
+    ("src/agent_import_statement_facts.rs", 3),
+    ("src/agent_import_stop.rs", 9),
+    ("src/agent_import_transfers.rs", 6),
+    ("src/agent_import_verification.rs", 19),
+    ("src/agent_lab.rs", 53),
+    ("src/agent_lab_import.rs", 26),
+    ("src/agent_ledger_candidates.rs", 2),
+    ("src/agent_ledgers.rs", 14),
+    ("src/agent_master_ledger.rs", 1),
+    ("src/agent_master_tools.rs", 24),
+    ("src/agent_master_verify.rs", 6),
+    ("src/agent_movement_math.rs", 1),
+    ("src/agent_outstandings.rs", 3),
+    ("src/agent_party_bills.rs", 3),
+    ("src/agent_presence.rs", 3),
+    ("src/agent_protocol.rs", 13),
+    ("src/agent_read_profiles.rs", 5),
+    ("src/agent_read_validation.rs", 2),
+    ("src/agent_responses.rs", 10),
+    ("src/agent_stock_by_batch.rs", 1),
+    ("src/agent_stock_by_godown.rs", 1),
+    ("src/agent_stock_summary.rs", 2),
+    ("src/agent_terms.rs", 2),
+    ("src/agent_transfer_pairing.rs", 3),
+    ("src/agent_voucher_parse.rs", 59),
+    ("src/agent_voucher_scalars.rs", 7),
+    ("src/agent_voucher_summary.rs", 24),
+    ("src/agent_voucher_type_class.rs", 10),
+    ("src/agent_voucher_window.rs", 16),
+    ("src/agent_vouchers.rs", 11),
+    ("src/commands.rs", 25),
+    ("src/commands/all_clients.rs", 3),
+    ("src/desktop_terms.rs", 1),
+    ("src/endpoint_coordination.rs", 0),
+    ("src/reports/bulk_party_statement.rs", 5),
+    ("src/tally/approved_import.rs", 9),
+    ("src/tally/validators.rs", 4),
+];
+
+/// Whether the generic arguments that open at `code[open..]` (just past a `<`) are two or more and
+/// end with `String`: the arguments are split at top-level commas, a `->` inside them is not a
+/// closing bracket, and a trailing comma is allowed.
+fn last_argument_is_string(code: &str, open: usize) -> bool {
+    let bytes = code.as_bytes();
+    let mut depth = 1usize;
+    let mut start = open;
+    let mut last = "";
+    let mut arguments = 0usize;
+    let mut i = open;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'-' if bytes.get(i + 1) == Some(&b'>') => i += 1,
+            b'<' | b'(' | b'[' => depth += 1,
+            b'>' | b')' | b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    let tail = code[start..i].trim();
+                    if !tail.is_empty() {
+                        last = tail;
+                        arguments += 1;
+                    }
+                    return arguments >= 2 && last == "String";
+                }
+            }
+            b',' if depth == 1 => {
+                last = code[start..i].trim();
+                arguments += 1;
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    false
+}
+
+/// How many return types in `source` are written `-> Result<…, String>`.
+fn string_error_returns(code: &str) -> usize {
+    code.match_indices("Result<")
+        .filter(|(at, _)| {
+            code[..*at].trim_end().ends_with("->")
+                && last_argument_is_string(code, at + "Result<".len())
+        })
+        .count()
+}
+
+/// How many declared codes in `code` are turned straight back into a string:
+/// `…Code::Variant.as_str()` followed by `.to_string()`, `.into()` or `.to_owned()`.
+fn declared_codes_made_strings(code: &str) -> usize {
+    code.match_indices(".as_str()")
+        .filter(|(at, call)| {
+            let before = code[..*at].trim_end();
+            let path_start = before
+                .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == ':'))
+                .map_or(0, |at| at + 1);
+            let segments: Vec<&str> = before[path_start..].split("::").collect();
+            let declared = segments.len() >= 2
+                && segments[segments.len() - 2].ends_with("Code")
+                && segments
+                    .iter()
+                    .rev()
+                    .take(2)
+                    .all(|segment| segment.starts_with(|c: char| c.is_ascii_uppercase()));
+            let after = code[at + call.len()..].trim_start();
+            declared
+                && [".to_string()", ".to_owned()", ".into()"]
+                    .iter()
+                    .any(|made| after.starts_with(made))
+        })
+        .count()
+}
+
+/// How many `String` errors `source` keeps, in code outside its comments, literals and test
+/// modules.
+fn string_error_sites(source: &str) -> usize {
+    let (code, _) = crate::hand_entry_texts_tests::lex(&without_inline_test_modules(source));
+    string_error_returns(&code) + declared_codes_made_strings(&code)
+}
+
+#[test]
+fn the_string_error_scan_counts_returns_and_declared_codes_made_strings() {
+    assert_eq!(string_error_sites("fn f() -> Result<(), String> {}"), 1);
+    assert_eq!(
+        string_error_sites("fn f() -> Result<Vec<PathBuf>, String> {}"),
+        1
+    );
+    assert_eq!(
+        string_error_sites("fn f() -> Result<\n    BTreeMap<String, u8>,\n    String,\n> {}"),
+        1,
+        "a signature wrapped over lines still counts"
+    );
+    assert_eq!(
+        string_error_sites("let f = |s: u8| -> Result<String, String> { todo!() };"),
+        1,
+        "a closure's written return type counts"
+    );
+    assert_eq!(
+        string_error_sites("fn f() -> Result<Box<dyn Fn() -> u8>, String> {}"),
+        1,
+        "an arrow inside the arguments closes nothing"
+    );
+    assert_eq!(string_error_sites("fn f() -> Result<String, Error> {}"), 0);
+    assert_eq!(string_error_sites("fn f() -> Result<String> {}"), 0);
+    assert_eq!(
+        string_error_sites("fn f() -> Result<(), LockSetError> {}"),
+        0
+    );
+    assert_eq!(
+        string_error_sites("let r: Result<(), String> = Ok(());"),
+        0,
+        "not a return type"
+    );
+    assert_eq!(
+        string_error_sites("Err(ImportFileCode::AdmissionLockUnavailable.as_str().to_string())"),
+        1
+    );
+    assert_eq!(
+        string_error_sites(
+            "Err(ImportFileCode::AdmissionLockUnavailable\n    .as_str()\n    .to_string())"
+        ),
+        1,
+        "a chain split over lines still counts"
+    );
+    assert_eq!(
+        string_error_sites("Err(super::failure_code::EgressCode::Busy.as_str().into())"),
+        1
+    );
+    assert_eq!(
+        string_error_sites("x(SearchCode::Gone.as_str().to_owned())"),
+        1
+    );
+    assert_eq!(
+        string_error_sites("unavailable(ImportFileCode::Busy.as_str())"),
+        0,
+        "a borrowed `&'static str` is not a `String`"
+    );
+    assert_eq!(
+        string_error_sites("Err(ImportFileCode::Busy.into())"),
+        0,
+        "a typed code is not a string"
+    );
+    assert_eq!(
+        string_error_sites("let s = name.as_str().to_string();"),
+        0,
+        "only a declared code's path counts"
+    );
+    assert_eq!(
+        string_error_sites("// fn f() -> Result<(), String>\nlet a = \"-> Result<(), String>\";"),
+        0,
+        "comments and literals never count"
+    );
+    assert_eq!(
+        string_error_sites(
+            "fn f() {}\n#[cfg(test)]\nmod tests {\n    fn g() -> Result<(), String> { Ok(()) }\n}"
+        ),
+        0,
+        "a test module never counts"
+    );
+    // Shapes the module documentation lists as not seen: these pin that gap.
+    assert_eq!(string_error_sites("type R = Result<(), String>;"), 0);
+    assert_eq!(
+        string_error_sites("fn f() -> Result<(), std::string::String> {}"),
+        0
+    );
+    assert_eq!(
+        string_error_sites("let c = ImportFileCode::Busy; Err(c.as_str().to_string())"),
+        0
+    );
+    assert_eq!(
+        string_error_sites("String::from(ImportFileCode::Busy.as_str())"),
+        0
+    );
+}
+
+/// Each file whose count differs from its pin, either way: a file absent from `found` holds 0.
+fn exact_pin_problems(
+    pinned: &BTreeMap<&str, usize>,
+    found: &BTreeMap<String, usize>,
+) -> Vec<String> {
+    let files: BTreeSet<&str> = pinned
+        .keys()
+        .copied()
+        .chain(found.keys().map(String::as_str))
+        .collect();
+    files
+        .into_iter()
+        .filter_map(|file| {
+            let sites = found.get(file).copied().unwrap_or(0);
+            match pinned.get(file).copied() {
+                None => Some(format!("{file}: {sites} `String` error(s), none allowed")),
+                Some(pin) if sites > pin => Some(format!("{file}: {sites} > at most {pin}")),
+                Some(pin) if sites < pin => Some(format!(
+                    "{file}: {sites} < pinned {pin}; lower the pin to {sites}"
+                )),
+                Some(_) => None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_string_error_pin_above_or_below_its_count_fails() {
+    let found: BTreeMap<String, usize> = [("src/a.rs".to_string(), 2)].into_iter().collect();
+    let check = |pins: &[(&'static str, usize)]| {
+        exact_pin_problems(&pins.iter().copied().collect(), &found).len()
+    };
+    assert_eq!(check(&[("src/a.rs", 2)]), 0);
+    assert_eq!(check(&[("src/a.rs", 3)]), 1, "a stale pin fails");
+    assert_eq!(check(&[("src/a.rs", 1)]), 1, "a count above its pin fails");
+    assert_eq!(check(&[]), 1, "an unpinned file fails");
+    assert_eq!(
+        check(&[("src/a.rs", 2), ("src/b.rs", 1)]),
+        1,
+        "a pin on a file with none left fails"
+    );
+    assert_eq!(check(&[("src/a.rs", 2), ("src/b.rs", 0)]), 0);
+}
+
+/// The pins are exact, so a pin above its file's count fails as a pin below it does: a site
+/// converted lowers its file's pin in the same change.
+#[test]
+fn string_errors_only_fall_and_their_pins_stay_exact() {
+    let mut found = BTreeMap::new();
+    let mut visited = BTreeSet::new();
+    scan(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        "src",
+        string_error_sites,
+        &mut found,
+        &mut visited,
+    );
+    let pinned: BTreeMap<&str, usize> = STRING_ERRORS_PINNED.iter().copied().collect();
+    let mut problems = Vec::new();
+    for file in pinned.keys() {
+        if !visited.contains(*file) {
+            problems.push(format!(
+                "{file}: pinned but not read by the scan (moved, or the tree is unreadable)"
+            ));
+        }
+    }
+    if visited.len() < 100 {
+        problems.push(format!(
+            "the scan read only {} production files",
+            visited.len()
+        ));
+    }
+    problems.extend(exact_pin_problems(&pinned, &found));
+    let table: String = found
+        .iter()
+        .map(|(file, sites)| format!("    (\"{file}\", {sites}),\n"))
+        .collect();
+    let total: usize = found.values().sum();
+    assert!(
+        problems.is_empty(),
+        "A failure site returns a typed error, never a `String` (#1942). The pins are exact and \
+         may only be lowered.\n{}\nPins as they stand now ({total} in all):\n{table}",
+        problems.join("\n")
+    );
 }

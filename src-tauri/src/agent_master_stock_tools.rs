@@ -273,7 +273,8 @@ impl Server {
                 return Err(ImportApprovalCode::BindingChanged.into());
             }
             owed_digest(&approved, &batch)?;
-            let _endpoint_dispatch_lease = dispatch_lease::acquire(&self.settings.endpoint)?;
+            let _endpoint_dispatch_lease =
+                dispatch_lease::acquire(&self.settings.endpoint).map_err(lease_refusal)?;
             let data_dir = &self.settings.data_dir;
             let posted = self
                 .runtime

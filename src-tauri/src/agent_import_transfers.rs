@@ -516,7 +516,6 @@ impl Admitted {
         self,
         reader: &R,
         identity: &crate::tally::VerifiedCompanyIdentity,
-        company: &str,
         ledgers: &bridge_tally_protocol::StandardLedgerCatalog,
         voucher_mark: Option<u64>,
         evidence: &mut Evidence,
@@ -530,8 +529,7 @@ impl Admitted {
                 .identified_parents()
                 .map(|(name, guid, _)| (guid, name)),
         );
-        let (view, reads) =
-            with_days_read(reader, identity, company, &input, &names, voucher_mark).await;
+        let (view, reads) = with_days_read(reader, identity, &input, &names, voucher_mark).await;
         if let Some(read) = &reads.evidence {
             *evidence = combine_evidence(evidence.clone(), read.clone());
         }

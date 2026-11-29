@@ -129,7 +129,6 @@ impl Server {
             let read = self
                 .read_entry_window_rows(
                     &identity,
-                    &company.name,
                     &from,
                     &to,
                     VoucherReadShape::EntryWildcard,
@@ -186,13 +185,7 @@ impl Server {
             // proof, so the read continues to the paired-snapshot checks below.
             let empty_window = if rows.is_empty() {
                 let (read_evidence, partial, corroboration) = self
-                    .corroborate_empty_voucher_read(
-                        &identity,
-                        &company.name,
-                        &from,
-                        &to,
-                        source_marks,
-                    )
+                    .corroborate_empty_voucher_read(&identity, &from, &to, source_marks)
                     .await?;
                 accumulate(&mut accumulated, read_evidence);
                 Some((partial, corroboration))

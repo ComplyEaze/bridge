@@ -1793,12 +1793,11 @@ fn the_captured_request_is_what_vouchers_renders_today() {
     .replacen("PARTYGSTIN</FETCH>", "PARTYGSTIN,REFERENCEDATE</FETCH>", 1);
     assert_eq!(
         render_agent_vouchers(
-            "BRIDGE CORPUS FOREX",
+            &ValidatedCompanyName::new("BRIDGE CORPUS FOREX").unwrap(),
             &tally_date("20260915"),
             &tally_date("20260915"),
             None
-        )
-        .unwrap(),
+        ),
         request
     );
 }
@@ -1814,12 +1813,11 @@ fn the_captured_reference_date_request_is_what_vouchers_renders_today() {
     );
     assert_eq!(
         render_agent_vouchers(
-            "BRIDGE SHAPE LAB",
+            &ValidatedCompanyName::new("BRIDGE SHAPE LAB").unwrap(),
             &tally_date("20260420"),
             &tally_date("20260420"),
             None
-        )
-        .unwrap(),
+        ),
         request
     );
     assert!(request.contains("PARTYGSTIN,REFERENCEDATE</FETCH>"));

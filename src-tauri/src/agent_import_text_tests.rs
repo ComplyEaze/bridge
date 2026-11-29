@@ -104,7 +104,11 @@ fn maximum_unicode_text_is_preserved_by_import_rendering() {
     input.vouchers[0].narration = Some("क".repeat(2000));
     input.vouchers[0].reference = Some("🧾".repeat(2000));
     payload_verdict(&input).unwrap();
-    let xml = render_import_xml("WR2 Unicode Lab", &input.vouchers, "text-boundary");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &input.vouchers,
+        "text-boundary",
+    );
     let mut reader = quick_xml::Reader::from_str(&xml);
     let mut narration = None;
     let mut reference = None;

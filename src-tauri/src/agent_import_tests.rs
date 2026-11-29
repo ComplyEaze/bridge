@@ -334,7 +334,7 @@ fn a_saved_batch_gets_every_non_date_refusal_a_tool_payload_gets() {
 #[test]
 fn the_hand_import_file_of_the_sample_batch_is_pinned_byte_for_byte() {
     let xml = render_import_xml(
-        "Synthetic Accounts",
+        &crate::synthetic_company_name("Synthetic Accounts"),
         &admitted_payload().vouchers,
         "bridge-batch-pin",
     );
@@ -358,7 +358,11 @@ fn the_hand_import_file_of_the_sample_batch_is_pinned_byte_for_byte() {
     }
     let compact = validate_payload(compact).unwrap();
     assert_eq!(
-        render_import_xml("Synthetic Accounts", &compact.vouchers, "bridge-batch-pin"),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &compact.vouchers,
+            "bridge-batch-pin"
+        ),
         xml
     );
 }
@@ -714,7 +718,11 @@ fn schema_balance_matcher_rendering_and_ledger_append_are_fail_closed() {
         near["candidates"][0]["name"][super::super::PARTY_NAME_MARKER],
         "Bank Charges"
     );
-    let xml = render_import_xml("Book & Co", &input.vouchers, "batch-render");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Book & Co"),
+        &input.vouchers,
+        "batch-render",
+    );
     assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
     assert!(xml.contains(&format!(
         "<NARRATION>Paid &amp; settled [BRIDGE:{}]</NARRATION>",
@@ -2196,7 +2204,11 @@ fn verification_rejects_incomplete_ledger_entries() {
 fn optional_voucher_number_is_rendered_only_when_valid_and_supplied() {
     let mut input = admitted_payload();
     input.vouchers[0].voucher_number = Some("PV-0001".to_string());
-    let rendered = render_import_xml("Book", &input.vouchers, "batch-render");
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("Book"),
+        &input.vouchers,
+        "batch-render",
+    );
     assert!(rendered.contains("<VOUCHERNUMBER>PV-0001</VOUCHERNUMBER>"));
     assert_eq!(rendered.matches("<VOUCHERNUMBER>").count(), 1);
     input.vouchers[0].voucher_number = Some("bad$number".to_string());
@@ -5297,7 +5309,11 @@ fn only_one_trailing_crlf_makes_a_live_spelling_importable() {
 fn a_ledger_line_break_is_written_as_character_references() {
     let mut input = admitted_captured_payload();
     input.vouchers[0].entries[0].ledger = "Bridge Nested Debtor WR4\r\n".to_string();
-    let xml = render_import_xml("Company", &input.vouchers, "bridge-batch");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Company"),
+        &input.vouchers,
+        "bridge-batch",
+    );
     assert!(
         !xml.contains("WR4\r") && !xml.contains("WR4\n"),
         "never raw"
@@ -5826,7 +5842,11 @@ fn shipped_write_path_round_trips_reserved_characters_and_a_ledger_crlf() {
     payload_verdict(&input).expect("reserved characters and a trailing ledger CR LF are valid");
 
     let company = "BRIDGE & <SYNTHETIC> \"BOOK\" 'X'";
-    let xml = render_import_xml(company, &saved(&input).vouchers, "batch-escape");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name(company),
+        &saved(&input).vouchers,
+        "batch-escape",
+    );
 
     // The whole rendered request must be well-formed XML: an escaping bug can
     // make it exactly not that.
@@ -5877,7 +5897,7 @@ fn shipped_write_path_round_trips_a_party_ledger_crlf() {
     payload_verdict(&input).expect("a party ledger with reserved characters and CR LF is valid");
 
     let xml = render_import_xml(
-        "BRIDGE SYNTHETIC BOOK",
+        &crate::synthetic_company_name("BRIDGE SYNTHETIC BOOK"),
         &saved(&input).vouchers,
         "batch-party-escape",
     );

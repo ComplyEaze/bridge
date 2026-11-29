@@ -27,6 +27,7 @@
 //! in the app's own data folder, a line with `source` `desktop_app`. A line counts only for the
 //! source that wrote it, so an acceptance made in the extension does not open the app.
 use super::egress::{append_egress_line_unless, read_egress_tail, EgressTail};
+use super::failure_code::EgressCode;
 use chrono::{SecondsFormat, Utc};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -87,7 +88,7 @@ impl TermsGate {
 /// "not accepted". A torn last line is never an acceptance: it is left for the next acceptance to
 /// repair (#2172). An unreadable file, or a line that is neither a record nor vouched for as torn,
 /// is an error, and the caller refuses.
-pub(crate) fn acceptance_recorded(data_dir: &Path, source: &str) -> Result<bool, String> {
+pub(crate) fn acceptance_recorded(data_dir: &Path, source: &str) -> Result<bool, EgressCode> {
     let path = data_dir.join(RECORD_FILE);
     let tail = read_egress_tail(&path, RECORD_SCAN_LINES)?;
     Ok(accepts(&tail, source))
@@ -120,6 +121,7 @@ pub(crate) fn record_acceptance(data_dir: &Path, source: &str) -> Result<(), Str
         |tail| accepts(tail, source),
     )
     .map(|_| ())
+    .map_err(|code| code.as_str().to_string())
 }
 
 #[cfg(test)]

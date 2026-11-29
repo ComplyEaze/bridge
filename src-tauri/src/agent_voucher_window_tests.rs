@@ -1011,7 +1011,6 @@ async fn read_window(
     let outcome = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date(from),
             &tally_date(to),
             shape,
@@ -1177,7 +1176,6 @@ async fn a_single_voucher_over_budget_is_refused_before_any_read() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -1461,7 +1459,6 @@ async fn a_book_too_large_to_count_is_refused_by_name_before_any_census() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260801"),
             VoucherReadShape::EntryWildcard,
@@ -1778,7 +1775,6 @@ async fn a_part_refused_at_its_head_is_halved_through_the_drain() {
     let outcome = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             shape,
@@ -1987,7 +1983,6 @@ async fn a_supplied_count_of_another_window_is_refused_before_any_read() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -2504,7 +2499,6 @@ async fn a_census_that_times_out_refuses_the_window_and_sends_nothing_more() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260801"),
             VoucherReadShape::EntryWildcard,
@@ -2881,7 +2875,6 @@ async fn a_replay_of_a_divided_read_without_its_witness_is_refused_unread() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -3340,7 +3333,6 @@ async fn read_three_parts_under(
             cancellation,
             server.read_voucher_window(
                 &identity,
-                identity.display_name(),
                 &tally_date("20260801"),
                 &tally_date("20260802"),
                 VoucherReadShape::EntryWildcard,
@@ -4257,7 +4249,6 @@ async fn a_small_books_corroboration_reports_the_marks_it_had_to_take() {
         let (evidence, partial, reason) = server_at(simulator.address(), directory.path())
             .corroborate_empty_voucher_read(
                 &identity(),
-                &company(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 known,
@@ -4618,7 +4609,6 @@ async fn read_audit_window(
     let read = AuditWindowReader::new(&runtime, config.clone())
         .read_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -4712,7 +4702,6 @@ async fn the_agent_reader_sends_exactly_the_requests_the_window_read_sent() {
     let through_reader = read_voucher_window_with(
         &AgentReader(&server),
         &identity,
-        identity.display_name(),
         &tally_date("20260801"),
         &tally_date("20260802"),
         VoucherReadShape::EntryWildcard,
@@ -4981,7 +4970,6 @@ async fn the_audit_reader_plans_later_parts_at_the_cost_the_agent_reader_measure
     let audit = read_voucher_window_with(
         &reader,
         &identity,
-        identity.display_name(),
         &tally_date("20260801"),
         &tally_date("20260802"),
         VoucherReadShape::EntryWildcard,
@@ -5024,7 +5012,6 @@ async fn a_reused_audit_reader_yields_only_the_window_that_succeeded() {
         read_voucher_window_with(
             &reader,
             &identity,
-            identity.display_name(),
             &from,
             &to,
             VoucherReadShape::EntryWildcard,
@@ -5072,7 +5059,6 @@ async fn an_audit_window_that_would_not_read_its_own_marks_is_refused_unread() {
         let refused = read_voucher_window_with(
             &reader,
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -5255,7 +5241,6 @@ async fn a_withheld_voucher_is_admitted_through_a_divided_window() {
     let outcome = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -9059,7 +9044,6 @@ mod ledger_scoped {
             reader,
             &dense(),
             scope,
-            COMPANY,
             &tally_date(from),
             &tally_date(to),
             VoucherReadShape::Movement,
@@ -9312,7 +9296,6 @@ mod ledger_window {
             &reader,
             &VerifiedCompanyIdentity::test_fixture(DENSE, DENSE_GUID),
             WindowScope::Ledger(&sales),
-            DENSE,
             &day,
             &day,
             VoucherReadShape::EntryWildcard,
@@ -9812,7 +9795,6 @@ async fn a_read_not_given_the_store_neither_takes_nor_leaves_a_census() {
         let outcome = server
             .read_voucher_window(
                 &identity,
-                identity.display_name(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 VoucherReadShape::EntryWildcard,

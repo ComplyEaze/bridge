@@ -563,11 +563,10 @@ impl FreshMarks {
     async fn read<R: WindowReader>(
         reader: &R,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         evidence: &mut Option<Evidence>,
         boundary: &mut Option<DateBoundaryProfile>,
     ) -> Result<Self, ToolFailure> {
-        read_marks(reader, identity, company, evidence, boundary)
+        read_marks(reader, identity, evidence, boundary)
             .await
             .map(Self)
     }
@@ -1992,7 +1991,6 @@ impl<'a> AuditWindowReader<'a> {
     pub(super) async fn read_window<T, P>(
         self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -2006,7 +2004,6 @@ impl<'a> AuditWindowReader<'a> {
         let outcome = read_voucher_window_with(
             &self,
             identity,
-            company,
             from,
             to,
             shape,
@@ -2199,7 +2196,6 @@ impl Server {
     pub(super) async fn read_voucher_window<T, P>(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -2214,7 +2210,6 @@ impl Server {
         self.read_scoped_voucher_window(
             identity,
             WindowScope::Book,
-            company,
             from,
             to,
             shape,
@@ -2232,7 +2227,6 @@ impl Server {
         &self,
         identity: &VerifiedCompanyIdentity,
         scope: WindowScope<'_>,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -2248,7 +2242,6 @@ impl Server {
             &AgentReader(self),
             identity,
             scope,
-            company,
             from,
             to,
             shape,
@@ -2286,7 +2279,6 @@ impl Server {
 pub(super) async fn read_voucher_window_with<R, T, P>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2303,7 +2295,6 @@ where
         reader,
         identity,
         WindowScope::Book,
-        company,
         from,
         to,
         shape,
@@ -2324,7 +2315,6 @@ pub(super) async fn read_scoped_voucher_window_with<R, T, P>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2353,7 +2343,7 @@ where
     };
     let timed = TimedReader::new(reader, from, to);
     let read = read_voucher_window_timed(
-        &timed, identity, scope, company, from, to, shape, source, limits, parse,
+        &timed, identity, scope, from, to, shape, source, limits, parse,
     )
     .await;
     let timings = timed.into_timings();
@@ -2411,7 +2401,6 @@ async fn read_voucher_window_timed<R, T, P>(
     reader: &TimedReader<'_, R>,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2487,7 +2476,6 @@ where
                     reader,
                     identity,
                     scope,
-                    company,
                     (from, to),
                     (first, last),
                     known_marks,
@@ -2505,7 +2493,6 @@ where
                         reader,
                         identity,
                         scope,
-                        company,
                         (from, to),
                         (first, last),
                         None,
@@ -2609,13 +2596,13 @@ where
                 .into_failure());
             }
             dispatched += 1;
-            let name = identity.company_name();
+            let company = identity.company_name();
             let request = match scope {
                 WindowScope::Book => {
-                    voucher_window_part_read(shape, name, &part.from, &part.to, part.span)
+                    voucher_window_part_read(shape, company, &part.from, &part.to, part.span)
                 }
                 WindowScope::Ledger(ledger) => {
-                    ledger_part_read(shape, name, ledger, &part.from, &part.to, part.span)?
+                    ledger_part_read(shape, company, ledger, &part.from, &part.to, part.span)?
                 }
             };
             match reader
@@ -2747,7 +2734,7 @@ where
     let mut closing = None;
     let mut closed_on_opening_marks = false;
     if let (true, Some(opened)) = (is_divided(&reads) || reader.seals_its_reads(), opening) {
-        let closed = read_marks(reader, identity, company, &mut closing, &mut boundary)
+        let closed = read_marks(reader, identity, &mut closing, &mut boundary)
             .await
             .map_err(|failure| with_prior_closed(failure, &preflight, &evidence, &closing))?;
         if closed != opened {
@@ -2798,18 +2785,10 @@ impl Server {
     pub(super) async fn read_company_marks_once(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
     ) -> Result<(CompanyMarks, Evidence), ToolFailure> {
         let mut evidence = None;
         let mut boundary = None;
-        let marks = read_marks(
-            &AgentReader(self),
-            identity,
-            company,
-            &mut evidence,
-            &mut boundary,
-        )
-        .await?;
+        let marks = read_marks(&AgentReader(self), identity, &mut evidence, &mut boundary).await?;
         Ok((marks, evidence.expect("a marks read leaves its evidence")))
     }
 }
@@ -2850,7 +2829,6 @@ pub(super) enum WindowCount {
 pub(super) async fn count_window_only<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     (from, to): (&TallyDate, &TallyDate),
     known_marks: Option<CompanyMarks>,
     limits: WindowReadLimits,
@@ -2871,7 +2849,6 @@ pub(super) async fn count_window_only<R: WindowReader>(
         reader,
         identity,
         WindowScope::Book,
-        company,
         (from, to),
         days,
         known_marks,
@@ -2901,7 +2878,7 @@ pub(super) async fn count_window_only<R: WindowReader>(
     let mut closing = None;
     let mut closing_marks = None;
     if let Some(opened) = opening {
-        let closed = read_marks(reader, identity, company, &mut closing, &mut boundary)
+        let closed = read_marks(reader, identity, &mut closing, &mut boundary)
             .await
             .map_err(|failure| with_prior_closed(failure, &preflight, &None, &closing))?;
         closing_marks = Some(closed);
@@ -2929,34 +2906,24 @@ impl Server {
     pub(super) async fn count_voucher_window(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         window: (&TallyDate, &TallyDate),
         known_marks: Option<CompanyMarks>,
         limits: WindowReadLimits,
     ) -> Result<WindowCount, ToolFailure> {
-        count_window_only(
-            &AgentReader(self),
-            identity,
-            company,
-            window,
-            known_marks,
-            limits,
-        )
-        .await
+        count_window_only(&AgentReader(self), identity, window, known_marks, limits).await
     }
 }
 
 async fn read_marks<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     evidence: &mut Option<Evidence>,
     boundary: &mut Option<DateBoundaryProfile>,
 ) -> Result<CompanyMarks, ToolFailure> {
     let (xml, read, observed) = reader
         .read(
             identity,
-            company_high_water_read(company),
+            company_high_water_read(identity.display_name()),
             WindowReadKind::Marks,
         )
         .await?;
@@ -2974,7 +2941,6 @@ async fn estimate_window_volume<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     window: (&TallyDate, &TallyDate),
     days: (NaiveDate, NaiveDate),
     known_marks: Option<CompanyMarks>,
@@ -2989,7 +2955,7 @@ async fn estimate_window_volume<R: WindowReader>(
     let (marks, fresh) = match known_marks {
         Some(marks) => (marks, None),
         None => {
-            let fresh = FreshMarks::read(reader, identity, company, preflight, boundary).await?;
+            let fresh = FreshMarks::read(reader, identity, preflight, boundary).await?;
             (fresh.0, Some(fresh))
         }
     };

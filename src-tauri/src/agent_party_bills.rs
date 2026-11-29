@@ -80,7 +80,7 @@ impl Server {
             super::bill_trail::with_evidence(failure, evidence)
         };
         let (opening, read) = self
-            .read_company_marks_once(&identity, &company.name)
+            .read_company_marks_once(&identity)
             .await
             .map_err(|failure| late(failure, &evidence))?;
         evidence = combine_evidence(evidence, read);
@@ -110,7 +110,7 @@ impl Server {
             })?;
         evidence = combine_evidence(evidence, evidence_from_runtime_read(load.evidence));
         let (closing, read) = self
-            .read_company_marks_once(&identity, &company.name)
+            .read_company_marks_once(&identity)
             .await
             .map_err(|failure| late(failure, &evidence))?;
         evidence = combine_evidence(evidence, read);

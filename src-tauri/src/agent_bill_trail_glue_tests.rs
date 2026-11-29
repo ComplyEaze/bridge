@@ -813,7 +813,7 @@ async fn a_refusal_after_the_ledger_read_says_it_came_after_that_read() {
             master_writes_enabled: false,
             audit_enabled: false,
         });
-        let (company, identity, evidence) = server.verified_company(CAPTURED_GUID).await.unwrap();
+        let (_, identity, evidence) = server.verified_company(CAPTURED_GUID).await.unwrap();
         let rows = crate::agent::voucher_parse::parse_agent_rows(&window, CAPTURED_GUID).unwrap();
         let resolved = crate::agent::LedgerMatch::Exact {
             name: "WR2 Sales".to_string(),
@@ -822,7 +822,6 @@ async fn a_refusal_after_the_ledger_read_says_it_came_after_that_read() {
         let result = server
             .finish_party_detail(
                 &identity,
-                &company,
                 &tally_date(AS_OF),
                 &tally_date("20260401"),
                 &resolved,

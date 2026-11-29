@@ -1290,7 +1290,7 @@ impl Server {
                 Some(mark)
             } else {
                 let (high_water_xml, high_water_evidence) = self
-                    .post_read(identity, company_high_water_read(identity.display_name()))
+                    .post_read(identity, company_high_water_read(identity.company_name()))
                     .await?;
                 evidence = combine_evidence(evidence.clone(), high_water_evidence);
                 Some(company_voucher_high_water(

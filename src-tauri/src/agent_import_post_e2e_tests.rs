@@ -4982,7 +4982,10 @@ async fn a_marks_readback_that_failed_for_another_reason_is_sent_once() {
     let directory = tempfile::tempdir().unwrap();
     let server = server_at(simulator.address(), directory.path());
     let request = crate::tally::agent_read_request::AgentReadRequest::parse(
-        super::super::super::read_profiles::render_agent_company_high_water("Test Co"),
+        super::super::super::read_profiles::render_agent_company_high_water(
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("Test Co")
+                .unwrap(),
+        ),
     )
     .unwrap();
     let result = server

@@ -1164,7 +1164,6 @@ impl super::super::Server {
     pub(super) async fn recheck_sales_invoice(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         saved: &ImportVoucher,
         catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
     ) -> Result<(super::super::Evidence, InvoiceReadPlan), super::super::ToolFailure> {
@@ -1175,22 +1174,20 @@ impl super::super::Server {
             .and_then(|detail| detail.observed.take());
         // Boxed, with the other large futures of this path: the post's own
         // future holds this one twice, and a thread's stack is small (#1337).
-        let (evidence, plan) = match Box::pin(
-            self.admit_sales_invoice_planned(identity, company, &mut fresh, catalogue),
-        )
-        .await
-        {
-            Ok(admitted) => admitted,
-            Err(InvoiceAdmission::Failed(failure)) => return Err(failure),
-            // The refusal's own code is the answer: a number now in use is not
-            // "a master changed", and a rebuild would only be refused again.
-            Err(InvoiceAdmission::Refused(refusals)) => {
-                return Err(match refusals.first() {
-                    Some(first) => super::super::ToolFailure::from(first.code.to_string()),
-                    None => masters_changed(NOT_RECORDED),
-                });
-            }
-        };
+        let (evidence, plan) =
+            match Box::pin(self.admit_sales_invoice_planned(identity, &mut fresh, catalogue)).await
+            {
+                Ok(admitted) => admitted,
+                Err(InvoiceAdmission::Failed(failure)) => return Err(failure),
+                // The refusal's own code is the answer: a number now in use is not
+                // "a master changed", and a rebuild would only be refused again.
+                Err(InvoiceAdmission::Refused(refusals)) => {
+                    return Err(match refusals.first() {
+                        Some(first) => super::super::ToolFailure::from(first.code.to_string()),
+                        None => masters_changed(NOT_RECORDED),
+                    });
+                }
+            };
         let now = fresh
             .invoice
             .as_ref()
@@ -2888,11 +2885,10 @@ impl super::super::Server {
     pub(super) async fn admit_sales_invoice(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         voucher: &mut ImportVoucher,
         catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
     ) -> Result<super::super::Evidence, InvoiceAdmission> {
-        Box::pin(self.admit_sales_invoice_planned(identity, company, voucher, catalogue))
+        Box::pin(self.admit_sales_invoice_planned(identity, voucher, catalogue))
             .await
             .map(|(evidence, _)| evidence)
     }
@@ -2902,7 +2898,6 @@ impl super::super::Server {
     pub(super) async fn admit_sales_invoice_planned(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         voucher: &mut ImportVoucher,
         catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
     ) -> Result<(super::super::Evidence, InvoiceReadPlan), InvoiceAdmission> {
@@ -2961,7 +2956,7 @@ impl super::super::Server {
                         let (xml, read) = self
                             .post_read(
                                 identity,
-                                super::super::company_high_water_read(&company.name),
+                                super::super::company_high_water_read(identity.company_name()),
                             )
                             .await?;
                         answers.marks = Some(xml);

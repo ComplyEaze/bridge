@@ -320,7 +320,9 @@ impl Server {
         // 1. Marks, first: the closest read to the POST.
         let marks: Option<Vec<MasterMark>> = async {
             let request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                crate::agent::read_profiles::render_agent_company_high_water(company),
+                crate::agent::read_profiles::render_agent_company_high_water(
+                    identity.company_name(),
+                ),
             )
             .map_err(|_| "read_failed".to_string())?;
             let text = self

@@ -1882,7 +1882,10 @@ async fn a_redemption_ended_before_its_intent_is_not_left_taken() {
 
 fn high_water_read() -> AgentReadRequest {
     AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water("WR2 Unicode Lab"),
+        crate::agent::read_profiles::render_agent_company_high_water(
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("WR2 Unicode Lab")
+                .unwrap(),
+        ),
     )
     .unwrap()
 }

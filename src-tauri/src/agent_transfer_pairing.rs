@@ -891,7 +891,7 @@ pub(crate) async fn with_days_read<R: DayReader>(
         None => match reader
             .read(
                 identity,
-                super::company_high_water_read(identity.display_name()),
+                super::company_high_water_read(identity.company_name()),
                 WindowReadKind::Marks,
             )
             .await

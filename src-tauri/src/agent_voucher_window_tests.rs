@@ -951,10 +951,6 @@ fn identity() -> VerifiedCompanyIdentity {
     .unwrap()
 }
 
-fn company() -> String {
-    identity().display_name().to_string()
-}
-
 fn server_at(address: std::net::SocketAddr, directory: &std::path::Path) -> Server {
     server_with(address, directory, Redaction::None)
 }
@@ -1521,7 +1517,7 @@ async fn a_divided_read_is_bracketed_by_the_high_water_mark() {
         assert_eq!(observed.len(), 30);
         assert_eq!(
             observed[25].request_body_sha256,
-            request_sha(&render_agent_company_high_water(&company()))
+            request_sha(&render_agent_company_high_water(identity().company_name()))
         );
         match outcome {
             Ok(read) => {
@@ -1723,7 +1719,7 @@ async fn a_verification_part_tally_cannot_serve_is_halved_left_first() {
         assert_eq!(observed.len(), 20);
         assert_eq!(
             observed[15].request_body_sha256,
-            request_sha(&render_agent_company_high_water(&company()))
+            request_sha(&render_agent_company_high_water(identity().company_name()))
         );
         if !expect_ok {
             let failure = outcome.err().expect("a moved mark refuses the split read");
@@ -1891,7 +1887,7 @@ async fn a_sibling_as_wide_as_a_refused_part_is_split_without_being_sent() {
     );
     assert_eq!(
         observed[29].request_body_sha256,
-        request_sha(&render_agent_company_high_water(&company()))
+        request_sha(&render_agent_company_high_water(identity().company_name()))
     );
     // Every row one undivided read would have returned, in date order.
     assert_eq!(
@@ -2038,7 +2034,7 @@ async fn the_vouchers_tool_counts_a_small_book_before_reading_its_window() {
         &observed,
         &[5, 11, 13, 17, 19],
         &[
-            render_agent_company_high_water(&company()),
+            render_agent_company_high_water(identity().company_name()),
             render_agent_voucher_census(
                 identity().company_name(),
                 &tally_date("20260801"),
@@ -3591,7 +3587,7 @@ async fn an_empty_window_beside_a_busy_day_is_partial_by_the_wider_reads_rows() 
         &observed,
         &[5, 11, 13, 17, 19, 23, 25],
         &[
-            render_agent_company_high_water(&company()),
+            render_agent_company_high_water(identity().company_name()),
             census.clone(),
             census,
             window.clone(),

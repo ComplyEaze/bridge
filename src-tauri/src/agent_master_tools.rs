@@ -792,7 +792,7 @@ impl Server {
             let preview = master_review_text(&creates, &identity, &origin)
                 .map_err(|error| ToolFailure::from(error.code().to_string()))?;
             let company_marks_request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                super::super::read_profiles::render_agent_company_high_water(&company.name),
+                super::super::read_profiles::render_agent_company_high_water(identity.company_name()),
             )
             .map_err(|error| error.to_string())?;
             let binding =

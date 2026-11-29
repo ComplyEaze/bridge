@@ -2923,7 +2923,7 @@ async fn read_marks<R: WindowReader>(
     let (xml, read, observed) = reader
         .read(
             identity,
-            company_high_water_read(identity.display_name()),
+            company_high_water_read(identity.company_name()),
             WindowReadKind::Marks,
         )
         .await?;

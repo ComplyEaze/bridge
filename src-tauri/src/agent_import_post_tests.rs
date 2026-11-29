@@ -660,7 +660,10 @@ async fn the_marks_readback_after_a_post_waits_on_a_budget_of_its_own() {
     server.runtime = crate::tally::TallyRuntime::default().with_wire_gate_config(wire);
     let request = || {
         crate::tally::agent_read_request::AgentReadRequest::parse(
-            super::super::super::read_profiles::render_agent_company_high_water("Test Co"),
+            super::super::super::read_profiles::render_agent_company_high_water(
+                &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("Test Co")
+                    .unwrap(),
+            ),
         )
         .unwrap()
     };
@@ -778,7 +781,10 @@ async fn a_busy_marks_readback_after_a_post_is_retried_once_within_the_call() {
     server.runtime = crate::tally::TallyRuntime::default().with_wire_gate_config(wire.clone());
     let request = || {
         crate::tally::agent_read_request::AgentReadRequest::parse(
-            super::super::super::read_profiles::render_agent_company_high_water("Test Co"),
+            super::super::super::read_profiles::render_agent_company_high_water(
+                &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("Test Co")
+                    .unwrap(),
+            ),
         )
         .unwrap()
     };
@@ -7018,7 +7024,10 @@ async fn a_draining_marks_readback_is_retried_only_with_room_for_its_drain() {
     );
     let request = || {
         crate::tally::agent_read_request::AgentReadRequest::parse(
-            super::super::super::read_profiles::render_agent_company_high_water("Test Co"),
+            super::super::super::read_profiles::render_agent_company_high_water(
+                &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("Test Co")
+                    .unwrap(),
+            ),
         )
         .unwrap()
     };

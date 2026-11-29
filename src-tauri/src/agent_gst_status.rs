@@ -534,7 +534,7 @@ impl Server {
     pub(super) async fn status_gate(&self, guid: &str) -> Result<StatusGate, ToolFailure> {
         let (company, identity, prior) = self.verified_company(guid).await?;
         let (marks_xml, marks_evidence) = self
-            .post_read(&identity, company_high_water_read(&company.name))
+            .post_read(&identity, company_high_water_read(identity.company_name()))
             .await
             .map_err(|failure| failure.with_prior_evidence(prior.clone()))?;
         let evidence = combine_evidence(prior, marks_evidence);

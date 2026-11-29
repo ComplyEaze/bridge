@@ -391,8 +391,8 @@ async fn an_empty_movement_window_beside_a_busy_day_is_refused_by_the_wider_read
             xml,
         ))
     };
-    let mark = render_agent_company_high_water(&identity);
     let company = ValidatedCompanyName::new(identity).unwrap();
+    let mark = render_agent_company_high_water(&company);
     let scoped_window = render_agent_ledger_vouchers(
         &company,
         &bridge_tally_protocol::ledger_scope::LedgerScopeName::new("WR2 Sales").unwrap(),

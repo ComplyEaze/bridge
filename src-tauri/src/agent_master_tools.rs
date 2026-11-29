@@ -831,7 +831,8 @@ impl Server {
             if held != request || !approved.sends_exactly(request.xml()) {
                 return Err("import_approval_binding_changed".to_string().into());
             }
-            let _endpoint_dispatch_lease = dispatch_lease::acquire(&self.settings.endpoint)?;
+            let _endpoint_dispatch_lease =
+                dispatch_lease::acquire(&self.settings.endpoint).map_err(lease_refusal)?;
             let posted = self
                 .runtime
                 .post_approved_import(
@@ -1134,8 +1135,9 @@ impl Server {
         // nothing is read and the outcome stays unconfirmed.
         let _observation = match dispatch_lease::acquire_observation(&self.settings.endpoint) {
             Ok(lease) => lease,
-            Err(code) => {
-                return match self.unconfirmed_while_dispatch_is_busy(state, &code) {
+            Err(refusal) => {
+                let code = lease_refusal(refusal).as_str();
+                return match self.unconfirmed_while_dispatch_is_busy(state, code) {
                     Ok(payload) => ToolOutcome {
                         payload,
                         evidence,

@@ -5,6 +5,7 @@ use bridge_tally_core::{CapabilityPackId, VerificationState};
 use serde::Serialize;
 
 use crate::db::tally_mirror::TallyMirrorRepository;
+use crate::local_files::lock_set::LockSetError;
 use crate::sync::snapshot::{
     AtomicCancellation, DurableSnapshotState, FullSnapshotEngine, SnapshotError, SnapshotPhase,
     SnapshotPlan, SnapshotStateStore, SqliteSnapshotStateStore,
@@ -61,11 +62,11 @@ impl SnapshotCoordinator {
         mirror: TallyMirrorRepository,
     ) -> Result<SnapshotJobStatus, &'static str> {
         let endpoint_lease = crate::endpoint_coordination::acquire_snapshot(connector.endpoint())
-            .map_err(|error| match error.as_str() {
-                "import_admission_busy" => {
+            .map_err(|error| match error {
+                LockSetError::Busy => {
                     "Another ComplyEaze Bridge snapshot or Journal posting is using this Tally endpoint. Wait for it to finish."
                 }
-                _ => "ComplyEaze Bridge could not coordinate access to this Tally endpoint. The snapshot was not started.",
+                LockSetError::Unavailable => "ComplyEaze Bridge could not coordinate access to this Tally endpoint. The snapshot was not started.",
             })?;
         let cancellation = Arc::new(AtomicCancellation::default());
         let terminal = Arc::new(Mutex::new(None));

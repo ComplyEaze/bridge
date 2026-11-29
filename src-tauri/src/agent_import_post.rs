@@ -1312,7 +1312,8 @@ impl Server {
             // The cross-process lease starts only after the independent native
             // approval. It covers intent, the one POST, its response append and
             // immediate readback; recovery remains the durable batch journal.
-            let _endpoint_dispatch_lease = dispatch_lease::acquire(&self.settings.endpoint)?;
+            let _endpoint_dispatch_lease =
+                dispatch_lease::acquire(&self.settings.endpoint).map_err(lease_refusal)?;
             // Before anything can be sent, so a crash, a concurrent reader or a
             // failed later write reads a doubt, never an absent record (#239).
             self.record_post_checks_pending(batch_id, line.vouchers.len() > 1)?;
@@ -1854,7 +1855,8 @@ impl Server {
         let snapshot = {
             // An empty journal cannot rule out another process's pre-intent
             // admission. Observe it only while that dispatch lane is idle.
-            let _lease = dispatch_lease::acquire_observation(&self.settings.endpoint)?;
+            let _lease = dispatch_lease::acquire_observation(&self.settings.endpoint)
+                .map_err(lease_refusal)?;
             self.latest_import_snapshot(batch_id)?
                 .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?
         };

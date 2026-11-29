@@ -493,8 +493,15 @@ pub(super) struct StatusArguments<'a> {
 /// book's voucher mark has passed the gate.
 pub(super) struct StatusGate {
     pub(super) company: TallyCompany,
-    pub(super) identity: VerifiedCompanyIdentity,
+    identity: VerifiedCompanyIdentity,
     pub(super) evidence: Evidence,
+}
+
+impl StatusGate {
+    /// The verified company's name, for the requests of the reads behind this gate.
+    pub(super) fn company_name(&self) -> &ValidatedCompanyName {
+        self.identity.company_name()
+    }
 }
 
 /// The arguments of a status read: `company_guid`, the window and the voucher
@@ -602,7 +609,7 @@ impl Server {
         let limit =
             arg_positive_usize(args, "limit", self.settings.max_rows)?.min(self.settings.max_rows);
         let gate = self.status_gate(arguments.guid).await?;
-        let request = gst_status_read(gate.identity.company_name(), from, to, type_name);
+        let request = gst_status_read(gate.company_name(), from, to, type_name);
         let (rows, mut evidence) = self
             .read_status_window(&gate, &arguments, request, gate.evidence.clone(), |_| ())
             .await?;

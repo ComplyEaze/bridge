@@ -242,7 +242,10 @@ fn voucher_company_name_is_validated_and_xml_escaped_without_a_tdl_literal() {
     );
     assert!(request.contains("<SVCURRENTCOMPANY>Bridge, + खर्चा</SVCURRENTCOMPANY>"));
     // A name no request can carry is refused by the type, before any builder sees it.
-    assert!(ValidatedCompanyName::new("invalid\ncompany").is_err());
+    assert!(matches!(
+        ValidatedCompanyName::new("invalid\ncompany"),
+        Err(bridge_tally_protocol::xml_read_profiles::ReadProfileValidationError::CompanyInvalid)
+    ));
 }
 
 /// The decoded, unescaped text of the first `SVCURRENTCOMPANY` element in

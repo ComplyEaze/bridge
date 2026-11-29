@@ -171,7 +171,7 @@ impl Server {
         // The first read is the status read of `gst_status`, which counts the window's
         // vouchers (about 3.4 KB a voucher on the lab's book) before the wide read is made.
         // Nothing is classified from it.
-        let lean = gst_status_read(gate.identity.company_name(), from, to, type_name);
+        let lean = gst_status_read(gate.company_name(), from, to, type_name);
         let (counted, evidence) = self
             .read_status_window(&gate, &arguments, lean, gate.evidence.clone(), |_| ())
             .await?;
@@ -186,7 +186,7 @@ impl Server {
             return Err(failure);
         }
 
-        let wide = gst_uncertain_read(gate.identity.company_name(), from, to, type_name);
+        let wide = gst_uncertain_read(gate.company_name(), from, to, type_name);
         let (rows, mut evidence) = self
             .read_status_window(&gate, &arguments, wide, evidence, wide_fields)
             .await?;

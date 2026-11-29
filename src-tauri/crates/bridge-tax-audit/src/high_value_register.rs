@@ -705,6 +705,13 @@ pub fn run(book: &Book, rules: &Rules, i: &Inputs<'_>) -> Result<TestResult> {
                     } else {
                         None
                     };
+                    // Money moves by bank; the bank neither receives nor pays it (#772).
+                    let (lead, to_from) = match (is_cash, direction) {
+                        (true, Direction::Receipt) => ("Cash received", "from"),
+                        (true, Direction::Payment) => ("Cash paid", "to"),
+                        (false, Direction::Receipt) => ("Received into the bank", "from"),
+                        (false, Direction::Payment) => ("Paid from the bank", "to"),
+                    };
                     let (mut title, clauses, mut limits, mut ask) = if is_cash
                         && direction == Direction::Receipt
                     {
@@ -730,7 +737,7 @@ pub fn run(book: &Book, rules: &Rules, i: &Inputs<'_>) -> Result<TestResult> {
                          vec![ASK_PAYMENT_ONE_PARTY.to_string(),
                               "Confirm whether limbs (b)/(c) apply (documents needed).".to_string()])
                     } else {
-                        (format!("Bank {dir} at or over the CA-set vouching threshold on {day}"),
+                        (format!("{lead} at or over the CA-set vouching threshold on {day}"),
                          Vec::new(),
                          vec!["Bank mode is not a s.269ST test (that section is cash-only); this row is the \
                                CA-set vouching-list threshold only, not a statutory limb.".to_string(),
@@ -770,13 +777,6 @@ pub fn run(book: &Book, rules: &Rules, i: &Inputs<'_>) -> Result<TestResult> {
                         ));
                         limits.push(limit);
                     }
-                    // Money moves by bank; the bank neither receives nor pays it (#772).
-                    let (lead, to_from) = match (is_cash, direction) {
-                        (true, Direction::Receipt) => ("Cash received", "from"),
-                        (true, Direction::Payment) => ("Cash paid", "to"),
-                        (false, Direction::Receipt) => ("Received into the bank", "from"),
-                        (false, Direction::Payment) => ("Paid from the bank", "to"),
-                    };
                     // Proven under the threshold on the line: a ledger-true title; the tags, limits,
                     // asks and facts stay (parity/PORT-NOTE-HVR.md).
                     if data.over(row_threshold)? == Over::PartySideOnly {
@@ -1824,5 +1824,87 @@ mod tests {
             amount.definition
         );
         assert_eq!(label(single).as_deref(), Some(UNIDENTIFIED_PARTY));
+    }
+
+    /// #772, declared in `provenance/hvr-repin.md` (29 November 2026): a bank row with a party
+    /// ledger at or over the CA-set vouching threshold opens with the same words as the other bank
+    /// rows, since the bank neither receives nor pays the money.
+    #[test]
+    fn a_named_bank_row_at_or_over_the_threshold_says_the_money_moved_by_bank() {
+        use crate::book::{LedgerLine, VoucherStatus};
+        let voucher = |guid: &str, on: &str, base_type: &str, lines: &[(&str, i64)]| Voucher {
+            guid: guid.to_string(),
+            date: TallyDate::parse(on).unwrap(),
+            base_type: base_type.to_string(),
+            status: VoucherStatus::Regular,
+            lines: lines
+                .iter()
+                .map(|(ledger, amount_paise)| LedgerLine {
+                    ledger: (*ledger).to_string(),
+                    amount_paise: *amount_paise,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let book = Book {
+            vouchers: vec![
+                // Rs 2.5 lakh by bank from Customer A and to Supplier B, all of it on the bank
+                // line: over the Rs 2 lakh vouching threshold on both sides.
+                voucher(
+                    "g1",
+                    "20250605",
+                    "Receipt",
+                    &[("Bank", 25_000_000), ("Customer A", -25_000_000)],
+                ),
+                voucher(
+                    "g2",
+                    "20250606",
+                    "Payment",
+                    &[("Bank", -25_000_000), ("Supplier B", 25_000_000)],
+                ),
+            ],
+            ..Default::default()
+        };
+        let (cash, bank) = (
+            BTreeSet::from(["Cash".to_string()]),
+            BTreeSet::from(["Bank".to_string()]),
+        );
+        let (none, no_types) = (BTreeSet::new(), BTreeMap::new());
+        let inputs = Inputs {
+            cash: &cash,
+            bank: &bank,
+            threshold_paise: None,
+            bank_statement: &BankStatementLoad::NotSupplied,
+            s194n_narration_terms: &none,
+            ais_rows: &[],
+            s194n_recipient_type: None,
+            round_off_ledgers: &none,
+            counterparty_type_by_ledger: &no_types,
+        };
+        let r = run(&book, &Rules::vendored().unwrap(), &inputs).unwrap();
+        let title_on = |day: &str, what: &str| {
+            let f = r
+                .findings
+                .iter()
+                .find(|f| f.id.contains(&format!("{what}_day_{day}")));
+            f.unwrap_or_else(|| panic!("no {what} finding on {day}"))
+                .title
+                .clone()
+        };
+        assert_eq!(
+            title_on("2025-06-05", "bank_receipt"),
+            "Received into the bank at or over the CA-set vouching threshold on 2025-06-05"
+        );
+        assert_eq!(
+            title_on("2025-06-06", "bank_payment"),
+            "Paid from the bank at or over the CA-set vouching threshold on 2025-06-06"
+        );
+        for f in &r.findings {
+            assert!(
+                !f.title.starts_with("Bank receipt") && !f.title.starts_with("Bank payment"),
+                "{}",
+                f.title
+            );
+        }
     }
 }

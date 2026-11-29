@@ -42,7 +42,7 @@ The six books are hand-written scenarios, not generated from any data (the two #
 | `cc_repeat_row.json` | 2,707 | `d960aa8b1c19c4dad87b5f4528fcc3b6c7321f9ffa2184c90a6e0373df990210` | `edge-books/cc_repeat_row.json` |
 | `edge.cp_shared_guid_row.cash_payments_40a3.json` | 37,351 | `1fa80e0fe684ed2c52d49edbe60778ebec1643b0757ed7df61f6b709fb5d2992` | `golden/edge.cp_shared_guid_row.cash_payments_40a3.json` |
 | `edge.hvr_shared_guid_row.high_value_register.json` | 32,123 | `fa79b3c0976c87854c4f80ad676cf0608326eb14d6abe6d6b4990a12a56b7cc6` | `golden/edge.hvr_shared_guid_row.high_value_register.json` |
-| `edge.hvr_shared_guid_voucher.high_value_register.json` | 47,314 | `6c298bd35098591b3379690f91d0bc421430e91780a08580457cf17aea6d52de` | `golden/edge.hvr_shared_guid_voucher.high_value_register.json` |
+| `edge.hvr_shared_guid_voucher.high_value_register.json` | 47,324 | `d90f191cffc9263ee3bedd9a88a3d3e197b550e913b4a1e50adee8cd9238eeb4` | `golden/edge.hvr_shared_guid_voucher.high_value_register.json` |
 | `edge.hvr_journal_suffix.high_value_register.json` | 68,989 | `693175f7eb1e9ef3f93ee3a1effb03c95958718c4a3c67158034e46c36032793` | `golden/edge.hvr_journal_suffix.high_value_register.json` |
 | `edge.ep_shared_guid_row.entity_269st_gap.json` | 5,484 | `1e1325077d16754239a6097e0544b0ece5b8ea35635e9753cdb3e58e335d9f1e` | `golden/edge.ep_shared_guid_row.entity_269st_gap.json` |
 | `edge.cc_repeat_row.counter_cheques_40a3.json` | 20,651 | `7c6c443eff310cd4c79a2ecc4db18661d12a42de48c3f13d13f420ce77dceb52` | `golden/edge.cc_repeat_row.counter_cheques_40a3.json` |

@@ -70,7 +70,7 @@ fn rendered(
     let mut all = vec![
         Dumped {
             name: "v01-vouchers-wildcard.xml",
-            xml: render_agent_vouchers(company, &from_date, &to_date, None)?,
+            xml: render_agent_vouchers(&name, &from_date, &to_date, None),
         },
         Dumped {
             name: "a01-vouchers-audit-profile.xml",
@@ -85,11 +85,11 @@ fn rendered(
         all.push(Dumped {
             name: "c02-census-span.xml",
             xml: render_agent_voucher_census(
-                company,
+                &name,
                 &from_date,
                 &to_date,
                 AlterIdSpan { after, through },
-            )?,
+            ),
         });
     }
     for request in &all {
@@ -167,12 +167,11 @@ fn the_dumped_requests_are_checked_and_unedited() {
     assert_eq!(
         by_name("v01-vouchers-wildcard.xml"),
         render_agent_vouchers(
-            "Synthetic Book",
+            &ValidatedCompanyName::new("Synthetic Book").unwrap(),
             &day("20260801").unwrap(),
             &day("20260802").unwrap(),
             None
         )
-        .unwrap()
     );
     assert!(by_name("v01-vouchers-wildcard.xml").contains("ALLLEDGERENTRIES.*"));
     assert!(!by_name("a01-vouchers-audit-profile.xml").contains("BILLALLOCATIONS"));

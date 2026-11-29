@@ -4163,7 +4163,12 @@ fn voucher_and_import_read_filters_use_literal_dates_independently_of_static_per
     let company = ValidatedCompanyName::new("Synthetic Book").expect("a valid company name");
     let requests = [
         render_import_verification_read(&company, typed.0, typed.1),
-        super::super::render_agent_vouchers("Synthetic Book", typed.0, typed.1, None).unwrap(),
+        super::super::render_agent_vouchers(
+            &ValidatedCompanyName::new("Synthetic Book").unwrap(),
+            typed.0,
+            typed.1,
+            None,
+        ),
     ];
     for request in requests {
         let mut reader = quick_xml::Reader::from_str(&request);

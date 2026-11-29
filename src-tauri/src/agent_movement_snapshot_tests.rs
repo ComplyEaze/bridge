@@ -392,17 +392,16 @@ async fn an_empty_movement_window_beside_a_busy_day_is_refused_by_the_wider_read
         ))
     };
     let mark = render_agent_company_high_water(&identity);
+    let company = ValidatedCompanyName::new(identity).unwrap();
     let scoped_window = render_agent_ledger_vouchers(
-        &identity,
+        &company,
         &bridge_tally_protocol::ledger_scope::LedgerScopeName::new("WR2 Sales").unwrap(),
         LedgerVoucherFields::Movement,
         &day("20260802"),
         &day("20260802"),
-    )
-    .unwrap();
-    let window =
-        render_agent_movement_vouchers(&identity, &day("20260802"), &day("20260802")).unwrap();
-    let wider = render_agent_vouchers(&identity, &day("20260801"), &day("20260803"), None).unwrap();
+    );
+    let window = render_agent_movement_vouchers(&company, &day("20260802"), &day("20260802"));
+    let wider = render_agent_vouchers(&company, &day("20260801"), &day("20260803"), None);
     for (leg, request) in [
         (27, &mark),
         (29, &mark),
@@ -1282,8 +1281,11 @@ async fn a_name_outside_the_scoped_alphabet_reads_the_books_window_and_says_so()
             .clone()
     };
     let day = |text: &str| bridge_tally_core::TallyDate::parse(text).unwrap();
-    let window =
-        render_agent_movement_vouchers(&identity, &day("20260801"), &day("20260802")).unwrap();
+    let window = render_agent_movement_vouchers(
+        &ValidatedCompanyName::new(identity).unwrap(),
+        &day("20260801"),
+        &day("20260802"),
+    );
     assert!(!window.contains("CHILDOF"));
     let sent = sha256_hex(&bridge_tally_protocol::encode_tally_xml_request_utf16le(
         &window,

@@ -493,7 +493,7 @@ pub(super) struct StatusArguments<'a> {
 /// book's voucher mark has passed the gate.
 pub(super) struct StatusGate {
     pub(super) company: TallyCompany,
-    identity: VerifiedCompanyIdentity,
+    pub(super) identity: VerifiedCompanyIdentity,
     pub(super) evidence: Evidence,
 }
 
@@ -602,9 +602,7 @@ impl Server {
         let limit =
             arg_positive_usize(args, "limit", self.settings.max_rows)?.min(self.settings.max_rows);
         let gate = self.status_gate(arguments.guid).await?;
-        let request = gst_status_read(&gate.company.name, from, to, type_name).map_err(|code| {
-            ToolFailure::from(code.to_string()).with_prior_evidence(gate.evidence.clone())
-        })?;
+        let request = gst_status_read(gate.identity.company_name(), from, to, type_name);
         let (rows, mut evidence) = self
             .read_status_window(&gate, &arguments, request, gate.evidence.clone(), |_| ())
             .await?;

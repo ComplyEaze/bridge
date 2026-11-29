@@ -15,7 +15,7 @@
 //! Every estimate here is a planning figure, not a bound (§12a.8). The transport
 //! cap stays the final safeguard; this only stops Bridge from *asking* for a
 //! response it already expects to be too large.
-use super::failure_code::{CensusReuseCode, CompanyReadCode, ReadCode, VoucherReadCode};
+use super::failure_code::{CensusReuseCode, ReadCode, VoucherReadCode};
 use super::*;
 use bridge_tally_core::book_presence::WindowRead;
 use bridge_tally_core::{DateSpan, TallyDate};
@@ -161,19 +161,15 @@ impl VoucherReadShape {
     /// as it was before the bound existed.
     pub(super) fn render(
         self,
-        company: &str,
+        company: &ValidatedCompanyName,
         from: &TallyDate,
         to: &TallyDate,
         span: Option<AlterIdSpan>,
-    ) -> Result<String, String> {
+    ) -> String {
         match (self, span) {
             (Self::ImportVerification, _) => {
-                let company = ValidatedCompanyName::new(company.to_string())
-                    .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
                 // `None` is `render_import_verification_read` byte for byte.
-                Ok(super::agent_import::render_import_verification_in_span(
-                    &company, from, to, span,
-                ))
+                super::agent_import::render_import_verification_in_span(company, from, to, span)
             }
             (Self::Movement, None) => render_agent_movement_vouchers(company, from, to),
             (Self::Movement, Some(_)) => {
@@ -2613,12 +2609,13 @@ where
                 .into_failure());
             }
             dispatched += 1;
+            let name = identity.company_name();
             let request = match scope {
                 WindowScope::Book => {
-                    voucher_window_part_read(shape, company, &part.from, &part.to, part.span)?
+                    voucher_window_part_read(shape, name, &part.from, &part.to, part.span)
                 }
                 WindowScope::Ledger(ledger) => {
-                    ledger_part_read(shape, company, ledger, &part.from, &part.to, part.span)?
+                    ledger_part_read(shape, name, ledger, &part.from, &part.to, part.span)?
                 }
             };
             match reader
@@ -3025,8 +3022,7 @@ async fn estimate_window_volume<R: WindowReader>(
         Some(census) => census,
         None => {
             let rows = census_window(
-                reader, identity, scope, company, window, days, high_water, limits, preflight,
-                boundary,
+                reader, identity, scope, window, days, high_water, limits, preflight, boundary,
             )
             .await?;
             WindowCensus::from_census_rows(rows)
@@ -3075,7 +3071,6 @@ async fn census_window<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     (from, to): (&TallyDate, &TallyDate),
     days: (NaiveDate, NaiveDate),
     high_water: u64,
@@ -3093,9 +3088,10 @@ async fn census_window<R: WindowReader>(
     let mut spans = plan.spans().peekable();
     let mut rows = Vec::new();
     while let Some(span) = spans.next() {
+        let company = identity.company_name();
         let request = match scope {
-            WindowScope::Ledger(ledger) => ledger_census_read(company, ledger, from, to, span)?,
-            WindowScope::Book => voucher_census_read(company, from, to, span)?,
+            WindowScope::Ledger(ledger) => ledger_census_read(company, ledger, from, to, span),
+            WindowScope::Book => voucher_census_read(company, from, to, span),
         };
         let (xml, evidence) = match reader.read(identity, request, WindowReadKind::Census).await {
             Ok((xml, evidence, observed)) => {

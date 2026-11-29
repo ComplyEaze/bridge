@@ -201,16 +201,19 @@ fn verification(text: &str, guid: &str) -> String {
 
 /// A one-day census, as the window and census reads ask for it, with no ALTERID span.
 fn census(text: &str, on: &str) -> String {
-    coded(parse_voucher_census(text, (day(on), day(on)), None))
+    coded_failure(parse_voucher_census(text, (day(on), day(on)), None).map_err(FailureCode::from))
 }
 
 /// A census over a window and one AlterID span, as every census read asks for it (#2145).
 fn census_span(text: &str, (from, to): (&str, &str), (after, through): (u64, u64)) -> String {
-    coded(parse_voucher_census(
-        text,
-        (day(from), day(to)),
-        Some(AlterIdSpan { after, through }),
-    ))
+    coded_failure(
+        parse_voucher_census(
+            text,
+            (day(from), day(to)),
+            Some(AlterIdSpan { after, through }),
+        )
+        .map_err(FailureCode::from),
+    )
 }
 
 fn high_water(text: &str, guid: &str) -> String {

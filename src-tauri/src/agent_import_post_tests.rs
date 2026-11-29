@@ -40,7 +40,12 @@ fn batch() -> (ImportLedgerLine, TallyEndpointConfig) {
                 {"ledger":"Cash","amount":"12.50","side":"Cr"}]}]
     })).unwrap();
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     (line, endpoint)
 }
@@ -147,6 +152,97 @@ fn old_or_changed_batches_cannot_be_posted() {
     );
 }
 
+/// The company names the validator refuses, as a stored batch could hold one:
+/// a control character, one byte over the limit, and only whitespace.
+fn refused_company_names() -> [String; 3] {
+    [
+        "Synthetic\u{7}Accounts".to_string(),
+        "A".repeat(bridge_tally_protocol::xml_read_profiles::MAX_COMPANY_NAME_BYTES + 1),
+        " ".to_string(),
+    ]
+}
+
+/// A stored batch whose company name the validator refuses meets the name's own
+/// code at the integrity check, before its request is rendered, and so at every
+/// path that admits a saved batch (#2397). The long name's digest is that of
+/// the request as it rendered before the name was parsed (ASCII, so nothing in
+/// it is escaped): the check that compared only the digest passed it.
+#[test]
+fn a_stored_company_name_the_validator_refuses_is_refused_before_its_request_is_rendered() {
+    for name in refused_company_names() {
+        let (mut line, endpoint) = batch();
+        let valid = render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        );
+        let as_once_rendered = valid.replace(
+            "<SVCURRENTCOMPANY>Synthetic Accounts</SVCURRENTCOMPANY>",
+            &format!("<SVCURRENTCOMPANY>{name}</SVCURRENTCOMPANY>"),
+        );
+        assert_ne!(as_once_rendered, valid);
+        line.sha256 = sha256_hex(as_once_rendered.as_bytes());
+        line.company.as_mut().unwrap().name = name.clone();
+        let code = CompanyReadCode::NameInvalid.as_str();
+        assert_eq!(
+            admit_saved_journal_integrity(&line, &endpoint).unwrap_err(),
+            code
+        );
+        assert_eq!(admit_saved_journal(&line, &endpoint).unwrap_err(), code);
+        assert_eq!(
+            admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1).unwrap_err(),
+            code
+        );
+        // The native request parses the same name, after the id count.
+        let refused = native_post_request(&line, RemoteIds::from_ids(vec![Uuid::new_v4()]));
+        assert_eq!(refused.err().as_deref(), Some(code));
+        let refused = native_post_request(&line, RemoteIds::from_ids(Vec::new()));
+        assert_eq!(
+            refused.err().as_deref(),
+            Some(ImportPostCode::RemoteIdsMismatch.as_str()),
+            "the id count is still refused first"
+        );
+    }
+}
+
+/// The post of such a stored batch is refused with the name's code and sends
+/// nothing: the endpoint is a listener that is never connected to.
+#[tokio::test]
+async fn the_post_of_a_stored_batch_with_a_refused_company_name_sends_nothing() {
+    for name in refused_company_names() {
+        let directory = tempfile::tempdir().unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (mut line, mut endpoint) = batch();
+        endpoint.port = listener.local_addr().unwrap().port();
+        line.endpoint_origin =
+            Some(super::super::super::canonical_loopback_origin(&endpoint).unwrap());
+        line.company.as_mut().unwrap().name = name;
+        let server = Server::new(crate::agent::Settings {
+            endpoint,
+            data_dir: directory.path().to_path_buf(),
+            max_rows: 10,
+            max_bytes: 200_000,
+            redaction: crate::agent::Redaction::None,
+            import_enabled: true,
+            posting: crate::agent::Posting::On,
+            master_writes_enabled: false,
+            audit_enabled: false,
+        });
+        server.append_import_ledger(&line).unwrap();
+        let args = json!({"company_guid":line.company_guid,"batch_id":line.batch_id});
+        assert_eq!(
+            post_error(&server, &args).await,
+            CompanyReadCode::NameInvalid.as_str()
+        );
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock,
+            "nothing connected to the endpoint"
+        );
+    }
+}
+
 #[test]
 fn saved_integrity_allows_dispatched_recovery_without_reopening_native_preview_checks() {
     let (mut line, endpoint) = batch();
@@ -178,7 +274,7 @@ fn multiple_or_unqualified_vouchers_require_manual_workflow() {
 fn refresh_batch_sha256(line: &mut ImportLedgerLine) {
     line.sha256 = sha256_hex(
         render_import_xml(
-            &line.company.as_ref().unwrap().name,
+            &crate::synthetic_company_name(&line.company.as_ref().unwrap().name),
             &line.vouchers,
             &line.batch_id,
         )
@@ -1363,13 +1459,17 @@ fn the_cancel_candidate_of_a_saved_batch_changes_only_its_actions() {
 fn native_request_uses_a_private_remote_identity_and_an_untagged_narration() {
     let (line, _) = batch();
     let voucher = &line.vouchers[0];
-    let public = render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id);
+    let public = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     let first = render_native_vouchers_xml(
-        "Synthetic Accounts",
+        &crate::synthetic_company_name("Synthetic Accounts"),
         std::iter::once((voucher, Uuid::new_v4())),
     );
     let second = render_native_vouchers_xml(
-        "Synthetic Accounts",
+        &crate::synthetic_company_name("Synthetic Accounts"),
         std::iter::once((voucher, Uuid::new_v4())),
     );
     let tag = format!(
@@ -1431,7 +1531,12 @@ fn native_post_refuses_supplied_numbers_without_disabling_manual_files() {
     assert!(require_native_numbering(&line.vouchers[0]).is_ok());
     line.vouchers[0].voucher_number = Some("MANUAL-1".into());
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     assert_eq!(
         admit_saved_journal(&line, &endpoint).err().as_deref(),
@@ -2281,7 +2386,11 @@ async fn a_saved_xml_file_that_differs_from_the_record_is_refused_before_tally()
     other[0].entries[1].amount = ImportAmount::parse("99.00").unwrap();
     fs::write(
         &path,
-        render_import_xml("Synthetic Accounts", &other, &line.batch_id),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &other,
+            &line.batch_id,
+        ),
     )
     .unwrap();
     assert!(admit_saved_journal_integrity(&line, &server.settings.endpoint).is_ok());
@@ -2297,7 +2406,11 @@ async fn a_saved_xml_file_that_differs_from_the_record_is_refused_before_tally()
     // network, because port 9 is not Tally.
     fs::write(
         &path,
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        ),
     )
     .unwrap();
     let later = post_error(&server, &args).await;
@@ -3431,7 +3544,12 @@ fn batch_of_two() -> ImportLedgerLine {
     line.vouchers.push(second);
     line.txn_ids.push("journal-test-2".into());
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     line
 }
@@ -3656,7 +3774,12 @@ fn batch_of_every_type() -> (ImportLedgerLine, TallyEndpointConfig) {
         .extend(["receipt-1", "payment-1", "contra-1"].map(String::from));
     line.date_to = bridge_tally_core::TallyDate::parse("20260902").unwrap();
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     (line, endpoint)
 }
@@ -3688,7 +3811,12 @@ fn a_batch_is_admitted_only_under_the_batch_limit() {
         many.vouchers.push(extra);
     }
     many.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &many.vouchers, &many.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &many.vouchers,
+            &many.batch_id,
+        )
+        .as_bytes(),
     );
     assert_eq!(
         admit_saved_voucher_integrity(
@@ -4617,7 +4745,12 @@ fn invoice_batch(entries: serde_json::Value) -> (ImportLedgerLine, TallyEndpoint
     }]))
     .unwrap();
     line.sha256 = sha256_hex(
-        render_import_xml("Synthetic Accounts", &line.vouchers, &line.batch_id).as_bytes(),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
     );
     (line, endpoint)
 }

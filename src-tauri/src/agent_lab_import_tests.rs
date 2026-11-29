@@ -2523,7 +2523,11 @@ fn the_batch_renderer_does_not_render_a_root_group() {
         ..Default::default()
     };
     assert_eq!(
-        render_master_batch_xml("BRIDGE SYNTHETIC BOOK", MasterKind::Group, &masters),
+        render_master_batch_xml(
+            &crate::synthetic_company_name("BRIDGE SYNTHETIC BOOK"),
+            MasterKind::Group,
+            &masters
+        ),
         Err(LabMastersRefusal::RootParentUnmeasured {
             groups: vec!["Lab Group R".into()]
         })
@@ -2532,7 +2536,12 @@ fn the_batch_renderer_does_not_render_a_root_group() {
         godowns: vec![book_with_parent("Bay 1", &Value::Null)],
         ..Default::default()
     };
-    let xml = render_master_batch_xml("BRIDGE SYNTHETIC BOOK", MasterKind::Godown, &named).unwrap();
+    let xml = render_master_batch_xml(
+        &crate::synthetic_company_name("BRIDGE SYNTHETIC BOOK"),
+        MasterKind::Godown,
+        &named,
+    )
+    .unwrap();
     assert!(
         xml.ends_with("<PARENT>&#4; Primary</PARENT></GODOWN></TALLYMESSAGE></REQUESTDATA></IMPORTDATA></BODY></ENVELOPE>"),
         "{xml}"
@@ -3150,9 +3159,12 @@ fn request_bytes_of_every_master_batch_match_the_pinned_rows() {
     let differing: Vec<String> = pinned
         .iter()
         .filter_map(|(kind, expected)| {
-            let xml =
-                render_master_batch_xml("Synthetic & Co <Lab> \"Q\" Ünïcode", *kind, &masters)
-                    .unwrap_or_else(|refusal| panic!("{kind:?} refused: {refusal:?}"));
+            let xml = render_master_batch_xml(
+                &crate::synthetic_company_name("Synthetic & Co <Lab> \"Q\" Ünïcode"),
+                *kind,
+                &masters,
+            )
+            .unwrap_or_else(|refusal| panic!("{kind:?} refused: {refusal:?}"));
             let actual = bridge_tally_protocol::sha256_hex(xml.as_bytes());
             (actual != *expected).then(|| format!("    (MasterKind::{kind:?}, {actual:?}),"))
         })

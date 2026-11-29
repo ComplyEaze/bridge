@@ -1,11 +1,7 @@
 use super::*;
 use crate::agent::agent_import::tests::{pilot_lab_guid, sentinel_uuid};
+use crate::synthetic_company_name as company_name;
 use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
-
-/// A company name the tests' requests carry, as the builders take it.
-fn company_name(company: &str) -> ValidatedCompanyName {
-    ValidatedCompanyName::new(company).expect("a company name a request can carry")
-}
 
 /// How many Sales-class rows a window answer holds, as the control's miss
 /// reports them.

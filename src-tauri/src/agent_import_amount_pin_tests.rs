@@ -88,7 +88,11 @@ fn assert_reproduces_its_saved_file(journal: &str, saved: &[u8], batch_id: &str)
         );
     }
     let company = line.company.as_ref().expect("the captured company");
-    let rendered = render_import_xml(&company.name, &line.vouchers, line.identity_batch_id());
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name(&company.name),
+        &line.vouchers,
+        line.identity_batch_id(),
+    );
     assert_eq!(
         first_difference(rendered.as_bytes(), saved),
         None,
@@ -140,7 +144,7 @@ fn the_voucher_renderer_writes_each_edge_amount_as_written() {
     {
         for voucher_type in ["Journal", "Payment"] {
             let xml = render_import_xml(
-                "Synthetic Book",
+                &crate::synthetic_company_name("Synthetic Book"),
                 &[voucher_with_amount(voucher_type, &amount)],
                 "batch-render",
             );
@@ -187,7 +191,11 @@ fn every_amount_form_a_released_build_wrote_loads_and_is_written_back_as_it_was(
             assert_eq!(entry["amount"], json!(amount));
         }
         let company = line.company.as_ref().expect("the captured company");
-        let xml = render_import_xml(&company.name, &line.vouchers, line.identity_batch_id());
+        let xml = render_import_xml(
+            &crate::synthetic_company_name(&company.name),
+            &line.vouchers,
+            line.identity_batch_id(),
+        );
         assert_eq!(
             xml.matches(&format!("<AMOUNT>-{amount}</AMOUNT>")).count(),
             1,

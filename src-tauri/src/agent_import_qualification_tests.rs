@@ -198,14 +198,14 @@ fn journal_renderer_preserves_create_remote_identity_with_optional_number() {
     for number in [None, Some("CLIENT-42".to_string())] {
         voucher.voucher_number = number.clone();
         let xml = render_import_xml(
-            "Synthetic Book",
+            &crate::synthetic_company_name("Synthetic Book"),
             std::slice::from_ref(&voucher),
             "batch-render",
         );
         assert_eq!(
             xml,
             render_import_xml(
-                "Synthetic Book",
+                &crate::synthetic_company_name("Synthetic Book"),
                 std::slice::from_ref(&voucher),
                 "batch-render"
             )

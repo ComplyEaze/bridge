@@ -2,8 +2,8 @@
 //! or one Sales invoice);
 //! subsequent calls only reconcile its identity.
 use super::super::failure_code::{
-    CompanyReadCode, ImportAckCode, ImportApprovalCode, ImportMastersCode, ImportPayloadCode,
-    ImportPostCode, InvoiceMastersCode, ReadCode, StockItemCreateCode, ToolRequestCode,
+    ImportAckCode, ImportApprovalCode, ImportMastersCode, ImportPayloadCode, ImportPostCode,
+    InvoiceMastersCode, ReadCode, StockItemCreateCode, ToolRequestCode,
 };
 use super::approval::{self, ApprovalBinding, Begin, HeldRequest, Joined, PreviewForm};
 use super::*;
@@ -963,20 +963,8 @@ impl Server {
                 .collect::<Vec<_>>();
             let native = native_post_request(&line, remote_ids)?;
             let xml = native.xml.clone();
-            let verification_company = ValidatedCompanyName::new(
-                line.company
-                    .as_ref()
-                    .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?
-                    .name
-                    .clone(),
-            )
-            .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
             let verification_request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                render_import_verification_read(
-                    &verification_company,
-                    &line.date_from,
-                    &line.date_to,
-                ),
+                render_import_verification_read(&native.company, &line.date_from, &line.date_to),
             )
             .map_err(|error| error.to_string())?;
             let (company, identity, identity_evidence) = self.verified_company(guid).await?;
@@ -3176,6 +3164,9 @@ pub(super) struct NativePostRequest {
     pub(super) xml: String,
     pub(super) request_sha256: String,
     pub(super) remote_ids: RemoteIds,
+    /// The stored company name, parsed once: the request names it, and the
+    /// post's verification read names the same value.
+    pub(super) company: ValidatedCompanyName,
 }
 
 pub(super) fn native_post_request(
@@ -3189,8 +3180,11 @@ pub(super) fn native_post_request(
     if remote_ids.as_slice().len() != line.vouchers.len() {
         return Err(ImportPostCode::RemoteIdsMismatch.as_str().into());
     }
+    let company = company
+        .validated_name()
+        .map_err(|code| code.as_str().to_string())?;
     let xml = render_native_vouchers_xml(
-        &company.name,
+        &company,
         line.vouchers
             .iter()
             .zip(remote_ids.as_slice().iter().copied()),
@@ -3202,6 +3196,7 @@ pub(super) fn native_post_request(
         xml,
         request_sha256,
         remote_ids,
+        company,
     })
 }
 
@@ -3277,7 +3272,10 @@ pub(super) fn admit_saved_voucher_integrity(
     // it came to be saved: the same list the build refuses on.
     super::refuse_unqualified_types(&line.vouchers, super::qualified_voucher_types())?;
     totals(&line.vouchers)?;
-    let xml = render_import_xml(&company.name, &line.vouchers, line.identity_batch_id());
+    let name = company
+        .validated_name()
+        .map_err(|code| code.as_str().to_string())?;
+    let xml = render_import_xml(&name, &line.vouchers, line.identity_batch_id());
     if sha256_hex(xml.as_bytes()) != line.sha256 {
         return Err("import_batch_changed".into());
     }

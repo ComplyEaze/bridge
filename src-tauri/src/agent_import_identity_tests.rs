@@ -171,7 +171,11 @@ fn renderer_uses_one_derived_identity_for_remote_id_and_marker() {
     input.vouchers[0].voucher_number = Some("CLIENT-42".into());
     let mut renderings = Vec::new();
     for batch_id in ["batch-one", "batch-two"] {
-        let rendered = render_import_xml("Book", &input.vouchers, batch_id);
+        let rendered = render_import_xml(
+            &crate::synthetic_company_name("Book"),
+            &input.vouchers,
+            batch_id,
+        );
         let mut reader = quick_xml::Reader::from_str(&rendered);
         let mut remote_ids = Vec::new();
         let mut narrations = Vec::new();
@@ -209,7 +213,11 @@ fn renderer_uses_one_derived_identity_for_remote_id_and_marker() {
         }
         assert_eq!(
             rendered,
-            render_import_xml("Book", &input.vouchers, batch_id)
+            render_import_xml(
+                &crate::synthetic_company_name("Book"),
+                &input.vouchers,
+                batch_id
+            )
         );
         renderings.push(remote_ids);
     }
@@ -253,7 +261,14 @@ fn captured_namespaced_journal_is_attributed_only_to_its_recorded_batch() {
     }))
     .unwrap();
     assert_eq!(
-        sha256_hex(render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id).as_bytes()),
+        sha256_hex(
+            render_import_xml(
+                &crate::synthetic_company_name("WR2 Unicode Lab"),
+                &line.vouchers,
+                &line.batch_id
+            )
+            .as_bytes()
+        ),
         line.sha256
     );
     let source = parse_import_vouchers(&xml, CAPTURED_GUID).unwrap();

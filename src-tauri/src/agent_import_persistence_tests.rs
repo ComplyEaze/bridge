@@ -219,7 +219,11 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
             "entries":[{"ledger":"Bridge Nested Debtor WR4", "amount":"12.61", "side":"Dr"},
                 {"ledger":"Cash", "amount":"12.61", "side":"Cr"}]}]
     })).unwrap();
-    let xml = render_import_xml("WR2 Unicode Lab", &batch.vouchers, &batch.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &batch.vouchers,
+        &batch.batch_id,
+    );
     assert_eq!(sha256_hex(xml.as_bytes()), batch.sha256);
     for stage_failure in [true, false] {
         let directory = tempfile::tempdir().unwrap();

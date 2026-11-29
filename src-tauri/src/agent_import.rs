@@ -1101,6 +1101,14 @@ struct ImportCompanyTuple {
     books_from: TallyDate,
 }
 
+impl ImportCompanyTuple {
+    /// The stored name as a request may carry it: the one parse of a name read
+    /// back from the journal, refused as a listed company's name is (#2397).
+    fn validated_name(&self) -> Result<ValidatedCompanyName, CompanyReadCode> {
+        ValidatedCompanyName::new(self.name.clone()).map_err(|_| CompanyReadCode::NameInvalid)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 struct PreImportMark {
     kind: String,
@@ -2030,7 +2038,7 @@ impl Server {
                 return Err(ImportBuildCode::ModeChangedDuringBuild.as_str().to_string().into());
             }
             let xml = render_import_xml(
-                &company.name,
+                identity.company_name(),
                 &payload.vouchers,
                 amends_batch_id.as_deref().unwrap_or(&batch_id),
             );
@@ -5910,7 +5918,11 @@ fn master_recovery_guidance(report: &[Value]) -> String {
     guidance.join(" ")
 }
 
-fn render_import_xml(company: &str, vouchers: &[ImportVoucher], batch_id: &str) -> String {
+fn render_import_xml(
+    company: &ValidatedCompanyName,
+    vouchers: &[ImportVoucher],
+    batch_id: &str,
+) -> String {
     let messages = vouchers
         .iter()
         .map(|voucher| {
@@ -5937,7 +5949,7 @@ fn render_import_xml(company: &str, vouchers: &[ImportVoucher], batch_id: &str) 
 /// native post is attributed by its own AlterID span instead
 /// (`agent_import_span_identity.rs`).
 fn render_native_vouchers_xml<'a>(
-    company: &str,
+    company: &ValidatedCompanyName,
     vouchers_with_remote_ids: impl Iterator<Item = (&'a ImportVoucher, Uuid)>,
 ) -> String {
     render_native_vouchers_as(VoucherAction::Create, company, vouchers_with_remote_ids)
@@ -5946,7 +5958,7 @@ fn render_native_vouchers_xml<'a>(
 /// The native request with `action` on every voucher; nothing else depends on it.
 fn render_native_vouchers_as<'a>(
     action: VoucherAction,
-    company: &str,
+    company: &ValidatedCompanyName,
     vouchers_with_remote_ids: impl Iterator<Item = (&'a ImportVoucher, Uuid)>,
 ) -> String {
     let messages: String = vouchers_with_remote_ids

@@ -20,7 +20,8 @@
 //! split over lines or not, whatever type `.into()` makes, and for any enum whose name ends in
 //! `Code`), and each error a `map_err` closure turns straight into a string through `.as_str()`
 //! (`.map_err(|code| code.as_str().to_string())`, with the same three endings, the closure or the
-//! chain split over lines or not, whatever its one argument is called). Comments, string literals
+//! chain split over lines or not, whatever its one argument is called, with `move` or a type on
+//! the argument or without, and whatever type `.into()` makes). Comments, string literals
 //! and test modules never count, as above; a `#[cfg(test)]` function outside a test module does
 //! count, and so does a test module whose `#[cfg(test)]` line is indented.
 //! These pins are exact: a file's count may only fall, and its pin falls with it in the same
@@ -34,8 +35,12 @@
 //! that is held in a variable or returned by a call before `.as_str()` (`let c = ..;
 //! c.as_str().to_string()`, `lease_refusal(error).as_str().to_string()`), unless it is the one
 //! argument of a `map_err` closure whose whole body is that chain; a `map_err` closure whose body
-//! is a block or a `match`; and a code made a string another way (`String::from(..)`, `format!`,
-//! `ToString::to_string(&..)`, `.map_err(|refusal| refusal.code().to_string())`).
+//! is a block or a `match`, goes on after the ending (`.to_string() + ".."`), or whose argument is
+//! a pattern (`|&code|`, `|mut code|`); `map_err` called by path or with a turbofish; a closure
+//! given to another method (`ok_or_else`, `unwrap_or_else`); and a code made a string another way
+//! (`String::from(..)`, `format!`, `ToString::to_string(&..)`,
+//! `.map_err(|refusal| refusal.code().to_string())`). That third form reads the closure's text
+//! only: it counts the chain on any argument, whatever its type.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -499,8 +504,9 @@ fn declared_codes_made_strings(code: &str) -> usize {
 
 /// How many errors in `code` a `map_err` closure turns straight into a string through `.as_str()`:
 /// `.map_err(|name| name.as_str())` followed by `.to_string()`, `.into()` or `.to_owned()`, the
-/// closure split over lines or not, whatever its one argument is called. A closure whose body
-/// starts any other way (a block, a `match`, another name) is not counted.
+/// closure split over lines or not, whatever its one argument is called, with `move` or a type
+/// on the argument or without. The chain is the closure's whole body: one that starts any other
+/// way (a block, a `match`, another name) or goes on after the ending is not counted.
 fn closure_codes_made_strings(code: &str) -> usize {
     fn identifier(text: &str) -> &str {
         let end = text
@@ -513,7 +519,12 @@ fn closure_codes_made_strings(code: &str) -> usize {
             if !code[..*at].trim_end().ends_with('.') {
                 return false;
             }
-            let Some(rest) = code[at + call.len()..].trim_start().strip_prefix('|') else {
+            let closure = code[at + call.len()..].trim_start();
+            let closure = match closure.strip_prefix("move") {
+                Some(after) if identifier(after).is_empty() => after.trim_start(),
+                _ => closure,
+            };
+            let Some(rest) = closure.strip_prefix('|') else {
                 return false;
             };
             let rest = rest.trim_start();
@@ -521,7 +532,13 @@ fn closure_codes_made_strings(code: &str) -> usize {
             if name.is_empty() || name == "_" {
                 return false;
             }
-            let Some(body) = rest[name.len()..].trim_start().strip_prefix('|') else {
+            // A type on the argument (`|code: EgressCode|`) runs to the closing bar.
+            let after_name = rest[name.len()..].trim_start();
+            let after_name = match after_name.strip_prefix(':') {
+                Some(typed) => &typed[typed.find('|').unwrap_or(typed.len())..],
+                None => after_name,
+            };
+            let Some(body) = after_name.strip_prefix('|') else {
                 return false;
             };
             let body = body.trim_start();
@@ -530,9 +547,11 @@ fn closure_codes_made_strings(code: &str) -> usize {
                 .and_then(|after| after.trim_start().strip_prefix(".as_str()"))
                 .is_some_and(|after| {
                     let after = after.trim_start();
+                    // The closure ends at the call's `)`, or at a `,` before it.
                     [".to_string()", ".to_owned()", ".into()"]
                         .iter()
-                        .any(|made| after.starts_with(made))
+                        .filter_map(|made| after.strip_prefix(made))
+                        .any(|end| end.trim_start().starts_with([')', ',']))
                 })
         })
         .count()
@@ -679,9 +698,46 @@ fn the_string_error_scan_counts_a_code_a_map_err_closure_makes_a_string() {
         "no space after the bar"
     );
     assert_eq!(
+        string_error_sites("f().map_err(move |code| code.as_str().to_string())"),
+        1,
+        "a `move` closure"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code: EgressCode| code.as_str().to_string())"),
+        1,
+        "a type on the argument"
+    );
+    assert_eq!(
+        string_error_sites(
+            "f().map_err(|_| ImportFileCode::PersistedFileUnavailable.as_str().to_string())"
+        ),
+        1,
+        "a named variant in a closure is the declared-code form's, counted once"
+    );
+    assert_eq!(
         string_error_sites("x.map(|code| code.as_str().to_string())"),
         0,
         "a value mapped is not an error"
+    );
+    assert_eq!(
+        string_error_sites("x.try_map_err(|code| code.as_str().to_string())"),
+        0,
+        "another method whose name ends the same way"
+    );
+    assert_eq!(
+        string_error_sites("Result::map_err(r, |code| code.as_str().to_string())"),
+        0,
+        "called by path, which the module documentation lists as not seen"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_string().len())"),
+        0,
+        "the chain is not the whole body: no string is made"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_string() + \"x\")"),
+        0,
+        "a body that goes on after the ending, listed as not seen"
     );
     assert_eq!(
         string_error_sites("f().map_err(|code| other.as_str().to_string())"),

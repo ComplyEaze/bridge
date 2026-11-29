@@ -304,7 +304,12 @@ balances.",
 on the stock items (Tally's ISINTEGRATED) was not read, so part of this difference may be opening \
 stock."
                     .to_string(),
-                _ => format!(
+                OpeningStockUnknown::NotRead
+                | OpeningStockUnknown::NotAtBooksStart
+                | OpeningStockUnknown::Unreadable
+                | OpeningStockUnknown::NoStockItems
+                | OpeningStockUnknown::NoOpeningValues
+                | OpeningStockUnknown::TooLarge => format!(
                     "Opening stock is held on the stock items, not on a ledger, and was {}; part \
 of this difference may be opening stock.",
                     why.as_str()

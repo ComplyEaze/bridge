@@ -16085,6 +16085,6 @@
   "what": "#1605: an unread integration flag says the opening stock is held on the stock items",
   "file": "src/cash_book_integrity.rs",
   "from": "                OpeningStockUnknown::IntegrationNotRead => \"Whether the company keeps its stock \\\non the stock items (Tally's ISINTEGRATED) was not read, so part of this difference may be opening \\\nstock.\"\n                    .to_string(),\n",
-  "to": ""
+  "to": "                OpeningStockUnknown::IntegrationNotRead => format!(\n                    \"Opening stock is held on the stock items, not on a ledger, and was {}; part \\\nof this difference may be opening stock.\",\n                    why.as_str()\n                ),\n"
  }
 ]

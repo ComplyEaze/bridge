@@ -381,6 +381,42 @@ fn a_read_with_integrated_inventory_carries_its_closing_stock() {
     );
 }
 
+/// #1605, a declared behaviour difference from the reference: the synthetic read with its
+/// company's `ISINTEGRATED` flag removed, and then emptied, gives neither stock term, because
+/// whether the company keeps inventory integrated was not read. It is not read as `No`.
+#[test]
+fn a_read_whose_integration_flag_was_not_read_takes_no_stock_term() {
+    use bridge_tax_audit::book::{
+        load_book, ClosingStock, ClosingStockUnknown, OpeningStock, OpeningStockUnknown,
+    };
+    let tag = "<ISINTEGRATED TYPE=\"Logical\">No</ISINTEGRATED>";
+    let synthetic = MemoryStore::synthetic();
+    let company = String::from_utf8(synthetic.blobs["parts/company_object.xml"].clone()).unwrap();
+    assert_eq!(company.matches(tag).count(), 1);
+    for edited in [
+        company.replacen(tag, "", 1),
+        company.replacen(tag, "<ISINTEGRATED TYPE=\"Logical\"></ISINTEGRATED>", 1),
+    ] {
+        assert!(!edited.contains(">No</ISINTEGRATED>"));
+        let mut store = MemoryStore::synthetic();
+        replace_part(
+            &mut store,
+            "company",
+            "parts/company_object.xml",
+            edited.into_bytes(),
+        );
+        let book = load_book(&open(&store).unwrap(), "Invented").unwrap();
+        assert_eq!(
+            book.opening_stock,
+            OpeningStock::Unknown(OpeningStockUnknown::IntegrationNotRead)
+        );
+        assert_eq!(
+            book.closing_stock,
+            ClosingStock::Unknown(ClosingStockUnknown::IntegrationNotRead)
+        );
+    }
+}
+
 /// #681, read format 1.2: a read whose vouchers parts all say they asked for bill allocations
 /// carries them, a voucher with none included; a read that does not say so is not read as one
 /// whose vouchers have none, and neither is a read that asked in one part only. A row that does

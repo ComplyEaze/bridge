@@ -118,20 +118,20 @@ fn streaming_admission_checks_corruption_after_target_and_unrelated_status_bindi
         for wanted in [None, Some("target"), Some("missing")] {
             assert_eq!(
                 read_snapshot(Cursor::new(&bytes), wanted).err(),
-                Some("import_ledger_invalid".into())
+                Some(ImportLedgerCode::Invalid)
             );
         }
     }
     let invalid_utf8 = [prefix.clone(), vec![0xff, b'\n']].concat();
     assert_eq!(
         read_snapshot(Cursor::new(invalid_utf8), Some("target")).err(),
-        Some("import_ledger_unavailable".into())
+        Some(ImportLedgerCode::Unavailable)
     );
     // A complete JSON object is still an incomplete JSONL append without LF.
     let final_record = serde_json::to_vec(&target).unwrap();
     assert_eq!(
         read_snapshot(Cursor::new(final_record), Some("target")).err(),
-        Some("import_ledger_invalid".into())
+        Some(ImportLedgerCode::Invalid)
     );
     assert!(read_snapshot(Cursor::new(Vec::<u8>::new()), None)
         .unwrap()
@@ -147,7 +147,7 @@ fn oversized_record_stops_at_the_line_bound_without_reading_the_remaining_stream
     let mut line = Vec::new();
     assert_eq!(
         read_record(&mut reader, &mut line).err(),
-        Some("import_ledger_record_too_large".into())
+        Some(ImportLedgerCode::RecordTooLarge)
     );
     assert_eq!(line.len(), MAX_RECORD_BYTES);
     assert!(line.capacity() <= MAX_RECORD_BYTES);
@@ -172,10 +172,8 @@ fn dispatch_admission_survives_verification_and_legacy_full_records() {
     assert_eq!(snapshot.batch.status, "verification_incomplete");
     bytes.extend(record(&StatusRecord::dispatch(&initial)));
     assert_eq!(
-        read_snapshot(Cursor::new(bytes), Some("dispatch-test"))
-            .err()
-            .as_deref(),
-        Some("import_ledger_duplicate_dispatch")
+        read_snapshot(Cursor::new(bytes), Some("dispatch-test")).err(),
+        Some(ImportLedgerCode::DuplicateDispatch)
     );
 }
 
@@ -188,8 +186,8 @@ fn dispatched_batch_cannot_change_its_commitment() {
     changed.sha256 = "b".repeat(64);
     bytes.extend(record(&changed));
     assert_eq!(
-        read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-        Some("import_ledger_invalid")
+        read_snapshot(Cursor::new(bytes), None).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -216,7 +214,7 @@ fn native_dispatch_response_must_match_its_durable_wire_commitment() {
         if admitted {
             assert!(result.unwrap().unwrap().dispatched);
         } else {
-            assert_eq!(result.err().as_deref(), Some("import_ledger_invalid"));
+            assert_eq!(result.err(), Some(ImportLedgerCode::Invalid));
         }
     }
     for invalid in ["", "not-a-hash"] {
@@ -227,8 +225,8 @@ fn native_dispatch_response_must_match_its_durable_wire_commitment() {
             Uuid::new_v4(),
         )));
         assert_eq!(
-            read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-            Some("import_ledger_invalid")
+            read_snapshot(Cursor::new(bytes), None).err(),
+            Some(ImportLedgerCode::Invalid)
         );
     }
     let mut misplaced = serde_json::to_value(StatusRecord::from(&initial)).unwrap();
@@ -236,8 +234,8 @@ fn native_dispatch_response_must_match_its_durable_wire_commitment() {
     let mut bytes = record(&initial);
     bytes.extend(record(&misplaced));
     assert_eq!(
-        read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-        Some("import_ledger_invalid")
+        read_snapshot(Cursor::new(bytes), None).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -299,8 +297,8 @@ fn a_native_dispatch_intent_keeps_its_remoteid_and_nothing_else_may_carry_one() 
         bytes.extend(serde_json::to_vec(&changed).unwrap());
         bytes.push(b'\n');
         assert_eq!(
-            read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-            Some("import_ledger_invalid"),
+            read_snapshot(Cursor::new(bytes), None).err(),
+            Some(ImportLedgerCode::Invalid),
             "{changed}"
         );
     }
@@ -416,10 +414,8 @@ fn a_batch_intent_records_distinct_remoteids_that_the_journal_finds() {
             changed[field] = value;
         }
         assert_eq!(
-            read_snapshot(Cursor::new(journal(&changed)), None)
-                .err()
-                .as_deref(),
-            Some("import_ledger_invalid"),
+            read_snapshot(Cursor::new(journal(&changed)), None).err(),
+            Some(ImportLedgerCode::Invalid),
             "{changed}"
         );
     }
@@ -428,10 +424,8 @@ fn a_batch_intent_records_distinct_remoteids_that_the_journal_finds() {
     status["native_request_sha256"] = json!("c".repeat(64));
     status["native_remote_ids"] = intent["native_remote_ids"].clone();
     assert_eq!(
-        read_snapshot(Cursor::new(journal(&status)), None)
-            .err()
-            .as_deref(),
-        Some("import_ledger_invalid")
+        read_snapshot(Cursor::new(journal(&status)), None).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -531,10 +525,8 @@ fn settlement_counts_sent_and_unsettled_batches() {
         }
     );
     assert_eq!(
-        settlement(Cursor::new(b"not json\n".to_vec()))
-            .err()
-            .as_deref(),
-        Some("import_ledger_invalid")
+        settlement(Cursor::new(b"not json\n".to_vec())).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -775,7 +767,7 @@ fn a_line_whose_amount_is_not_an_import_amount_refuses_the_whole_journal() {
     let after = plain("after", "t2", BANK_TO_B);
     let candidate = plain("new", "t1", BANK_TO_B);
     let invoice = invoice_batch("second", 'b', ("INV/2", "Sales Manual"), SALE);
-    let refused = Some("import_ledger_invalid".to_string());
+    let refused = Some(ImportLedgerCode::Invalid);
     // The refusal says what to do, and not to edit or delete the file (#1872).
     let step = crate::agent::refusal_remediation("import_ledger_invalid").expect("a next step");
     assert!(step.contains("local data report"), "{step}");
@@ -1136,7 +1128,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
             record(&first),
             released(&first, ReleaseSeen::NotEstablished)
         ]),
-        Err("import_ledger_invalid".to_string())
+        Err(ImportLedgerCode::Invalid)
     );
     // Another batch's sha.
     let other = invoice_batch("first", 'b', ("INV/1", "Sales Manual"), SALE);
@@ -1146,7 +1138,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
             sent(&first),
             released(&other, ReleaseSeen::NotEstablished)
         ]),
-        Err("import_ledger_invalid".to_string())
+        Err(ImportLedgerCode::Invalid)
     );
     // A release with no recorded `release_seen`, one with a value this build
     // does not know, and the field on a record that is not a release.
@@ -1165,7 +1157,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
     for refused in [bare, unknown, stray] {
         assert_eq!(
             read(vec![record(&first), sent(&first), record(&refused)]),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{refused}"
         );
     }
@@ -1193,7 +1185,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
         if admitted {
             assert_eq!(outcome, Ok(Vec::<String>::new()));
         } else {
-            assert_eq!(outcome, Err("import_ledger_invalid".to_string()));
+            assert_eq!(outcome, Err(ImportLedgerCode::Invalid));
         }
     }
     // A release sets no status: the batch is still not verified. Each value
@@ -1887,7 +1879,10 @@ fn verified(line: &ImportLedgerLine) -> Vec<u8> {
 }
 
 /// The review that stands for `batch_id`, or the journal's refusal.
-fn review_of(journal: &[Vec<u8>], batch_id: &str) -> Result<Option<ReviewedBinding>, String> {
+fn review_of(
+    journal: &[Vec<u8>],
+    batch_id: &str,
+) -> Result<Option<ReviewedBinding>, ImportLedgerCode> {
     content_review(Cursor::new(journal.concat()), batch_id)
 }
 
@@ -1937,7 +1932,7 @@ fn a_content_review_is_admitted_only_on_a_content_only_state() {
     let refused_invalid = |journal: Vec<Vec<u8>>, why: &str| {
         assert_eq!(
             review_of(&journal, "p1"),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{why}"
         );
     };
@@ -2026,7 +2021,7 @@ fn a_record_kind_or_state_the_build_does_not_know_refuses_the_whole_journal() {
         let journal = vec![record(&p1), intent(&p1, Some(4)), record(&changed)];
         assert_eq!(
             review_of(&journal, "p1"),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{field}"
         );
         assert!(
@@ -2220,7 +2215,7 @@ fn bound_as(line: &ImportLedgerLine) -> Vec<u8> {
 }
 
 /// Whether a settlement of `batch_id` stands, or the journal's refusal.
-fn settlement_of(journal: &[Vec<u8>], batch_id: &str) -> Result<bool, String> {
+fn settlement_of(journal: &[Vec<u8>], batch_id: &str) -> Result<bool, ImportLedgerCode> {
     person_settlement(Cursor::new(journal.concat()), batch_id)
 }
 
@@ -2233,7 +2228,7 @@ fn a_person_settlement_is_admitted_only_after_an_answer_that_created_none() {
     let p1 = placed("p1", "BRIDGE CONCUR LAB", Some(PLACE_ENDPOINT));
     let not_created = vec![record(&p1), intent(&p1, Some(4)), rejected(&p1)];
     let with = |base: &[Vec<u8>], more: &[Vec<u8>]| [base, more].concat();
-    let invalid = Err("import_ledger_invalid".to_string());
+    let invalid = Err(ImportLedgerCode::Invalid);
 
     let admitted = with(&not_created, &[settled(&p1)]);
     assert_eq!(settlement_of(&admitted, "p1"), Ok(true));
@@ -2328,7 +2323,7 @@ fn a_person_settlement_kind_the_build_does_not_know_refuses_the_whole_journal() 
     ];
     assert_eq!(
         settlement_of(&journal, "p1"),
-        Err("import_ledger_invalid".to_string())
+        Err(ImportLedgerCode::Invalid)
     );
     assert!(settlement(Cursor::new(journal.concat())).is_err());
 }
@@ -2485,7 +2480,7 @@ fn release_on(journal: &[Vec<u8>], line: &ImportLedgerLine) -> StatusRecord {
     StatusRecord::row_release(line, &cover).unwrap()
 }
 
-fn release_after(journal: &[Vec<u8>], release: &StatusRecord) -> Result<bool, String> {
+fn release_after(journal: &[Vec<u8>], release: &StatusRecord) -> Result<bool, ImportLedgerCode> {
     row_release_after(Cursor::new(journal.concat()), release)
 }
 

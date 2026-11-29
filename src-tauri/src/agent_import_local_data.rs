@@ -11,6 +11,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::agent::failure_code::ImportLedgerCode;
 use crate::local_files::visible_path::{user_visible_path, VisiblePath};
 
 /// Files and bytes of one class.
@@ -575,10 +576,7 @@ fn read_journal_once(path: &Path) -> (Journal, Option<usize>) {
     let line = std::cell::Cell::new(0);
     match super::ledger::settlement_at(std::io::BufReader::new(file), &line) {
         Ok(settlement) => (Journal::Read(settlement), None),
-        Err(reason)
-            if reason == "import_ledger_invalid"
-                || reason == super::IMPORT_LEDGER_BINDING_MISMATCH =>
-        {
+        Err(ImportLedgerCode::Invalid | ImportLedgerCode::BindingMismatch) => {
             (Journal::NotRead(JOURNAL_INVALID), Some(line.get()))
         }
         Err(_) => (Journal::NotRead(JOURNAL_READ_FAILED), None),

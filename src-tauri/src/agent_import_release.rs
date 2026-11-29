@@ -249,7 +249,9 @@ impl Server {
     pub(super) fn import_row_release(&self, batch_id: &str) -> Result<bool, String> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::row_release(reader, batch_id),
+            Some(reader) => {
+                ledger::row_release(reader, batch_id).map_err(|code| code.as_str().to_string())
+            }
             None => Ok(false),
         }
     }

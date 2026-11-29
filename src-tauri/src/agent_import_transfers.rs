@@ -800,7 +800,9 @@ impl Server {
                     &input.company_guid,
                     input.own_lineage.as_deref(),
                     &input.skip_rows,
-                )? {
+                )
+                .map_err(|code| code.as_str().to_string())?
+                {
                     let (listed, omitted) = rows_listed(rows);
                     return Ok(Admission::Refused(TransferRefusal {
                         reason: "skip_row_already_posted",

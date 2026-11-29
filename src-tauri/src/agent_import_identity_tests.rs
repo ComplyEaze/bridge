@@ -160,7 +160,7 @@ fn namespaced_journal_roundtrips_derived_attribution_and_rejects_unknown_scheme(
         value["identity_scheme"] = unsupported;
         assert_eq!(
             ledger::parse_snapshots(&format!("{value}\n")).err(),
-            Some("import_ledger_invalid".into())
+            Some(ImportLedgerCode::Invalid)
         );
     }
 }

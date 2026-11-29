@@ -79,7 +79,7 @@
 use super::ledger::{self, MAX_RECORD_BYTES};
 use super::persistence::{self, RecordOnce};
 use super::{append_private_import_ledger, set_private_file, valid_batch_id};
-use crate::agent::failure_code::ImportLedgerCode;
+use crate::agent::failure_code::{FailureCode, ImportFileCode, ImportLedgerCode};
 use crate::agent::{local_file, sha256_hex};
 use crate::tally::approved_import::AdmissionLockRefusal;
 use bridge_tally_core::master_binding::{absence_key, canonical_master_key, MasterNameKeys};
@@ -1422,9 +1422,10 @@ fn append_syncing<B: JournalBatch>(
     }
     journal.admit(record)?;
     append_private_import_ledger(&path, encoded.as_bytes(), set_private_file).map_err(|code| {
-        match code.as_str() {
-            "import_ledger_rollback_failed" => MasterLedgerError::RollbackFailed,
-            _ => MasterLedgerError::Unavailable,
+        if code == FailureCode::from(ImportFileCode::JournalRollbackFailed) {
+            MasterLedgerError::RollbackFailed
+        } else {
+            MasterLedgerError::Unavailable
         }
     })?;
     if sync_after {

@@ -83,7 +83,7 @@ fn assert_alias_refused(symbolic: bool) {
             "agent-import-ledger.jsonl" => {
                 assert_eq!(
                     server.append_import_record_while_admitted(&json!({})),
-                    Err("import_ledger_unavailable".into())
+                    Err(ImportLedgerCode::Unavailable.into())
                 );
                 assert_eq!(
                     server.import_snapshot_while_admitted(None).err(),
@@ -102,7 +102,7 @@ fn assert_alias_refused(symbolic: bool) {
             }
             "staged.xml" => assert_eq!(
                 write_private(&path, b"replacement"),
-                Err("import_file_write_failed".into())
+                Err(ImportAckCode::ImportFileWriteFailed)
             ),
             _ => {
                 assert_eq!(

@@ -1470,6 +1470,7 @@ impl Server {
                                 Some(pre_post_voucher_mark),
                             ),
                         )
+                        .map_err(|code| code.as_str().to_string())
                         .map_err(BeforeDispatchError::Other)
                     },
                 )
@@ -1587,6 +1588,7 @@ impl Server {
                 self.append_import_record_while_admitted(&ledger::StatusRecord::response(
                     &line, response,
                 ))
+                .map_err(|code| code.as_str().to_string())
             });
             // Where the voucher went (#574), read only once the journal write has
             // been attempted, so a slow or failed read delays nothing that records

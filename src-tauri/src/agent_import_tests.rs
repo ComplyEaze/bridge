@@ -421,7 +421,7 @@ fn import_ledger_append_rolls_back_a_partial_failing_write() {
     };
     assert_eq!(
         append_import_ledger_bytes(&mut writer, b"after\n"),
-        Err("import_ledger_unavailable".to_string())
+        Err(ImportLedgerCode::Unavailable.into())
     );
     assert_eq!(writer.bytes, b"before\n");
 }
@@ -1158,7 +1158,7 @@ fn unwritable_ledger_path_removes_the_written_import_file() {
     let result = persistence::persist_build(&imports, &line, b"xml", || {
         server.append_import_ledger_while_admitted(&line)
     });
-    assert_eq!(result, Err("import_ledger_unavailable".into()));
+    assert_eq!(result, Err(ImportLedgerCode::Unavailable.into()));
     assert!(!imports.join("batch-unwritable.xml").exists());
     assert_eq!(persistence::require_settled(&imports), Ok(()));
 }

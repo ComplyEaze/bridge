@@ -1202,9 +1202,9 @@ and no import option.
     `LINEERROR`. Tally's screen showed the Gateway and no dialog.
   - `ALTMSTID` stepped by exactly one, 207 to 208. Neither marks answer carried `ALTVCHID`.
   - ComplyEaze Bridge's `trial_balance` tool, for 2025-04-01 to 2026-03-31, listed the ledger under
-    `Sundry Creditors` with opening `1000.00` present (the credit side in Tally's sign), debit and
-    credit `present_empty`, and closing `1000.00` present. The other two rows were Tally's own Cash
-    and Profit & Loss A/c, each with opening 0.00.
+    `Sundry Creditors` with opening `1000.00` present, debit and credit `present_empty`, and
+    closing `1000.00` present. The other two rows were Tally's own Cash and Profit & Loss A/c, each
+    with opening 0.00.
 - **Fourteen ledgers in one request**, sent next to the same company. Eleven carried an
   `OPENINGBALANCE`, of either sign, under `Sundry Creditors`, `Sundry Debtors`, `Unsecured Loans`
   and `Fixed Assets` (from `-5000.00` to `4000.00`, including `1.00` and `-1.01`). Three omitted the
@@ -1223,8 +1223,8 @@ the sha256 of each answer's `result` member as canonical JSON.
 So, on this book, a ledger `Create` of a new name carrying an `OPENINGBALANCE` was counted as one
 create, moved the master mark by one per ledger, and read back through `trial_balance` with the
 opening as sent. It does not show:
-- a repeat of step 1's request: step 1 sent bill-wise `Yes` and a debit opening; these sent
-  bill-wise `No`;
+- a repeat of step 1's request: step 1 sent bill-wise `Yes` and `OPENINGBALANCE` `-1000.00`; these
+  sent bill-wise `No`;
 - the ledger's GUID or `ALTERID`, or that nothing else changed: no ledger or group list was read;
 - the opening through a `Ledger` collection read, with or without date variables: the read-back is
   the `trial_balance` tool alone;

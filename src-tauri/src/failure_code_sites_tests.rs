@@ -365,7 +365,7 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 
 /// The sum of [`STRING_ERRORS_PINNED`], written out so that a change shows which way the total
 /// moved. It may only be lowered.
-const STRING_ERRORS_TOTAL: usize = 854;
+const STRING_ERRORS_TOTAL: usize = 801;
 
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, whose total may only fall.

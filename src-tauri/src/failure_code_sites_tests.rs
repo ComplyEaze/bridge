@@ -37,7 +37,8 @@
 //! argument of a `map_err` closure whose whole body is that chain; a `map_err` closure whose body
 //! is a block or a `match`, goes on after the ending (`.to_string() + ".."`), or whose argument is
 //! a pattern (`|&code|`, `|mut code|`); `map_err` called by path or with a turbofish; a closure
-//! given to another method (`ok_or_else`, `unwrap_or_else`); and a code made a string another way
+//! given to another method (`ok_or_else`, `unwrap_or_else`); a receiver in parentheses
+//! (`(code).as_str()`); and a code made a string another way
 //! (`String::from(..)`, `format!`, `ToString::to_string(&..)`,
 //! `.map_err(|refusal| refusal.code().to_string())`). That third form reads the closure's text
 //! only: it counts the chain on any argument, whatever its type.
@@ -788,6 +789,46 @@ fn the_string_error_scan_counts_a_code_a_map_err_closure_makes_a_string() {
         0
     );
     assert_eq!(string_error_sites("let s = code.as_str().to_string();"), 0);
+    assert_eq!(
+        string_error_sites("f().map_err(|&code| code.as_str().to_string())"),
+        0,
+        "a pattern argument"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|mut code| code.as_str().to_string())"),
+        0,
+        "a pattern argument"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err::<String, _>(|code| code.as_str().to_string())"),
+        0,
+        "a turbofish"
+    );
+    assert_eq!(
+        string_error_sites("f().unwrap_or_else(|code| code.as_str().to_string())"),
+        0,
+        "a closure given to another method"
+    );
+    assert_eq!(
+        string_error_sites("f().ok_or_else(|| code.as_str().to_string())"),
+        0,
+        "a closure given to another method"
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|code| (code).as_str().to_string())"),
+        0,
+        "a receiver in parentheses"
+    );
+    // What follows the call does not matter, and the argument's type is not read.
+    assert_eq!(
+        string_error_sites("f().map_err(|code| code.as_str().to_string()).map(g)"),
+        1
+    );
+    assert_eq!(
+        string_error_sites("f().map_err(|text: String| text.as_str().to_string())"),
+        1,
+        "a `String` copied through `.as_str()` counts too: the argument's type is not read"
+    );
 }
 
 /// Each file whose count differs from its pin, either way: a file absent from `found` holds 0.

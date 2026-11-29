@@ -8676,10 +8676,14 @@ async fn only_a_group_summary_carries_subtree_totals() {
 }
 
 #[test]
-fn a_ledger_name_with_colons_survives_the_trip_through_the_refusal_string() {
-    let failure = super::vouchers::summary_failure(
-        "summary_group_unresolved:no_parent:Acme: North, Ltd: Unit 2".to_string(),
-    );
+fn a_ledger_name_with_colons_is_the_whole_unplaced_ledger_of_the_refusal() {
+    let failure =
+        super::vouchers::summary_failure(super::voucher_summary::SummaryRefusal::LedgerUnplaced {
+            ledger: "Acme: North, Ltd: Unit 2".to_string(),
+            gap: super::voucher_groups::PlacementGap::Walk(
+                bridge_tally_protocol::group_ancestry::AncestryGap::NoParent,
+            ),
+        });
     assert_eq!(failure.code, "summary_group_unresolved");
     assert_eq!(failure.cause, Some("no_parent"));
     assert_eq!(

@@ -99,7 +99,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/agent_voucher_parse.rs", 0),
     ("src/agent_voucher_scalars.rs", 0),
     ("src/agent_voucher_search.rs", 3),
-    ("src/agent_voucher_summary.rs", 5),
+    ("src/agent_voucher_summary.rs", 3),
     ("src/agent_voucher_type_class.rs", 0),
     ("src/agent_voucher_window.rs", 1),
     ("src/agent_vouchers.rs", 0),
@@ -351,7 +351,7 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, which may only fall.
 const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
-    ("src/agent.rs", 69),
+    ("src/agent.rs", 66),
     ("src/agent_audit_run.rs", 2),
     ("src/agent_bank_statement.rs", 4),
     ("src/agent_bill_trail.rs", 2),
@@ -407,10 +407,10 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_transfer_pairing.rs", 3),
     ("src/agent_voucher_parse.rs", 59),
     ("src/agent_voucher_scalars.rs", 7),
-    ("src/agent_voucher_summary.rs", 24),
+    ("src/agent_voucher_summary.rs", 0),
     ("src/agent_voucher_type_class.rs", 10),
     ("src/agent_voucher_window.rs", 16),
-    ("src/agent_vouchers.rs", 11),
+    ("src/agent_vouchers.rs", 9),
     ("src/commands.rs", 25),
     ("src/commands/all_clients.rs", 3),
     ("src/desktop_terms.rs", 1),

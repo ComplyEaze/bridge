@@ -30,6 +30,8 @@ At the reference engine (a private repository), commit `976ba9dd`, under Python 
 
 The six books are hand-written scenarios, not generated from any data (the two #1243 books are written as data by a small generator, then read by both sides).
 
+Since 29 November 2026 one title of `edge.hvr_shared_guid_voucher.high_value_register.json` is crate output re-pinned by hand under a declared behaviour difference (`hvr-repin.md`, its 29 November 2026 entry), so the command above no longer regenerates that golden byte-identical.
+
 ## Bytes
 
 | File | Bytes | SHA-256 | Path |

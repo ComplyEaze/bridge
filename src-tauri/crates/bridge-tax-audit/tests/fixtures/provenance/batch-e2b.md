@@ -54,6 +54,10 @@ hand in a small generator, as data, then read by both sides):
 a row proven under the threshold (`parity/PORT-NOTE-HVR.md`, its own section): all three goldens change as that note
 lists. A control run at `140bc7d3` reproduced the three goldens it replaces byte-identical.
 
+**Since 29 November 2026** four titles of `edge.hvr_paths.high_value_register.json` are crate output re-pinned by
+hand under a declared behaviour difference (`hvr-repin.md`, its 29 November 2026 entry), so the commands above no
+longer regenerate that golden byte-identical.
+
 ## Bytes
 
 | File | Bytes | SHA-256 | Path |

@@ -1184,6 +1184,53 @@ tell an ignore from an alteration; the evidence is the counter (`ALTERED 1`, `IG
 documented envelope the master mark's step of 1 is consistent with that; what an ignore does to the
 mark was not measured.
 
+**A ledger `Create` of a new name carrying an opening balance, on TallyPrime 7.2 — VERIFIED for one
+book, one release and one sitting** (measured 2026-11-04, licensed TallyPrime 7.2 Silver,
+`education_mode=false`). This is the case of step 1 above, a new name with an opening, not the
+`Create` on an existing name that this section's heading is about; §9.4i and §9.4k hold other
+measured `Create`s of a new name. Sheet `lab/738-a-sheet` at
+`7795e0b9`; answers `lab/738-a-answers` at `f6dbe046` (not for merge). The company,
+`BRIDGE ACCURACY LAB`, was new and synthetic: created on Tally's screen for this run, with books
+from 1 April 2025 and every other setting at Tally's default, and loaded alone. Each request is the
+text ComplyEaze Bridge's own ledger `Create` message and import envelope render, sent once with
+`curl`: an `Import Data` envelope, `REPORTNAME` `All Masters`, the company in `SVCURRENTCOMPANY`,
+and no import option.
+
+- **One ledger.** The request held one `LEDGER` with `ACTION="Create"`: `ACC Creditor 01`, `PARENT`
+  `Sundry Creditors`, `ISBILLWISEON` `No`, `OPENINGBALANCE` `1000.00`.
+  - Tally answered `CREATED 1`, every other counter 0, `LASTVCHID` 0 and `LASTMID` 0, with no
+    `LINEERROR`. Tally's screen showed the Gateway and no dialog.
+  - `ALTMSTID` stepped by exactly one, 207 to 208. Neither marks answer carried `ALTVCHID`.
+  - ComplyEaze Bridge's `trial_balance` tool, for 2025-04-01 to 2026-03-31, listed the ledger under
+    `Sundry Creditors` with opening `1000.00` present (the credit side in Tally's sign), debit and
+    credit `present_empty`, and closing `1000.00` present. The other two rows were Tally's own Cash
+    and Profit & Loss A/c, each with opening 0.00.
+- **Fourteen ledgers in one request**, sent next to the same company. Eleven carried an
+  `OPENINGBALANCE`, of either sign, under `Sundry Creditors`, `Sundry Debtors`, `Unsecured Loans`
+  and `Fixed Assets` (from `-5000.00` to `4000.00`, including `1.00` and `-1.01`). Three omitted the
+  element: one under `Sundry Creditors`, one under `Indirect Expenses` and one under `Indirect
+  Incomes`. All were bill-wise `No`.
+  - Tally answered `CREATED 14`, every other counter 0, with no `LINEERROR`; `ALTMSTID` went from
+    208 to 222.
+  - After six Journals were imported, `trial_balance` for the same period listed all 15 ledgers,
+    each matching the sheet's table of expected rows by parent, opening, period debit, period credit
+    and closing. The openings summed to 0, as the requests' did.
+
+The requests, Tally's import answers and the marks answers are on the answers branch byte for byte.
+The `trial_balance` answers carry the company number and stayed on the lab PC; the branch records
+the sha256 of each answer's `result` member as canonical JSON.
+
+So, on this book, a ledger `Create` of a new name carrying an `OPENINGBALANCE` was counted as one
+create, moved the master mark by one per ledger, and read back through `trial_balance` with the
+opening as sent. It does not show:
+- a repeat of step 1's request: step 1 sent bill-wise `Yes` and a debit opening; these sent
+  bill-wise `No`;
+- the ledger's GUID or `ALTERID`, or that nothing else changed: no ledger or group list was read;
+- the opening through a `Ledger` collection read, with or without date variables: the read-back is
+  the `trial_balance` tool alone;
+- the `Create` on an existing name on 7.2: the overwrite above is still measured on 7.1 only;
+- a second company, sitting or release; Gold or Education.
+
 **Not measured:**
 - whether the parent and the bill-wise flag each change on their own: in the first run they changed
   together, with the opening, and the parent moved from a balance-sheet group to a nominal group;

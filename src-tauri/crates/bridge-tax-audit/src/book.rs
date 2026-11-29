@@ -436,6 +436,11 @@ pub enum OpeningStockUnknown {
     /// The stock items' opening values add up to more than the paise total can hold. No real
     /// book reaches it; the total is never wrapped or taken in part (#1602).
     TooLarge,
+    /// The company part carries no `ISINTEGRATED` flag, or an empty one, so whether the company
+    /// keeps inventory integrated with its accounts is not known and no opening stock is taken.
+    /// The reference reads this as not integrated (#1605, a declared behaviour difference from
+    /// the reference).
+    IntegrationNotRead,
 }
 
 impl OpeningStockUnknown {
@@ -451,6 +456,7 @@ impl OpeningStockUnknown {
             Self::TooLarge => {
                 "not taken: the stock items' opening values add up to more than can be held"
             }
+            Self::IntegrationNotRead => "not taken: the company's ISINTEGRATED flag was not read",
         }
     }
 }
@@ -462,8 +468,10 @@ fn opening_stock(
     tb_from: Option<&TallyDate>,
     books_from: Option<&TallyDate>,
 ) -> OpeningStock {
-    if is_integrated != Some(true) {
-        return OpeningStock::NotApplicable;
+    match is_integrated {
+        Some(false) => return OpeningStock::NotApplicable,
+        None => return OpeningStock::Unknown(OpeningStockUnknown::IntegrationNotRead),
+        Some(true) => {}
     }
     let Some(items) = items else {
         return OpeningStock::Unknown(OpeningStockUnknown::NotRead);
@@ -525,6 +533,11 @@ pub enum ClosingStockUnknown {
     /// The Stock Summary part dated that day parsed and lists no stock item. An empty list is not
     /// a closing stock of zero: whether Tally lists items that hold no stock is not measured.
     NoStockItems,
+    /// The company part carries no `ISINTEGRATED` flag, or an empty one, so whether the company
+    /// keeps inventory integrated with its accounts is not known and no closing stock is taken.
+    /// The reference reads this as not integrated (#1605, a declared behaviour difference from
+    /// the reference).
+    IntegrationNotRead,
 }
 
 impl ClosingStockUnknown {
@@ -541,6 +554,7 @@ impl ClosingStockUnknown {
             Self::NoStockItems => {
                 "not taken: the Stock Summary dated the trial balance's last day lists no stock items"
             }
+            Self::IntegrationNotRead => "not taken: the company's ISINTEGRATED flag was not read",
         }
     }
 }
@@ -551,8 +565,10 @@ fn closing_stock(
     summaries: &[Part],
     tb_to: Option<&TallyDate>,
 ) -> ClosingStock {
-    if is_integrated != Some(true) {
-        return ClosingStock::NotApplicable;
+    match is_integrated {
+        Some(false) => return ClosingStock::NotApplicable,
+        None => return ClosingStock::Unknown(ClosingStockUnknown::IntegrationNotRead),
+        Some(true) => {}
     }
     if summaries.is_empty() {
         return ClosingStock::Unknown(ClosingStockUnknown::NotRead);
@@ -2339,8 +2355,19 @@ mod tests {
             closing_stock(Some(false), std::slice::from_ref(&summary), Some(&to)),
             ClosingStock::NotApplicable
         );
+        // #1605, a declared behaviour difference from the reference (which reads an absent or
+        // empty flag as not integrated): an unread flag makes the closing stock unknown, whether
+        // or not the read carries a Stock Summary.
         assert_eq!(
             closing_stock(None, std::slice::from_ref(&summary), Some(&to)),
+            ClosingStock::Unknown(ClosingStockUnknown::IntegrationNotRead)
+        );
+        assert_eq!(
+            closing_stock(None, &[], Some(&to)),
+            ClosingStock::Unknown(ClosingStockUnknown::IntegrationNotRead)
+        );
+        assert_eq!(
+            closing_stock(Some(false), &[], Some(&to)),
             ClosingStock::NotApplicable
         );
         assert_eq!(
@@ -2404,6 +2431,10 @@ mod tests {
             ClosingStockUnknown::NoStockItems.as_str(),
             "not taken: the Stock Summary dated the trial balance's last day lists no stock items"
         );
+        assert_eq!(
+            ClosingStockUnknown::IntegrationNotRead.as_str(),
+            "not taken: the company's ISINTEGRATED flag was not read"
+        );
     }
 
     /// #1486: the opening stock POP-3 adds is the stock items' opening values, debit positive,
@@ -2426,9 +2457,24 @@ mod tests {
             opening_stock(Some(false), Some(&items), Some(&from), Some(&from)),
             OpeningStock::NotApplicable
         );
+        // #1605, a declared behaviour difference from the reference (which reads an absent or
+        // empty flag as not integrated): an unread flag makes the opening stock unknown, whether
+        // or not the read carries a stock-items part.
         assert_eq!(
             opening_stock(None, Some(&items), Some(&from), Some(&from)),
+            OpeningStock::Unknown(OpeningStockUnknown::IntegrationNotRead)
+        );
+        assert_eq!(
+            opening_stock(None, None, Some(&from), Some(&from)),
+            OpeningStock::Unknown(OpeningStockUnknown::IntegrationNotRead)
+        );
+        assert_eq!(
+            opening_stock(Some(false), None, Some(&from), Some(&from)),
             OpeningStock::NotApplicable
+        );
+        assert_eq!(
+            OpeningStockUnknown::IntegrationNotRead.as_str(),
+            "not taken: the company's ISINTEGRATED flag was not read"
         );
         assert_eq!(
             opening_stock(Some(true), None, Some(&from), Some(&from)),

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bridge_tally_primitives::TallyDate;
 
-use crate::book::{Book, OpeningStock, Voucher};
+use crate::book::{Book, OpeningStock, OpeningStockUnknown, Voucher};
 use crate::error::{AuditError, Result};
 use crate::findings::{Confidence, EvidenceRef, Finding, TestResult, Unit, Value};
 use crate::ledger_ids::stable_ledger_tag;
@@ -298,11 +298,18 @@ balances.",
             rest
         }
         OpeningStock::Unknown(why) => {
-            limits.push(format!(
-                "Opening stock is held on the stock items, not on a ledger, and was {}; part of \
-this difference may be opening stock.",
-                why.as_str()
-            ));
+            limits.push(match why {
+                // #1605: whether the stock is on the stock items is itself not known.
+                OpeningStockUnknown::IntegrationNotRead => "Whether the company keeps its stock \
+on the stock items (Tally's ISINTEGRATED) was not read, so part of this difference may be opening \
+stock."
+                    .to_string(),
+                _ => format!(
+                    "Opening stock is held on the stock items, not on a ledger, and was {}; part \
+of this difference may be opening stock.",
+                    why.as_str()
+                ),
+            });
             diff
         }
         OpeningStock::NotApplicable | OpeningStock::Valued(_) => diff,
@@ -869,6 +876,31 @@ of this difference may be opening stock."
             let r = run_on(&book(0, OpeningStock::Unknown(why)));
             assert_eq!(opening_finding(&r), "None");
         }
+    }
+
+    /// #1605: an unread integration flag does not say the stock is on the stock items; the limit
+    /// says the flag was not read, and nothing is added to the ledger sum.
+    #[test]
+    fn an_unread_integration_flag_is_named_in_the_findings_limits() {
+        let why = OpeningStockUnknown::IntegrationNotRead;
+        let r = run_on(&book(-1_000_000, OpeningStock::Unknown(why)));
+        assert_eq!(
+            opening_figures(&r),
+            format!("{:?}", vec![&ledger_sum(-1_000_000)])
+        );
+        assert_eq!(
+            opening_finding(&r),
+            finding(
+                &[("difference", "opening_difference")],
+                &[
+                    ORIGINAL_LIMIT,
+                    "Whether the company keeps its stock on the stock items (Tally's ISINTEGRATED) \
+was not read, so part of this difference may be opening stock."
+                ]
+            )
+        );
+        let r = run_on(&book(0, OpeningStock::Unknown(why)));
+        assert_eq!(opening_finding(&r), "None");
     }
 
     /// With no stock term the whole result is what it was before #1497: no new figure, the same

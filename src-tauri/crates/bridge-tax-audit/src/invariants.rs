@@ -618,6 +618,27 @@ mod tests {
             OpeningStock::Unknown(crate::book::OpeningStockUnknown::NotRead)
         )
         .is_empty());
+        // #1605: an unread integration flag is named, where the reference gives the plain text.
+        assert_eq!(
+            pop3(
+                -100_000,
+                OpeningStock::Unknown(crate::book::OpeningStockUnknown::IntegrationNotRead)
+            ),
+            vec![
+                (
+                    "closing_paise".to_string(),
+                    "TB closing_paise sums to -100000 paise; opening stock not taken: the \
+company's ISINTEGRATED flag was not read"
+                        .to_string(),
+                ),
+                (
+                    "opening_paise".to_string(),
+                    "TB opening_paise sums to -100000 paise; opening stock not taken: the \
+company's ISINTEGRATED flag was not read"
+                        .to_string(),
+                ),
+            ]
+        );
     }
 
     /// The one-rupee tolerance holds on every arm: 100 paise ties and 101 does not, a positive

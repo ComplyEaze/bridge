@@ -53,7 +53,7 @@ impl Server {
         let (_, identity, identity_evidence) = self.verified_company(company_guid).await?;
         let origin = self.master_preview_origin()?;
         let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-            crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+            crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
         )
         .map_err(|error| error.to_string())?;
         // The stock reads, once, in one queued execution; the draft and its

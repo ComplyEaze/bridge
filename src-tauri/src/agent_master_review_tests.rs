@@ -858,7 +858,10 @@ fn stock_batch() -> String {
 
 fn stock_marks() -> AgentReadRequest {
     AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(STOCK_COMPANY),
+        crate::agent::read_profiles::render_agent_company_high_water(
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new(STOCK_COMPANY)
+                .unwrap(),
+        ),
     )
     .expect("the marks request is admitted")
 }

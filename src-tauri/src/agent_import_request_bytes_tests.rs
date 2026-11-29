@@ -463,7 +463,7 @@ fn built_requests() -> Vec<(String, String)> {
     );
     row(
         "render_agent_company_high_water",
-        Ok(render_agent_company_high_water(COMPANY)),
+        Ok(render_agent_company_high_water(&company)),
     );
 
     let number = InvoiceNumber::parse("INV/26-27/0042").expect("an admitted invoice number");

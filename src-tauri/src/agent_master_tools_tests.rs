@@ -4776,7 +4776,7 @@ fn recorded_intent_for(request: &MasterPostRequest) -> (RecordedIntent, String) 
 fn only_the_recorded_intent_of_the_same_bytes_and_batch_licenses_a_master_send() {
     let identity = identity();
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
     )
     .unwrap();
     let approved = |name: &str| {
@@ -4810,7 +4810,7 @@ async fn a_call_for_a_batch_the_masters_journal_lacks_leaves_the_approval_slot_a
     let identity = identity();
     let item = item(LEDGER);
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
     )
     .unwrap();
     server

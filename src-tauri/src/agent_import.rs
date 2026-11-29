@@ -1557,7 +1557,7 @@ impl Server {
             // the voucher. A journal-only or bank batch never takes this path.
             if payload.vouchers.iter().any(|voucher| voucher.voucher_type.invoice_class().is_some()) {
                 match self
-                    .admit_sales_invoice(&identity, &company, &mut payload.vouchers[0], &ledger_masters)
+                    .admit_sales_invoice(&identity, &mut payload.vouchers[0], &ledger_masters)
                     .await
                 {
                     Ok(evidence) => {
@@ -3630,7 +3630,7 @@ impl Server {
             .as_deref()
             .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
         let (xml, evidence) = self
-            .post_read(identity, company_high_water_read(&company.name))
+            .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         let mark = super::change_parse::company_voucher_mark(&xml, guid).map_err(|code| {
             ToolFailure::from(pre_import_mark_refusal(&code).to_string())
@@ -3649,7 +3649,7 @@ impl Server {
             .as_deref()
             .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
         let (xml, evidence) = self
-            .post_read(identity, company_high_water_read(&company.name))
+            .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         let mark = pre_import_mark_of(&xml, guid)
             .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;

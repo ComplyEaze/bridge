@@ -33,8 +33,9 @@ const SEAM: &str = "static_variables_for_unvalidated_company";
 /// inventory-flags and company-features builders did, to 11 when the masters, party-bills and
 /// company-book-extent builders did, to 4 when the invoice reads did, and to 3 when the direct
 /// company bootstrap rendered the standard ledger identity profile and the compatibility pair
-/// that wrapped it was deleted, and to 2 when the import verification read did.
-const SEAM_CEILING: usize = 2;
+/// that wrapped it was deleted, and to 2 when the import verification read did, and to 1 when
+/// the company high-water read did.
+const SEAM_CEILING: usize = 1;
 
 /// The string literals of [`WRITER`] that open the block, exactly: the private writer's template
 /// and the company-list template, which names no company.

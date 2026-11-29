@@ -1089,7 +1089,6 @@ impl Server {
             {
                 let (evidence, plan) = Box::pin(self.recheck_sales_invoice(
                     &identity,
-                    &company,
                     &line.vouchers[0],
                     &catalogue_identities,
                 ))
@@ -1192,7 +1191,9 @@ impl Server {
             // Kept for the check across the post (#239).
             let approved_binding = ledger_binding.clone();
             let company_marks_request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                super::super::read_profiles::render_agent_company_high_water(&company.name),
+                super::super::read_profiles::render_agent_company_high_water(
+                    identity.company_name(),
+                ),
             )
             .map_err(|error| error.to_string())?;
             // The approval this call spends, if it is one held across calls. It
@@ -1274,7 +1275,6 @@ impl Server {
                         accumulated = combine_evidence(accumulated.clone(), catalogue_read);
                         let (evidence, plan) = Box::pin(self.recheck_sales_invoice(
                             &identity,
-                            &company,
                             &line.vouchers[0],
                             &fresh_catalogue,
                         ))

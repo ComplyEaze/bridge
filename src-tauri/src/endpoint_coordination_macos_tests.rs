@@ -47,10 +47,7 @@ fn macos_native_dispatch_lease_contends_across_filtered_and_overridden_home() {
             release,
         );
         child.wait_for_ready(&ready).unwrap();
-        assert_eq!(
-            acquire(&endpoint).err().as_deref(),
-            Some("import_admission_busy")
-        );
+        assert_eq!(acquire(&endpoint).err(), Some(LockSetError::Busy));
         assert!(child.release().unwrap().success());
         drop(acquire(&endpoint).expect("lease reacquired after child release"));
         drop(port_reservation);

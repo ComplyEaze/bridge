@@ -5406,6 +5406,12 @@ async fn a_reconcile_that_cannot_take_the_observation_lease_is_unconfirmed_never
         result(&busy)["verification"]["reasons"][0],
         "endpoint_dispatch_busy"
     );
+    // The lease's typed refusal answers with the code it named as a string.
+    assert_eq!(
+        result(&busy)["verification"]["read_back"]["observation_lease"],
+        "unavailable:import_admission_busy",
+        "{busy}"
+    );
     assert_eq!(result(&busy)["verification"]["settled"], false);
     assert_eq!(result(&busy)["dispatch"]["resent"], false);
     assert!(!state_of(directory.path(), &batch.batch_id).is_settled());

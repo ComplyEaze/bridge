@@ -1070,10 +1070,13 @@ impl Server {
             party_argument,
             self.settings.redaction,
         )?;
-        let books_from = company
-            .books_from
-            .clone()
-            .ok_or_else(|| ToolFailure::from("trail_books_from_missing".to_string()))?;
+        let books_from = company.books_from.clone().ok_or_else(|| {
+            ToolFailure::from(
+                super::failure_code::PartyDetailReadCode::TrailBooksFromMissing
+                    .as_str()
+                    .to_string(),
+            )
+        })?;
         let from = trail_window_start(kind, reference, &party, open_bills, &books_from);
         // A window that ends before it starts is refused by the window read
         // itself (`invalid_date_range`), before any request is sent.
@@ -1098,7 +1101,6 @@ impl Server {
         let book = self
             .read_voucher_window(
                 identity,
-                &company.name,
                 &from,
                 as_of,
                 VoucherReadShape::EntryWildcard,
@@ -1131,7 +1133,6 @@ impl Server {
                     .read_scoped_voucher_window(
                         identity,
                         WindowScope::Ledger(&ledger),
-                        &company.name,
                         &from,
                         as_of,
                         VoucherReadShape::EntryWildcard,
@@ -1160,7 +1161,6 @@ impl Server {
         };
         self.finish_party_detail(
             identity,
-            company,
             as_of,
             &from,
             &resolved,
@@ -1183,7 +1183,6 @@ impl Server {
     pub(super) async fn finish_party_detail(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &TallyCompany,
         as_of: &TallyDate,
         from: &TallyDate,
         resolved: &LedgerMatch,
@@ -1208,7 +1207,7 @@ impl Server {
         // otherwise moved) between the reads this detail ties together by name. An undivided
         // window read reports no marks of its own, so this closing read is the check.
         let (closing, closing_evidence) = self
-            .read_company_marks_once(identity, &company.name)
+            .read_company_marks_once(identity)
             .await
             .map_err(|failure| scoped(with_evidence(failure, &evidence)))?;
         evidence = combine_evidence(evidence, closing_evidence);
@@ -1326,12 +1325,15 @@ pub(super) fn detail_requires_a_complete_read(
     partial_reason: String,
     partial_reasons: Vec<&'static str>,
 ) -> ToolFailure {
-    ToolFailure::from("detail_requires_a_complete_read".to_string()).with_incomplete_read(
-        IncompleteRead {
-            partial_reason,
-            partial_reasons,
-        },
+    ToolFailure::from(
+        super::failure_code::PartyDetailReadCode::RequiresCompleteRead
+            .as_str()
+            .to_string(),
     )
+    .with_incomplete_read(IncompleteRead {
+        partial_reason,
+        partial_reasons,
+    })
 }
 
 /// A refusal that follows the voucher read keeps that read's evidence, with

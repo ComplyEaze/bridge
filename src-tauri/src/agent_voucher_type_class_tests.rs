@@ -402,12 +402,18 @@ fn the_selectors_are_exclusive_and_the_schema_offers_only_measured_classes() {
         &tally_date("20250701"),
         &tally_date("20250731"),
     );
-    let plain = VoucherReadShape::EntryWildcard
-        .render(company, from, to, None)
-        .unwrap();
-    let classed = VoucherReadShape::ClassEntryWildcard
-        .render(company, from, to, None)
-        .unwrap();
+    let plain = VoucherReadShape::EntryWildcard.render(
+        &ValidatedCompanyName::new(company).unwrap(),
+        from,
+        to,
+        None,
+    );
+    let classed = VoucherReadShape::ClassEntryWildcard.render(
+        &ValidatedCompanyName::new(company).unwrap(),
+        from,
+        to,
+        None,
+    );
     assert_eq!(
         classed.replacen(&voucher_type_class_computes(), "", 1),
         plain
@@ -488,14 +494,12 @@ fn captured_window() -> String {
 #[test]
 fn the_live_capture_classes_a_renamed_type_and_its_child_from_the_request_sent() {
     // The fixture answers exactly the request this read sends.
-    let request = VoucherReadShape::ClassEntryWildcard
-        .render(
-            "BRIDGE READS LAB",
-            &tally_date("20250701"),
-            &tally_date("20250731"),
-            None,
-        )
-        .unwrap();
+    let request = VoucherReadShape::ClassEntryWildcard.render(
+        &ValidatedCompanyName::new("BRIDGE READS LAB").unwrap(),
+        &tally_date("20250701"),
+        &tally_date("20250731"),
+        None,
+    );
     // The capture predates the word REFERENCEDATE in the field list: the request carries the word and is
     // the captured one once that word is removed.
     assert!(request.contains("PARTYGSTIN,REFERENCEDATE</FETCH>"));
@@ -735,14 +739,12 @@ mod through_the_tool {
         assert_ne!(response["isError"], true, "{response}");
         // The class request itself went to Tally, as the transport encodes
         // it: a UTF-16LE body behind a byte-order mark.
-        let class_request = VoucherReadShape::ClassEntryWildcard
-            .render(
-                "BRIDGE READS LAB",
-                &tally_date("20250701"),
-                &tally_date("20250731"),
-                None,
-            )
-            .unwrap();
+        let class_request = VoucherReadShape::ClassEntryWildcard.render(
+            &ValidatedCompanyName::new("BRIDGE READS LAB").unwrap(),
+            &tally_date("20250701"),
+            &tally_date("20250731"),
+            None,
+        );
         let wire = [0xFF_u8, 0xFE]
             .into_iter()
             .chain(class_request.encode_utf16().flat_map(u16::to_le_bytes))

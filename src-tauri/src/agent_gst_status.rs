@@ -497,6 +497,13 @@ pub(super) struct StatusGate {
     pub(super) evidence: Evidence,
 }
 
+impl StatusGate {
+    /// The verified company's name, for the requests of the reads behind this gate.
+    pub(super) fn company_name(&self) -> &ValidatedCompanyName {
+        self.identity.company_name()
+    }
+}
+
 /// The arguments of a status read: `company_guid`, the window and the voucher
 /// type's name. Argument refusals cost no read.
 pub(super) fn status_arguments(args: &Value) -> Result<StatusArguments<'_>, ToolFailure> {
@@ -602,9 +609,7 @@ impl Server {
         let limit =
             arg_positive_usize(args, "limit", self.settings.max_rows)?.min(self.settings.max_rows);
         let gate = self.status_gate(arguments.guid).await?;
-        let request = gst_status_read(&gate.company.name, from, to, type_name).map_err(|code| {
-            ToolFailure::from(code.to_string()).with_prior_evidence(gate.evidence.clone())
-        })?;
+        let request = gst_status_read(gate.company_name(), from, to, type_name);
         let (rows, mut evidence) = self
             .read_status_window(&gate, &arguments, request, gate.evidence.clone(), |_| ())
             .await?;

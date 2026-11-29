@@ -10,6 +10,12 @@
 //!
 //! Each lease is a set of files, one under each coordination root
 //! (`paths::dispatch_coordination_roots`), taken all or none (#1584).
+//!
+//! A refusal is a [`LockSetError`] (#1942): `Busy` when another holder has a
+//! lease file, `Unavailable` when a root cannot be resolved, the endpoint is
+//! not an admitted loopback, the lease folder cannot be prepared, or a file
+//! cannot be opened, identified or locked. The agent layer names each as its
+//! declared failure code; this module names no code.
 use crate::local_files::{
     directory::ensure_private_directory,
     lock_set::{try_lock_all, HeldLocks, LockMode, LockSetError},
@@ -34,20 +40,12 @@ pub(crate) struct EndpointObservationLease {
 
 /// The roots every lease is taken under, or the refusal when one cannot be
 /// resolved.
-fn roots() -> Result<Vec<PathBuf>, String> {
-    dispatch_coordination_roots().ok_or_else(|| "import_admission_lock_unavailable".to_string())
+fn roots() -> Result<Vec<PathBuf>, LockSetError> {
+    dispatch_coordination_roots().ok_or(LockSetError::Unavailable)
 }
 
 fn as_paths(roots: &[PathBuf]) -> Vec<&Path> {
     roots.iter().map(PathBuf::as_path).collect()
-}
-
-fn lease_error(error: LockSetError) -> String {
-    match error {
-        LockSetError::Busy => "import_admission_busy",
-        LockSetError::Unavailable => "import_admission_lock_unavailable",
-    }
-    .into()
 }
 
 /// The port's lease file under each root, with `extension` for a lock beside it.
@@ -55,7 +53,7 @@ fn lease_paths(
     roots: &[&Path],
     endpoint: &TallyEndpointConfig,
     extension: Option<&str>,
-) -> Result<Vec<PathBuf>, String> {
+) -> Result<Vec<PathBuf>, LockSetError> {
     roots
         .iter()
         .map(|root| {
@@ -74,7 +72,9 @@ fn lease_paths(
 /// port shares one lease because IPv4, IPv6 and localhost can address the same
 /// Tally listener. This is intentionally more conservative than the transport
 /// endpoint identity.
-pub(crate) fn acquire(endpoint: &TallyEndpointConfig) -> Result<EndpointDispatchLease, String> {
+pub(crate) fn acquire(
+    endpoint: &TallyEndpointConfig,
+) -> Result<EndpointDispatchLease, LockSetError> {
     acquire_at(&as_paths(&roots()?), endpoint)
 }
 
@@ -82,7 +82,7 @@ pub(crate) fn acquire(endpoint: &TallyEndpointConfig) -> Result<EndpointDispatch
 /// it; a read-only snapshot does not.
 pub(crate) fn acquire_observation(
     endpoint: &TallyEndpointConfig,
-) -> Result<EndpointObservationLease, String> {
+) -> Result<EndpointObservationLease, LockSetError> {
     acquire_observation_at(&as_paths(&roots()?), endpoint)
 }
 
@@ -90,35 +90,35 @@ pub(crate) fn acquire_observation(
 /// dispatch lane and exclusive on its snapshot-only mutex.
 pub(crate) fn acquire_snapshot(
     endpoint: &TallyEndpointConfig,
-) -> Result<EndpointSnapshotLease, String> {
+) -> Result<EndpointSnapshotLease, LockSetError> {
     acquire_snapshot_at(&as_paths(&roots()?), endpoint)
 }
 
 fn acquire_at(
     roots: &[&Path],
     endpoint: &TallyEndpointConfig,
-) -> Result<EndpointDispatchLease, String> {
+) -> Result<EndpointDispatchLease, LockSetError> {
     let paths = lease_paths(roots, endpoint, None)?;
-    let locks = try_lock_all(&paths, LockMode::Exclusive).map_err(lease_error)?;
+    let locks = try_lock_all(&paths, LockMode::Exclusive)?;
     Ok(EndpointDispatchLease { _locks: locks })
 }
 
 fn acquire_observation_at(
     roots: &[&Path],
     endpoint: &TallyEndpointConfig,
-) -> Result<EndpointObservationLease, String> {
+) -> Result<EndpointObservationLease, LockSetError> {
     let paths = lease_paths(roots, endpoint, None)?;
-    let locks = try_lock_all(&paths, LockMode::Shared).map_err(lease_error)?;
+    let locks = try_lock_all(&paths, LockMode::Shared)?;
     Ok(EndpointObservationLease { _primary: locks })
 }
 
 fn acquire_snapshot_at(
     roots: &[&Path],
     endpoint: &TallyEndpointConfig,
-) -> Result<EndpointSnapshotLease, String> {
+) -> Result<EndpointSnapshotLease, LockSetError> {
     let primary = acquire_observation_at(roots, endpoint)?;
     let paths = lease_paths(roots, endpoint, Some("snapshot.lock"))?;
-    let snapshot = try_lock_all(&paths, LockMode::Exclusive).map_err(lease_error)?;
+    let snapshot = try_lock_all(&paths, LockMode::Exclusive)?;
     Ok(EndpointSnapshotLease {
         _primary: primary,
         _snapshot: snapshot,
@@ -131,14 +131,12 @@ fn acquire_snapshot_at(
 pub(crate) fn lease_path(
     coordination_root: &Path,
     endpoint: &TallyEndpointConfig,
-) -> Result<PathBuf, String> {
+) -> Result<PathBuf, LockSetError> {
     // Validate the configured host before intentionally collapsing all loopback
     // aliases for this port into one conservative dispatch lane.
-    canonical_loopback_origin(endpoint)
-        .map_err(|_| "import_admission_lock_unavailable".to_string())?;
+    canonical_loopback_origin(endpoint).map_err(|_| LockSetError::Unavailable)?;
     let directory = coordination_root.join("native-dispatch-leases");
-    ensure_private_directory(&directory)
-        .map_err(|_| "import_admission_lock_unavailable".to_string())?;
+    ensure_private_directory(&directory).map_err(|_| LockSetError::Unavailable)?;
     let mut key = String::with_capacity(64);
     for byte in Sha256::digest(format!("native-dispatch-port:{}", endpoint.port).as_bytes()) {
         use std::fmt::Write as _;

@@ -528,7 +528,6 @@ async fn collect_parts(
     let read = AuditWindowReader::new(runtime, config.clone())
         .read_window(
             identity,
-            name,
             period.0,
             period.1,
             VoucherReadShape::EntryWildcard,

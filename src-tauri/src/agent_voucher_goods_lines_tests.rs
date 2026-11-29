@@ -169,7 +169,12 @@ fn the_request_is_the_one_the_vouchers_read_sends() {
     let day = bridge_tally_core::TallyDate::parse("20250424".to_string()).unwrap();
     assert_eq!(
         request.trim_start_matches('\u{feff}'),
-        render_agent_vouchers("BRIDGE SHAPE LAB", &day, &day, None).unwrap()
+        render_agent_vouchers(
+            &ValidatedCompanyName::new("BRIDGE SHAPE LAB").unwrap(),
+            &day,
+            &day,
+            None
+        )
     );
 }
 
@@ -229,7 +234,12 @@ fn the_class_purchase_request_is_the_one_the_vouchers_read_sends() {
     let day = bridge_tally_core::TallyDate::parse("20250610".to_string()).unwrap();
     assert_eq!(
         request.trim_start_matches('\u{feff}'),
-        render_agent_vouchers("BRIDGE CLASS PURCHASE LAB", &day, &day, None).unwrap()
+        render_agent_vouchers(
+            &ValidatedCompanyName::new("BRIDGE CLASS PURCHASE LAB").unwrap(),
+            &day,
+            &day,
+            None
+        )
     );
 }
 
@@ -322,7 +332,7 @@ fn the_common_ledger_off_requests_are_the_ones_the_vouchers_read_sends() {
             ),
             "20250424"
         ),
-        render_agent_vouchers("BRIDGE CLASS PURCHASE LAB", &day, &day, None).unwrap()
+        render_agent_vouchers(&ValidatedCompanyName::new("BRIDGE CLASS PURCHASE LAB").unwrap(), &day, &day, None)
     );
     assert_eq!(
         as_sent(
@@ -332,8 +342,7 @@ fn the_common_ledger_off_requests_are_the_ones_the_vouchers_read_sends() {
             "20260520"
         ),
         super::super::voucher_window::VoucherReadShape::ClassInventoryWildcard
-            .render("BRIDGE CLASS PURCHASE LAB", &day, &day, None)
-            .unwrap()
+            .render(&ValidatedCompanyName::new("BRIDGE CLASS PURCHASE LAB").unwrap(), &day, &day, None)
     );
 }
 
@@ -370,7 +379,12 @@ fn the_stock_movement_requests_are_the_ones_the_vouchers_read_sends() {
         let day = bridge_tally_core::TallyDate::parse(day.to_string()).unwrap();
         assert_eq!(
             request.trim_start_matches('\u{feff}'),
-            render_agent_vouchers("BRIDGE SHAPE LAB", &day, &day, None).unwrap()
+            render_agent_vouchers(
+                &ValidatedCompanyName::new("BRIDGE SHAPE LAB").unwrap(),
+                &day,
+                &day,
+                None
+            )
         );
     }
 }
@@ -885,9 +899,12 @@ fn the_stock_line_request_is_the_one_the_live_row_sent() {
         "../crates/bridge-tally-protocol/tests/fixtures/stock_movement_mixed_window_stock_lines_shape_lab_request.utf16le.xml"
     ));
     let day = bridge_tally_core::TallyDate::parse("20260520").unwrap();
-    let rendered = super::super::voucher_window::VoucherReadShape::ClassInventoryWildcard
-        .render("BRIDGE SHAPE LAB", &day, &day, None)
-        .unwrap();
+    let rendered = super::super::voucher_window::VoucherReadShape::ClassInventoryWildcard.render(
+        &ValidatedCompanyName::new("BRIDGE SHAPE LAB").unwrap(),
+        &day,
+        &day,
+        None,
+    );
     assert_eq!(rendered, request.trim_start_matches('\u{feff}'));
 }
 

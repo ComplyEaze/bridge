@@ -636,7 +636,7 @@ impl Server {
         let (company, identity, mut evidence) = self.verified_company(guid).await?;
         let result: Result<ToolOutcome, ToolFailure> = async {
             let window = self
-                .read_register_window(&identity, &company.name, (&from, &to), &mut evidence)
+                .read_register_window(&identity, (&from, &to), &mut evidence)
                 .await?;
             let CompleteWindow { index, rows } =
                 CompleteWindow::admit(window, (from.as_str(), to.as_str()))?;

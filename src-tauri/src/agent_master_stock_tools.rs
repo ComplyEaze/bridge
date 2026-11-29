@@ -294,7 +294,8 @@ impl Server {
                 return Err(ImportApprovalCode::BindingChanged.into());
             }
             owed_digest(&approved, &batch)?;
-            let _endpoint_dispatch_lease = dispatch_lease::acquire(&self.settings.endpoint)?;
+            let _endpoint_dispatch_lease =
+                dispatch_lease::acquire(&self.settings.endpoint).map_err(lease_refusal)?;
             let data_dir = &self.settings.data_dir;
             let posted = self
                 .runtime
@@ -439,7 +440,10 @@ impl Server {
         // dispatching on this endpoint. Unlike it, no verdict is written then.
         let _observation = match dispatch_lease::acquire_observation(&self.settings.endpoint) {
             Ok(lease) => lease,
-            Err(code) => return stock_sent(batch_id, guid, evidence, &code, Some(true)),
+            Err(refusal) => {
+                let code = lease_refusal(refusal).as_str();
+                return stock_sent(batch_id, guid, evidence, code, Some(true));
+            }
         };
         let identity = match self.verified_company(guid).await {
             Ok((company, identity, identity_evidence)) => {

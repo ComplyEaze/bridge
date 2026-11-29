@@ -714,7 +714,7 @@ impl Server {
                 state,
                 reason,
             } = self
-                .read_register_window(&identity, &company.name, (&from, &to), &mut evidence)
+                .read_register_window(&identity, (&from, &to), &mut evidence)
                 .await?;
             let offset = arg_usize(args, "offset", 0)?;
             let limit = arg_positive_usize(args, "limit", self.settings.max_rows)?
@@ -771,7 +771,6 @@ impl Server {
     pub(super) async fn read_register_window(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company_name: &str,
         (from, to): (&bridge_tally_core::TallyDate, &bridge_tally_core::TallyDate),
         evidence: &mut Evidence,
     ) -> Result<RegisterWindow, ToolFailure> {
@@ -780,7 +779,6 @@ impl Server {
         let window = self
             .read_entry_window_shaped(
                 identity,
-                company_name,
                 from,
                 to,
                 Some(first.marks),
@@ -805,7 +803,10 @@ impl Server {
         }
         let rows: Vec<Value> = rows.into_iter().map(VoucherRow::into_filter_row).collect();
         let (marks_xml, closing_evidence, _) = self
-            .post_read_observing_boundary(identity, company_high_water_read(company_name))
+            .post_read_observing_boundary(
+                identity,
+                company_high_water_read(identity.display_name()),
+            )
             .await?;
         *evidence = combine_evidence(evidence.clone(), closing_evidence);
         let (vouchers, masters) =
@@ -829,7 +830,7 @@ impl Server {
         // decided here.
         let empty_window = if rows.is_empty() {
             let (corroboration, partial, corroboration_reason) = self
-                .corroborate_empty_voucher_read(identity, company_name, from, to, Some(first.marks))
+                .corroborate_empty_voucher_read(identity, from, to, Some(first.marks))
                 .await?;
             *evidence = combine_evidence(evidence.clone(), corroboration);
             Some((partial, corroboration_reason))

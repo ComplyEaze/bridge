@@ -12,7 +12,10 @@
 //! (never from a ledger's name: duty heads, reserved groups), the arithmetic,
 //! and the rendering. The reads that fill `LedgerFacts` belong to the build.
 
+use super::super::failure_code::InvoiceInputCode;
 use super::super::failure_code::InvoiceItemLineCode;
+use super::super::failure_code::InvoiceMastersCode;
+use super::super::failure_code::InvoiceReadbackCode;
 use super::super::failure_code::InvoiceRegistrationCode;
 use super::{xml_escape, EntrySide, ImportEntry, ImportVoucher};
 use crate::tally::approved_import::{
@@ -684,7 +687,7 @@ pub(super) fn refuse_supplied_observed<D: super::PayloadDate>(
             .as_ref()
             .is_some_and(|detail| detail.observed.is_some())
     }) {
-        return Err("invoice_observed_not_input".to_string());
+        return Err(InvoiceInputCode::ObservedNotInput.as_str().to_string());
     }
     Ok(())
 }
@@ -697,7 +700,7 @@ pub(super) fn refuse_invoice_amendment(vouchers: &[ImportVoucher]) -> Result<(),
         .iter()
         .any(|voucher| voucher.voucher_type.invoice_class().is_some())
     {
-        return Err("invoice_amendment_not_supported".to_string());
+        return Err(InvoiceInputCode::AmendmentNotSupported.as_str().to_string());
     }
     Ok(())
 }
@@ -709,11 +712,11 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), St
         // A non-invoice voucher must not carry invoice detail.
         return match voucher.invoice {
             None => Ok(()),
-            Some(_) => Err("invoice_detail_on_non_invoice".to_string()),
+            Some(_) => Err(InvoiceInputCode::DetailOnNonInvoice.as_str().to_string()),
         };
     }
     let Some(detail) = voucher.invoice.as_ref() else {
-        return Err("invoice_detail_required".to_string());
+        return Err(InvoiceInputCode::DetailRequired.as_str().to_string());
     };
     let plain = |text: &str, max: usize| {
         !text.trim().is_empty()
@@ -724,31 +727,33 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), St
     if !plain(&detail.voucher_type_name, super::MAX_MASTER_NAME_CHARS)
         || super::reads_back_as_other_text(&detail.voucher_type_name)
     {
-        return Err("invoice_voucher_type_name_invalid".to_string());
+        return Err(InvoiceInputCode::VoucherTypeNameInvalid
+            .as_str()
+            .to_string());
     }
     if !is_state_name(&detail.place_of_supply) {
-        return Err("invoice_place_of_supply_unknown".to_string());
+        return Err(InvoiceInputCode::PlaceOfSupplyUnknown.as_str().to_string());
     }
     // The invoice number is the document number GSTR-1 reports, in the
     // alphabet GST rule 46(b) allows and no other (a space is refused). It
     // goes into a TDL string literal for the duplicate check, so a closed
     // alphabet, not a deny-list.
     let Some(number) = voucher.voucher_number.as_deref() else {
-        return Err("invoice_number_required".to_string());
+        return Err(InvoiceInputCode::NumberRequired.as_str().to_string());
     };
     if InvoiceNumber::parse(number).is_none() {
-        return Err("invoice_number_invalid".to_string());
+        return Err(InvoiceInputCode::NumberInvalid.as_str().to_string());
     }
     // The supplier reference is a purchase notion; a Sales invoice has none.
     if voucher.reference.is_some() {
-        return Err("invoice_reference_not_for_sales".to_string());
+        return Err(InvoiceInputCode::ReferenceNotForSales.as_str().to_string());
     }
     let round_off = detail.round_off_ledger.as_deref();
     if let Some(name) = round_off {
         if !plain(name, super::MAX_MASTER_NAME_CHARS)
             || !voucher.entries.iter().any(|entry| entry.ledger == name)
         {
-            return Err("invoice_round_off_ledger_invalid".to_string());
+            return Err(InvoiceInputCode::RoundOffLedgerInvalid.as_str().to_string());
         }
     }
     let mut seen = std::collections::BTreeSet::new();
@@ -757,7 +762,7 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), St
         .iter()
         .all(|entry| seen.insert(entry.ledger.as_str()))
     {
-        return Err("invoice_ledger_repeated".to_string());
+        return Err(InvoiceInputCode::LedgerRepeated.as_str().to_string());
     }
     let counted = voucher
         .entries
@@ -767,12 +772,12 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), St
     let credits = counted.filter(|e| e.side == EntrySide::Cr).count();
     // One party debit; the sales legs and one tax leg per head are credits.
     if debits != 1 || credits < 3 {
-        return Err("invoice_entry_shape_invalid".to_string());
+        return Err(InvoiceInputCode::EntryShapeInvalid.as_str().to_string());
     }
     // The approval window holds this many legs and no more (24 lines, 1,600
     // characters); an invoice that would not fit is refused here, before any read.
     if voucher.entries.len() > MAX_INVOICE_ENTRIES {
-        return Err("invoice_too_many_entries".to_string());
+        return Err(InvoiceInputCode::TooManyEntries.as_str().to_string());
     }
     Ok(())
 }
@@ -1213,7 +1218,7 @@ impl super::super::Server {
             return Ok(None);
         };
         let year = financial_year_window(voucher.date.as_str())
-            .ok_or_else(|| "invoice_date_invalid".to_string())?;
+            .ok_or_else(|| InvoiceInputCode::DateInvalid.as_str().to_string())?;
         self.import_invoice_number_control(&line.company_guid, (year.0.as_str(), year.1.as_str()))
             .map(Some)
     }
@@ -1357,7 +1362,8 @@ pub(super) fn admit_queued_invoice(
 /// The refusal for an invoice whose masters moved, naming the first field that
 /// differs as its typed cause.
 fn masters_changed(field: &'static str) -> super::super::ToolFailure {
-    let mut failure = super::super::ToolFailure::from("import_invoice_masters_changed".to_string());
+    let mut failure =
+        super::super::ToolFailure::from(InvoiceMastersCode::Changed.as_str().to_string());
     failure.cause = Some(field);
     failure
 }
@@ -1517,7 +1523,7 @@ fn invoice_readback_differences(
             .and_then(|detail| detail.observed.as_ref())
             .filter(|observed| !observed.sales_ledgers.is_empty()),
     ) else {
-        return vec!["invoice_not_observed".to_string()];
+        return vec![InvoiceReadbackCode::NotObserved.as_str().to_string()];
     };
     let number = expected.voucher_number.as_deref().unwrap_or_default();
     let party = party_entry(expected)
@@ -1577,7 +1583,7 @@ fn invoice_readback_differences(
             (Some(amount), Some("Yes")) => read_legs.push(key(&leg.ledger, amount, true)),
             (Some(amount), Some("No")) => read_legs.push(key(&leg.ledger, amount, false)),
             _ => {
-                diffs.push("legs_unreadable".to_string());
+                diffs.push(InvoiceReadbackCode::LegsUnreadable.as_str().to_string());
                 read_legs.clear();
                 break;
             }
@@ -1585,7 +1591,11 @@ fn invoice_readback_differences(
     }
     expected_legs.sort();
     read_legs.sort();
-    if !diffs.iter().any(|d| d == "legs_unreadable") && expected_legs != read_legs {
+    if !diffs
+        .iter()
+        .any(|d| d == InvoiceReadbackCode::LegsUnreadable.as_str())
+        && expected_legs != read_legs
+    {
         diffs.push("legs".to_string());
     }
     // Bill allocation: exactly one New Ref named by the number on the party leg
@@ -1613,7 +1623,7 @@ fn invoice_readback_differences(
     // Each sales line names the HSN/SAC Tally used and the kind of master it
     // took it from (§9.16); the code itself is not judged here.
     if sales_legs(observed, read).any(|leg| !leg.line_hsn().resolved()) {
-        diffs.push("invoice_line_hsn_unresolved".to_string());
+        diffs.push(InvoiceReadbackCode::LineHsnUnresolved.as_str().to_string());
     }
     diffs.extend(
         item_line_differences(read)
@@ -1947,7 +1957,7 @@ impl super::super::Server {
             .and_then(|detail| detail.observed.as_ref())
         else {
             return Ok((
-                vec!["invoice_not_observed".to_string()],
+                vec![InvoiceReadbackCode::NotObserved.as_str().to_string()],
                 None,
                 None,
                 Vec::new(),
@@ -1985,7 +1995,7 @@ impl super::super::Server {
             return only("invoice_readback_failed", mark_evidence);
         };
         let request = super::super::invoice_readback_read(
-            &company.name,
+            identity.company_name(),
             &type_guid,
             &number,
             (&year.0, &year.1),
@@ -2012,7 +2022,7 @@ impl super::super::Server {
                 Some(months) => {
                     for month in &months {
                         let request = super::super::invoice_window_numbers_read(
-                            &company.name,
+                            identity.company_name(),
                             class,
                             (&month.0, &month.1),
                         );
@@ -2060,7 +2070,7 @@ impl super::super::Server {
                 return Ok((differences, alter_id, guid, lines, evidence));
             };
             let (found, read_evidence) = self
-                .read_back_e_invoice(identity, company, voucher, details, guid)
+                .read_back_e_invoice(identity, voucher, details, guid)
                 .await;
             differences.extend(found);
             if let Some(read_evidence) = read_evidence {
@@ -2077,16 +2087,13 @@ impl super::super::Server {
     async fn read_back_e_invoice(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         voucher: &ImportVoucher,
         details: &EInvoiceDetails,
         guid: &str,
     ) -> (Vec<String>, Option<super::super::Evidence>) {
         use crate::agent::failure_code::EInvoiceReadbackCode;
         let failed = |code: EInvoiceReadbackCode| vec![code.as_str().to_string()];
-        let Ok(request) = super::super::invoice_e_invoice_read(&company.name, &voucher.date) else {
-            return (failed(EInvoiceReadbackCode::ReadFailed), None);
-        };
+        let request = super::super::invoice_e_invoice_read(identity.company_name(), &voucher.date);
         let Ok((xml, evidence)) = self.post_read(identity, request).await else {
             return (failed(EInvoiceReadbackCode::ReadFailed), None);
         };
@@ -2432,7 +2439,7 @@ impl InvoiceJudge<'_> {
         &self,
         need: Need,
     ) -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> {
-        let company = self.identity.display_name();
+        let company = self.identity.company_name();
         match need {
             Need::VoucherTypes => admitted(super::super::invoice_voucher_types_read(company)),
             Need::Registration => {
@@ -2522,7 +2529,7 @@ impl InvoiceJudge<'_> {
             .map(|index| &months[index])
             .ok_or_else(unreadable)?;
         admitted(super::super::invoice_window_numbers_read(
-            self.identity.display_name(),
+            self.identity.company_name(),
             self.class()?,
             (&month.0, &month.1),
         ))

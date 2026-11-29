@@ -1,4 +1,5 @@
 //! Vouchers for the local MCP adapter.
+use super::failure_code::{ListingSnapshotCode, VoucherListingCode};
 use super::*;
 use bridge_tally_core::book_presence::WindowRead;
 use bridge_tally_core::TallyDate;
@@ -317,7 +318,11 @@ pub(super) const COST_CENTRE_BASIS: &str = "a `cost_centre` bucket is one cost c
 pub(super) fn summary_failure(code: String) -> ToolFailure {
     // An entry's own reason is the cause: the code travels with it as text, never data.
     if let Some(reason) = code.strip_prefix("summary_cost_centre_unreadable:") {
-        let mut failure = ToolFailure::from("summary_cost_centre_unreadable".to_string());
+        let mut failure = ToolFailure::from(
+            VoucherListingCode::SummaryCostCentreUnreadable
+                .as_str()
+                .to_string(),
+        );
         failure.cause = Some(
             CostCentreProblem::from_reason(reason).map_or("unknown", CostCentreProblem::reason),
         );
@@ -329,7 +334,11 @@ pub(super) fn summary_failure(code: String) -> ToolFailure {
                 Some((gap, ledger)) => (gap, Some(ledger)),
                 None => (rest, None),
             };
-            let mut failure = ToolFailure::from("summary_group_unresolved".to_string());
+            let mut failure = ToolFailure::from(
+                VoucherListingCode::SummaryGroupUnresolved
+                    .as_str()
+                    .to_string(),
+            );
             failure.cause = Some(voucher_groups::static_gap_code(gap));
             if let Some(ledger) = ledger {
                 failure
@@ -607,7 +616,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                 type_guid,
                 identity.company_guid(),
             ) {
-                return Err(ToolFailure::from("voucher_type_guid_foreign".to_string()));
+                return Err(ToolFailure::from(VoucherListingCode::TypeGuidForeign.as_str().to_string()));
             }
         }
         let requested_ledger = optional_string(args, "ledger")?;
@@ -660,11 +669,11 @@ pub(crate) async fn selected_voucher_operation_for_verified(
             // Sized first, as the compliance ledger read is (#637): the ledger list is a whole-book
             // read, and a response past the transport cap is cut off mid-read.
             let (marks, marks_evidence) = server
-                .read_company_marks_once(&identity, &company.name)
+                .read_company_marks_once(&identity)
                 .await?;
             accumulate_evidence(&mut accumulated, marks_evidence);
             if marks.masters() > GROUP_LEDGER_LIST_MARK_LIMIT {
-                let mut failure = ToolFailure::from("summary_group_book_too_large".to_string());
+                let mut failure = ToolFailure::from(VoucherListingCode::SummaryGroupBookTooLarge.as_str().to_string());
                 failure.read_size = Some(Box::new(ReadSize {
                     master_alter_id: marks.masters(),
                     estimated_bytes: marks.masters().saturating_mul(GROUP_LEDGER_LIST_BYTES_PER_LEDGER),
@@ -733,7 +742,6 @@ pub(crate) async fn selected_voucher_operation_for_verified(
         let read = server
             .read_entry_window_rows_reusing_census(
                 &identity,
-                &company.name,
                 &from,
                 &to,
                 shape,
@@ -754,7 +762,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
         let mut rows = validate_then_filter_voucher_rows(rows, from.as_str(), to.as_str(), None)?;
         let empty_window = if rows.is_empty() {
             let (read_evidence, partial, reason) = server
-                .corroborate_empty_voucher_read(&identity, &company.name, &from, &to, source_marks)
+                .corroborate_empty_voucher_read(&identity, &from, &to, source_marks)
                 .await?;
             accumulate_evidence(&mut accumulated, read_evidence);
             Some((partial, reason))
@@ -786,7 +794,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                     return Err(super::failure_code::ReadCode::LedgerSnapshotDrifted.into());
                 }
                 if first != second {
-                    return Err("group_snapshot_drifted".to_string().into());
+                    return Err(VoucherListingCode::GroupSnapshotDrifted.as_str().to_string().into());
                 }
                 Some(Arc::new(first))
             }
@@ -850,7 +858,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                     server.read_voucher_type_catalogue(&identity).await?;
                 accumulate_evidence(&mut accumulated, catalogue_evidence);
                 if let Some(nearest) = unknown_voucher_type(name, &book) {
-                    let mut failure = ToolFailure::from("unknown_voucher_type".to_string());
+                    let mut failure = ToolFailure::from(VoucherListingCode::UnknownVoucherType.as_str().to_string());
                     failure.candidates = Some(Box::new(Candidates {
                         requested: Some(name.clone()),
                         items: nearest.into_iter().map(BookVoucherType::json).collect(),
@@ -876,10 +884,10 @@ pub(crate) async fn selected_voucher_operation_for_verified(
             // `items` then does not cover the window: say so in the state an
             // agent reads first, not only in a field it might skip.
             result_state = "partial";
-            corroboration_reason = Some("vouchers_withheld");
+            corroboration_reason = Some(VoucherListingCode::VouchersWithheld.as_str());
             if let Some(evidence) = accumulated.as_mut() {
                 evidence.state = "partial";
-                evidence.reason_code = Some("vouchers_withheld".to_string());
+                evidence.reason_code = Some(VoucherListingCode::VouchersWithheld.as_str().to_string());
             }
         }
         let rows = Arc::new(rows);
@@ -1001,7 +1009,7 @@ impl Server {
     fn drop_voucher_page(&self, key: &VoucherPageKey) -> Result<(), ToolFailure> {
         self.voucher_pages
             .lock()
-            .map_err(|_| "listing_snapshot_store_unavailable".to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
             .drop_key(key);
         Ok(())
     }
@@ -1016,7 +1024,7 @@ impl Server {
         let kept = self
             .voucher_pages
             .lock()
-            .map_err(|_| "listing_snapshot_store_unavailable".to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
             .hold(snapshot.clone());
         Ok(kept.then_some(snapshot))
     }
@@ -1044,7 +1052,7 @@ impl Server {
         let held = self
             .voucher_pages
             .lock()
-            .map_err(|_| "listing_snapshot_store_unavailable".to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
             .current(key);
         // Nothing held for this question: no marks are read for nothing.
         let Some(held) = held else {
@@ -1056,9 +1064,7 @@ impl Server {
         if snapshot_id.is_some_and(|id| held.id != id) {
             return Err(super::ledgers::snapshot_refusal("snapshot_not_held"));
         }
-        let (marks, read) = self
-            .read_company_marks_once(identity, &company.name)
-            .await?;
+        let (marks, read) = self.read_company_marks_once(identity).await?;
         accumulate_evidence(accumulated, read);
         if held.marks != marks {
             return match snapshot_id {
@@ -1163,8 +1169,9 @@ impl Server {
         )
         .map_err(|error| {
             // The code names what failed and the cause why (bridge#676).
-            let mut failure = ToolFailure::from("voucher_type_export_invalid".to_string())
-                .with_prior_evidence(evidence.clone());
+            let mut failure =
+                ToolFailure::from(VoucherListingCode::TypeExportInvalid.as_str().to_string())
+                    .with_prior_evidence(evidence.clone());
             failure.cause = Some(error.safe_code());
             failure
         })?;
@@ -1187,7 +1194,6 @@ impl Server {
     pub(super) async fn corroborate_empty_voucher_read(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         known_marks: Option<CompanyMarks>,
@@ -1195,13 +1201,7 @@ impl Server {
         let (wider_from, wider_to) = widened_window(from, to)?;
         let limits = WindowReadLimits::for_shape(VoucherReadShape::EntryWildcard);
         let (known_marks, prior) = match self
-            .count_voucher_window(
-                identity,
-                company,
-                (&wider_from, &wider_to),
-                known_marks,
-                limits,
-            )
+            .count_voucher_window(identity, (&wider_from, &wider_to), known_marks, limits)
             .await?
         {
             WindowCount::Counted {
@@ -1217,7 +1217,6 @@ impl Server {
                 return self
                     .corroborate_empty_by_days(
                         identity,
-                        company,
                         evidence,
                         (any_in_window, any_in_widened),
                         voucher_mark,
@@ -1232,7 +1231,6 @@ impl Server {
         let wider = self
             .read_entry_window_shaped(
                 identity,
-                company,
                 &wider_from,
                 &wider_to,
                 known_marks,
@@ -1269,14 +1267,8 @@ impl Server {
         })
         .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()));
         let (any_in_window, any_in_widened) = found?;
-        self.corroborate_empty_by_days(
-            identity,
-            company,
-            evidence,
-            (any_in_window, any_in_widened),
-            None,
-        )
-        .await
+        self.corroborate_empty_by_days(identity, evidence, (any_in_window, any_in_widened), None)
+            .await
     }
 
     /// The corroboration's verdict from what the widened read found; when it
@@ -1287,7 +1279,6 @@ impl Server {
     async fn corroborate_empty_by_days(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         mut evidence: Evidence,
         (any_in_window, any_in_widened): (bool, bool),
         voucher_mark: Option<u64>,
@@ -1299,7 +1290,7 @@ impl Server {
                 Some(mark)
             } else {
                 let (high_water_xml, high_water_evidence) = self
-                    .post_read(identity, company_high_water_read(company))
+                    .post_read(identity, company_high_water_read(identity.display_name()))
                     .await?;
                 evidence = combine_evidence(evidence.clone(), high_water_evidence);
                 Some(company_voucher_high_water(
@@ -1323,7 +1314,6 @@ impl Server {
     pub(super) async fn read_entry_window_rows(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -1333,7 +1323,6 @@ impl Server {
         read_entry_window_rows_reading_gst(
             &AgentReader(self),
             identity,
-            company,
             from,
             to,
             shape,
@@ -1352,7 +1341,6 @@ impl Server {
     pub(super) async fn read_entry_window_rows_reusing_census(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -1362,7 +1350,6 @@ impl Server {
         read_entry_window_rows_reading_gst(
             &AgentReader(self),
             identity,
-            company,
             from,
             to,
             shape,
@@ -1422,7 +1409,6 @@ impl Server {
     pub(super) async fn read_entry_window_shaped(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         known_marks: Option<CompanyMarks>,
@@ -1436,7 +1422,6 @@ impl Server {
         };
         self.read_voucher_window(
             identity,
-            company,
             from,
             to,
             shape,
@@ -1463,7 +1448,6 @@ impl Server {
 pub(super) async fn read_entry_window_rows_with<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -1472,7 +1456,6 @@ pub(super) async fn read_entry_window_rows_with<R: WindowReader>(
     read_entry_window_rows_reading_gst(
         reader,
         identity,
-        company,
         from,
         to,
         shape,
@@ -1489,7 +1472,6 @@ pub(super) async fn read_entry_window_rows_with<R: WindowReader>(
 async fn read_entry_window_rows_reading_gst<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -1500,7 +1482,6 @@ async fn read_entry_window_rows_reading_gst<R: WindowReader>(
     read_voucher_window_with(
         reader,
         identity,
-        company,
         from,
         to,
         shape,

@@ -423,7 +423,6 @@ impl Server {
     async fn cash_day_ends(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         ledgers: &[String],
         read: TrialBalanceRead,
     ) -> Result<(Vec<BookDayEnds>, Evidence), CashProjectionFailure> {
@@ -442,12 +441,7 @@ impl Server {
                 BTreeMap::new()
             } else {
                 let (moves, read_evidence) = self
-                    .read_ledger_day_moves(
-                        identity,
-                        company,
-                        ledger,
-                        (read.from.clone(), read.to.clone()),
-                    )
+                    .read_ledger_day_moves(identity, ledger, (read.from.clone(), read.to.clone()))
                     .await
                     .map_err(|failure| failure.with_prior_evidence(evidence.clone()))?;
                 evidence = combine_evidence(evidence, read_evidence);
@@ -469,7 +463,6 @@ impl Server {
     pub(super) async fn project_cash_book(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         outflows: &[CashOutflow],
     ) -> Result<(EstablishedCashProjection, Evidence), CashProjectionFailure> {
         let dates = outflows.iter().map(|outflow| &outflow.date);
@@ -493,9 +486,7 @@ impl Server {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        let (books, evidence) = self
-            .cash_day_ends(identity, company, &ledgers, read)
-            .await?;
+        let (books, evidence) = self.cash_day_ends(identity, &ledgers, read).await?;
         Ok((established(from, to, &books, outflows)?, evidence))
     }
 
@@ -503,15 +494,12 @@ impl Server {
     pub(super) async fn cash_book_unmoved(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         record: &CashProjectionRecord,
     ) -> Result<Evidence, CashProjectionFailure> {
         let (read, _) = self
             .cash_trial_balance(identity, &record.from, &record.to)
             .await?;
-        let (books, evidence) = self
-            .cash_day_ends(identity, company, &record.ledgers, read)
-            .await?;
+        let (books, evidence) = self.cash_day_ends(identity, &record.ledgers, read).await?;
         if book_sha256(&record.from, &record.to, &books) != record.book_sha256 {
             return Err(ToolFailure::from(CASH_PROJECTION_STALE.to_string())
                 .with_prior_evidence(evidence)

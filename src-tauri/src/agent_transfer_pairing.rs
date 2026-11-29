@@ -794,7 +794,6 @@ impl DayReads {
 pub(crate) async fn read_days<R: DayReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     plan: &DayPlan,
 ) -> DayReads {
     let mut reads = DayReads::default();
@@ -825,7 +824,6 @@ pub(crate) async fn read_days<R: DayReader>(
         let read = read_entry_window_rows_with(
             reader,
             identity,
-            company,
             date,
             date,
             VoucherReadShape::EntryWildcard,
@@ -876,7 +874,6 @@ pub(crate) async fn read_days<R: DayReader>(
 pub(crate) async fn with_days_read<R: DayReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     input: &PairingInput,
     names: &LedgerNames,
     voucher_mark: Option<u64>,
@@ -894,7 +891,7 @@ pub(crate) async fn with_days_read<R: DayReader>(
         None => match reader
             .read(
                 identity,
-                super::company_high_water_read(company),
+                super::company_high_water_read(identity.display_name()),
                 WindowReadKind::Marks,
             )
             .await
@@ -926,7 +923,7 @@ pub(crate) async fn with_days_read<R: DayReader>(
         return (view, reads);
     }
     let evidence = reads.evidence.take();
-    let mut reads = read_days(reader, identity, company, &plan).await;
+    let mut reads = read_days(reader, identity, &plan).await;
     reads.evidence = match (evidence, reads.evidence.take()) {
         (Some(marks), Some(days)) => Some(combine_evidence(marks, days)),
         (marks, days) => marks.or(days),

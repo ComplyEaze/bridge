@@ -784,31 +784,25 @@ fn an_unobservable_high_water_mark_is_not_read_as_an_empty_book() {
 #[test]
 fn an_undivided_read_is_byte_identical_to_the_request_before_the_bound() {
     let (company, from, to) = (
-        "Synthetic Book",
+        &ValidatedCompanyName::new("Synthetic Book").unwrap(),
         &tally_date("20260401"),
         &tally_date("20260430"),
     );
     assert_eq!(
-        VoucherReadShape::EntryWildcard
-            .render(company, from, to, None)
-            .unwrap(),
-        render_agent_vouchers(company, from, to, None).unwrap()
+        VoucherReadShape::EntryWildcard.render(company, from, to, None),
+        render_agent_vouchers(company, from, to, None)
     );
     assert_eq!(
-        VoucherReadShape::Movement
-            .render(company, from, to, None)
-            .unwrap(),
-        render_agent_movement_vouchers(company, from, to).unwrap()
+        VoucherReadShape::Movement.render(company, from, to, None),
+        render_agent_movement_vouchers(company, from, to)
     );
     assert_eq!(
-        VoucherReadShape::ImportVerification
-            .render(company, from, to, None)
-            .unwrap(),
+        VoucherReadShape::ImportVerification.render(company, from, to, None),
         super::super::agent_import::render_import_verification_read(company, from, to)
     );
     assert_eq!(
-        render_agent_vouchers_in_span(company, from, to, None).unwrap(),
-        render_agent_vouchers(company, from, to, None).unwrap()
+        render_agent_vouchers_in_span(company, from, to, None),
+        render_agent_vouchers(company, from, to, None)
     );
     // A span part differs by exactly its span clause, inside the date formula.
     let span = AlterIdSpan {
@@ -821,8 +815,8 @@ fn an_undivided_read_is_byte_identical_to_the_request_before_the_bound() {
         VoucherReadShape::Movement,
         VoucherReadShape::ImportVerification,
     ] {
-        let whole = shape.render(company, from, to, None).unwrap();
-        let part = shape.render(company, from, to, Some(span)).unwrap();
+        let whole = shape.render(company, from, to, None);
+        let part = shape.render(company, from, to, Some(span));
         let clause = " AND $AlterID &gt; 7 AND $AlterID &lt;= 9";
         assert_eq!(part.replacen(clause, "", 1), whole, "{shape:?}");
         assert!(
@@ -836,15 +830,14 @@ fn an_undivided_read_is_byte_identical_to_the_request_before_the_bound() {
 fn the_census_request_is_an_admitted_light_collection_export() {
     // Every census carries its span (#2145): there is no census without one.
     let dated = render_agent_voucher_census(
-        "Synthetic & Book",
+        &ValidatedCompanyName::new("Synthetic & Book").unwrap(),
         &tally_date("20260401"),
         &tally_date("20260430"),
         AlterIdSpan {
             after: 0,
             through: 4096,
         },
-    )
-    .unwrap();
+    );
     assert!(crate::tally::agent_read_request::AgentReadRequest::parse(dated.clone()).is_ok());
     assert!(dated.contains("<FETCH>GUID,ALTERID,DATE</FETCH>"));
     assert!(dated.contains("Synthetic &amp; Book"));
@@ -1018,7 +1011,6 @@ async fn read_window(
     let outcome = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date(from),
             &tally_date(to),
             shape,
@@ -1133,11 +1125,7 @@ async fn the_first_part_measures_the_book_and_the_rest_of_its_day_is_read_above_
         &[1, 7, 13],
         &expected
             .iter()
-            .map(|read| {
-                shape
-                    .render(&company(), &read.from, &read.to, read.span)
-                    .unwrap()
-            })
+            .map(|read| shape.render(identity().company_name(), &read.from, &read.to, read.span))
             .collect::<Vec<_>>(),
     );
     assert_eq!(observed.len(), 18);
@@ -1188,7 +1176,6 @@ async fn a_single_voucher_over_budget_is_refused_before_any_read() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -1241,17 +1228,15 @@ async fn an_unmeasured_book_is_planned_at_the_default_and_an_omitted_voucher_is_
     assert_requests(
         &observed,
         &[1],
-        &[VoucherReadShape::EntryWildcard
-            .render(
-                &company(),
-                &tally_date("20260801"),
-                &tally_date("20260801"),
-                Some(AlterIdSpan {
-                    after: 0,
-                    through: 1,
-                }),
-            )
-            .unwrap()],
+        &[VoucherReadShape::EntryWildcard.render(
+            identity().company_name(),
+            &tally_date("20260801"),
+            &tally_date("20260801"),
+            Some(AlterIdSpan {
+                after: 0,
+                through: 1,
+            }),
+        )],
     );
     assert_eq!(observed.len(), 6);
 }
@@ -1309,22 +1294,20 @@ async fn a_book_whose_mark_fits_one_census_is_counted_in_one_census_spanned_to_i
         &[1, 7],
         &[
             render_agent_voucher_census(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260801"),
                 AlterIdSpan {
                     after: 0,
                     through: limits.census_capacity(),
                 },
-            )
-            .unwrap(),
+            ),
             render_agent_vouchers(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260801"),
                 None,
-            )
-            .unwrap(),
+            ),
         ],
     );
 }
@@ -1372,22 +1355,20 @@ async fn a_small_book_is_counted_only_when_the_read_asks_for_it() {
         &[1, 7],
         &[
             render_agent_voucher_census(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260801"),
                 AlterIdSpan {
                     after: 0,
                     through: 3,
                 },
-            )
-            .unwrap(),
+            ),
             render_agent_vouchers(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260801"),
                 None,
-            )
-            .unwrap(),
+            ),
         ],
     );
 }
@@ -1440,32 +1421,29 @@ async fn a_book_one_voucher_past_one_census_is_counted_in_alterid_spans() {
         &[1, 7, 13],
         &[
             render_agent_voucher_census(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260801"),
                 AlterIdSpan {
                     after: capacity,
                     through: capacity + 1,
                 },
-            )
-            .unwrap(),
+            ),
             render_agent_voucher_census(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260801"),
                 AlterIdSpan {
                     after: 0,
                     through: capacity,
                 },
-            )
-            .unwrap(),
+            ),
             render_agent_vouchers(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260801"),
                 None,
-            )
-            .unwrap(),
+            ),
         ],
     );
 }
@@ -1481,7 +1459,6 @@ async fn a_book_too_large_to_count_is_refused_by_name_before_any_census() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260801"),
             VoucherReadShape::EntryWildcard,
@@ -1707,15 +1684,14 @@ async fn a_census_the_transport_refuses_is_not_divided_but_refused() {
         &observed,
         &[1],
         &[render_agent_voucher_census(
-            &company(),
+            identity().company_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             AlterIdSpan {
                 after: 0,
                 through: 4,
             },
-        )
-        .unwrap()],
+        )],
     );
 }
 #[tokio::test]
@@ -1799,7 +1775,6 @@ async fn a_part_refused_at_its_head_is_halved_through_the_drain() {
     let outcome = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             shape,
@@ -1835,30 +1810,24 @@ fn split_read_checks(
         observed,
         &[1, 3, 9],
         &[
-            shape
-                .render(
-                    &company(),
-                    &tally_date("20260801"),
-                    &tally_date("20260802"),
-                    None,
-                )
-                .unwrap(),
-            shape
-                .render(
-                    &company(),
-                    &tally_date("20260801"),
-                    &tally_date("20260801"),
-                    None,
-                )
-                .unwrap(),
-            shape
-                .render(
-                    &company(),
-                    &tally_date("20260802"),
-                    &tally_date("20260802"),
-                    None,
-                )
-                .unwrap(),
+            shape.render(
+                identity().company_name(),
+                &tally_date("20260801"),
+                &tally_date("20260802"),
+                None,
+            ),
+            shape.render(
+                identity().company_name(),
+                &tally_date("20260801"),
+                &tally_date("20260801"),
+                None,
+            ),
+            shape.render(
+                identity().company_name(),
+                &tally_date("20260802"),
+                &tally_date("20260802"),
+                None,
+            ),
         ],
     );
 }
@@ -1893,9 +1862,12 @@ async fn a_sibling_as_wide_as_a_refused_part_is_split_without_being_sent() {
         ["20260801", "20260802", "20260803", "20260804"].map(|day| part(day, day, None))
     );
     let render = |from, to| {
-        shape
-            .render(&company(), &tally_date(from), &tally_date(to), None)
-            .unwrap()
+        shape.render(
+            identity().company_name(),
+            &tally_date(from),
+            &tally_date(to),
+            None,
+        )
     };
     assert_eq!(observed.len(), 34);
     assert_requests(
@@ -1962,9 +1934,12 @@ async fn a_sibling_narrower_than_every_refused_part_is_read() {
         ]
     );
     let render = |from, to| {
-        shape
-            .render(&company(), &tally_date(from), &tally_date(to), None)
-            .unwrap()
+        shape.render(
+            identity().company_name(),
+            &tally_date(from),
+            &tally_date(to),
+            None,
+        )
     };
     assert_eq!(observed.len(), 28);
     assert_requests(
@@ -2008,7 +1983,6 @@ async fn a_supplied_count_of_another_window_is_refused_before_any_read() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -2066,39 +2040,35 @@ async fn the_vouchers_tool_counts_a_small_book_before_reading_its_window() {
         &[
             render_agent_company_high_water(&company()),
             render_agent_voucher_census(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 AlterIdSpan {
                     after: 0,
                     through: 3,
                 },
-            )
-            .unwrap(),
+            ),
             render_agent_voucher_census(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 AlterIdSpan {
                     after: 0,
                     through: 3,
                 },
-            )
-            .unwrap(),
+            ),
             render_agent_vouchers(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 None,
-            )
-            .unwrap(),
+            ),
             render_agent_vouchers(
-                &company(),
+                identity().company_name(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 None,
-            )
-            .unwrap(),
+            ),
         ],
     );
 }
@@ -2529,7 +2499,6 @@ async fn a_census_that_times_out_refuses_the_window_and_sends_nothing_more() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260801"),
             VoucherReadShape::EntryWildcard,
@@ -2575,18 +2544,15 @@ async fn a_census_that_times_out_refuses_the_window_and_sends_nothing_more() {
     assert_eq!(limits.census_capacity(), 8);
     assert_eq!(
         observed[1].request_body_sha256,
-        request_sha(
-            &render_agent_voucher_census(
-                &company(),
-                &tally_date("20260801"),
-                &tally_date("20260801"),
-                AlterIdSpan {
-                    after: 8,
-                    through: 9
-                }
-            )
-            .unwrap()
-        )
+        request_sha(&render_agent_voucher_census(
+            identity.company_name(),
+            &tally_date("20260801"),
+            &tally_date("20260801"),
+            AlterIdSpan {
+                after: 8,
+                through: 9
+            }
+        ))
     );
 }
 
@@ -2909,7 +2875,6 @@ async fn a_replay_of_a_divided_read_without_its_witness_is_refused_unread() {
     let failure = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -3242,11 +3207,7 @@ async fn a_replay_reads_exactly_the_parts_it_was_given() {
         &first
             .reads
             .iter()
-            .map(|read| {
-                shape
-                    .render(&company(), &read.from, &read.to, read.span)
-                    .unwrap()
-            })
+            .map(|read| shape.render(identity().company_name(), &read.from, &read.to, read.span))
             .collect::<Vec<_>>(),
     );
 }
@@ -3372,7 +3333,6 @@ async fn read_three_parts_under(
             cancellation,
             server.read_voucher_window(
                 &identity,
-                identity.display_name(),
                 &tally_date("20260801"),
                 &tally_date("20260802"),
                 VoucherReadShape::EntryWildcard,
@@ -3510,33 +3470,30 @@ async fn education_refuses_a_window_starting_on_an_unaccepted_day_before_sending
     // leg alone: the census is refused before its request is sent.
     assert_eq!(observed.len(), 11);
     let census = render_agent_voucher_census(
-        &company(),
+        identity().company_name(),
         &tally_date("20260405"),
         &tally_date("20260405"),
         AlterIdSpan {
             after: 0,
             through: 3,
         },
-    )
-    .unwrap();
+    );
     assert!(observed
         .iter()
         .all(|request| request.request_body_sha256 != request_sha(&census)));
     let part = [
         render_agent_vouchers(
-            &company(),
+            identity().company_name(),
             &tally_date("20260405"),
             &tally_date("20260405"),
             None,
-        )
-        .unwrap(),
+        ),
         render_agent_vouchers_in_span(
-            &company(),
+            identity().company_name(),
             &tally_date("20260405"),
             &tally_date("20260405"),
             None,
-        )
-        .unwrap(),
+        ),
     ];
     assert!(observed.iter().all(|request| part
         .iter()
@@ -3610,29 +3567,26 @@ async fn an_empty_window_beside_a_busy_day_is_partial_by_the_wider_reads_rows() 
     // window, widened window.
     assert_eq!(observed.len(), 28);
     let census = render_agent_voucher_census(
-        &company(),
+        identity().company_name(),
         &tally_date("20260802"),
         &tally_date("20260802"),
         AlterIdSpan {
             after: 0,
             through: 3,
         },
-    )
-    .unwrap();
+    );
     let window = render_agent_vouchers(
-        &company(),
+        identity().company_name(),
         &tally_date("20260802"),
         &tally_date("20260802"),
         None,
-    )
-    .unwrap();
+    );
     let wider = render_agent_vouchers(
-        &company(),
+        identity().company_name(),
         &tally_date("20260801"),
         &tally_date("20260803"),
         None,
-    )
-    .unwrap();
+    );
     assert_requests(
         &observed,
         &[5, 11, 13, 17, 19, 23, 25],
@@ -3759,15 +3713,14 @@ async fn an_education_plan_with_an_unaccepted_part_boundary_is_refused_before_an
         &observed,
         &[1],
         &[render_agent_voucher_census(
-            &company(),
+            identity().company_name(),
             &tally_date("20260801"),
             &tally_date("20260831"),
             AlterIdSpan {
                 after: 0,
                 through: 3,
             },
-        )
-        .unwrap()],
+        )],
     );
 }
 
@@ -4095,12 +4048,11 @@ async fn empty_window_over_a_counted_book(
 /// The requests that asked for the widened window's vouchers, whole.
 fn widened_window_reads(sent: &[tally_protocol_simulator::ObservedRequest]) -> usize {
     let wider = render_agent_vouchers(
-        &company(),
+        identity().company_name(),
         &tally_date("20260731"),
         &tally_date("20260901"),
         None,
-    )
-    .unwrap();
+    );
     sent.iter()
         .filter(|request| request.request_body_sha256 == request_sha(&wider))
         .count()
@@ -4108,15 +4060,14 @@ fn widened_window_reads(sent: &[tally_protocol_simulator::ObservedRequest]) -> u
 
 fn widened_census_reads(sent: &[tally_protocol_simulator::ObservedRequest]) -> usize {
     let census = render_agent_voucher_census(
-        &company(),
+        identity().company_name(),
         &tally_date("20260731"),
         &tally_date("20260901"),
         AlterIdSpan {
             after: 0,
             through: WindowReadLimits::for_shape(VoucherReadShape::EntryWildcard).census_capacity(),
         },
-    )
-    .unwrap();
+    );
     sent.iter()
         .filter(|request| request.request_body_sha256 == request_sha(&census))
         .count()
@@ -4298,7 +4249,6 @@ async fn a_small_books_corroboration_reports_the_marks_it_had_to_take() {
         let (evidence, partial, reason) = server_at(simulator.address(), directory.path())
             .corroborate_empty_voucher_read(
                 &identity(),
-                &company(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 known,
@@ -4418,15 +4368,14 @@ async fn education_refuses_the_corroboration_census_of_a_widened_window_it_canno
         "{response}"
     );
     let widened = render_agent_voucher_census(
-        &company(),
+        identity().company_name(),
         &tally_date("20260430"),
         &tally_date("20260601"),
         AlterIdSpan {
             after: 0,
             through: limits.census_capacity(),
         },
-    )
-    .unwrap();
+    );
     assert!(sent
         .iter()
         .all(|request| request.request_body_sha256 != request_sha(&widened)));
@@ -4660,7 +4609,6 @@ async fn read_audit_window(
     let read = AuditWindowReader::new(&runtime, config.clone())
         .read_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -4754,7 +4702,6 @@ async fn the_agent_reader_sends_exactly_the_requests_the_window_read_sent() {
     let through_reader = read_voucher_window_with(
         &AgentReader(&server),
         &identity,
-        identity.display_name(),
         &tally_date("20260801"),
         &tally_date("20260802"),
         VoucherReadShape::EntryWildcard,
@@ -5023,7 +4970,6 @@ async fn the_audit_reader_plans_later_parts_at_the_cost_the_agent_reader_measure
     let audit = read_voucher_window_with(
         &reader,
         &identity,
-        identity.display_name(),
         &tally_date("20260801"),
         &tally_date("20260802"),
         VoucherReadShape::EntryWildcard,
@@ -5066,7 +5012,6 @@ async fn a_reused_audit_reader_yields_only_the_window_that_succeeded() {
         read_voucher_window_with(
             &reader,
             &identity,
-            identity.display_name(),
             &from,
             &to,
             VoucherReadShape::EntryWildcard,
@@ -5114,7 +5059,6 @@ async fn an_audit_window_that_would_not_read_its_own_marks_is_refused_unread() {
         let refused = read_voucher_window_with(
             &reader,
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -5297,7 +5241,6 @@ async fn a_withheld_voucher_is_admitted_through_a_divided_window() {
     let outcome = server
         .read_voucher_window(
             &identity,
-            identity.display_name(),
             &tally_date("20260801"),
             &tally_date("20260802"),
             VoucherReadShape::EntryWildcard,
@@ -6263,7 +6206,7 @@ async fn a_census_between_the_ceilings_of_a_day_no_read_carries_sends_only_the_c
     // mark first (#2372).
     let census = [
         render_agent_voucher_census(
-            &company(),
+            identity().company_name(),
             &tally_date("20260801"),
             &tally_date("20260801"),
             AlterIdSpan {
@@ -6272,7 +6215,7 @@ async fn a_census_between_the_ceilings_of_a_day_no_read_carries_sends_only_the_c
             },
         ),
         render_agent_voucher_census(
-            &company(),
+            identity().company_name(),
             &tally_date("20260801"),
             &tally_date("20260801"),
             AlterIdSpan {
@@ -6281,7 +6224,7 @@ async fn a_census_between_the_ceilings_of_a_day_no_read_carries_sends_only_the_c
             },
         ),
     ]
-    .map(|request| request_sha(&request.unwrap()));
+    .map(|request| request_sha(&request));
     // Every voucher request sent is one of the two census spans, each sent
     // twice; the rest are the paired reads' identity brackets and status probes.
     let vouchers = observed
@@ -8789,6 +8732,10 @@ mod ledger_scoped {
 
     const COMPANY: &str = "BRIDGE CORPUS DENSE";
 
+    fn company_name() -> ValidatedCompanyName {
+        ValidatedCompanyName::new(COMPANY).expect("the lab book's name is one a request can carry")
+    }
+
     fn utf16(bytes: &[u8]) -> String {
         assert_eq!(bytes.len() % 2, 0, "a UTF-16 capture has an even length");
         String::from_utf16(
@@ -8818,22 +8765,21 @@ mod ledger_scoped {
         let day = tally_date("20250515");
         let sales = ledger("DN Sales");
         assert_eq!(
-            render_agent_ledger_census(COMPANY, &sales, &day, &day, span(0, 8192)).unwrap(),
+            render_agent_ledger_census(&company_name(), &sales, &day, &day, span(0, 8192)),
             sent(include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/ledger-scoped-vouchers/census-dn-sales-day-span1.request.utf16le.xml"))
         );
         assert_eq!(
-            render_agent_ledger_census(COMPANY, &sales, &day, &day, span(8192, 16384)).unwrap(),
+            render_agent_ledger_census(&company_name(), &sales, &day, &day, span(8192, 16384)),
             sent(include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/ledger-scoped-vouchers/census-dn-sales-day-span2.request.utf16le.xml"))
         );
         assert_eq!(
             render_agent_ledger_census(
-                COMPANY,
+                &company_name(),
                 &ledger("DN Party 001"),
                 &tally_date("20250401"),
                 &tally_date("20260331"),
                 span(0, 8192),
-            )
-            .unwrap(),
+            ),
             sent(include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/ledger-scoped-vouchers/census-dn-party-year-span1.request.utf16le.xml"))
         );
     }
@@ -8842,13 +8788,12 @@ mod ledger_scoped {
     fn the_movement_builder_renders_the_request_the_lab_sent_byte_for_byte() {
         assert_eq!(
             render_agent_ledger_vouchers(
-                COMPANY,
+                &company_name(),
                 &ledger("DN Party 001"),
                 LedgerVoucherFields::Movement,
                 &tally_date("20250501"),
                 &tally_date("20250531"),
-            )
-            .unwrap(),
+            ),
             sent(include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/ledger-scoped-vouchers/movement-dn-party-month.request.utf16le.xml"))
         );
     }
@@ -8859,13 +8804,12 @@ mod ledger_scoped {
     fn the_window_field_list_differs_from_the_movement_one_in_the_fetch_element_alone() {
         let render = |fields| {
             render_agent_ledger_vouchers(
-                COMPANY,
+                &company_name(),
                 &ledger("DN Party 001"),
                 fields,
                 &tally_date("20250501"),
                 &tally_date("20250531"),
             )
-            .unwrap()
         };
         let movement = render(LedgerVoucherFields::Movement);
         let window = render(LedgerVoucherFields::Window);
@@ -8900,19 +8844,23 @@ mod ledger_scoped {
     #[test]
     fn the_ledger_sits_in_one_element_and_the_book_wide_requests_are_unchanged() {
         let day = tally_date("20250515");
-        let census =
-            render_agent_ledger_census(COMPANY, &ledger("Sales 2025"), &day, &day, span(0, 8192))
-                .unwrap();
+        let census = render_agent_ledger_census(
+            &company_name(),
+            &ledger("Sales 2025"),
+            &day,
+            &day,
+            span(0, 8192),
+        );
         assert_eq!(census.matches("<CHILDOF>").count(), 1);
         assert!(census.contains("<CHILDOF>Sales 2025</CHILDOF>"), "{census}");
         assert!(census.contains("<TYPE>Vouchers : Ledger</TYPE>"));
-        let book = render_agent_voucher_census(COMPANY, &day, &day, span(0, 8192)).unwrap();
+        let book = render_agent_voucher_census(&company_name(), &day, &day, span(0, 8192));
         assert!(
             !book.contains("CHILDOF") && !book.contains("Ledger Census"),
             "{book}"
         );
         assert!(book.contains("<TYPE>Voucher</TYPE>"));
-        let movement = render_agent_movement_vouchers(COMPANY, &day, &day).unwrap();
+        let movement = render_agent_movement_vouchers(&company_name(), &day, &day);
         assert!(!movement.contains("CHILDOF") && !movement.contains("Ledger Vouchers"));
     }
 
@@ -9096,7 +9044,6 @@ mod ledger_scoped {
             reader,
             &dense(),
             scope,
-            COMPANY,
             &tally_date(from),
             &tally_date(to),
             VoucherReadShape::Movement,
@@ -9160,13 +9107,12 @@ mod ledger_scoped {
         assert_eq!(
             requests[1],
             render_agent_ledger_vouchers(
-                COMPANY,
+                &company_name(),
                 &party,
                 LedgerVoucherFields::Movement,
                 &tally_date("20250401"),
                 &tally_date("20260331"),
             )
-            .unwrap()
         );
     }
 
@@ -9208,14 +9154,14 @@ mod ledger_scoped {
             VoucherReadShape::ClassEntryWildcard,
         ] {
             assert_eq!(
-                ledger_part_read(shape, COMPANY, &party, &from, &to, None).unwrap_err(),
+                ledger_part_read(shape, &company_name(), &party, &from, &to, None).unwrap_err(),
                 LEDGER_SCOPE_NEEDS_DAY_SPLIT
             );
         }
         assert_eq!(
             ledger_part_read(
                 VoucherReadShape::Movement,
-                COMPANY,
+                &company_name(),
                 &party,
                 &from,
                 &to,
@@ -9227,7 +9173,7 @@ mod ledger_scoped {
         assert_eq!(
             ledger_part_read(
                 VoucherReadShape::Movement,
-                COMPANY,
+                &company_name(),
                 &party,
                 &from,
                 &to,
@@ -9350,7 +9296,6 @@ mod ledger_window {
             &reader,
             &VerifiedCompanyIdentity::test_fixture(DENSE, DENSE_GUID),
             WindowScope::Ledger(&sales),
-            DENSE,
             &day,
             &day,
             VoucherReadShape::EntryWildcard,
@@ -9511,7 +9456,7 @@ mod ledger_window {
         let part = |company: &str, ledger: &str, from: &str, to: &str, span| {
             ledger_part_read(
                 VoucherReadShape::EntryWildcard,
-                company,
+                &ValidatedCompanyName::new(company).unwrap(),
                 &LedgerScopeName::new(ledger).unwrap(),
                 &tally_date(from),
                 &tally_date(to),
@@ -9558,7 +9503,9 @@ VATPARTYTRANSRETURNNUMBER,VATPARTYTRANSRETURNDATE,BASICSHIPDOCUMENTNO,BASICSHIPP
 BASICFINALDESTINATION,EICHECKPOST,BILLOFLADINGNO,BILLOFLADINGDATE,BASICSHIPVESSELNO,\
 INVOICEDELNOTES.*";
     let day = TallyDate::parse("20250401").unwrap();
-    let render = |shape: VoucherReadShape| shape.render("Lab", &day, &day, None).unwrap();
+    let render = |shape: VoucherReadShape| {
+        shape.render(&ValidatedCompanyName::new("Lab").unwrap(), &day, &day, None)
+    };
     let fields = |e_invoice, gst| NamedVoucherFields { e_invoice, gst };
     for plain in [
         VoucherReadShape::EntryWildcard,
@@ -9848,7 +9795,6 @@ async fn a_read_not_given_the_store_neither_takes_nor_leaves_a_census() {
         let outcome = server
             .read_voucher_window(
                 &identity,
-                identity.display_name(),
                 &tally_date("20260801"),
                 &tally_date("20260831"),
                 VoucherReadShape::EntryWildcard,

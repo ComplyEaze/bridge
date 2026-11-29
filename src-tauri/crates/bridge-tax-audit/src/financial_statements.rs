@@ -157,10 +157,26 @@ pub enum StockBasis {
         closing: Option<i64>,
         why: Vec<StockUnknown>,
     },
+    /// Whether the company keeps inventory integrated with its accounts was not read; neither
+    /// basis is taken. The reference takes the ledger basis here (#1605, a declared behaviour
+    /// difference from the reference).
+    IntegrationNotRead,
 }
+
+/// The report tie's limit and ask when the integration flag was not read (#1605).
+const INTEGRATION_NOT_READ_LIMIT: &str = "Whether the company keeps its accounts integrated with \
+inventory (Tally's ISINTEGRATED) was not read, so its stock may be held on the stock items or on a \
+Stock-in-Hand ledger; neither is taken, and no gross profit or net profit is shown.";
+const INTEGRATION_NOT_READ_ASK: &str =
+    "Whether the company integrates accounts with inventory (Tally's F11 setting), to decide where its stock is held.";
 
 /// `ledger_has_value`: a Stock-in-Hand ledger carries a nonzero opening or closing.
 fn stock_basis(book: &Book, ledger_has_value: bool) -> StockBasis {
+    if book.opening_stock == OpeningStock::Unknown(OpeningStockUnknown::IntegrationNotRead)
+        || book.closing_stock == ClosingStock::Unknown(ClosingStockUnknown::IntegrationNotRead)
+    {
+        return StockBasis::IntegrationNotRead;
+    }
     let opening = match book.opening_stock {
         OpeningStock::NotApplicable => return StockBasis::Ledgers,
         OpeningStock::Valued(v) => Ok(v),
@@ -325,6 +341,7 @@ pub fn compute<'b>(
     let stock_terms = match &stock_basis {
         StockBasis::Ledgers => Some((opening_stock, closing_stock)),
         StockBasis::Items { opening, closing } => Some((*opening, *closing)),
+        StockBasis::IntegrationNotRead => None,
         StockBasis::Unknown { .. } => None,
     };
     let (opening_stock, closing_stock) = match &stock_basis {
@@ -661,8 +678,10 @@ is charged as an indirect expense).",
         }
     }
 
-    let limits = if on_items {
-        vec![
+    let limits = match d.stock_basis {
+        // Both bases' limits state a basis the read did not establish (#1605).
+        StockBasis::IntegrationNotRead => Vec::new(),
+        StockBasis::Items { .. } | StockBasis::Unknown { .. } => vec![
             "The gross profit ratio uses the stock items' values: opening stock as at the books' first \
 day and closing stock from the Stock Summary dated the last day of the period, at the costing method \
 Tally applies, which was not read."
@@ -673,9 +692,8 @@ physical stock figure; the books cannot show whether it was actually verified."
             "A stock item with no value counts as nothing, so a Stock Summary whose items all lack a \
 closing value shows a closing stock of zero; a Summary that lists no item at all is not taken as zero."
                 .to_string(),
-        ]
-    } else {
-        vec![
+        ],
+        StockBasis::Ledgers => vec![
         "The gross profit ratio uses the stock values in the books (balance-sheet basis) at both \
 ends. A ratio on Tally's item-level Stock Summary values is not shown here; if one is wanted, both \
 opening and closing stock must be taken on that same basis."
@@ -684,7 +702,7 @@ opening and closing stock must be taken on that same basis."
 (accounts not integrated with inventory), not an independently counted or valued physical stock \
 figure; the books cannot show whether it was actually verified."
             .to_string(),
-        ]
+        ],
     };
     let clauses = vec!["3CD-40".to_string(), "3CD-14".to_string()];
     // Whether the tie to Tally's own report was performed, as a figure: the finding below is about
@@ -761,9 +779,20 @@ test)."
             facts.push(("report_closing_stock".to_string(), f_rep_cs));
         }
     }
-    if let StockBasis::Unknown { why, .. } = &d.stock_basis {
+    let unknown = match &d.stock_basis {
+        StockBasis::Unknown { why, .. } => Some((
+            why.iter().map(|u| u.limit()).collect::<Vec<_>>(),
+            why.iter().map(|u| u.ask().to_string()).collect(),
+        )),
+        StockBasis::IntegrationNotRead => Some((
+            vec![INTEGRATION_NOT_READ_LIMIT.to_string()],
+            vec![INTEGRATION_NOT_READ_ASK.to_string()],
+        )),
+        StockBasis::Ledgers | StockBasis::Items { .. } => None,
+    };
+    if let Some((why_limits, ask_client)) = unknown {
         let mut limits = limits;
-        limits.extend(why.iter().map(|u| u.limit()));
+        limits.extend(why_limits);
         r.findings.push(Finding {
             id: format!("{TEST_ID}/report_tie"),
             clauses,
@@ -774,7 +803,7 @@ profit or net profit was derived"
             evidence: Vec::new(),
             confidence: Confidence::NeedsDocument,
             limits,
-            ask_client: why.iter().map(|u| u.ask().to_string()).collect(),
+            ask_client,
         });
     } else if let Some(diff_np) = diff_np {
         let tie_ok = diff_np.checked_abs().ok_or_else(overflow)? <= TIE_TOLERANCE_PAISE;
@@ -954,6 +983,7 @@ closing stock ({rep}p) within {TIE_TOLERANCE_PAISE}p; difference {diff}p"
         StockBasis::Ledgers => (Some(close_stock), Some(profit(open_stock, close_stock)?)),
         StockBasis::Items { opening, closing } => (Some(closing), Some(profit(opening, closing)?)),
         StockBasis::Unknown { closing, .. } => (closing, None),
+        StockBasis::IntegrationNotRead => (None, None),
     };
     match (np, fresh_np) {
         (Some(derived), Some(fresh_np)) if fresh_np != derived => out.push(format!(
@@ -1589,6 +1619,73 @@ has no Stock Summary dated the trial balance's last day; no gross profit or net 
         assert!(r.findings[0].limits[3].starts_with(
             "Closing stock is held on the stock items, not on a ledger, and was not read;"
         ));
+    }
+
+    /// #1605, a declared behaviour difference from the reference (which takes the ledger path and
+    /// says the accounts are not integrated): when the integration flag was not read, neither basis
+    /// is taken. No stock figure or profit is shown, and the one limit and ask name the flag.
+    #[test]
+    fn an_unread_integration_flag_takes_neither_stock_basis() {
+        let unread_open = OpeningStock::Unknown(OpeningStockUnknown::IntegrationNotRead);
+        let unread_close = ClosingStock::Unknown(ClosingStockUnknown::IntegrationNotRead);
+        for ledger_has_value in [false, true] {
+            assert_eq!(
+                stock_basis(&item_book(unread_open, unread_close), ledger_has_value),
+                StockBasis::IntegrationNotRead
+            );
+            // Either term alone, beside a valued other, is enough.
+            assert_eq!(
+                stock_basis(
+                    &item_book(unread_open, ClosingStock::Valued(300_000)),
+                    ledger_has_value
+                ),
+                StockBasis::IntegrationNotRead
+            );
+            assert_eq!(
+                stock_basis(
+                    &item_book(OpeningStock::Valued(200_000), unread_close),
+                    ledger_has_value
+                ),
+                StockBasis::IntegrationNotRead
+            );
+        }
+        let limit = "Whether the company keeps its accounts integrated with inventory (Tally's \
+ISINTEGRATED) was not read, so its stock may be held on the stock items or on a Stock-in-Hand \
+ledger; neither is taken, and no gross profit or net profit is shown.";
+        let ask =
+            "Whether the company integrates accounts with inventory (Tally's F11 setting), to \
+decide where its stock is held.";
+        // On the items-only book, and on the book whose Stock-in-Hand ledgers carry values.
+        let mut ledgers = book();
+        ledgers.opening_stock = unread_open;
+        ledgers.closing_stock = unread_close;
+        for b in [item_book(unread_open, unread_close), ledgers] {
+            assert_eq!(stock_basis(&b, true), StockBasis::IntegrationNotRead);
+            let r = run(&b, &rules(), &interest(), None).unwrap();
+            for name in NO_PROFIT.iter().chain(&[
+                "opening_stock",
+                "closing_stock",
+                "closing_stock_tb_field",
+            ]) {
+                assert!(!has_figure(&r, name), "{name} must not be shown");
+            }
+            assert_eq!(fig(&r, "sales"), Value::Int(1_000_000));
+            let f = &r.findings[0];
+            assert_eq!(f.id, format!("{TEST_ID}/report_tie"));
+            assert_eq!(
+                f.title,
+                "Report tie not performed on net profit: the stock is not known, so no gross \
+profit or net profit was derived"
+            );
+            assert_eq!(f.confidence, Confidence::NeedsDocument);
+            assert_eq!(f.limits, [limit]);
+            assert_eq!(f.ask_client, [ask]);
+            assert!(r.findings.iter().all(|f| f
+                .limits
+                .iter()
+                .all(|l| !l.contains("not integrated") && !l.contains("stock items' values"))));
+            assert!(check_invariants(&b, &r).unwrap().is_empty());
+        }
     }
 
     /// Stock on a Stock-in-Hand ledger beside stock on the items is never added to it: the profit

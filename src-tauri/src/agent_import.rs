@@ -123,7 +123,7 @@ pub(super) use transfers::{check_not_run_section, counts_only_section, trim_sect
 #[path = "agent_import_verification.rs"]
 mod verification;
 use super::failure_code::{
-    CompanyReadCode, ImportAckCode, ImportBuildCode, ImportFileCode, ImportLedgerCode,
+    CompanyReadCode, FailureCode, ImportAckCode, ImportBuildCode, ImportFileCode, ImportLedgerCode,
     ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportVerifyCode, ProposalsCode,
     ReadCode, ToolRequestCode,
 };
@@ -2111,11 +2111,11 @@ impl Server {
                 persistence::Persisted::Built { folder_left } => folder_left,
                 persistence::Persisted::Incomplete(error) => {
                     return Ok(ToolOutcome {
-                    payload: json!({"result":{"batch_id":batch_id,"error":{"code":error,
+                    payload: json!({"result":{"batch_id":batch_id,"error":{"code":error.as_str(),
                         "message":"Local batch publication is incomplete; reconcile its recovery journal before continuing."}}}),
                     evidence: Evidence {
                         state: "partial",
-                        reason_code: Some(error),
+                        reason_code: Some(error.as_str().to_string()),
                         ..accumulated.clone()
                     },
                     company_guid: Some(line.company_guid.clone()),
@@ -2361,7 +2361,8 @@ impl Server {
                 &mut accumulated,
             )
             .await;
-        let fail = |code: String| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
+        let fail =
+            |code: FailureCode| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
         self.append_skip_record_while_admitted(&record)
             .map_err(fail)?;
         let mut payload = json!({"company": company_json(&company, std::slice::from_ref(&company)), "result": {
@@ -3094,7 +3095,8 @@ impl Server {
             markdown.as_bytes(),
             |record| self.append_import_record_while_admitted(record),
             |_| Ok(()),
-        )?;
+        )
+        .map_err(|code| code.as_str().to_string())?;
         // The first verified ALTERID of each voucher, for a later amendment to
         // compare against (#239). Kept beside the proof, not in the journal, so
         // an older binary still reads the journal after a rollback. A failed
@@ -3480,7 +3482,8 @@ impl Server {
         let verdict = &verdict;
         self.append_import_record_while_admitted(&ledger::StatusRecord::post_span_verdict(
             line, verdict,
-        ))?;
+        ))
+        .map_err(|code| code.as_str().to_string())?;
         let recorded = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
             .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
@@ -3539,7 +3542,8 @@ impl Server {
             line,
             mark,
             records_before_read,
-        ))?;
+        ))
+        .map_err(|code| code.as_str().to_string())?;
         let recorded = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
             .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
@@ -3609,7 +3613,8 @@ impl Server {
             &snapshot.batch,
             mark,
             records_before_read,
-        ))?;
+        ))
+        .map_err(|code| code.as_str().to_string())?;
         let covered = match self.import_journal_while_admitted()? {
             Some(reader) => {
                 ledger::covered_by_last_record(reader).map_err(|code| code.as_str().to_string())?
@@ -3811,7 +3816,8 @@ impl Server {
         })?;
         file.try_lock_shared()
             .map_err(import_admission_lock_error)?;
-        persistence::require_settled(&self.settings.data_dir.join("imports"))?;
+        persistence::require_settled(&self.settings.data_dir.join("imports"))
+            .map_err(|code| code.as_str().to_string())?;
         Ok(file)
     }
 
@@ -4057,22 +4063,29 @@ impl Server {
     pub(super) fn append_import_ledger(&self, line: &ImportLedgerLine) -> Result<(), String> {
         let _admission_lock = self.lock_import_admission()?;
         self.append_import_ledger_while_admitted(line)
+            .map_err(|code| code.as_str().to_string())
     }
 
-    fn append_import_ledger_while_admitted(&self, line: &ImportLedgerLine) -> Result<(), String> {
+    fn append_import_ledger_while_admitted(
+        &self,
+        line: &ImportLedgerLine,
+    ) -> Result<(), FailureCode> {
         self.append_import_record_while_admitted(line)
     }
 
     pub(super) fn append_import_record_while_admitted(
         &self,
         line: &impl Serialize,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         self.append_record_while_admitted("agent-import-ledger.jsonl", line)
     }
 
     /// One record of a statement that posts nothing, in the file beside the
     /// journal that only the transfer facts read.
-    fn append_skip_record_while_admitted(&self, record: &SkipOnlyRecord) -> Result<(), String> {
+    fn append_skip_record_while_admitted(
+        &self,
+        record: &SkipOnlyRecord,
+    ) -> Result<(), FailureCode> {
         self.append_record_while_admitted(statement_facts::SKIPS_FILE, record)
     }
 
@@ -4080,13 +4093,13 @@ impl Server {
         &self,
         file_name: &str,
         line: &impl Serialize,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         let path = self.settings.data_dir.join(file_name);
-        let encoded = serde_json::to_string(line)
-            .map_err(|_| ImportLedgerCode::SerializationFailed.as_str().to_string())?;
+        let encoded =
+            serde_json::to_string(line).map_err(|_| ImportLedgerCode::SerializationFailed)?;
         let encoded = format!("{encoded}\n");
         if encoded.len() > ledger::MAX_RECORD_BYTES {
-            return Err(ImportLedgerCode::RecordTooLarge.as_str().into());
+            return Err(ImportLedgerCode::RecordTooLarge.into());
         }
         append_private_import_ledger(&path, encoded.as_bytes(), set_private_file)
     }
@@ -4305,7 +4318,7 @@ fn validate_dispatched_import_endpoint(
 /// once, and contention is an in-band refusal, not a deferred posting request.
 /// No refusal has written the import journal: the lock file is opened (made
 /// if absent) and tried, and unsettled publications are checked
-/// (`persistence::settled`, which removes an empty publication marker folder
+/// (`persistence::require_settled`, which removes an empty publication marker folder
 /// and refuses on any other); nothing else is written.
 fn admit_exclusively(data_dir: &Path) -> Result<std::fs::File, AdmissionLockRefusal> {
     let path = data_dir.join("agent-import-admission.lock");
@@ -4315,15 +4328,16 @@ fn admit_exclusively(data_dir: &Path) -> Result<std::fs::File, AdmissionLockRefu
         std::fs::TryLockError::WouldBlock => AdmissionLockRefusal::Busy,
         std::fs::TryLockError::Error(_) => AdmissionLockRefusal::Unavailable,
     })?;
-    persistence::settled(&data_dir.join("imports")).map_err(AdmissionLockRefusal::Unsettled)?;
+    persistence::require_settled(&data_dir.join("imports"))
+        .map_err(|code| AdmissionLockRefusal::Unsettled(code.as_str()))?;
     Ok(file)
 }
 
 fn append_private_import_ledger(
     path: &Path,
     bytes: &[u8],
-    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), String>,
-) -> Result<(), String> {
+    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), ImportFileCode>,
+) -> Result<(), FailureCode> {
     append_private_import_ledger_syncing(
         path,
         bytes,
@@ -4337,15 +4351,15 @@ fn append_private_import_ledger(
 fn append_private_import_ledger_syncing(
     path: &Path,
     bytes: &[u8],
-    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), String>,
+    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), ImportFileCode>,
     sync_directory: impl FnOnce(&Path) -> std::io::Result<()>,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     // Admission serializes writers; read/write access also permits Windows rollback.
     let mut file = super::local_file::open_local_file(path, true)
-        .map_err(|_| ImportLedgerCode::Unavailable.as_str().to_string())?;
+        .map_err(|_| ImportLedgerCode::Unavailable)?;
     prepare_permissions(&file)?;
     file.seek(SeekFrom::End(0))
-        .map_err(|_| ImportLedgerCode::Unavailable.as_str().to_string())?;
+        .map_err(|_| ImportLedgerCode::Unavailable)?;
     let mut journal = JournalFile {
         file,
         directory: path.parent().unwrap_or(path).to_path_buf(),
@@ -4400,10 +4414,8 @@ impl<S: FnOnce(&Path) -> std::io::Result<()>> ImportLedgerWriter for JournalFile
 fn append_import_ledger_bytes(
     writer: &mut impl ImportLedgerWriter,
     bytes: &[u8],
-) -> Result<(), String> {
-    let original_length = writer
-        .length()
-        .map_err(|_| ImportLedgerCode::Unavailable.as_str().to_string())?;
+) -> Result<(), FailureCode> {
+    let original_length = writer.length().map_err(|_| ImportLedgerCode::Unavailable)?;
     // The length is read afresh for every append: a journal that is empty here
     // (just created, or left empty by an append that stopped) may lack a durable
     // directory entry, so the write is not complete until that is synced.
@@ -4421,8 +4433,8 @@ fn append_import_ledger_bytes(
         writer
             .truncate(original_length)
             .and_then(|_| writer.sync())
-            .map_err(|_| ImportFileCode::JournalRollbackFailed.as_str().to_string())?;
-        return Err(ImportLedgerCode::Unavailable.as_str().to_string());
+            .map_err(|_| ImportFileCode::JournalRollbackFailed)?;
+        return Err(ImportLedgerCode::Unavailable.into());
     }
     Ok(())
 }
@@ -6514,16 +6526,16 @@ fn verified_baselines(imports: &Path, lineage: &amend::Lineage) -> amend::Verifi
     )
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), ImportAckCode> {
     super::local_file::write_private_file(path, bytes)
-        .map_err(|_| ImportAckCode::ImportFileWriteFailed.as_str().to_string())
+        .map_err(|_| ImportAckCode::ImportFileWriteFailed)
 }
-fn set_private_file(file: &std::fs::File) -> Result<(), String> {
+fn set_private_file(file: &std::fs::File) -> Result<(), ImportFileCode> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|_| ImportFileCode::FilePermissionsFailed.as_str().to_string())?;
+            .map_err(|_| ImportFileCode::FilePermissionsFailed)?;
     }
     #[cfg(not(unix))]
     let _ = file;

@@ -1156,7 +1156,7 @@ async fn received_response_survives_an_injected_response_journal_failure() {
             &line,
             response.clone(),
         )),
-        Err("import_ledger_unavailable".into())
+        Err(ImportLedgerCode::Unavailable.into())
     );
     drop(admission);
 

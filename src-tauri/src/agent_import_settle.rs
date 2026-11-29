@@ -278,7 +278,7 @@ impl Server {
             return Err(fail("ack_changed_while_reviewing"));
         }
         self.append_import_record_while_admitted(&record)
-            .map_err(|code| fail(&code))?;
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
         Ok(ToolOutcome {
             payload: json!({"result": {
                 "batch_id": line.batch_id,

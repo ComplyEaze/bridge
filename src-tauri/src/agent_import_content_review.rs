@@ -270,24 +270,18 @@ impl Server {
     pub(super) fn import_content_review(
         &self,
         batch_id: &str,
-    ) -> Result<Option<ledger::ReviewedBinding>, String> {
-        let _lock = self
-            .lock_import_admission_shared()
-            .map_err(|code| code.as_str().to_string())?;
+    ) -> Result<Option<ledger::ReviewedBinding>, FailureCode> {
+        let _lock = self.lock_import_admission_shared()?;
         self.import_content_review_while_admitted(batch_id)
+            .map_err(FailureCode::from)
     }
 
     fn import_content_review_while_admitted(
         &self,
         batch_id: &str,
-    ) -> Result<Option<ledger::ReviewedBinding>, String> {
-        match self
-            .import_journal_while_admitted()
-            .map_err(|code| code.as_str().to_string())?
-        {
-            Some(reader) => {
-                ledger::content_review(reader, batch_id).map_err(|code| code.as_str().to_string())
-            }
+    ) -> Result<Option<ledger::ReviewedBinding>, ImportLedgerCode> {
+        match self.import_journal_while_admitted()? {
+            Some(reader) => ledger::content_review(reader, batch_id),
             None => Ok(None),
         }
     }

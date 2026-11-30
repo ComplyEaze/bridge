@@ -290,16 +290,10 @@ impl Server {
     }
 
     /// Whether the batch's settlement stands, under a shared lock.
-    pub(super) fn import_person_settlement(&self, batch_id: &str) -> Result<bool, String> {
-        let _lock = self
-            .lock_import_admission_shared()
-            .map_err(|code| code.as_str().to_string())?;
-        match self
-            .import_journal_while_admitted()
-            .map_err(|code| code.as_str().to_string())?
-        {
-            Some(reader) => ledger::person_settlement(reader, batch_id)
-                .map_err(|code| code.as_str().to_string()),
+    pub(super) fn import_person_settlement(&self, batch_id: &str) -> Result<bool, FailureCode> {
+        let _lock = self.lock_import_admission_shared()?;
+        match self.import_journal_while_admitted()? {
+            Some(reader) => ledger::person_settlement(reader, batch_id).map_err(FailureCode::from),
             None => Ok(false),
         }
     }

@@ -80,7 +80,7 @@ fn a_voucher_type_outside_the_qualified_list_is_refused() {
         input.vouchers[1].voucher_type = unqualified;
         assert_eq!(
             refuse_unqualified_types(&input.vouchers, &qualified),
-            Err("import_voucher_type_unqualified".to_string())
+            Err(ImportPayloadCode::VoucherTypeUnqualified)
         );
     }
 }

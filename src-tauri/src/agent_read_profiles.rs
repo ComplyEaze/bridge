@@ -856,7 +856,7 @@ pub(super) fn lab_voucher_key_probe_read(
     day: &TallyDate,
     term: super::lab::ProbeTerm,
     key: &super::lab::ProbeKey,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::render_lab_voucher_key_probe(company, day, term, key).map(ReadRequest)
 }
 
@@ -865,7 +865,7 @@ pub(super) fn lab_master_collection_read(
     company: &str,
     kind: super::lab::LabMasterKind,
     period: &bridge_tally_protocol::native_outstandings::NativeLedgerExportPeriod,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::render_lab_master_collection(company, kind, period).map(ReadRequest)
 }
 
@@ -874,7 +874,7 @@ pub(super) fn lab_write_master_collection_read(
     company: &str,
     kind: super::lab::import::MasterKind,
     period: &bridge_tally_protocol::native_outstandings::NativeLedgerExportPeriod,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::import::render_master_collection_request(company, kind, period).map(ReadRequest)
 }
 
@@ -883,7 +883,7 @@ pub(super) fn lab_voucher_window_read(
     company: &str,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::import::render_voucher_window_request(company, from, to).map(ReadRequest)
 }
 

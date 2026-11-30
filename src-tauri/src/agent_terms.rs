@@ -108,7 +108,7 @@ fn accepts(tail: &EgressTail, source: &str) -> bool {
 /// Appends the acceptance of [`TERMS_VERSION`] from `source` once. A version already recorded for
 /// that source is not recorded again. The repair of a torn last line, the check and the append
 /// happen under one exclusive lock, so the desktop app and the MCP server cannot both append.
-pub(crate) fn record_acceptance(data_dir: &Path, source: &str) -> Result<(), String> {
+pub(crate) fn record_acceptance(data_dir: &Path, source: &str) -> Result<(), EgressCode> {
     let record = json!({
         "terms_version": TERMS_VERSION,
         "accepted_at": Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),
@@ -121,7 +121,6 @@ pub(crate) fn record_acceptance(data_dir: &Path, source: &str) -> Result<(), Str
         |tail| accepts(tail, source),
     )
     .map(|_| ())
-    .map_err(|code| code.as_str().to_string())
 }
 
 #[cfg(test)]

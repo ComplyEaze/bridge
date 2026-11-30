@@ -447,7 +447,7 @@ fn invoice_voucher_without_party_is_refused_before_any_xml_is_sent() {
     }];
     assert_eq!(
         render_voucher_message(&voucher, REMOTE_ID, ATTRIBUTION_ID),
-        Err("lab_invoice_party_required".to_string())
+        Err(FailureCode::from(LabImportCode::InvoicePartyRequired))
     );
 }
 

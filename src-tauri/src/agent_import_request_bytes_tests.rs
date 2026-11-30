@@ -581,6 +581,7 @@ fn built_requests() -> Vec<(String, String)> {
 /// Every request only a `lab-writes` build has, by label, in table order.
 #[cfg(feature = "lab-writes")]
 fn built_lab_requests() -> Vec<(String, String)> {
+    use crate::agent::failure_code::CompanyReadCode;
     use crate::agent::lab::import::{
         render_master_collection_request, render_voucher_window_request, MasterKind,
     };
@@ -604,8 +605,8 @@ fn built_lab_requests() -> Vec<(String, String)> {
     )
     .expect("a book-start period");
     let mut rows: Vec<(String, String)> = Vec::new();
-    let mut row = |label: &str, request: Result<String, String>| {
-        let request = request.unwrap_or_else(|code| panic!("{label} refused: {code}"));
+    let mut row = |label: &str, request: Result<String, CompanyReadCode>| {
+        let request = request.unwrap_or_else(|code| panic!("{label} refused: {code:?}"));
         rows.push((label.to_string(), request));
     };
 

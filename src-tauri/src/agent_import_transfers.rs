@@ -25,12 +25,8 @@ pub(super) const WITHDRAW_SKIPS_KEY: &str = "withdraw_skips";
 
 /// The `withdraw_skips` argument, taken out of the build's arguments. Each is a
 /// statement row id, once, and no more than a build can hold vouchers.
-pub(super) fn take_withdraw_skips(args: &mut Value) -> Result<BTreeSet<String>, String> {
-    let invalid = || {
-        BankStatementCode::ArgumentSchemaInvalid
-            .as_str()
-            .to_string()
-    };
+pub(super) fn take_withdraw_skips(args: &mut Value) -> Result<BTreeSet<String>, BankStatementCode> {
+    let invalid = || BankStatementCode::ArgumentSchemaInvalid;
     let Some(value) = args
         .as_object_mut()
         .and_then(|map| map.remove(WITHDRAW_SKIPS_KEY))

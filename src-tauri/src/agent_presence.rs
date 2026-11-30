@@ -5,7 +5,7 @@
 //! `docs/adr/0017-voucher-presence-authority.md`. This file owns only the two
 //! qualified reads that produce the evidence, the typed parse of the caller's
 //! proposals, and the response shape.
-use super::failure_code::{AgentToolCode, PresenceCode, ProposalsCode, ReadCode};
+use super::failure_code::{AgentToolCode, PresenceCode, ProposalsCode, ReadCode, VoucherReadCode};
 use super::vouchers::VoucherComposites;
 use super::*;
 use bridge_tally_protocol::native_outstandings::IdentifiedBaseCurrency;
@@ -454,7 +454,7 @@ fn book_numbering_json(found: Option<&VoucherTypeNumbering>) -> (Value, bool) {
 fn rows_read_whole(
     rows: Vec<VoucherRow>,
     book: Option<&IdentifiedBaseCurrency>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, VoucherReadCode> {
     rows.into_iter()
         .map(|row| match book {
             Some(book) => row.read_under(book),
@@ -462,7 +462,7 @@ fn rows_read_whole(
         })
         .map(|row| match row {
             VoucherRow::Read(row) => Ok(row),
-            VoucherRow::Withheld(_) => Err(WITHHELD_FOREIGN_CURRENCY.to_string()),
+            VoucherRow::Withheld(_) => Err(VoucherReadCode::ForeignCurrencyAmountUnparsed),
         })
         .collect()
 }

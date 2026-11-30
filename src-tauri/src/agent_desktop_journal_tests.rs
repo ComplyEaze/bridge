@@ -309,7 +309,10 @@ async fn a_saved_journal_without_bill_wise_approvals_is_refused_in_plain_words()
     )
     .unwrap();
     let code = service.review_selected_xml(xml.as_bytes()).unwrap_err();
-    assert_eq!(code, "import_batch_predates_bill_wise_record");
+    assert_eq!(
+        code,
+        FailureCode::from(ImportPostCode::BatchPredatesBillWiseRecord)
+    );
 
     let operation = service
         .post(&line.batch_id, &line.sha256, &line.company_guid)
@@ -683,7 +686,7 @@ fn review_refuses_selected_xml_from_a_superseded_full_record() {
         service
             .review_selected_xml(original_xml.as_bytes())
             .unwrap_err(),
-        "import_batch_changed"
+        FailureCode::from(ImportPostCode::BatchChanged)
     );
 
     std::fs::write(&path, &latest_xml).unwrap();
@@ -814,7 +817,7 @@ fn review_refuses_fresh_numbered_journal_but_retains_dispatched_reconciliation()
 
     assert_eq!(
         service.review_selected_xml(xml.as_bytes()).unwrap_err(),
-        "import_post_numbered_journal_unsupported"
+        FailureCode::from(ImportPostCode::NumberedJournalUnsupported)
     );
 
     service
@@ -867,7 +870,7 @@ async fn review_refuses_fresh_unreviewable_text_but_retains_dispatched_reconcili
 
     assert_eq!(
         service.review_selected_xml(xml.as_bytes()).unwrap_err(),
-        "import_review_format_text"
+        FailureCode::from(crate::agent::failure_code::StockItemCreateCode::ReviewFormatText)
     );
     service
         .server
@@ -975,7 +978,7 @@ fn a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop
     .unwrap();
     assert_eq!(
         service.review_selected_xml(xml.as_bytes()).unwrap_err(),
-        "import_desktop_ledger_line_break"
+        FailureCode::from(ImportPostCode::DesktopLedgerLineBreak)
     );
     service
         .server
@@ -987,7 +990,7 @@ fn a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop
         .unwrap();
     assert_eq!(
         service.review_selected_xml(xml.as_bytes()).unwrap_err(),
-        "import_desktop_ledger_line_break"
+        FailureCode::from(ImportPostCode::DesktopLedgerLineBreak)
     );
 }
 

@@ -2401,10 +2401,8 @@ fn the_agent_preview_says_when_the_post_happens() {
     let crowded = vec!["x".to_string(); BATCH_REVIEW_MAX_LINES];
     for line in [&one, &two] {
         assert_eq!(
-            review_preview_with(line, &endpoint, &crowded)
-                .err()
-                .as_deref(),
-            Some("import_review_too_large")
+            review_preview_with(line, &endpoint, &crowded).err(),
+            Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
         );
     }
 }
@@ -2458,7 +2456,10 @@ fn build_and_post_agree_on_what_fits_the_dialog() {
         review_preview_for(&eight, &endpoint, PostScope::Vouchers).err(),
         admit_saved_voucher(&eight, &endpoint, PostScope::Vouchers, 1).err(),
     ] {
-        assert_eq!(refused.as_deref(), Some("import_review_too_large"));
+        assert_eq!(
+            refused,
+            Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
+        );
     }
     assert!(admit_saved_voucher(&seven, &endpoint, PostScope::Vouchers, 1).is_ok());
 }

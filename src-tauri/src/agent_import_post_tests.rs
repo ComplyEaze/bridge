@@ -136,19 +136,19 @@ fn old_or_changed_batches_cannot_be_posted() {
     endpoint.port = 9002;
     assert_eq!(
         admit_saved_journal_integrity(&line, &endpoint).unwrap_err(),
-        "import_post_endpoint_mismatch"
+        FailureCode::from(ImportPostCode::EndpointMismatch)
     );
     endpoint.port = 9001;
     line.endpoint_origin = None;
     assert_eq!(
         admit_saved_journal_integrity(&line, &endpoint).unwrap_err(),
-        "import_post_endpoint_mismatch"
+        FailureCode::from(ImportPostCode::EndpointMismatch)
     );
     let (mut line, endpoint) = batch();
     line.vouchers[0].narration = Some("Changed after build".into());
     assert_eq!(
         admit_saved_journal_integrity(&line, &endpoint).unwrap_err(),
-        "import_batch_changed"
+        FailureCode::from(ImportPostCode::BatchChanged)
     );
 }
 
@@ -183,7 +183,7 @@ fn a_stored_company_name_the_validator_refuses_is_refused_before_its_request_is_
         assert_ne!(as_once_rendered, valid);
         line.sha256 = sha256_hex(as_once_rendered.as_bytes());
         line.company.as_mut().unwrap().name = name.clone();
-        let code = CompanyReadCode::NameInvalid.as_str();
+        let code = FailureCode::from(CompanyReadCode::NameInvalid);
         assert_eq!(
             admit_saved_journal_integrity(&line, &endpoint).unwrap_err(),
             code
@@ -254,7 +254,7 @@ fn saved_integrity_allows_dispatched_recovery_without_reopening_native_preview_c
     assert!(admit_saved_journal_integrity(&line, &endpoint).is_ok());
     assert_eq!(
         admit_saved_journal(&line, &endpoint).unwrap_err(),
-        "import_review_format_text"
+        FailureCode::from(StockItemCreateCode::ReviewFormatText)
     );
 }
 
@@ -264,13 +264,13 @@ fn multiple_or_unqualified_vouchers_require_manual_workflow() {
     line.vouchers.push(line.vouchers[0].clone());
     assert_eq!(
         admit_saved_journal(&line, &endpoint).unwrap_err(),
-        "import_post_requires_one_journal"
+        FailureCode::from(ImportPostCode::RequiresOneJournal)
     );
     line.vouchers.pop();
     line.vouchers[0].voucher_type = VoucherType::Payment;
     assert_eq!(
         admit_saved_journal(&line, &endpoint).unwrap_err(),
-        "import_post_requires_one_journal"
+        FailureCode::from(ImportPostCode::RequiresOneJournal)
     );
 }
 
@@ -300,7 +300,7 @@ fn native_preview_refuses_line_and_paragraph_separators_in_every_operator_text_f
             refresh_batch_sha256(&mut line);
             assert_eq!(
                 admit_saved_journal(&line, &endpoint).unwrap_err(),
-                "import_review_layout_text",
+                FailureCode::from(StockItemCreateCode::ReviewLayoutText),
                 "{field} {separator:?}"
             );
         }
@@ -357,7 +357,7 @@ fn native_preview_refuses_unreviewable_formatting_in_every_operator_text_field()
             refresh_batch_sha256(&mut line);
             assert_eq!(
                 admit_saved_journal(&line, &endpoint).unwrap_err(),
-                "import_review_format_text",
+                FailureCode::from(StockItemCreateCode::ReviewFormatText),
                 "{field} {mark:?}"
             );
         }
@@ -1542,8 +1542,10 @@ fn native_post_refuses_supplied_numbers_without_disabling_manual_files() {
         .as_bytes(),
     );
     assert_eq!(
-        admit_saved_journal(&line, &endpoint).err().as_deref(),
-        Some("import_post_numbered_journal_unsupported")
+        admit_saved_journal(&line, &endpoint).err(),
+        Some(FailureCode::from(
+            ImportPostCode::NumberedJournalUnsupported
+        ))
     );
 }
 
@@ -2096,7 +2098,7 @@ fn a_saved_batch_without_bill_wise_approvals_is_refused_to_post_but_not_to_recon
     line.on_account_approved = None;
     assert_eq!(
         admit_saved_journal(&line, &endpoint).unwrap_err(),
-        "import_batch_predates_bill_wise_record"
+        FailureCode::from(ImportPostCode::BatchPredatesBillWiseRecord)
     );
     assert!(admit_saved_journal_integrity(&line, &endpoint).is_ok());
 }
@@ -2515,7 +2517,7 @@ fn a_bank_preview_is_refused_at_each_cap_rather_than_truncated() {
     assert_eq!(
         admit_fresh_saved_voucher(&payment_with(7, |i| format!("Party {i}")), &endpoint)
             .unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
     // One entry line is `Dr 1.00  "<name>"`: 11 characters around the name.
     let fits = admit_fresh_saved_voucher(&payment_with(1, |_| "N".repeat(89)), &endpoint)
@@ -2526,7 +2528,7 @@ fn a_bank_preview_is_refused_at_each_cap_rather_than_truncated() {
     );
     assert_eq!(
         admit_fresh_saved_voucher(&payment_with(1, |_| "N".repeat(90)), &endpoint).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
 }
 
@@ -2541,7 +2543,7 @@ fn an_assistants_bank_preview_fits_one_entry_fewer() {
     assert_eq!(six.lines().count(), 24, "{six}");
     assert_eq!(
         agent_review_preview(&payment_with(6, |i| format!("Party {i}")), &endpoint).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
 }
 
@@ -2549,9 +2551,9 @@ fn an_assistants_bank_preview_fits_one_entry_fewer() {
 /// size and is refused beyond it, never the other way round. The largest preview
 /// that fit, and the refusal that followed it (`None` if none did by `max_pad`).
 fn largest_fit(
-    build: impl Fn(usize) -> Result<String, String>,
+    build: impl Fn(usize) -> Result<String, FailureCode>,
     max_pad: usize,
-) -> (String, Option<String>) {
+) -> (String, Option<FailureCode>) {
     let (mut fit, mut refusal) = (None, None);
     for pad in 0..=max_pad {
         match build(pad) {
@@ -2648,7 +2650,10 @@ fn a_single_voucher_preview_fits_at_exactly_1600_characters_and_not_one_more() {
     assert_eq!(fit.chars().count(), 1_600, "{fit}");
     assert_eq!(fit.lines().count(), 24, "{fit}");
     assert!(fit.lines().all(|line| line.chars().count() <= 100), "{fit}");
-    assert_eq!(refusal.as_deref(), Some("import_review_too_large"));
+    assert_eq!(
+        refusal,
+        Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
+    );
 }
 
 /// The batch post preview's caps (3,200 characters, 7,000 bytes) against what 40
@@ -2685,7 +2690,7 @@ fn the_batch_post_preview_at_full_width_against_its_caps() {
             .collect();
         // A step whose lengths equal the last step's builds the same preview:
         // reuse its result, so every step is still checked.
-        let last = std::cell::RefCell::new(None::<(Vec<usize>, Result<String, String>)>);
+        let last = std::cell::RefCell::new(None::<(Vec<usize>, Result<String, FailureCode>)>);
         let (fit, refusal) = largest_fit(
             |pad| {
                 let lengths = grown_lengths(pad, 1, &caps);
@@ -3788,10 +3793,8 @@ fn a_batch_is_admitted_only_under_the_batch_limit() {
     let (_, endpoint) = batch();
     let two = batch_of_two();
     assert_eq!(
-        admit_saved_voucher_integrity(&two, &endpoint, PostScope::Vouchers, 1)
-            .err()
-            .as_deref(),
-        Some("import_post_requires_one_voucher")
+        admit_saved_voucher_integrity(&two, &endpoint, PostScope::Vouchers, 1).err(),
+        Some(FailureCode::from(ImportPostCode::RequiresOneVoucher))
     );
     assert!(admit_saved_voucher_integrity(
         &two,
@@ -3822,9 +3825,8 @@ fn a_batch_is_admitted_only_under_the_batch_limit() {
             PostScope::Vouchers,
             ledger::MAX_BATCH_POST_VOUCHERS
         )
-        .err()
-        .as_deref(),
-        Some("import_post_batch_too_large")
+        .err(),
+        Some(FailureCode::from(ImportPostCode::BatchTooLarge))
     );
     // Every voucher's type is checked, not only the first's.
     let (mixed, _) = batch_of_every_type();
@@ -3835,16 +3837,13 @@ fn a_batch_is_admitted_only_under_the_batch_limit() {
             PostScope::JournalOnly,
             ledger::MAX_BATCH_POST_VOUCHERS
         )
-        .err()
-        .as_deref(),
-        Some("import_post_requires_one_journal")
+        .err(),
+        Some(FailureCode::from(ImportPostCode::RequiresOneJournal))
     );
     // The desktop posts one Journal, whatever the limit.
     assert_eq!(
-        admit_saved_voucher_integrity(&two, &endpoint, PostScope::JournalOnly, 1)
-            .err()
-            .as_deref(),
-        Some("import_post_requires_one_journal")
+        admit_saved_voucher_integrity(&two, &endpoint, PostScope::JournalOnly, 1).err(),
+        Some(FailureCode::from(ImportPostCode::RequiresOneJournal))
     );
 }
 
@@ -4351,16 +4350,16 @@ fn a_batch_approval_that_does_not_fit_is_refused_and_every_voucher_is_unnumbered
         line.vouchers.push(extra);
     }
     assert_eq!(
-        admit_fresh_saved_voucher(&line, &endpoint).err().as_deref(),
-        Some("import_review_too_large")
+        admit_fresh_saved_voucher(&line, &endpoint).err(),
+        Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
     );
     let (mut numbered, endpoint) = batch_of_every_type();
     numbered.vouchers[2].voucher_number = Some("7".into());
     assert_eq!(
-        admit_fresh_saved_voucher(&numbered, &endpoint)
-            .err()
-            .as_deref(),
-        Some("import_post_numbered_journal_unsupported")
+        admit_fresh_saved_voucher(&numbered, &endpoint).err(),
+        Some(FailureCode::from(
+            ImportPostCode::NumberedJournalUnsupported
+        ))
     );
 }
 
@@ -4767,7 +4766,7 @@ fn add_e_invoice_details(line: &mut ImportLedgerLine) {
 fn assert_details_pushed_it_over(line: &ImportLedgerLine, endpoint: &TallyEndpointConfig) {
     assert_eq!(
         review_preview_for_form(line, endpoint, PostScope::Vouchers, PreviewForm::Listed).err(),
-        Some("import_review_too_large".to_string())
+        Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
     );
     assert!(e_invoice_details_pushed_review_over(line, endpoint));
 }
@@ -4828,7 +4827,7 @@ fn e_invoice_details_are_named_only_when_removing_them_makes_the_text_fit() {
     ]));
     assert_eq!(
         review_preview_for_form(&plain, &endpoint, PostScope::Vouchers, PreviewForm::Listed).err(),
-        Some("import_review_too_large".to_string()),
+        Some(FailureCode::from(ImportPostCode::ReviewTooLarge)),
         "seven legs are over the limit without details"
     );
     assert!(!e_invoice_details_pushed_review_over(&plain, &endpoint));
@@ -4882,7 +4881,7 @@ fn an_invoice_of_three_sales_legs_is_shown_whole_inside_the_dialogs_caps() {
     ]));
     assert_eq!(
         review_preview_for(&line, &endpoint, PostScope::Vouchers).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
 }
 
@@ -5091,7 +5090,7 @@ fn an_invoice_shows_what_a_gst_document_needs_and_is_not_posted_while_unqualifie
             .unwrap();
     assert_eq!(
         review_preview_for(&crafted, &endpoint, PostScope::Vouchers).unwrap_err(),
-        "import_invoice_not_observed"
+        FailureCode::from(ImportPostCode::InvoiceNotObserved)
     );
     // A number outside the invoice alphabet never reaches a line above the
     // entries, a narration with a line break is refused, and a text over the
@@ -5103,19 +5102,19 @@ fn an_invoice_shows_what_a_gst_document_needs_and_is_not_posted_while_unqualifie
     };
     assert_eq!(
         with(&|voucher| voucher.voucher_number = Some("27 8".into())),
-        "import_review_layout_text"
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
     );
     assert_eq!(
         with(&|voucher| voucher.narration = Some("first\nTotal debit: 1".into())),
-        "import_review_layout_text"
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
     );
     assert_eq!(
         with(&|voucher| voucher.narration = Some("n".repeat(90))),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
     assert_eq!(
         with(&|voucher| voucher.narration = Some("many words ".repeat(60))),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
     // Postable now that Sales is qualified, and not against the list before it
     // was, however the batch came to be saved.
@@ -5124,7 +5123,7 @@ fn an_invoice_shows_what_a_gst_document_needs_and_is_not_posted_while_unqualifie
     // invoice itself, not only the numbering guard behind it.
     assert_eq!(
         admit_saved_journal(&line, &endpoint).unwrap_err(),
-        "import_post_requires_one_journal"
+        FailureCode::from(ImportPostCode::RequiresOneJournal)
     );
     assert_eq!(
         super::super::TEST_QUALIFIED_VOUCHER_TYPES
@@ -5132,7 +5131,7 @@ fn an_invoice_shows_what_a_gst_document_needs_and_is_not_posted_while_unqualifie
                 admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1)
             })
             .unwrap_err(),
-        "import_voucher_type_unqualified"
+        FailureCode::from(ImportPayloadCode::VoucherTypeUnqualified)
     );
     // A registered customer that is not bill-wise says so, and a long customer name still fits.
     let (mut other, endpoint) = invoice_batch(json!([
@@ -5298,7 +5297,7 @@ fn a_long_narration_is_shown_in_quoted_parts_below_the_dashes() {
     refresh_batch_sha256(&mut line);
     assert_eq!(
         review_preview_with(&line, &endpoint, &[]).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
 }
 
@@ -5363,9 +5362,18 @@ fn a_long_voucher_text_that_cannot_be_shown_in_parts_is_refused_whole() {
     let (mut line, endpoint) = batch();
     let words = "word ".repeat(20);
     for (narration, code) in [
-        ("x".repeat(120), "import_review_too_large"),
-        (format!("{words}---- end"), "import_review_layout_text"),
-        (format!("{words}(2) end"), "import_review_layout_text"),
+        (
+            "x".repeat(120),
+            FailureCode::from(ImportPostCode::ReviewTooLarge),
+        ),
+        (
+            format!("{words}---- end"),
+            StockItemCreateCode::ReviewLayoutText.into(),
+        ),
+        (
+            format!("{words}(2) end"),
+            StockItemCreateCode::ReviewLayoutText.into(),
+        ),
     ] {
         line.vouchers[0].narration = Some(narration.clone());
         assert_eq!(
@@ -5546,10 +5554,8 @@ fn a_dialog_refuses_a_line_break_pair_whose_group_it_cannot_show() {
     let mut twin = line_break_twin("Cash", "Cash\r\n");
     twin.other_group = "Bank\nAccounts".into();
     assert_eq!(
-        review_preview_with_twins(&single, &endpoint, PreviewForm::Listed, &[twin])
-            .err()
-            .as_deref(),
-        Some("import_review_layout_text")
+        review_preview_with_twins(&single, &endpoint, PreviewForm::Listed, &[twin]).err(),
+        Some(FailureCode::from(StockItemCreateCode::ReviewLayoutText))
     );
 }
 
@@ -5617,7 +5623,7 @@ fn a_one_voucher_text_shows_a_line_break_at_the_end_of_a_ledger_name() {
         spoil(&mut spoiled);
         assert_eq!(
             agent_review_preview(&spoiled, &endpoint).unwrap_err(),
-            "import_review_layout_text"
+            FailureCode::from(StockItemCreateCode::ReviewLayoutText)
         );
     }
 }
@@ -5632,11 +5638,11 @@ fn the_desktop_route_refuses_a_ledger_name_ending_in_a_line_break() {
     refresh_batch_sha256(&mut line);
     assert_eq!(
         review_preview_for(&line, &endpoint, PostScope::JournalOnly).unwrap_err(),
-        "import_desktop_ledger_line_break"
+        FailureCode::from(ImportPostCode::DesktopLedgerLineBreak)
     );
     assert_eq!(
         admit_saved_journal(&line, &endpoint).unwrap_err(),
-        "import_desktop_ledger_line_break"
+        FailureCode::from(ImportPostCode::DesktopLedgerLineBreak)
     );
     assert!(review_preview_for(&line, &endpoint, PostScope::Vouchers).is_ok());
     assert!(admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1).is_ok());
@@ -5897,11 +5903,11 @@ fn a_marked_line_is_held_to_the_line_cap_with_its_mark() {
     );
     assert_eq!(
         admit_fresh_saved_voucher(&marked(78), &endpoint).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
     assert_eq!(
         admit_saved_voucher(&marked(78), &endpoint, PostScope::Vouchers, 1).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
     // Unmarked, the same name fits: the mark is what the cap refused.
     assert!(admit_fresh_saved_voucher(&payment_with(1, |_| "N".repeat(78)), &endpoint).is_ok());
@@ -5941,7 +5947,7 @@ fn a_fully_marked_batch_at_full_width_is_refused_at_the_character_cap() {
         .collect();
     // A step whose lengths equal the last step's builds the same preview:
     // reuse its result, so every step is still checked.
-    let last = std::cell::RefCell::new(None::<(Vec<usize>, Result<String, String>)>);
+    let last = std::cell::RefCell::new(None::<(Vec<usize>, Result<String, FailureCode>)>);
     let (fit, refusal) = largest_fit(
         |pad| {
             let lengths = grown_lengths(pad, 1, &caps);
@@ -5957,7 +5963,10 @@ fn a_fully_marked_batch_at_full_width_is_refused_at_the_character_cap() {
         },
         24 * 100,
     );
-    assert_eq!(refusal.as_deref(), Some("import_review_too_large"));
+    assert_eq!(
+        refusal,
+        Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
+    );
     assert_eq!(fit.chars().count(), BATCH_REVIEW_MAX_CHARS, "{fit}");
     assert_eq!(fit.lines().count(), BATCH_REVIEW_MAX_LINES, "{fit}");
     assert_eq!(
@@ -5994,26 +6003,44 @@ fn a_dialog_text_without_a_recorded_ledgers_mark_is_refused() {
         );
         assert_eq!(
             seal(one_unmarked).unwrap_err(),
-            ON_ACCOUNT_UNMARKED,
+            FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked),
             "{ledger}"
         );
     }
-    assert_eq!(seal(plain).unwrap_err(), ON_ACCOUNT_UNMARKED);
+    assert_eq!(
+        seal(plain).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked)
+    );
     let without_legend = marked.replace(ON_ACCOUNT_LEGEND, "");
-    assert_eq!(seal(without_legend).unwrap_err(), ON_ACCOUNT_UNMARKED);
+    assert_eq!(
+        seal(without_legend).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked)
+    );
     let without_mark = marked.replace("On Account  \"Expense\"", "\"Expense\"");
-    assert_eq!(seal(without_mark).unwrap_err(), ON_ACCOUNT_UNMARKED);
+    assert_eq!(
+        seal(without_mark).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked)
+    );
     // The mark on another line does not stand in for this ledger's own.
     let elsewhere = marked.replace("On Account  \"Expense\"", "On Account  \"Rent\"");
-    assert_eq!(seal(elsewhere).unwrap_err(), ON_ACCOUNT_UNMARKED);
+    assert_eq!(
+        seal(elsewhere).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked)
+    );
     // The refusal's code, as the caller is told it.
     assert_eq!(ON_ACCOUNT_UNMARKED, "import_review_on_account_unmarked");
     // The legend counts only as a line of its own, and the marked name only
     // at the end of its line.
     let legend_inside = marked.replace(ON_ACCOUNT_LEGEND, &format!("x {ON_ACCOUNT_LEGEND}"));
-    assert_eq!(seal(legend_inside).unwrap_err(), ON_ACCOUNT_UNMARKED);
+    assert_eq!(
+        seal(legend_inside).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked)
+    );
     let name_inside = marked.replace("On Account  \"Expense\"", "On Account  \"Expense\" x");
-    assert_eq!(seal(name_inside).unwrap_err(), ON_ACCOUNT_UNMARKED);
+    assert_eq!(
+        seal(name_inside).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked)
+    );
 }
 
 /// A recorded ledger whose name no dialog may show cannot be found marked in
@@ -6035,7 +6062,7 @@ fn a_recorded_ledger_whose_name_cannot_be_shown_refuses_the_text() {
     assert!(ReviewLedgerName::parse("Expense\u{7}").is_err());
     assert_eq!(
         OnAccountMarks::of(&line).seal(&line, marked).err(),
-        Some(ON_ACCOUNT_UNMARKED.to_string())
+        Some(FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked))
     );
 }
 
@@ -6055,7 +6082,7 @@ fn a_batch_text_is_refused_when_a_later_vouchers_recorded_ledger_is_unmarked() {
     let unmarked = marked.replace("On Account  \"Party B\"", "\"Party B\"");
     assert_eq!(
         OnAccountMarks::of(&line).seal(&line, unmarked).err(),
-        Some(ON_ACCOUNT_UNMARKED.to_string())
+        Some(FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked))
     );
 }
 
@@ -6167,7 +6194,7 @@ fn a_marked_one_voucher_text_at_every_cap_is_shown_whole() {
     for over in [&[74, 74, 74, 75][..], &[0, 0, 0, 0, 0]] {
         assert_eq!(
             agent_review_preview(&voucher(over), &endpoint).unwrap_err(),
-            "import_review_too_large",
+            FailureCode::from(ImportPostCode::ReviewTooLarge),
             "{over:?}"
         );
     }
@@ -6660,7 +6687,7 @@ fn a_batch_text_shows_a_line_break_at_the_end_of_a_ledger_name() {
         spoiled.vouchers[1].entries[1].ledger = name.into();
         assert_eq!(
             review_preview_with(&spoiled, &endpoint, &[]).unwrap_err(),
-            "import_review_layout_text",
+            FailureCode::from(StockItemCreateCode::ReviewLayoutText),
             "{name:?}"
         );
     }
@@ -6682,17 +6709,26 @@ fn seal_refuses_a_text_without_the_line_break_mark_or_its_line() {
     assert_eq!(seal(text.clone()).unwrap(), text);
     let without_note = text.replace(&format!("\n{LINE_BREAK_NOTE}\n"), "\n\n");
     assert_ne!(without_note, text);
-    assert_eq!(seal(without_note).unwrap_err(), "import_review_layout_text");
+    assert_eq!(
+        seal(without_note).unwrap_err(),
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
+    );
     let without_name = text.replace(r#""Expense\r\n""#, "\"Expense\"");
     assert_ne!(without_name, text);
-    assert_eq!(seal(without_name).unwrap_err(), "import_review_layout_text");
+    assert_eq!(
+        seal(without_name).unwrap_err(),
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
+    );
     // The mark with one space before it is not the mark on the name's line.
     let one_space = text.replace(
         r#"Dr 12.50  Line break  "Expense\r\n""#,
         r#"Dr 12.50 Line break  "Expense\r\n""#,
     );
     assert_ne!(one_space, text);
-    assert_eq!(seal(one_space).unwrap_err(), "import_review_layout_text");
+    assert_eq!(
+        seal(one_space).unwrap_err(),
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
+    );
     let other_text = agent_review_preview(&plain, &endpoint).unwrap();
     assert!(!other_text.contains(LINE_BREAK_NOTE));
     assert!(OnAccountMarks::of(&plain).seal(&plain, other_text).is_ok());
@@ -6701,13 +6737,13 @@ fn seal_refuses_a_text_without_the_line_break_mark_or_its_line() {
         OnAccountMarks::of(&plain)
             .seal(&plain, text.clone())
             .map(ReviewText::into_string),
-        Err("import_review_layout_text".to_string())
+        Err(FailureCode::from(StockItemCreateCode::ReviewLayoutText))
     );
     let with_carriage_return = text.replace("\nTotal debit: ", "\r\nTotal debit: ");
     assert_ne!(with_carriage_return, text);
     assert_eq!(
         seal(with_carriage_return).unwrap_err(),
-        "import_review_layout_text"
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
     );
     // The same for a batch's text.
     let (mut batch, endpoint) = batch_of_every_type();
@@ -6720,7 +6756,7 @@ fn seal_refuses_a_text_without_the_line_break_mark_or_its_line() {
         marks
             .seal(&batch, without_note)
             .map(ReviewText::into_string),
-        Err("import_review_layout_text".to_string())
+        Err(FailureCode::from(StockItemCreateCode::ReviewLayoutText))
     );
     let without_name = text.replace(r#""Party A\r\n""#, "\"Party A\"");
     assert_ne!(without_name, text);
@@ -6728,7 +6764,7 @@ fn seal_refuses_a_text_without_the_line_break_mark_or_its_line() {
         marks
             .seal(&batch, without_name)
             .map(ReviewText::into_string),
-        Err("import_review_layout_text".to_string())
+        Err(FailureCode::from(StockItemCreateCode::ReviewLayoutText))
     );
 }
 
@@ -6758,7 +6794,7 @@ fn a_text_that_shows_a_line_break_name_once_without_its_mark_is_refused() {
     );
     assert_eq!(
         seal(bare_once),
-        Err("import_review_layout_text".to_string())
+        Err(FailureCode::from(StockItemCreateCode::ReviewLayoutText))
     );
 }
 
@@ -6789,7 +6825,7 @@ fn another_ledgers_line_does_not_stand_in_for_a_marked_name() {
     assert_ne!(own_line_gone, text);
     assert_eq!(
         seal(own_line_gone),
-        Err("import_review_layout_text".to_string())
+        Err(FailureCode::from(StockItemCreateCode::ReviewLayoutText))
     );
 
     let (mut line, endpoint) = batch();
@@ -6804,7 +6840,7 @@ fn another_ledgers_line_does_not_stand_in_for_a_marked_name() {
     assert!(marks.seal(&line, text).is_ok());
     assert_eq!(
         marks.seal(&line, one_space).map(ReviewText::into_string),
-        Err(ON_ACCOUNT_UNMARKED.to_string())
+        Err(FailureCode::from(ImportPostCode::ReviewOnAccountUnmarked))
     );
 }
 
@@ -6908,7 +6944,7 @@ fn a_marked_entry_line_over_the_cap_refuses_a_one_voucher_text() {
     assert_eq!(entry.chars().count(), 100, "{entry}");
     assert_eq!(
         named(format!("{}\r\n", "x".repeat(73))).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
     assert!(named("x".repeat(73)).is_ok());
 }
@@ -6954,7 +6990,7 @@ fn a_marked_line_over_the_cap_in_a_batch_gives_way_or_refuses() {
     assert_eq!(total.chars().count(), 100, "{total}");
     assert_eq!(
         named(format!("{}\r\n", "x".repeat(61))).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
     assert!(named("x".repeat(61)).is_ok());
 }
@@ -6972,7 +7008,7 @@ fn a_line_break_in_another_value_of_a_batch_is_not_shown() {
     named.company.as_mut().unwrap().name.push_str("\r\n");
     assert_eq!(
         review_preview_with(&named, &endpoint, &[]).unwrap_err(),
-        "import_review_layout_text"
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
     );
     for (spoil, listed) in [
         (
@@ -7030,7 +7066,7 @@ fn a_bank_voucher_with_the_note_and_the_on_account_sentence_fits_one_entry_fewer
     assert_eq!(both.lines().count(), 24, "{both}");
     assert_eq!(
         agent_review_preview(&voucher(5, true), &endpoint).unwrap_err(),
-        "import_review_too_large"
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
 }
 

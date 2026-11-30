@@ -3864,17 +3864,24 @@ async fn built_batch_guidance_matches_the_saved_native_admission() {
 async fn built_batch_warning_names_the_admission_refusal_post_import_returns() {
     // (vouchers, edit, refusal the build must name)
     type Edit = fn(&mut ImportPayload<String>);
-    let cases: [(usize, Edit, Option<&str>); 3] = [
+    type Refusal = Option<(FailureCode, &'static str)>;
+    let cases: [(usize, Edit, Refusal); 3] = [
         (2, |_| {}, None),
         (
             1,
             |input| input.vouchers[0].voucher_number = Some("TEST-1".into()),
-            Some("import_post_numbered_journal_unsupported"),
+            Some((
+                ImportPostCode::NumberedJournalUnsupported.into(),
+                "import_post_numbered_journal_unsupported",
+            )),
         ),
         (
             1,
             |input| input.vouchers[0].narration = Some("line one\u{2028}line two".into()),
-            Some("import_review_layout_text"),
+            Some((
+                crate::agent::failure_code::StockItemCreateCode::ReviewLayoutText.into(),
+                "import_review_layout_text",
+            )),
         ),
     ];
     for (voucher_count, edit, refusal) in cases {
@@ -3910,7 +3917,8 @@ async fn built_batch_warning_names_the_admission_refusal_post_import_returns() {
                 first.contains("call post_import; the local user approves it"),
                 "{first}"
             ),
-            Some(code) => {
+            Some((refused, code)) => {
+                assert_eq!(refused.as_str(), code);
                 assert!(
                     first.contains(&format!("refuse it as {code} (")),
                     "the warning must name {code}: {first}"
@@ -3929,9 +3937,8 @@ async fn built_batch_warning_names_the_admission_refusal_post_import_returns() {
                         post::PostScope::Vouchers,
                         server.post_voucher_limit(post::PostScope::Vouchers),
                     )
-                    .err()
-                    .as_deref(),
-                    Some(code)
+                    .err(),
+                    Some(refused)
                 );
             }
         }

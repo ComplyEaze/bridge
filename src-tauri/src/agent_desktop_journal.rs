@@ -38,28 +38,21 @@ impl DesktopJournalService {
     pub(super) fn review_selected_xml(
         &self,
         selected: &[u8],
-    ) -> Result<DesktopJournalReview, String> {
+    ) -> Result<DesktopJournalReview, FailureCode> {
         if selected.len() > MAX_SELECTED_JOURNAL_BYTES {
-            return Err(DesktopJournalCode::SelectedFileTooLarge.as_str().into());
+            return Err(DesktopJournalCode::SelectedFileTooLarge.into());
         }
         let selected_sha256 = sha256_hex(selected);
         let snapshot = self
-            .snapshot_for_sha256(&selected_sha256)
-            .map_err(|code| code.as_str().to_string())?
-            .ok_or_else(|| {
-                DesktopJournalCode::SelectedFileNotFound
-                    .as_str()
-                    .to_string()
-            })?;
+            .snapshot_for_sha256(&selected_sha256)?
+            .ok_or(DesktopJournalCode::SelectedFileNotFound)?;
         if snapshot.batch.sha256 != selected_sha256 {
-            return Err("import_batch_changed".into());
+            return Err(ImportPostCode::BatchChanged.into());
         }
         let review = self.review_snapshot(snapshot)?;
-        let persisted = self
-            .read_persisted_xml(&review.batch_id)
-            .map_err(|code| code.as_str().to_string())?;
+        let persisted = self.read_persisted_xml(&review.batch_id)?;
         if persisted != selected {
-            return Err(DesktopJournalCode::SelectedFileNotExact.as_str().into());
+            return Err(DesktopJournalCode::SelectedFileNotExact.into());
         }
         Ok(review)
     }
@@ -139,7 +132,7 @@ impl DesktopJournalService {
     fn review_snapshot(
         &self,
         snapshot: ledger::BatchSnapshot,
-    ) -> Result<DesktopJournalReview, String> {
+    ) -> Result<DesktopJournalReview, FailureCode> {
         if snapshot.dispatched {
             let _ = admit_saved_journal_integrity(&snapshot.batch, &self.server.settings.endpoint)?;
             super::post::refuse_a_line_break_name_on_the_desktop(&snapshot.batch)?;
@@ -150,7 +143,7 @@ impl DesktopJournalService {
             .batch
             .vouchers
             .first()
-            .ok_or_else(|| ImportPostCode::RequiresOneJournal.as_str().to_string())?;
+            .ok_or(ImportPostCode::RequiresOneJournal)?;
         let marks = OnAccountMarks::of(&snapshot.batch);
         let ledgers = || voucher.entries.iter().map(|entry| entry.ledger.as_str());
         let on_account_note = Some(marks.legend(ledgers()))
@@ -160,9 +153,8 @@ impl DesktopJournalService {
         let company = snapshot
             .batch
             .company
-            .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?;
-        let (total_debit, total_credit) =
-            totals(&snapshot.batch.vouchers).map_err(|code| code.as_str().to_string())?;
+            .ok_or(ImportPostCode::CompanyMissing)?;
+        let (total_debit, total_credit) = totals(&snapshot.batch.vouchers)?;
         let details = DesktopJournalDetails {
             date: voucher.date.as_str().to_owned(),
             reference: voucher.reference.clone(),

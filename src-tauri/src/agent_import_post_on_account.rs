@@ -6,6 +6,7 @@
 //! a plain string again from there to the approval, so a path that built one
 //! elsewhere is not stopped by the type.
 
+use super::super::super::failure_code::{FailureCode, ImportPostCode, StockItemCreateCode};
 use super::super::ImportLedgerLine;
 use super::{line_break_names_are_marked, ReviewLedgerName};
 use std::collections::BTreeSet;
@@ -24,13 +25,9 @@ pub(in super::super) const ON_ACCOUNT_LEGEND: &str =
 /// A dialog text that would show an approved bill-wise ledger without its
 /// mark. No shape here produces one; a shape added later that forgets the
 /// mark is refused with this rather than shown.
+#[cfg(test)]
 pub(super) const ON_ACCOUNT_UNMARKED: &str =
     crate::agent::failure_code::ImportPostCode::ReviewOnAccountUnmarked.as_str();
-/// A dialog text that does not pass `line_break_names_are_marked`: for one,
-/// a text that would show a ledger name ending in a line break without its
-/// mark or without the line that explains the mark. No shape here produces
-/// one; it is refused as layout text rather than shown.
-const LINE_BREAK_UNMARKED: &str = "import_review_layout_text";
 
 /// The ledgers a saved batch records as approved to take entries On Account,
 /// as its approval dialog marks them. The record is the build's (#1234 slice
@@ -118,7 +115,7 @@ impl<'a> OnAccountMarks<'a> {
         &self,
         line: &ImportLedgerLine,
         preview: String,
-    ) -> Result<ReviewText, String> {
+    ) -> Result<ReviewText, FailureCode> {
         let mut marked = line
             .vouchers
             .iter()
@@ -127,7 +124,7 @@ impl<'a> OnAccountMarks<'a> {
             .filter(|ledger| self.marks(ledger))
             .peekable();
         if marked.peek().is_some() && !preview.lines().any(|shown| shown == ON_ACCOUNT_LEGEND) {
-            return Err(ON_ACCOUNT_UNMARKED.into());
+            return Err(ImportPostCode::ReviewOnAccountUnmarked.into());
         }
         if marked.any(|ledger| {
             ReviewLedgerName::parse(ledger).map_or(true, |ledger| {
@@ -136,15 +133,19 @@ impl<'a> OnAccountMarks<'a> {
                 !preview.lines().any(|shown| shown.ends_with(&named))
             })
         }) {
-            return Err(ON_ACCOUNT_UNMARKED.into());
+            return Err(ImportPostCode::ReviewOnAccountUnmarked.into());
         }
         let named = line
             .vouchers
             .iter()
             .flat_map(|voucher| voucher.entries.iter())
             .filter_map(|entry| ReviewLedgerName::parse(&entry.ledger).ok());
+        // A text that does not pass `line_break_names_are_marked`: for one, a
+        // text that would show a ledger name ending in a line break without its
+        // mark or without the line that explains the mark. No shape here
+        // produces one; it is refused as layout text rather than shown.
         if !line_break_names_are_marked(&preview, named) {
-            return Err(LINE_BREAK_UNMARKED.into());
+            return Err(StockItemCreateCode::ReviewLayoutText.into());
         }
         Ok(ReviewText {
             text: preview,

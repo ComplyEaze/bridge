@@ -539,7 +539,7 @@ fn an_amendment_is_never_eligible_for_native_posting() {
         post::admit_saved_journal_integrity(&line, &endpoint())
             .err()
             .unwrap(),
-        "import_post_amendment_requires_file_import"
+        FailureCode::from(ImportPostCode::AmendmentRequiresFileImport)
     );
     // Control: the same Journal as an original batch is admitted.
     line.amends_batch_id = None;

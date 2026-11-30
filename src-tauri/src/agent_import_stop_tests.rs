@@ -1091,12 +1091,26 @@ fn the_already_posted_texts_send_a_declined_invoice_again_under_its_number() {
 #[test]
 fn the_approval_text_refusals_of_an_invoice_build_do_not_reach_other_vouchers() {
     use super::super::super::invoice_route_refusal;
-    for (post_code, invoice_code) in [
-        ("import_review_layout_text", "invoice_review_layout_text"),
-        ("import_review_format_text", "invoice_review_format_text"),
-        ("import_review_too_large", "invoice_review_too_large"),
+    use crate::agent::failure_code::{FailureCode, ImportPostCode, StockItemCreateCode};
+    for (code, post_code, invoice_code) in [
+        (
+            FailureCode::from(StockItemCreateCode::ReviewLayoutText),
+            "import_review_layout_text",
+            "invoice_review_layout_text",
+        ),
+        (
+            StockItemCreateCode::ReviewFormatText.into(),
+            "import_review_format_text",
+            "invoice_review_format_text",
+        ),
+        (
+            ImportPostCode::ReviewTooLarge.into(),
+            "import_review_too_large",
+            "invoice_review_too_large",
+        ),
     ] {
-        assert_eq!(invoice_route_refusal(post_code.to_string()), invoice_code);
+        assert_eq!(code.as_str(), post_code);
+        assert_eq!(invoice_route_refusal(code).as_str(), invoice_code);
         let advice = crate::agent::refusal_remediation(invoice_code)
             .unwrap_or_else(|| panic!("{invoice_code} has advice"));
         assert!(advice.contains("invoice"), "{advice}");
@@ -1109,11 +1123,18 @@ fn the_approval_text_refusals_of_an_invoice_build_do_not_reach_other_vouchers() 
         );
     }
     // Any other code passes through as the post's own.
-    for code in [
-        "import_post_requires_one_voucher",
-        "import_invoice_not_observed",
+    for (code, text) in [
+        (
+            FailureCode::from(ImportPostCode::RequiresOneVoucher),
+            "import_post_requires_one_voucher",
+        ),
+        (
+            ImportPostCode::InvoiceNotObserved.into(),
+            "import_invoice_not_observed",
+        ),
     ] {
-        assert_eq!(invoice_route_refusal(code.to_string()), code);
+        assert_eq!(invoice_route_refusal(code), code);
+        assert_eq!(code.as_str(), text);
     }
 }
 

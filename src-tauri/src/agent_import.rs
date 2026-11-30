@@ -1340,9 +1340,9 @@ impl ImportReadSource {
 }
 
 impl Server {
-    pub(super) fn voucher_schema(&self) -> Result<ToolOutcome, String> {
+    pub(super) fn voucher_schema(&self) -> ToolOutcome {
         let schema = voucher_input_schema();
-        Ok(ToolOutcome {
+        ToolOutcome {
             payload: json!({"result": {"schema": schema, "rules": [
                 "bridge_txn_id is client-supplied, unique within this batch, 1-64 ASCII characters from [A-Za-z0-9_-]",
                 "new files accept Journal, Payment, Receipt and Contra, the voucher types with recorded live import/readback evidence, and Sales, whose live evidence is PARTIAL (synthetic books, one TallyPrime release)",
@@ -1360,7 +1360,7 @@ impl Server {
             evidence: local_evidence("voucher_schema"),
             company_guid: None,
             truncated: false,
-        })
+        }
     }
 
     pub(super) async fn validate_masters(&self, args: &Value) -> Result<ToolOutcome, ToolFailure> {

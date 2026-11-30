@@ -3565,12 +3565,12 @@ impl Server {
                 Ok(value) => value,
                 Err(code) => {
                     evidence.state = "partial";
-                    evidence.reason_code = Some(code.clone());
+                    evidence.reason_code = Some(code.as_str().to_string());
                     return ToolResponse {
                         recovery_batch_id,
                         value: response_too_large(
                             name,
-                            batch_error_code.as_deref().unwrap_or(&code),
+                            batch_error_code.as_deref().unwrap_or(code.as_str()),
                         ),
                         egress: EgressContext {
                             evidence: Some(evidence),
@@ -3594,10 +3594,13 @@ impl Server {
             surviving_rows,
         ) {
             evidence.state = "partial";
-            evidence.reason_code = Some(code.clone());
+            evidence.reason_code = Some(code.as_str().to_string());
             return ToolResponse {
                 recovery_batch_id,
-                value: response_too_large(name, batch_error_code.as_deref().unwrap_or(&code)),
+                value: response_too_large(
+                    name,
+                    batch_error_code.as_deref().unwrap_or(code.as_str()),
+                ),
                 egress: EgressContext {
                     evidence: Some(evidence),
                     tool: name.to_string(),
@@ -3740,7 +3743,7 @@ impl Server {
             "verify_import" => in_own_frame(|| self.verify_import(args)).await,
             "voucher_presence" => in_own_frame(|| self.voucher_presence(args)).await,
             "voucher_read_cost" => in_own_frame(|| self.voucher_read_cost(args)).await,
-            "voucher_schema" => self.voucher_schema().map_err(Into::into),
+            "voucher_schema" => Ok(self.voucher_schema()),
             "vouchers" => in_own_frame(|| self.vouchers(args)).await,
             #[cfg(feature = "lab-writes")]
             "lab_read_inventory" => in_own_frame(|| lab::lab_read_inventory(self, args)).await,
@@ -3956,14 +3959,14 @@ pub(crate) async fn desktop_selected_vouchers(
         "truncated": outcome.truncated,
         "result": outcome.payload["result"].clone(),
     });
-    enforce_response_byte_cap(response, server.settings.max_bytes).map(
-        |(mut bounded, byte_truncated, _)| {
+    enforce_response_byte_cap(response, server.settings.max_bytes)
+        .map_err(|code| code.as_str().to_string())
+        .map(|(mut bounded, byte_truncated, _)| {
             if byte_truncated {
                 bounded["truncated"] = Value::Bool(true);
             }
             bounded
-        },
-    )
+        })
 }
 
 fn ledger_master_fields(fields: &str) -> Result<bool, String> {

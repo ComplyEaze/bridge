@@ -2260,7 +2260,7 @@ pub(crate) mod whole_day {
     }
 
     impl DayReader for Captured {
-        fn endpoint_origin(&self) -> Result<EndpointOrigin, String> {
+        fn endpoint_origin(&self) -> Result<EndpointOrigin, AgentSettingCode> {
             Ok(EndpointOrigin::new(self.1))
         }
     }

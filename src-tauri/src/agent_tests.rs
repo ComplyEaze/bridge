@@ -1,5 +1,5 @@
 use super::egress::EGRESS_TAIL_CHUNK_BYTES;
-use super::failure_code::{ReadCode, VoucherReadCode};
+use super::failure_code::{AgentResponseCode, ReadCode, VoucherReadCode};
 use super::*;
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
@@ -1863,7 +1863,7 @@ fn only_change_feed_responses_may_trim_cursor_rows() {
         let response = json!({"result": {key: [{"value": "x".repeat(512)}]}});
         assert_eq!(
             enforce_response_byte_cap(response, 128),
-            Err("agent_response_too_large".to_string()),
+            Err(AgentResponseCode::TooLarge),
             "{tool} must not have rows trimmed without a change-feed cursor"
         );
     }
@@ -2310,7 +2310,7 @@ fn response_byte_cap_covers_both_complete_content_representations() {
     assert_eq!(bounded["result"]["next_offset"], 1);
     assert_eq!(
         enforce_response_byte_cap(json!({"result":{"items":[{"name":"x".repeat(500)}]}}), 32),
-        Err("agent_response_too_large".to_string())
+        Err(AgentResponseCode::TooLarge)
     );
 
     let one_item = json!({

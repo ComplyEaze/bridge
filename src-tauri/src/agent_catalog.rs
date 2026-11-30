@@ -59,7 +59,7 @@ pub(super) fn validate_tool_arguments(name: &str, args: &Value) -> Result<(), St
                     parse_native_company_guid(text)?;
                 }
                 if matches!(key.as_str(), "from" | "to" | "as_of") {
-                    normalized_date(text)?;
+                    normalized_date(text).map_err(|code| code.as_str().to_string())?;
                 }
             }
             Some("integer") => {

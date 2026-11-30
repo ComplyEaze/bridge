@@ -355,7 +355,9 @@ fn requested_gstin_as_of(args: &Value) -> Result<Option<String>, String> {
             .as_str()
             .to_string());
     }
-    normalized_date(&as_of).map(|date| Some(date.as_str().to_string()))
+    normalized_date(&as_of)
+        .map(|date| Some(date.as_str().to_string()))
+        .map_err(|code| code.as_str().to_string())
 }
 
 /// Whether the caller asked for each ledger's dated GST details

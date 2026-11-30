@@ -4128,8 +4128,11 @@ impl Server {
         };
         let origin = super::canonical_loopback_origin(&self.settings.endpoint)
             .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
-        let lineage = amend::admit_lineage(&named, builds, &payload.company_guid, &origin)?;
-        lineage.admit_proposal(&payload.vouchers)?;
+        let lineage = amend::admit_lineage(&named, builds, &payload.company_guid, &origin)
+            .map_err(|code| code.as_str().to_string())?;
+        lineage
+            .admit_proposal(&payload.vouchers)
+            .map_err(|code| code.as_str().to_string())?;
         Ok(lineage)
     }
 }
@@ -4894,7 +4897,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
         if admitted.voucher_type.bank_shape().is_some() {
             validate_bank_voucher_shape(&admitted)?;
         }
-        invoice::validate_invoice_voucher(&admitted)?;
+        invoice::validate_invoice_voucher(&admitted).map_err(|code| code.as_str().to_string())?;
         vouchers.push(admitted);
     }
     Ok(ImportPayload {

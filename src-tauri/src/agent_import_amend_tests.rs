@@ -1,5 +1,6 @@
 //! An amendment reuses a batch's wire identity, and only under compare-and-swap.
 use super::*;
+use crate::agent::failure_code::ImportAmendCode;
 
 const ORIGINAL: &str = "bridge-2b1c9f4e-9d3a-4f71-8c2e-5a6b7c8d9e01";
 const AMENDMENT: &str = "bridge-7d4e0a1b-3c2f-4e5d-9a8b-1c2d3e4f5a6b";
@@ -65,7 +66,7 @@ fn lineage_of(text: &str, named: &str) -> Result<amend::Lineage, String> {
         named.batch.identity_batch_id(),
     )
     .map_err(|code| code.as_str().to_string())?;
-    amend::admit_lineage(&named, builds, GUID, &origin())
+    amend::admit_lineage(&named, builds, GUID, &origin()).map_err(|code| code.as_str().to_string())
 }
 
 /// A book row as Tally returns it after importing `line`'s only voucher.
@@ -220,13 +221,13 @@ fn a_lineage_from_another_company_endpoint_or_identity_scheme_is_refused() {
         )
         .err()
         .unwrap(),
-        "import_batch_company_mismatch"
+        FailureCode::from(ImportAckCode::BatchCompanyMismatch)
     );
     assert_eq!(
         amend::admit_lineage(&named, builds(), GUID, "http://127.0.0.1:9000")
             .err()
             .unwrap(),
-        "import_amend_endpoint_mismatch"
+        FailureCode::from(ImportAmendCode::EndpointMismatch)
     );
     let mut legacy = original.clone();
     legacy.identity_scheme = None;
@@ -254,18 +255,18 @@ fn a_proposal_may_correct_amounts_and_dates_but_not_type_number_or_membership() 
     retyped[0].voucher_type = VoucherType::Receipt;
     assert_eq!(
         lineage.admit_proposal(&retyped).err().unwrap(),
-        "import_amend_voucher_type_changed"
+        ImportAmendCode::VoucherTypeChanged
     );
     let mut renumbered = proposal.clone();
     renumbered[0].voucher_number = Some("9".into());
     assert_eq!(
         lineage.admit_proposal(&renumbered).err().unwrap(),
-        "import_amend_voucher_number_changed"
+        ImportAmendCode::VoucherNumberChanged
     );
     proposal[0].bridge_txn_id = "txn-999".into();
     assert_eq!(
         lineage.admit_proposal(&proposal).err().unwrap(),
-        "import_amend_txn_not_in_batch"
+        ImportAmendCode::TxnNotInBatch
     );
 }
 
@@ -287,7 +288,7 @@ fn a_proposal_may_not_change_a_reference_against_any_build() {
         );
         line
     };
-    let changed = "import_amend_voucher_reference_changed";
+    let changed = ImportAmendCode::VoucherReferenceChanged;
     // the original wrote REF-1
     let original = with_reference(ORIGINAL, None, "12.50", Some("REF-1"));
     let lineage = lineage_of(&journal(&[&original]), ORIGINAL).unwrap();
@@ -1465,7 +1466,7 @@ fn a_lineage_matches_its_company_in_any_case_and_needs_its_recorded_endpoint() {
     unrecorded.endpoint_origin = None;
     assert_eq!(
         admit(&unrecorded, GUID).err().unwrap(),
-        "import_amend_endpoint_mismatch"
+        FailureCode::from(ImportAmendCode::EndpointMismatch)
     );
 }
 
@@ -1580,7 +1581,7 @@ fn a_book_amount_that_does_not_read_fails_the_compare_and_swap() {
             .compare_and_swap(&proposal, &book(vec![row]), &verified_as_booked(&lineage))
             .err()
             .unwrap(),
-        "import_verification_amount_invalid"
+        FailureCode::from(ImportVerificationCode::AmountInvalid)
     );
 }
 

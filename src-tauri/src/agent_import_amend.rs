@@ -25,7 +25,7 @@
 //! verification read does not fetch. An edit to any of them made after Bridge
 //! first verified the build is caught instead by the voucher's ALTERID (#239;
 //! see `compare_and_swap`); one made before that verification is not.
-use super::super::failure_code::ImportAmendCode;
+use super::super::failure_code::{FailureCode, ImportAmendCode};
 use super::*;
 
 /// Every build that shares one wire identity, in journal order.
@@ -43,32 +43,32 @@ pub(super) fn admit_lineage(
     builds: Vec<ledger::BatchSnapshot>,
     company_guid: &str,
     endpoint_origin: &str,
-) -> Result<Lineage, String> {
+) -> Result<Lineage, FailureCode> {
     let identity_batch_id = named.batch.identity_batch_id().to_string();
     if !builds.iter().any(|build| {
         build.batch.batch_id == identity_batch_id && build.batch.amends_batch_id.is_none()
     }) {
-        return Err(ImportAmendCode::LineageInvalid.as_str().into());
+        return Err(ImportAmendCode::LineageInvalid.into());
     }
     for build in &builds {
         let batch = &build.batch;
         if batch.identity_batch_id() != identity_batch_id {
-            return Err(ImportAmendCode::LineageInvalid.as_str().into());
+            return Err(ImportAmendCode::LineageInvalid.into());
         }
         if batch.identity_scheme != Some(ImportIdentityScheme::BatchV1) {
-            return Err(ImportAmendCode::IdentitySchemeUnsupported.as_str().into());
+            return Err(ImportAmendCode::IdentitySchemeUnsupported.into());
         }
         if !batch_guid_matches(&batch.company_guid, company_guid) {
-            return Err(ImportAckCode::BatchCompanyMismatch.as_str().into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         if batch.endpoint_origin.as_deref() != Some(endpoint_origin) {
-            return Err(ImportAmendCode::EndpointMismatch.as_str().into());
+            return Err(ImportAmendCode::EndpointMismatch.into());
         }
         // A native post was sent under a fresh private REMOTEID, not the batch
         // identity, and since #864 without the narration marker. Re-importing
         // under the batch identity would create, not alter.
         if build.dispatched {
-            return Err(ImportAmendCode::NativelyPosted.as_str().into());
+            return Err(ImportAmendCode::NativelyPosted.into());
         }
     }
     Ok(Lineage {
@@ -109,21 +109,21 @@ impl Lineage {
     /// not fetch it, so whether the import applied it could never be confirmed:
     /// an amendment that changed only the reference read posted_verified once
     /// anything else altered the voucher.
-    pub(super) fn admit_proposal(&self, vouchers: &[ImportVoucher]) -> Result<(), String> {
+    pub(super) fn admit_proposal(&self, vouchers: &[ImportVoucher]) -> Result<(), ImportAmendCode> {
         for voucher in vouchers {
             let mut versions = self.versions(&voucher.bridge_txn_id).peekable();
             if versions.peek().is_none() {
-                return Err(ImportAmendCode::TxnNotInBatch.as_str().into());
+                return Err(ImportAmendCode::TxnNotInBatch);
             }
             for (_, recorded) in versions {
                 if recorded.voucher_type != voucher.voucher_type {
-                    return Err(ImportAmendCode::VoucherTypeChanged.as_str().into());
+                    return Err(ImportAmendCode::VoucherTypeChanged);
                 }
                 if recorded.voucher_number != voucher.voucher_number {
-                    return Err(ImportAmendCode::VoucherNumberChanged.as_str().into());
+                    return Err(ImportAmendCode::VoucherNumberChanged);
                 }
                 if recorded.reference != voucher.reference {
-                    return Err(ImportAmendCode::VoucherReferenceChanged.as_str().into());
+                    return Err(ImportAmendCode::VoucherReferenceChanged);
                 }
             }
         }
@@ -161,7 +161,7 @@ impl Lineage {
         vouchers: &[ImportVoucher],
         observed: &ImportReadSource,
         baselines: &VerifiedBaselines,
-    ) -> Result<Result<Vec<Value>, Vec<Value>>, String> {
+    ) -> Result<Result<Vec<Value>, Vec<Value>>, FailureCode> {
         let mut admitted = Vec::new();
         let mut refused = Vec::new();
         for voucher in vouchers {
@@ -178,7 +178,7 @@ impl Lineage {
                 refused.push(json!({"bridge_txn_id":txn_id,"reason":"not_in_book"}));
                 continue;
             };
-            if !voucher_is_accounting_effective(row).map_err(|code| code.as_str().to_string())? {
+            if !voucher_is_accounting_effective(row)? {
                 refused.push(
                     json!({"bridge_txn_id":txn_id,"reason":"voucher_cancelled_or_optional",
                     "guid":row.guid,"alter_id":row.alter_id}),
@@ -273,11 +273,10 @@ impl Lineage {
     }
 }
 
-fn canonical_read_voucher(voucher: &ReadVoucher) -> Result<ReadVoucher, String> {
+fn canonical_read_voucher(voucher: &ReadVoucher) -> Result<ReadVoucher, ImportVerificationCode> {
     let mut voucher = voucher.clone();
     for entry in &mut voucher.entries {
-        entry.amount = canonical_verification_amount(&entry.amount)
-            .map_err(|code| code.as_str().to_string())?;
+        entry.amount = canonical_verification_amount(&entry.amount)?;
     }
     Ok(voucher)
 }

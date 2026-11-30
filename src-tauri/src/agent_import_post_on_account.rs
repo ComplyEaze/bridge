@@ -24,7 +24,8 @@ pub(in super::super) const ON_ACCOUNT_LEGEND: &str =
 /// A dialog text that would show an approved bill-wise ledger without its
 /// mark. No shape here produces one; a shape added later that forgets the
 /// mark is refused with this rather than shown.
-pub(super) const ON_ACCOUNT_UNMARKED: &str = "import_review_on_account_unmarked";
+pub(super) const ON_ACCOUNT_UNMARKED: &str =
+    crate::agent::failure_code::ImportPostCode::ReviewOnAccountUnmarked.as_str();
 /// A dialog text that does not pass `line_break_names_are_marked`: for one,
 /// a text that would show a ledger name ending in a line break without its
 /// mark or without the line that explains the mark. No shape here produces

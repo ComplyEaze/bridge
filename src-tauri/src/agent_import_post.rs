@@ -742,7 +742,7 @@ impl Server {
                 .latest_import_snapshot(batch_id)?
                 .ok_or(ImportAckCode::ImportBatchNotFound)?;
             if expected_sha256.is_some_and(|expected| snapshot.batch.sha256 != expected) {
-                return Err("import_batch_changed".to_string().into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             if !batch_guid_matches(&snapshot.batch.company_guid, guid) {
                 return Err(ImportAckCode::BatchCompanyMismatch.into());
@@ -830,7 +830,7 @@ impl Server {
             // here, so every accounting field and narration it sends is the
             // one checked.
             if self.read_persisted_import_xml(batch_id)? != xml.as_bytes() {
-                return Err("import_batch_changed".to_string().into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             // Decidable from the record alone, so refused after the file check
             // and before any Tally request (#239): a batch saved before Bridge
@@ -1827,7 +1827,7 @@ impl Server {
                 .ok_or(ImportAckCode::ImportBatchNotFound)?
         };
         if snapshot.batch.sha256 != expected_sha256 {
-            return Err("import_batch_changed".to_string().into());
+            return Err(ImportPostCode::BatchChanged.into());
         }
         if !snapshot.dispatched {
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
@@ -3315,7 +3315,7 @@ fn admit_fresh_saved_voucher(
 
 /// What the desktop answers for a saved Journal that names a ledger whose
 /// name ends in a line break.
-pub(super) const DESKTOP_LEDGER_LINE_BREAK: &str = "import_desktop_ledger_line_break";
+pub(super) const DESKTOP_LEDGER_LINE_BREAK: &str = ImportPostCode::DesktopLedgerLineBreak.as_str();
 /// What the desktop's post and reconcile say with that code: the message
 /// and the remediation its review gives for the same Journal.
 pub(super) const DESKTOP_LEDGER_LINE_BREAK_ACTION: &str = "This saved Journal names a ledger whose name in Tally ends in a line break, and this screen cannot show such a name. Use the assistant for this Journal: its approval dialog shows such a name with the line break written out, and it can check a Journal that was already posted. If this one was already posted, do not post it again.";

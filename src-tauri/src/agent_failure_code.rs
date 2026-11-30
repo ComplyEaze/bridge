@@ -835,6 +835,17 @@ failure_codes! {
         /// but the pre-post check inside the dispatch lease sends it as one request. Refused before
         /// approval; the batch can be posted over a narrower window.
         WindowNotBounded = "import_post_window_not_bounded",
+        /// The saved batch is not the one chosen or recorded: its digest, its file or what it
+        /// renders no longer matches.
+        BatchChanged = "import_batch_changed",
+        /// The batch was saved before the build recorded its On Account approvals: rebuilt, not
+        /// posted.
+        BatchPredatesBillWiseRecord = "import_batch_predates_bill_wise_record",
+        /// The desktop was given a saved Journal naming a ledger whose name ends in a line break.
+        DesktopLedgerLineBreak = "import_desktop_ledger_line_break",
+        /// A review text would show a ledger the batch approves On Account without its mark or
+        /// the legend.
+        ReviewOnAccountUnmarked = "import_review_on_account_unmarked",
     }
 }
 

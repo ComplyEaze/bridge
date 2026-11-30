@@ -11,7 +11,7 @@
 //! caller types can end the element it is written into.
 
 use super::super::xml_escape;
-use crate::agent::failure_code::EInvoiceReadbackCode;
+use crate::agent::failure_code::{EInvoiceReadbackCode, FailureCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -169,15 +169,14 @@ impl EInvoiceDetails {
 /// rather than failing the whole day's answer, because the comparison reads only each row's GUID
 /// and its three details. Any other row the parse refuses still fails the answer, which the
 /// read-back reports as unreadable.
-pub(super) fn read_rows(xml: &str, company_guid: &str) -> Result<Vec<Value>, String> {
+pub(super) fn read_rows(xml: &str, company_guid: &str) -> Result<Vec<Value>, FailureCode> {
     Ok(crate::agent::parse_agent_rows_withholding_reading_gst(
         xml,
         company_guid,
         crate::agent::GstDetailsShown::Withheld,
         crate::agent::NamedVoucherFields::E_INVOICE_AS_RETURNED,
         crate::agent::StockLines::NotAsked,
-    )
-    .map_err(|code| code.as_str().to_string())?
+    )?
     .iter()
     .map(|row| row.row().clone())
     .collect())

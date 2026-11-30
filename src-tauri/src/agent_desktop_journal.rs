@@ -27,7 +27,7 @@ pub(crate) struct DesktopJournalService {
 }
 
 impl DesktopJournalService {
-    pub(crate) fn new(config: TallyConfig, runtime: TallyRuntime) -> Result<Self, String> {
+    pub(crate) fn new(config: TallyConfig, runtime: TallyRuntime) -> Result<Self, FailureCode> {
         Ok(Self {
             server: Server::with_runtime(Settings::for_desktop_journal(config)?, runtime),
         })
@@ -297,23 +297,18 @@ fn bounded_action_text(value: &Value, max_bytes: usize) -> Option<&str> {
 }
 
 impl Settings {
-    fn for_desktop_journal(endpoint: TallyConfig) -> Result<Self, String> {
-        canonical_loopback_origin(&endpoint)
-            .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+    fn for_desktop_journal(endpoint: TallyConfig) -> Result<Self, FailureCode> {
+        canonical_loopback_origin(&endpoint).map_err(|_| ToolRequestCode::HostSettingInvalid)?;
         let data_dir = env::var_os("BRIDGE_AGENT_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(default_data_dir);
         if data_dir.to_str().is_none() {
-            return Err(AgentSettingCode::DataDirEncodingInvalid.as_str().into());
+            return Err(AgentSettingCode::DataDirEncodingInvalid.into());
         }
         ensure_private_directory(&data_dir).map_err(|error| match error {
-            DirectoryAdmissionError::Unavailable => {
-                AgentSettingCode::DataDirUnavailable.as_str().to_string()
-            }
+            DirectoryAdmissionError::Unavailable => AgentSettingCode::DataDirUnavailable,
             #[cfg(unix)]
-            DirectoryAdmissionError::Permissions => AgentSettingCode::DataDirPermissionsFailed
-                .as_str()
-                .to_string(),
+            DirectoryAdmissionError::Permissions => AgentSettingCode::DataDirPermissionsFailed,
         })?;
         Ok(Self {
             endpoint,

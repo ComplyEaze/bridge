@@ -36,7 +36,7 @@ fn the_published_rules_name_every_qualified_type_and_claim_no_other() {
         master_writes_enabled: false,
         audit_enabled: false,
     });
-    let published = server.voucher_schema().unwrap().payload;
+    let published = server.voucher_schema().payload;
     let prose = format!(
         "{}{}",
         published["result"]["rules"], published["result"]["limits"]

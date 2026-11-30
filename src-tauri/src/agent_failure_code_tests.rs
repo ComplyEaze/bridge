@@ -541,6 +541,10 @@ const IMPORT_POST: &[(ImportPostCode, &str)] = &[
         ImportPostCode::VoucherAmountOverflow,
         "voucher_amount_overflow",
     ),
+    (
+        ImportPostCode::WindowNotBounded,
+        "import_post_window_not_bounded",
+    ),
 ];
 
 const AGENT_SETTING: &[(AgentSettingCode, &str)] = &[
@@ -710,6 +714,10 @@ const IMPORT_BUILD: &[(ImportBuildCode, &str)] = &[
         ImportBuildCode::MarkUnobserved,
         "pre_import_mark_unobserved",
     ),
+    (
+        ImportBuildCode::EmptyBookFirstImport,
+        "empty_book_first_import",
+    ),
 ];
 
 /// The import tools' masters refusals.
@@ -823,6 +831,10 @@ const IMPORT_FILE: &[(ImportFileCode, &str)] = &[
     (
         ImportFileCode::JournalWriteFailed,
         "import_ledger_write_failed",
+    ),
+    (
+        ImportFileCode::BatchIdentifierInvalid,
+        "import_batch_identifier_invalid",
     ),
 ];
 
@@ -2025,15 +2037,15 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 21, 8, 11, 19, 13, 4, 17, 9, 6,
-        2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 3, 2, 2, 2,
+        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 22, 8, 11, 19, 14, 4, 17, 10,
+        6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 3, 2, 2, 2,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 21, 8, 11, 21, 19, 13, 4, 17,
-        9, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 9, 3, 2, 2, 2,
+        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 22, 8, 11, 21, 19, 14, 4, 17,
+        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 9, 3, 2, 2, 2,
     ]
     .iter()
     .sum();

@@ -2354,7 +2354,8 @@ fn admitted(
 /// (#1331), and the listing's own read refuses a book that gives no master
 /// mark. A voucher mark Tally did not give never admits.
 fn size_gate(marks: &str, company_guid: &str) -> Result<super::PreImportMark, Verdict> {
-    let mark = super::pre_import_mark_of(marks, company_guid).map_err(Verdict::Failed)?;
+    let mark = super::pre_import_mark_of(marks, company_guid)
+        .map_err(|code| Verdict::Failed(code.as_str().to_string()))?;
     // The duplicate number's month reads walk the book's vouchers (a formula
     // decides the rows, so Tally evaluates every voucher) at the build, at
     // both re-reads (a redeemed approval repeats them) and in the endpoint

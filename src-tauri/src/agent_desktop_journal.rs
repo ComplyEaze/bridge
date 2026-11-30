@@ -1,6 +1,6 @@
 //! Desktop Journal service: persisted-record admission and shared runtime operations.
 use super::super::failure_code::{
-    AgentSettingCode, DesktopJournalCode, ImportPostCode, ToolRequestCode,
+    AgentSettingCode, DesktopJournalCode, ImportFileCode, ImportPostCode, ToolRequestCode,
 };
 use super::super::{
     default_data_dir, ensure_private_directory, DirectoryAdmissionError, EvidenceStore, Redaction,
@@ -52,7 +52,9 @@ impl DesktopJournalService {
             return Err("import_batch_changed".into());
         }
         let review = self.review_snapshot(snapshot)?;
-        let persisted = self.read_persisted_xml(&review.batch_id)?;
+        let persisted = self
+            .read_persisted_xml(&review.batch_id)
+            .map_err(|code| code.as_str().to_string())?;
         if persisted != selected {
             return Err(DesktopJournalCode::SelectedFileNotExact.as_str().into());
         }
@@ -192,7 +194,7 @@ impl DesktopJournalService {
         })
     }
 
-    fn read_persisted_xml(&self, batch_id: &str) -> Result<Vec<u8>, String> {
+    fn read_persisted_xml(&self, batch_id: &str) -> Result<Vec<u8>, ImportFileCode> {
         self.server.read_persisted_import_xml(batch_id)
     }
 }

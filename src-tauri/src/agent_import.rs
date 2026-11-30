@@ -192,11 +192,11 @@ const MAX_TEXT_CHARS: usize = 2_000;
 ///
 /// Kept pure and separate from `pre_import_mark` so the mapping is provable
 /// without a live gateway or a scripted response sequence.
-fn pre_import_mark_refusal(parse_error: &str) -> &'static str {
+fn pre_import_mark_refusal(parse_error: &str) -> ImportBuildCode {
     if parse_error == VOUCHER_CHECKPOINT_NOT_OBSERVED {
-        "empty_book_first_import"
+        ImportBuildCode::EmptyBookFirstImport
     } else {
-        ImportBuildCode::MarkUnobserved.as_str()
+        ImportBuildCode::MarkUnobserved
     }
 }
 
@@ -204,10 +204,10 @@ fn pre_import_mark_refusal(parse_error: &str) -> &'static str {
 /// them, or the code the build refuses with. The queue's re-read of an
 /// invoice's masters judges the marks it read as its binding reads began with
 /// this too (#1337).
-fn pre_import_mark_of(xml: &str, guid: &str) -> Result<PreImportMark, String> {
-    let high_water = parse_company_high_water(xml, guid)
-        .map_err(|code| pre_import_mark_refusal(&code).to_string())?;
-    company_high_water_mark(&high_water).map_err(|code| code.as_str().to_string())
+fn pre_import_mark_of(xml: &str, guid: &str) -> Result<PreImportMark, ImportBuildCode> {
+    let high_water =
+        parse_company_high_water(xml, guid).map_err(|code| pre_import_mark_refusal(&code))?;
+    company_high_water_mark(&high_water)
 }
 
 /// A batch's vouchers. `D` is the voucher date: the tool's text as
@@ -3058,7 +3058,9 @@ impl Server {
                 }
             }
         }
-        let imports = self.imports_dir()?;
+        let imports = self
+            .imports_dir()
+            .map_err(|code| code.as_str().to_string())?;
         // Saved with its party-name marks, so a page served from it masks
         // names as the response's redaction requires.
         let mut local_proof = proof.clone();
@@ -3632,8 +3634,7 @@ impl Server {
             .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         let mark = super::change_parse::company_voucher_mark(&xml, guid).map_err(|code| {
-            ToolFailure::from(pre_import_mark_refusal(&code).to_string())
-                .with_prior_evidence(evidence.clone())
+            ToolFailure::from(pre_import_mark_refusal(&code)).with_prior_evidence(evidence.clone())
         })?;
         Ok((mark, evidence))
     }
@@ -3666,10 +3667,13 @@ impl Server {
             .latest_import_snapshot(batch_id)?
             .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
         let recorded = &snapshot.batch.batch_id;
-        let path = self.imports_dir()?.join(match &snapshot.current_proof {
-            ledger::CurrentProof::Saved(name) => name.json_file(recorded),
-            ledger::CurrentProof::Legacy => format!("{recorded}.proof.json"),
-        });
+        let path = self
+            .imports_dir()
+            .map_err(|code| code.as_str().to_string())?
+            .join(match &snapshot.current_proof {
+                ledger::CurrentProof::Saved(name) => name.json_file(recorded),
+                ledger::CurrentProof::Legacy => format!("{recorded}.proof.json"),
+            });
         let file = super::local_file::open_local_file(&path, false)
             .map_err(|_| ImportVerifyCode::ProofMissing.as_str().to_string())?;
         let mut bytes = Vec::new();
@@ -3729,55 +3733,43 @@ impl Server {
     /// desktop review and the post path both compare it byte for byte with
     /// what they accept or send, so a journal record that agrees only with
     /// itself cannot stand in for the batch Bridge built (bridge#575).
-    pub(super) fn read_persisted_import_xml(&self, batch_id: &str) -> Result<Vec<u8>, String> {
+    pub(super) fn read_persisted_import_xml(
+        &self,
+        batch_id: &str,
+    ) -> Result<Vec<u8>, ImportFileCode> {
         const MAX_PERSISTED_IMPORT_XML_BYTES: usize = 5_000_000;
         let uuid = batch_id
             .strip_prefix("bridge-")
             .and_then(|value| uuid::Uuid::parse_str(value).ok())
-            .ok_or_else(|| "import_batch_identifier_invalid".to_string())?;
+            .ok_or(ImportFileCode::BatchIdentifierInvalid)?;
         let path = self.imports_dir()?.join(format!("bridge-{uuid}.xml"));
-        let mut file = super::local_file::open_local_file(&path, false).map_err(|_| {
-            ImportFileCode::PersistedFileUnavailable
-                .as_str()
-                .to_string()
-        })?;
+        let mut file = super::local_file::open_local_file(&path, false)
+            .map_err(|_| ImportFileCode::PersistedFileUnavailable)?;
         let length = file
             .metadata()
-            .map_err(|_| {
-                ImportFileCode::PersistedFileUnavailable
-                    .as_str()
-                    .to_string()
-            })?
+            .map_err(|_| ImportFileCode::PersistedFileUnavailable)?
             .len();
         if length > MAX_PERSISTED_IMPORT_XML_BYTES as u64 {
-            return Err(ImportFileCode::PersistedFileTooLarge.as_str().into());
+            return Err(ImportFileCode::PersistedFileTooLarge);
         }
         let mut bytes = Vec::with_capacity(length as usize);
         std::io::Read::read_to_end(
             &mut std::io::Read::take(&mut file, (MAX_PERSISTED_IMPORT_XML_BYTES + 1) as u64),
             &mut bytes,
         )
-        .map_err(|_| {
-            ImportFileCode::PersistedFileUnavailable
-                .as_str()
-                .to_string()
-        })?;
+        .map_err(|_| ImportFileCode::PersistedFileUnavailable)?;
         if bytes.len() > MAX_PERSISTED_IMPORT_XML_BYTES {
-            return Err(ImportFileCode::PersistedFileTooLarge.as_str().into());
+            return Err(ImportFileCode::PersistedFileTooLarge);
         }
         Ok(bytes)
     }
 
-    fn imports_dir(&self) -> Result<PathBuf, String> {
+    fn imports_dir(&self) -> Result<PathBuf, ImportFileCode> {
         let path = self.settings.data_dir.join("imports");
         super::ensure_private_directory(&path).map_err(|error| match error {
-            super::DirectoryAdmissionError::Unavailable => {
-                ImportFileCode::ImportsDirUnavailable.as_str().to_string()
-            }
+            super::DirectoryAdmissionError::Unavailable => ImportFileCode::ImportsDirUnavailable,
             #[cfg(unix)]
-            super::DirectoryAdmissionError::Permissions => {
-                ImportFileCode::FilePermissionsFailed.as_str().to_string()
-            }
+            super::DirectoryAdmissionError::Permissions => ImportFileCode::FilePermissionsFailed,
         })?;
         Ok(path)
     }

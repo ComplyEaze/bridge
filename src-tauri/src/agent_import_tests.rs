@@ -2144,7 +2144,7 @@ fn only_the_empty_book_parse_failure_is_named_distinctly() {
     // An empty book is the one cause with a next step the caller can take.
     assert_eq!(
         pre_import_mark_refusal(VOUCHER_CHECKPOINT_NOT_OBSERVED),
-        "empty_book_first_import"
+        ImportBuildCode::EmptyBookFirstImport
     );
     // Every other cause parse_company_high_water can report must keep the
     // general refusal. Enumerated rather than sampled: promoting any of these
@@ -2161,7 +2161,7 @@ fn only_the_empty_book_parse_failure_is_named_distinctly() {
     ] {
         assert_eq!(
             pre_import_mark_refusal(cause),
-            "pre_import_mark_unobserved",
+            ImportBuildCode::MarkUnobserved,
             "{cause} must not be reported as an empty book"
         );
     }
@@ -5087,7 +5087,7 @@ async fn a_split_verification_replays_with_its_witness_and_refuses_the_whole_pre
                 Err(failure) => failure,
                 Ok(_) => panic!("the whole window Tally refused must not be admitted"),
             };
-            assert_eq!(failure.code, post::IMPORT_POST_WINDOW_NOT_BOUNDED);
+            assert_eq!(failure.code, ImportPostCode::WindowNotBounded.as_str());
             assert!(failure.evidence.is_some());
         } else {
             let proof = server.verify_import(&args).await.expect("verify");

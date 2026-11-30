@@ -926,7 +926,10 @@ async fn nothing_is_held_for_a_withdrawn_call() {
             approvals.hold_pending(&line.batch_id, binding.clone(), dialog, native)
         })
         .await;
-    assert_eq!(held.err().as_deref(), Some("request_cancelled"));
+    assert_eq!(
+        held.err(),
+        Some(FailureCode::from(ToolRequestCode::RequestCancelled))
+    );
     assert!(matches!(approvals.begin(&line.batch_id), Begin::Ask(_)));
     let (request, answered, native) = granted(&line, 1).await;
     let held = crate::tally::runtime::TOOL_CANCELLATION
@@ -934,7 +937,10 @@ async fn nothing_is_held_for_a_withdrawn_call() {
             approvals.hold_approved(&line.batch_id, binding, request, native, answered)
         })
         .await;
-    assert_eq!(held.err().as_deref(), Some("request_cancelled"));
+    assert_eq!(
+        held.err(),
+        Some(FailureCode::from(ToolRequestCode::RequestCancelled))
+    );
     assert!(matches!(approvals.begin(&line.batch_id), Begin::Ask(_)));
 }
 
@@ -1743,12 +1749,8 @@ async fn an_approval_revoked_between_take_and_spend_is_refused_by_its_own_code()
         .await
         .expect("the post reached the held read");
         assert_eq!(
-            server
-                .post_approvals
-                .begin_redeem(&line.batch_id)
-                .err()
-                .as_deref(),
-            Some("import_approval_in_use"),
+            server.post_approvals.begin_redeem(&line.batch_id).err(),
+            Some(ImportApprovalCode::InUse),
             "this call has taken the approval"
         );
         server
@@ -2026,9 +2028,8 @@ async fn a_redemption_for_anything_else_is_refused_and_lapses() {
         assert_eq!(
             approvals
                 .take_for_dispatch(&line.batch_id, &binding_of(&fresh, preview))
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed"),
+                .err(),
+            Some(ImportApprovalCode::BindingChanged),
             "{case}"
         );
         let note = approvals.lapse_note(&line.batch_id).unwrap();
@@ -2058,11 +2059,8 @@ async fn an_approval_is_spent_once_and_never_after_a_revocation() {
         .take_for_dispatch(&line.batch_id, &binding)
         .unwrap();
     assert_eq!(
-        approvals
-            .take_for_dispatch(&line.batch_id, &binding)
-            .err()
-            .as_deref(),
-        Some("import_approval_in_use")
+        approvals.take_for_dispatch(&line.batch_id, &binding).err(),
+        Some(ImportApprovalCode::InUse)
     );
     approvals.spend(&line.batch_id, taken.id()).unwrap();
     assert_eq!(
@@ -2118,11 +2116,8 @@ async fn an_expired_approval_lapses_with_a_note() {
         .unwrap();
     std::thread::sleep(Duration::from_millis(5));
     assert_eq!(
-        approvals
-            .take_for_dispatch(&line.batch_id, &binding)
-            .err()
-            .as_deref(),
-        Some("import_approval_expired")
+        approvals.take_for_dispatch(&line.batch_id, &binding).err(),
+        Some(ImportApprovalCode::Expired)
     );
 }
 
@@ -2484,7 +2479,10 @@ async fn an_approval_is_not_held_for_a_withdrawn_call() {
             approvals.hold_approved(&line.batch_id, binding, request, native, answered)
         })
         .await;
-    assert_eq!(held.err().as_deref(), Some("request_cancelled"));
+    assert_eq!(
+        held.err(),
+        Some(FailureCode::from(ToolRequestCode::RequestCancelled))
+    );
     assert!(!approvals.holds(&line.batch_id));
 }
 
@@ -2544,8 +2542,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
     let refusal = |approvals: &PostApprovals| approvals.begin_redeem(&line.batch_id).err();
 
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_revoked"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::Revoked),
         "nothing held"
     );
 
@@ -2559,8 +2557,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         )
         .unwrap();
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_revoked"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::Revoked),
         "a dialog still open is joined, never redeemed"
     );
     approvals.revoke(&line.batch_id, "test_reset");
@@ -2570,8 +2568,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         .hold_approved(OTHER, binding.clone(), request, native, answered)
         .unwrap();
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_revoked"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::Revoked),
         "another batch's approval"
     );
     approvals.revoke(OTHER, "test_reset");
@@ -2588,8 +2586,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         .take_for_dispatch(&line.batch_id, &binding)
         .unwrap();
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_in_use"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::InUse),
         "taken by another call"
     );
     drop(taken);
@@ -2601,8 +2599,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         .unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(
-        expiring.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_expired")
+        expiring.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::Expired)
     );
 }
 
@@ -3375,11 +3373,8 @@ mod masters {
         // A master approval, a voucher redemption.
         hold_masters(&approvals, &batch, &item());
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &voucher_binding)
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed")
+            approvals.take_for_dispatch(&batch, &voucher_binding).err(),
+            Some(ImportApprovalCode::BindingChanged)
         );
         let note = approvals.lapse_note(&batch).unwrap();
         assert_eq!(note["reason"], "approval_binding_changed");
@@ -3398,11 +3393,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &binding(&item()))
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed")
+            approvals.take_for_dispatch(&batch, &binding(&item())).err(),
+            Some(ImportApprovalCode::BindingChanged)
         );
         assert!(matches!(approvals.begin(&batch), Begin::Ask(_)));
     }
@@ -3452,8 +3444,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the approved request is a voucher's"
         );
         // Masters binding and approval, voucher held request.
@@ -3467,8 +3459,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the held request is a voucher's"
         );
         // Everything a master's, but the held bytes are another request's.
@@ -3482,8 +3474,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the held request is not the one approved"
         );
         // Voucher binding, master approval and held request.
@@ -3498,11 +3490,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &voucher_binding)
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &voucher_binding).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the held request is a master's too"
         );
         // Voucher binding and held request, master approval: only the approved
@@ -3518,11 +3507,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &voucher_binding)
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &voucher_binding).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "only the approved request is a master's"
         );
     }
@@ -3656,8 +3642,8 @@ mod masters {
             assert_ne!(fresh, binding(&base), "{case} must differ from the base");
             hold_masters(&approvals, &batch, &base);
             assert_eq!(
-                approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-                Some("import_approval_binding_changed"),
+                approvals.take_for_dispatch(&batch, &fresh).err(),
+                Some(ImportApprovalCode::BindingChanged),
                 "{case}"
             );
             let note = approvals.lapse_note(&batch).unwrap();
@@ -3679,8 +3665,8 @@ mod masters {
         hold_masters(&approvals, &batch, &item());
         let (taken, _, _) = approvals.take_for_dispatch(&batch, &fresh).unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_in_use")
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::InUse)
         );
         approvals.spend(&batch, taken.id()).unwrap();
         assert_eq!(
@@ -3728,11 +3714,8 @@ mod masters {
         hold_masters(&approvals, &batch, &item());
         std::thread::sleep(Duration::from_millis(5));
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &binding(&item()))
-                .err()
-                .as_deref(),
-            Some("import_approval_expired")
+            approvals.take_for_dispatch(&batch, &binding(&item())).err(),
+            Some(ImportApprovalCode::Expired)
         );
     }
 
@@ -3749,9 +3732,8 @@ mod masters {
         assert_eq!(
             approvals
                 .hold_approved(OTHER, binding(&item()), request, held, answered())
-                .err()
-                .as_deref(),
-            Some("post_approval_busy")
+                .err(),
+            Some(FailureCode::from(ImportApprovalCode::Busy))
         );
         assert!(matches!(
             approvals.begin(OTHER),
@@ -3813,9 +3795,8 @@ mod masters {
         assert_eq!(
             approvals
                 .take_for_dispatch(&batch, &binding_of(&line, "Synthetic preview"))
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed")
+                .err(),
+            Some(ImportApprovalCode::BindingChanged)
         );
         assert!(matches!(approvals.begin(&batch), Begin::Ask(_)));
     }
@@ -4342,18 +4323,15 @@ async fn another_batchs_approval_is_never_this_batchs_time_or_use() {
         "its own approval, just clicked, has most of its time left"
     );
     assert_eq!(
-        approvals
-            .take_for_dispatch(&line.batch_id, &binding)
-            .err()
-            .as_deref(),
-        Some("import_approval_revoked"),
+        approvals.take_for_dispatch(&line.batch_id, &binding).err(),
+        Some(ImportApprovalCode::Revoked),
         "dispatch: another batch's held approval"
     );
 
     let (taken, _, _) = approvals.take_for_dispatch(OTHER, &binding).unwrap();
     assert_eq!(
-        approvals.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_revoked"),
+        approvals.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::Revoked),
         "redeem: another batch's taken approval"
     );
     drop(taken);
@@ -4436,8 +4414,8 @@ async fn a_stale_redemption_releases_nothing_of_a_newer_one() {
         .unwrap();
     drop(stale);
     assert_eq!(
-        approvals.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_in_use"),
+        approvals.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::InUse),
         "the newer redemption is still taken"
     );
     drop(newer);
@@ -4587,8 +4565,8 @@ async fn a_late_redeem_lets_the_approval_go_with_its_note_at_once() {
         .unwrap();
     std::thread::sleep(Duration::from_millis(5));
     assert_eq!(
-        approvals.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_expired")
+        approvals.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::Expired)
     );
     assert!(!approvals.holds(&line.batch_id), "let go by the redeem");
     assert_eq!(
@@ -4637,7 +4615,7 @@ async fn hold_open(
     approvals: &PostApprovals,
     line: &ImportLedgerLine,
     batch_id: &str,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let dialog = dialog_with(ScriptedApproval::held(), 1).await;
     let native = native_post_request(line, RemoteIds::from_ids(vec![Uuid::new_v4()])).unwrap();
     approvals.hold_pending(
@@ -4657,8 +4635,8 @@ async fn a_second_hold_is_refused_and_the_first_stays() {
     let approvals = PostApprovals::new(directory.path());
     hold_open(&approvals, &line, &line.batch_id).await.unwrap();
     assert_eq!(
-        hold_open(&approvals, &line, OTHER).await.err().as_deref(),
-        Some("post_approval_busy")
+        hold_open(&approvals, &line, OTHER).await.err(),
+        Some(FailureCode::from(ImportApprovalCode::Busy))
     );
     assert!(approvals.holds(&line.batch_id), "the first is still held");
     assert!(matches!(approvals.begin(&line.batch_id), Begin::Join(_)));

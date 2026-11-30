@@ -1,5 +1,5 @@
 //! Admit one company checkpoint without losing fragmented scalar content.
-use super::super::failure_code::{AgentToolCode, CompanyCheckpointCode, ReadCode};
+use super::super::failure_code::{AgentToolCode, CompanyCheckpointCode, FailureCode, ReadCode};
 use super::*;
 use quick_xml::events::Event;
 
@@ -7,7 +7,8 @@ pub(in crate::agent) fn parse_company_high_water(
     xml: &str,
     expected_guid: &str,
 ) -> Result<Value, String> {
-    let row = company_high_water_row(xml, expected_guid)?;
+    let row =
+        company_high_water_row(xml, expected_guid).map_err(|code| code.as_str().to_string())?;
     // Observe the master axis first. A company that has never held a voucher
     // returns ALTMSTID but omits ALTVCHID entirely, and `pre_import_mark` reads
     // the resulting `voucher_checkpoint_not_observed` as that empty book.
@@ -47,7 +48,8 @@ pub(in crate::agent) fn parse_company_marks_as_answered(
     expected_guid: &str,
 ) -> Result<(Option<u64>, u64), String> {
     let vouchers = company_voucher_mark(xml, expected_guid)?;
-    let row = company_high_water_row(xml, expected_guid)?;
+    let row =
+        company_high_water_row(xml, expected_guid).map_err(|code| code.as_str().to_string())?;
     let masters = observed_checkpoint(row.get("ALTMSTID"), "master")?;
     Ok((vouchers, masters))
 }
@@ -60,7 +62,7 @@ pub(in crate::agent) fn parse_company_marks_as_answered(
 fn company_high_water_row(
     xml: &str,
     expected_guid: &str,
-) -> Result<BTreeMap<String, String>, String> {
+) -> Result<BTreeMap<String, String>, FailureCode> {
     let mut matched = None;
     for row in company_high_water_rows(xml)? {
         if row
@@ -68,18 +70,12 @@ fn company_high_water_row(
             .is_some_and(|guid| guid.trim().eq_ignore_ascii_case(expected_guid))
         {
             if matched.is_some() {
-                return Err(CompanyCheckpointCode::HighWaterIdentityAmbiguous
-                    .as_str()
-                    .into());
+                return Err(CompanyCheckpointCode::HighWaterIdentityAmbiguous.into());
             }
             matched = Some(row);
         }
     }
-    matched.ok_or_else(|| {
-        CompanyCheckpointCode::HighWaterIdentityAbsent
-            .as_str()
-            .to_string()
-    })
+    matched.ok_or_else(|| CompanyCheckpointCode::HighWaterIdentityAbsent.into())
 }
 
 /// The key under which a row keeps its `NAME` attribute. It cannot collide
@@ -90,11 +86,11 @@ const COMPANY_NAME_ATTRIBUTE: &str = "@NAME";
 /// with its `NAME` attribute. The collection names one company in
 /// `SVCURRENTCOMPANY` but Tally returns a row for every loaded company
 /// (measured 2026-09-21: 25 rows for 25 loaded companies).
-fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, String> {
+fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, ReadCode> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
-    let invalid = || ReadCode::ReadProtocolInvalid.as_str().to_string();
+    validate_agent_envelope(xml)?;
+    let invalid = || ReadCode::ReadProtocolInvalid;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut current: Option<BTreeMap<String, String>> = None;
@@ -137,12 +133,11 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                     current = Some(row);
                 }
                 if scope.row("COMPANY") && scalar(&name) {
-                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)
-                        .map_err(|code| code.as_str().to_string())?;
+                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)?;
                 }
                 scope.start(name.clone());
                 if empty {
-                    scope.end(&name).map_err(|code| code.as_str().to_string())?;
+                    scope.end(&name)?;
                     tag.clear();
                 } else {
                     tag = name;
@@ -153,11 +148,7 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                     .as_mut()
                     .filter(|_| scope.field("COMPANY") && scalar(&tag))
                 {
-                    append_agent_text(
-                        row,
-                        &tag,
-                        decoded_agent_text(text).map_err(|code| code.as_str().to_string())?,
-                    );
+                    append_agent_text(row, &tag, decoded_agent_text(text)?);
                 }
             }
             Ok(Event::GeneralRef(reference)) => {
@@ -165,12 +156,7 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                     .as_mut()
                     .filter(|_| scope.field("COMPANY") && scalar(&tag))
                 {
-                    append_agent_text(
-                        row,
-                        &tag,
-                        decoded_agent_reference(reference)
-                            .map_err(|code| code.as_str().to_string())?,
-                    );
+                    append_agent_text(row, &tag, decoded_agent_reference(reference)?);
                 }
             }
             Ok(Event::CData(text)) => {
@@ -186,7 +172,7 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
                 if scope.row("COMPANY") {
                     rows.push(current.take().ok_or_else(invalid)?);
                 }
-                scope.end(&end).map_err(|code| code.as_str().to_string())?;
+                scope.end(&end)?;
                 tag.clear();
             }
             Ok(Event::Eof) => break,
@@ -194,7 +180,7 @@ fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, S
             _ => {}
         }
     }
-    scope.finish().map_err(|code| code.as_str().to_string())?;
+    scope.finish()?;
     Ok(rows)
 }
 
@@ -215,7 +201,8 @@ pub(in crate::agent) struct LoadedCompanyMarks {
 pub(in crate::agent) fn parse_all_company_marks(
     xml: &str,
 ) -> Result<Vec<LoadedCompanyMarks>, String> {
-    company_high_water_rows(xml)?
+    company_high_water_rows(xml)
+        .map_err(|code| code.as_str().to_string())?
         .into_iter()
         .map(|row| {
             let name = row

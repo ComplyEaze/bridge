@@ -2366,10 +2366,10 @@ struct ObservedVoucher {
 /// approach `parse_lab_inventory_vouchers` (agent_lab.rs) already established
 /// for `ALLINVENTORYENTRIES.LIST` -- generalised here to the ledger-entry
 /// list every non-invoice write in this document uses.
-fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, String> {
+fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, ReadCode> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
+    validate_agent_envelope(xml)?;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut path: Vec<String> = Vec::new();
@@ -2398,7 +2398,7 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                 let tag = event.name().as_ref().to_ascii_uppercase();
                 if path.len() == 4 && path == ["ENVELOPE", "BODY", "DATA", "COLLECTION"] {
                     if tag != "VOUCHER" {
-                        return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                        return Err(ReadCode::ReadProtocolInvalid);
                     }
                     voucher = Some(BTreeMap::new());
                     entries.clear();
@@ -2409,7 +2409,7 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
+                buffer.push(&decoded_agent_text(text)?);
             }
             // quick_xml delivers a general entity/character reference
             // (`&amp;`, `&#4;`, ...) as its own `GeneralRef` event, separate
@@ -2424,10 +2424,7 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
             // agent_company_checkpoint.rs, source_draft_xml.rs) already
             // handles this event; the lab read-back path did not.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(
-                    &decoded_agent_reference(reference)
-                        .map_err(|code| code.as_str().to_string())?,
-                );
+                buffer.push(&decoded_agent_reference(reference)?);
             }
             // And the same CDATA gap: a scalar split across a CDATA section
             // read back short, silently. All three event kinds feed one buffer.
@@ -2474,12 +2471,12 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                     }
                 }
                 if path.pop().as_deref() != Some(end.as_str()) {
-                    return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                    return Err(ReadCode::ReadProtocolInvalid);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
             Ok(_) => {}
-            Err(_) => return Err(ReadCode::ReadProtocolInvalid.as_str().to_string()),
+            Err(_) => return Err(ReadCode::ReadProtocolInvalid),
         }
     }
     Ok(rows)

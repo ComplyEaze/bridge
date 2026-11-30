@@ -208,9 +208,9 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
 }
 
 /// The code a refused batch answers with. `TooMany` cannot come from the tool,
-/// whose published schema caps `ledgers` at the same limit; it is the code of a
-/// stored batch re-read with more ledgers than a request may carry
-/// ([`creates_from_batch`]).
+/// whose published schema caps `ledgers` at the same limit; a stored batch
+/// re-read with more ledgers than a request may carry answers the same code
+/// from [`creates_from_batch`].
 fn batch_code(error: LedgerCreateBatchError) -> &'static str {
     match error {
         LedgerCreateBatchError::Empty => "argument_invalid:ledgers",

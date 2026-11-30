@@ -1119,7 +1119,7 @@ fn redaction_setting_defaults_only_when_unset_and_rejects_unknown_values() {
     );
     assert_eq!(
         Redaction::parse("mask_everything"),
-        Err("redaction_setting_invalid".to_string())
+        Err(AgentSettingCode::RedactionSettingInvalid)
     );
 }
 
@@ -1711,7 +1711,7 @@ fn the_posting_setting_reads_an_absent_empty_or_unresolved_value_as_off() {
     ] {
         assert_eq!(
             posting_setting(Some(bad)),
-            Err("boolean_setting_invalid".to_string()),
+            Err(AgentSettingCode::BooleanSettingInvalid),
             "{bad:?} must still fail at settings admission"
         );
     }
@@ -1735,7 +1735,7 @@ fn the_tax_audit_setting_is_off_unless_turned_on_and_is_the_manifests_own() {
     assert_eq!(read(Some("1")), Ok(true));
     assert_eq!(
         read(Some("yes")),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
     let manifest: Value =
         serde_json::from_str(include_str!("../../packaging/mcpb/manifest.json")).unwrap();
@@ -1813,12 +1813,12 @@ fn posting_is_read_from_its_variable_and_the_retired_one_by_presence() {
     }
     assert_eq!(
         read(&[(WRITES, "yes")]),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
     // The released extension key's placeholder is not the posting key's.
     assert_eq!(
         read(&[(WRITES, "${user_config.enable_writes}")]),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
 }
 
@@ -1829,7 +1829,7 @@ fn other_boolean_settings_still_refuse_an_unresolved_placeholder() {
     for refused in [POSTING_PLACEHOLDER, "", "yes"] {
         assert_eq!(
             boolean_setting(Some(refused)),
-            Err("boolean_setting_invalid".to_string()),
+            Err(AgentSettingCode::BooleanSettingInvalid),
             "{refused:?}"
         );
     }
@@ -1848,7 +1848,7 @@ fn tally_port_defaults_only_when_the_environment_value_is_absent() {
     for value in ["0", "65536", "-1", "", "not-a-port"] {
         assert_eq!(
             tally_port(Some(value.to_string())),
-            Err("port_setting_invalid".to_string()),
+            Err(AgentSettingCode::PortSettingInvalid),
             "{value} must fail at settings admission"
         );
     }

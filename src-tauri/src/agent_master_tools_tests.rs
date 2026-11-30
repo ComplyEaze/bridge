@@ -16,6 +16,7 @@ use super::super::master_post::{TEST_LEDGER_INDEX, TEST_LEDGER_INDEX_AFTER_POST}
 use super::verdict::OrderCoverage;
 use super::verify::{judged_next_step, not_read_back_next_step, TEST_ORDER_COVERAGE};
 use super::*;
+use crate::agent::failure_code::AgentSettingCode;
 use crate::agent::master_writes_effective;
 use crate::agent::{Posting, Redaction, Settings};
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
@@ -469,14 +470,14 @@ fn the_master_writes_setting_is_validated_even_with_posting_off() {
         for bad in ["yes", "TRUE", "", "2", " true"] {
             assert_eq!(
                 master_writes_effective(Ok(bad.into()), writes),
-                Err("boolean_setting_invalid".to_string()),
+                Err(AgentSettingCode::BooleanSettingInvalid),
                 "{bad:?} writes={writes:?}"
             );
         }
     }
     assert_eq!(
         master_writes_effective(Err(std::env::VarError::NotUnicode("x".into())), Posting::On),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
     let _ = NotPresent;
 }

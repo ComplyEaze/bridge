@@ -464,7 +464,7 @@ impl Server {
     ) -> Result<Option<bool>, ToolFailure> {
         let batch_id = required_string(args, "batch_id")?;
         if !valid_batch_id(batch_id) {
-            return Err("import_batch_identifier_invalid".to_string().into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         match self.read_master_journal() {
             Ok(journal) => Ok(journal.state(batch_id).map(|state| state.intent.is_some())),
@@ -679,7 +679,7 @@ impl Server {
         // withdraw, and must not withdraw a voucher batch's: it is refused
         // without touching the approval slot.
         if !valid_batch_id(batch_id) {
-            return Err("import_batch_identifier_invalid".to_string().into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         let admitted: Result<BatchState, ToolFailure> = (|| {
             let journal = self.read_master_journal()?;

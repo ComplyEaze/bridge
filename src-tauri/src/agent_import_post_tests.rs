@@ -2345,12 +2345,12 @@ fn the_whole_window_pre_post_request_is_admitted_on_the_verification_measurement
     assert_eq!(admit_post_window(Some(light)), Ok(()));
     assert_eq!(
         admit_post_window(Some(heavy)),
-        Err(IMPORT_POST_WINDOW_NOT_BOUNDED.to_string())
+        Err(ImportPostCode::WindowNotBounded)
     );
     // A verification that reported nothing is refused, not assumed small.
     assert_eq!(
         admit_post_window(None),
-        Err(IMPORT_POST_WINDOW_NOT_BOUNDED.to_string())
+        Err(ImportPostCode::WindowNotBounded)
     );
 }
 

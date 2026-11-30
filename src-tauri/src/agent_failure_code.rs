@@ -831,6 +831,10 @@ failure_codes! {
         /// A voucher's amounts overflow when they are added up, for its balance check or its review
         /// text.
         VoucherAmountOverflow = "voucher_amount_overflow",
+        /// The batch's verification window is one the pre-flight bound (§11c) would read in parts,
+        /// but the pre-post check inside the dispatch lease sends it as one request. Refused before
+        /// approval; the batch can be posted over a narrower window.
+        WindowNotBounded = "import_post_window_not_bounded",
     }
 }
 
@@ -979,6 +983,8 @@ failure_codes! {
         /// mark read did not parse for a reason other than a book with no voucher, or the build's
         /// mark gave no master value. A verification's read of the mark refuses the same way.
         MarkUnobserved = "pre_import_mark_unobserved",
+        /// The mark read found a company that has never held a voucher, so the build has no mark.
+        EmptyBookFirstImport = "empty_book_first_import",
     }
 }
 
@@ -1073,6 +1079,8 @@ failure_codes! {
         /// A journal append failed; only a test seam gives this code now.
         #[cfg_attr(not(test), allow(dead_code))]
         JournalWriteFailed = "import_ledger_write_failed",
+        /// The batch id is not one Bridge makes (`bridge-` and a UUID): it names no file or record.
+        BatchIdentifierInvalid = "import_batch_identifier_invalid",
     }
 }
 

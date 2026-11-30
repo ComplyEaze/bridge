@@ -15,12 +15,6 @@ use crate::tally::approved_import::{
 use bridge_tally_protocol::native_outstandings::{parse_company_currency, BaseCurrencyName};
 use bridge_tally_protocol::{parse_import_outcome, TallyImportApplicationStatus};
 
-/// The batch's verification window is one the pre-flight bound (§11c) would
-/// read in parts, but the pre-post check inside the dispatch lease sends it as
-/// one request. Refused before approval; the batch can be posted over a
-/// narrower window.
-pub(super) const IMPORT_POST_WINDOW_NOT_BOUNDED: &str = "import_post_window_not_bounded";
-
 /// Admit the whole-window pre-post request on what the verification read of
 /// the same window measured: an undivided read was that request, and a divided
 /// read's parts together are its size. A verification that reported nothing is
@@ -220,10 +214,12 @@ pub(super) async fn wait_for_answer(
     }
 }
 
-pub(super) fn admit_post_window(served: Option<crate::agent::WindowServed>) -> Result<(), String> {
+pub(super) fn admit_post_window(
+    served: Option<crate::agent::WindowServed>,
+) -> Result<(), ImportPostCode> {
     match served {
         Some(served) if served.fits_one_request() => Ok(()),
-        _ => Err(IMPORT_POST_WINDOW_NOT_BOUNDED.to_string()),
+        _ => Err(ImportPostCode::WindowNotBounded),
     }
 }
 
@@ -277,9 +273,9 @@ impl Server {
         let uuid = batch_id
             .strip_prefix("bridge-")
             .and_then(|id| uuid::Uuid::parse_str(id).ok())
-            .ok_or_else(|| "import_batch_identifier_invalid".to_string())?;
+            .ok_or(ImportFileCode::BatchIdentifierInvalid)?;
         if batch_id != format!("bridge-{uuid}") {
-            return Err("import_batch_identifier_invalid".to_string().into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         match self.latest_import_snapshot(batch_id) {
             Ok(snapshot) => {

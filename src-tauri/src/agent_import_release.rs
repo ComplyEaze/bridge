@@ -243,17 +243,10 @@ impl Server {
     }
 
     /// Whether a release of the batch's rows stands, under a shared lock.
-    pub(super) fn import_row_release(&self, batch_id: &str) -> Result<bool, String> {
-        let _lock = self
-            .lock_import_admission_shared()
-            .map_err(|code| code.as_str().to_string())?;
-        match self
-            .import_journal_while_admitted()
-            .map_err(|code| code.as_str().to_string())?
-        {
-            Some(reader) => {
-                ledger::row_release(reader, batch_id).map_err(|code| code.as_str().to_string())
-            }
+    pub(super) fn import_row_release(&self, batch_id: &str) -> Result<bool, FailureCode> {
+        let _lock = self.lock_import_admission_shared()?;
+        match self.import_journal_while_admitted()? {
+            Some(reader) => ledger::row_release(reader, batch_id).map_err(FailureCode::from),
             None => Ok(false),
         }
     }

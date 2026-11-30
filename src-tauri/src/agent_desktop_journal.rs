@@ -43,11 +43,14 @@ impl DesktopJournalService {
             return Err(DesktopJournalCode::SelectedFileTooLarge.as_str().into());
         }
         let selected_sha256 = sha256_hex(selected);
-        let snapshot = self.snapshot_for_sha256(&selected_sha256)?.ok_or_else(|| {
-            DesktopJournalCode::SelectedFileNotFound
-                .as_str()
-                .to_string()
-        })?;
+        let snapshot = self
+            .snapshot_for_sha256(&selected_sha256)
+            .map_err(|code| code.as_str().to_string())?
+            .ok_or_else(|| {
+                DesktopJournalCode::SelectedFileNotFound
+                    .as_str()
+                    .to_string()
+            })?;
         if snapshot.batch.sha256 != selected_sha256 {
             return Err("import_batch_changed".into());
         }
@@ -115,25 +118,20 @@ impl DesktopJournalService {
         }
     }
 
-    fn snapshot_for_sha256(&self, sha256: &str) -> Result<Option<ledger::BatchSnapshot>, String> {
-        let _lock = self
-            .server
-            .lock_import_admission_shared()
-            .map_err(|code| code.as_str().to_string())?;
-        let batch_id = match self
-            .server
-            .import_journal_while_admitted()
-            .map_err(|code| code.as_str().to_string())?
-        {
-            Some(reader) => ledger::find_batch_id_by_sha256(reader, sha256)
-                .map_err(|code| code.as_str().to_string())?,
+    fn snapshot_for_sha256(
+        &self,
+        sha256: &str,
+    ) -> Result<Option<ledger::BatchSnapshot>, FailureCode> {
+        let _lock = self.server.lock_import_admission_shared()?;
+        let batch_id = match self.server.import_journal_while_admitted()? {
+            Some(reader) => ledger::find_batch_id_by_sha256(reader, sha256)?,
             None => None,
         };
         match batch_id {
             Some(batch_id) => self
                 .server
                 .import_snapshot_while_admitted(Some(&batch_id))
-                .map_err(|code| code.as_str().to_string()),
+                .map_err(FailureCode::from),
             None => Ok(None),
         }
     }

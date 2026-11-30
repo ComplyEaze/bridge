@@ -12,6 +12,7 @@
 //! (never from a ledger's name: duty heads, reserved groups), the arithmetic,
 //! and the rendering. The reads that fill `LedgerFacts` belong to the build.
 
+use super::super::failure_code::FailureCode;
 use super::super::failure_code::InvoiceInputCode;
 use super::super::failure_code::InvoiceItemLineCode;
 use super::super::failure_code::InvoiceMastersCode;
@@ -1204,7 +1205,7 @@ impl super::super::Server {
     pub(super) fn queued_invoice_control(
         &self,
         line: &super::ImportLedgerLine,
-    ) -> Result<Option<super::ledger::NumberControl>, String> {
+    ) -> Result<Option<super::ledger::NumberControl>, FailureCode> {
         let Some(voucher) = line
             .vouchers
             .iter()
@@ -1212,11 +1213,10 @@ impl super::super::Server {
         else {
             return Ok(None);
         };
-        let year = financial_year_window(voucher.date.as_str())
-            .ok_or_else(|| InvoiceInputCode::DateInvalid.as_str().to_string())?;
+        let year =
+            financial_year_window(voucher.date.as_str()).ok_or(InvoiceInputCode::DateInvalid)?;
         self.import_invoice_number_control(&line.company_guid, (year.0.as_str(), year.1.as_str()))
             .map(Some)
-            .map_err(|code| code.as_str().to_string())
     }
 }
 

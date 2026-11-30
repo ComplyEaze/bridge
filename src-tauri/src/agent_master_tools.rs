@@ -686,7 +686,7 @@ impl Server {
             let state = journal
                 .state(batch_id)
                 .cloned()
-                .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
+                .ok_or(MasterLedgerCode::BatchNotFound)?;
             Ok(state)
         })();
         let state = admitted?;

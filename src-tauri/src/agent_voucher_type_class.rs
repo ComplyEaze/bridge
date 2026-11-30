@@ -218,17 +218,11 @@ impl VoucherTypeSelector {
             (None, None, None) => Ok(None),
             (Some(class), None, None) => ReservedVoucherClass::parse(&class)
                 .map(|class| Some(Self::Class(class)))
-                .ok_or_else(|| {
-                    ToolFailure::from(VoucherTypeClassCode::ClassUnsupported.as_str().to_string())
-                }),
+                .ok_or_else(|| ToolFailure::from(VoucherTypeClassCode::ClassUnsupported)),
             (None, Some(guid), None) => Ok(Some(Self::Guid(guid))),
             (None, None, Some(name)) if !name.is_empty() => Ok(Some(Self::Name(name))),
-            (None, None, Some(_)) => Err(ToolFailure::from(
-                VoucherTypeClassCode::TypeInvalid.as_str().to_string(),
-            )),
-            _ => Err(ToolFailure::from(
-                VoucherTypeClassCode::SelectorsConflict.as_str().to_string(),
-            )),
+            (None, None, Some(_)) => Err(ToolFailure::from(VoucherTypeClassCode::TypeInvalid)),
+            _ => Err(ToolFailure::from(VoucherTypeClassCode::SelectorsConflict)),
         }
     }
 }

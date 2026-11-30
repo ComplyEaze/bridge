@@ -1368,12 +1368,12 @@ impl Server {
         let ledgers = args
             .get("ledgers")
             .and_then(Value::as_array)
-            .ok_or_else(|| ImportMastersCode::LedgersRequired.as_str().to_string())?
+            .ok_or(ImportMastersCode::LedgersRequired)?
             .iter()
             .map(Value::as_str)
             .collect::<Option<Vec<_>>>()
             .filter(|names| !names.is_empty())
-            .ok_or_else(|| ImportMastersCode::LedgersRequired.as_str().to_string())?;
+            .ok_or(ImportMastersCode::LedgersRequired)?;
         // Before either read. A name the core refuses is refused at any
         // catalogue, so verifying the company and reading its ledgers first
         // would spend two live round trips — and retain evidence of them — to
@@ -1677,7 +1677,7 @@ impl Server {
                     .import_invoice_stop_while_admitted(&payload.company_guid)?
                     .is_some()
             {
-                return Err(ToolFailure::from(ImportBuildCode::InvoiceCompanyStopped.as_str().to_string())
+                return Err(ToolFailure::from(ImportBuildCode::InvoiceCompanyStopped)
                     .with_prior_evidence(accumulated.clone()));
             }
             let lineage = match payload.amends_batch_id {
@@ -1719,7 +1719,7 @@ impl Server {
             let batch_id = format!("bridge-{}", Uuid::new_v4());
             let built_at = now();
             let origin = super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
             let amends_batch_id = lineage
                 .as_ref()
                 .map(|lineage| lineage.identity_batch_id.clone());
@@ -1799,7 +1799,7 @@ impl Server {
             // batch whose approval was asked.
             let digest_company = import_company_tuple(&company)?;
             let digest_endpoint = super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
             let bill_wise_context = bill_wise::DigestContext {
                 company: &digest_company,
                 endpoint_origin: &digest_endpoint,
@@ -1852,7 +1852,7 @@ impl Server {
             let vouchers = payload.vouchers.iter().map(ImportVoucher::numbering_at_build);
             let master_mark = mark
                 .master_value
-                .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+                .ok_or(ImportBuildCode::MarkUnobserved)?;
             match self
                 .admit_voucher_numbering(&identity, master_mark, vouchers, &mut accumulated)
                 .await
@@ -1941,7 +1941,7 @@ impl Server {
             // Compare the complete captured catalogue, including identities and parents.
             // This proves stability across these observations, not an atomic snapshot.
             if catalogue_evidence.response_sha256 != repeated_catalogue_evidence.response_sha256 {
-                return Err(ImportBuildCode::CatalogueChanged.as_str().to_string().into());
+                return Err(ImportBuildCode::CatalogueChanged.into());
             }
             // The classification that admitted these legs rests on the group
             // collection as much as on the catalogue, so hold it to the same
@@ -1951,7 +1951,7 @@ impl Server {
                     self.read_group_collection(&identity).await?;
                 accumulated = combine_evidence(accumulated.clone(), repeated_group_evidence.clone());
                 if group_evidence.response_sha256 != repeated_group_evidence.response_sha256 {
-                    return Err(ImportBuildCode::GroupsChanged.as_str().to_string().into());
+                    return Err(ImportBuildCode::GroupsChanged.into());
                 }
             }
             // The flags came in the catalogue rows, so the byte comparison above
@@ -1965,7 +1965,7 @@ impl Server {
                 None => date_window(payload.vouchers.iter().map(|voucher| &voucher.date)),
             }
             // `validate_payload` refuses an empty batch the same way.
-            .ok_or_else(|| ImportPayloadCode::CountInvalid.as_str().to_string())?;
+            .ok_or(ImportPayloadCode::CountInvalid)?;
             // Exercise the exact future readback projection before publishing a file.
             // This observes today's source, not a bound on later Tally mutations.
             // The high-water mark was read just above, so the pre-flight bound
@@ -2035,7 +2035,7 @@ impl Server {
             let closing_profile = self.qualified_import_profile().await?;
             accumulated = combine_evidence(accumulated.clone(), closing_profile.evidence);
             if closing_profile.admission_key != opening_profile.admission_key {
-                return Err(ImportBuildCode::ModeChangedDuringBuild.as_str().to_string().into());
+                return Err(ImportBuildCode::ModeChangedDuringBuild.into());
             }
             let xml = render_import_xml(
                 identity.company_name(),
@@ -2048,7 +2048,7 @@ impl Server {
                 identity_scheme: Some(ImportIdentityScheme::BatchV1),
                 amends_batch_id,
                 company_guid: canonical_batch_guid(&payload.company_guid),
-                endpoint_origin: Some(super::canonical_loopback_origin(&self.settings.endpoint).map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?),
+                endpoint_origin: Some(super::canonical_loopback_origin(&self.settings.endpoint).map_err(|_| ToolRequestCode::HostSettingInvalid)?),
                 company: Some(import_company_tuple(&company)?),
                 txn_ids: payload
                     .vouchers
@@ -2272,17 +2272,11 @@ impl Server {
             .map_err(approval_invalid)?
             .is_empty()
         {
-            return Err(ImportBuildCode::SkipOnlyTakesNoApprovals
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportBuildCode::SkipOnlyTakesNoApprovals.into());
         }
         let payload = parse_payload(&args)?;
         if payload.amends_batch_id.is_some() {
-            return Err(ImportBuildCode::SkipOnlyCannotAmend
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportBuildCode::SkipOnlyCannotAmend.into());
         }
         let (company, identity, identity_evidence) =
             self.verified_company(&payload.company_guid).await?;
@@ -2313,7 +2307,7 @@ impl Server {
             record_id: format!("skips-{}", Uuid::new_v4().hyphenated()),
             company_guid: company_guid.clone(),
             endpoint_origin: super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?,
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?,
             built_at: now(),
             statement: StatementFacts::of_statement(statement, &binding),
         };
@@ -2393,10 +2387,7 @@ impl Server {
             return self.verify_import_page(args, &proof_sha256, offset);
         }
         if offset != 0 {
-            return Err(ImportVerifyCode::PageRequiresProof
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportVerifyCode::PageRequiresProof.into());
         }
         let batch_id = required_string(args, "batch_id")?;
         let guid = required_string(args, "company_guid")?;
@@ -2413,10 +2404,8 @@ impl Server {
         let (proof, page) = served_verification_page(&persisted, 0)
             .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
         if proof["batch_id"] != batch_id {
-            return Err(ToolFailure::from(
-                ImportVerifyCode::ProofBatchMismatch.as_str().to_string(),
-            )
-            .with_prior_evidence(evidence));
+            return Err(ToolFailure::from(ImportVerifyCode::ProofBatchMismatch)
+                .with_prior_evidence(evidence));
         }
         let essential = self
             .admit_verification_page(&page)
@@ -2444,7 +2433,7 @@ impl Server {
         let sha256 = sha256_hex(&persisted);
         // A newer verification replaced the proof this page belongs to.
         if sha256 != proof_sha256 {
-            return Err(ImportVerifyCode::ProofChanged.as_str().to_string().into());
+            return Err(ImportVerifyCode::ProofChanged.into());
         }
         let (proof, page) = served_verification_page(&persisted, offset)?;
         if proof["batch_id"] != batch_id
@@ -2452,10 +2441,7 @@ impl Server {
                 .as_str()
                 .is_some_and(|recorded| batch_guid_matches(recorded, guid))
         {
-            return Err(ImportVerifyCode::ProofBatchMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportVerifyCode::ProofBatchMismatch.into());
         }
         let _ = self.admit_verification_page(&page)?;
         // From the whole proof, so every page states the same outcome.
@@ -2487,10 +2473,7 @@ impl Server {
     fn admit_verification_page(&self, page: &Value) -> Result<usize, ToolFailure> {
         let size = verification_page_essential_bytes(page);
         if size > self.settings.max_bytes {
-            return Err(ImportVerifyCode::TooLargeToReport
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportVerifyCode::TooLargeToReport.into());
         }
         Ok(size)
     }
@@ -2568,12 +2551,9 @@ impl Server {
             ..
         } = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if !batch_guid_matches(&line.company_guid, guid) {
-            return Err(ImportAckCode::BatchCompanyMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         // A batch that was never sent is refused as the build and the post
         // refuse it, before any request. A batch that was sent is still read:
@@ -2880,7 +2860,7 @@ impl Server {
                     return Err(refusal.verification_code().to_string().into());
                 }
                 if closing_mode.admission_key != opening_mode.admission_key {
-                    return Err(ImportVerifyCode::ModeChangedDuringRead.as_str().to_string().into());
+                    return Err(ImportVerifyCode::ModeChangedDuringRead.into());
                 }
                 closing_mode_evidence = Some(closing_mode.evidence);
             }
@@ -3191,10 +3171,10 @@ impl Server {
         identity: &super::VerifiedCompanyIdentity,
         company_name: &str,
     ) -> Result<(bridge_tally_protocol::StandardLedgerCatalog, Evidence), ToolFailure> {
-        let read = standard_ledger_catalog_read(company_name)
-            .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+        let read =
+            standard_ledger_catalog_read(company_name).map_err(|_| CompanyReadCode::NameInvalid)?;
         admit_standard_ledger_catalog_request(read.as_str().to_string())
-            .map_err(|_| ImportMastersCode::LedgerExportInvalid.as_str().to_string())?;
+            .map_err(|_| ImportMastersCode::LedgerExportInvalid)?;
         let (xml, evidence) = self.post_read(identity, read).await?;
         let catalogue =
             parse_standard_ledger_catalog_response(&xml, company_name, identity.company_guid())
@@ -3219,10 +3199,10 @@ impl Server {
         ),
         ToolFailure,
     > {
-        let read = import_ledger_catalogue_read(company_name)
-            .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+        let read =
+            import_ledger_catalogue_read(company_name).map_err(|_| CompanyReadCode::NameInvalid)?;
         let request = admit_standard_ledger_catalog_request(read.as_str().to_string())
-            .map_err(|_| ImportMastersCode::LedgerExportInvalid.as_str().to_string())?;
+            .map_err(|_| ImportMastersCode::LedgerExportInvalid)?;
         let (xml, evidence) = self.post_read(identity, read).await?;
         let catalogue =
             parse_import_ledger_catalog_response(&xml, company_name, identity.company_guid())
@@ -3251,9 +3231,8 @@ impl Server {
             .await?;
         let groups =
             parse_native_group_snapshot(&xml, identity.company_guid()).map_err(|error| {
-                let mut failure =
-                    ToolFailure::from(ImportMastersCode::GroupExportInvalid.as_str().to_string())
-                        .with_prior_evidence(evidence.clone());
+                let mut failure = ToolFailure::from(ImportMastersCode::GroupExportInvalid)
+                    .with_prior_evidence(evidence.clone());
                 // The snapshot parser already names each refusal with a data-free
                 // code; keep it as the cause instead of dropping it (bridge#676).
                 failure.cause = crate::tally::approved_import::group_snapshot_cause(&error);
@@ -3648,7 +3627,7 @@ impl Server {
         let guid = company
             .guid
             .as_deref()
-            .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+            .ok_or(ImportBuildCode::MarkUnobserved)?;
         let (xml, evidence) = self
             .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
@@ -3667,7 +3646,7 @@ impl Server {
         let guid = company
             .guid
             .as_deref()
-            .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+            .ok_or(ImportBuildCode::MarkUnobserved)?;
         let (xml, evidence) = self
             .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
@@ -4494,19 +4473,14 @@ fn catalogue_failure(
     error: bridge_tally_protocol::StandardLedgerCatalogError,
     evidence: &Evidence,
 ) -> ToolFailure {
-    let mut failure =
-        ToolFailure::from(ImportMastersCode::LedgerExportInvalid.as_str().to_string())
-            .with_prior_evidence(evidence.clone());
+    let mut failure = ToolFailure::from(ImportMastersCode::LedgerExportInvalid)
+        .with_prior_evidence(evidence.clone());
     failure.cause = Some(error.safe_code());
     failure
 }
 
 fn approval_invalid(error: bill_wise::ApprovalError) -> ToolFailure {
-    let mut failure = ToolFailure::from(
-        ImportBuildCode::OnAccountApprovalInvalid
-            .as_str()
-            .to_string(),
-    );
+    let mut failure = ToolFailure::from(ImportBuildCode::OnAccountApprovalInvalid);
     failure.cause = Some(error.cause());
     failure
 }
@@ -5494,7 +5468,7 @@ fn bind_ledgers(
     Ok(ledger_masters
         .catalog()
         .bind_selected(names)
-        .map_err(|_| ImportPostCode::MastersChanged.as_str().to_string())?
+        .map_err(|_| ImportPostCode::MastersChanged)?
         .pairs()
         .map(|(name, guid)| BoundLedger {
             name: name.to_string(),

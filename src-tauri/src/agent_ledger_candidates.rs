@@ -260,7 +260,7 @@ fn settle_ledger_resolution<T>(
                 || (redaction == Redaction::MaskParties
                     && is_another_ledgers_masked_form(requested, Some(found.name()), names)) =>
         {
-            return Err(LedgerNameCode::Masked.as_str().to_string().into());
+            return Err(LedgerNameCode::Masked.into());
         }
         Ok(found) => return Ok(found),
         Err(_)
@@ -268,7 +268,7 @@ fn settle_ledger_resolution<T>(
                 || (redaction == Redaction::MaskParties
                     && is_another_ledgers_masked_form(requested, None, names)) =>
         {
-            return Err(LedgerNameCode::Masked.as_str().to_string().into())
+            return Err(LedgerNameCode::Masked.into())
         }
         Err(refusal) => refusal,
     };

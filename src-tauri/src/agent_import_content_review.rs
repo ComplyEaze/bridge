@@ -189,26 +189,23 @@ impl Server {
         let batch_id = required_string(args, "batch_id")?;
         let snapshot = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let line = snapshot.batch.clone();
         // Refused before any read or dialog: nothing was sent.
         if !snapshot.dispatched || line.vouchers.is_empty() {
-            return Err(ImportAckCode::BatchNotPosted.as_str().to_string().into());
+            return Err(ImportAckCode::BatchNotPosted.into());
         }
         if !line
             .company_guid
             .eq_ignore_ascii_case(required_string(args, "company_guid")?)
         {
-            return Err(ImportAckCode::BatchCompanyMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         let Some(reviewed) = journaled_state(&snapshot) else {
             return Err(NOT_CONTENT_ONLY.to_string().into());
         };
         if self.import_content_review(&line.batch_id)?.is_some() {
-            return Err(ImportAckCode::AlreadyRecorded.as_str().to_string().into());
+            return Err(ImportAckCode::AlreadyRecorded.into());
         }
 
         // The read the dialog shows. It must show the same content-only state:

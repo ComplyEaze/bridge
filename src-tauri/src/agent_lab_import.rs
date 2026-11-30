@@ -297,9 +297,9 @@ fn parse_book_value<T: for<'de> Deserialize<'de>>(
         .and_then(Value::as_str)
         .ok_or_else(|| ToolFailure::from(format!("{inline_key}_or_book_path_required")))?;
     let text = fs::read_to_string(path)
-        .map_err(|_| ToolFailure::from(LabImportCode::BookPathUnreadable.as_str().to_string()))?;
+        .map_err(|_| ToolFailure::from(LabImportCode::BookPathUnreadable))?;
     let whole: Value = serde_json::from_str(&text)
-        .map_err(|_| ToolFailure::from(LabImportCode::BookPathInvalidJson.as_str().to_string()))?;
+        .map_err(|_| ToolFailure::from(LabImportCode::BookPathInvalidJson))?;
     let section = whole.get(section_key).cloned().unwrap_or(whole);
     serde_json::from_value(section).map_err(|_| ToolFailure::from(format!("{inline_key}_invalid")))
 }
@@ -1247,8 +1247,7 @@ pub(in crate::agent) async fn lab_import_masters(
     let (_company, identity, evidence) = admit_lab_target(server).await?;
     if !identity_matches_requested_guid(&identity, guid) {
         return Err(
-            ToolFailure::from(LabImportCode::TargetCompanyMismatch.as_str().to_string())
-                .with_prior_evidence(evidence),
+            ToolFailure::from(LabImportCode::TargetCompanyMismatch).with_prior_evidence(evidence)
         );
     }
     import_admitted_masters(server, masters, guid, identity, evidence).await
@@ -1426,8 +1425,7 @@ async fn import_admitted_masters(
     if !collisions.is_empty() {
         persist_lab_precheck_collisions(server, &collisions);
         return Err(
-            ToolFailure::from(LabImportCode::MasterAlreadyExists.as_str().to_string())
-                .with_prior_evidence(evidence),
+            ToolFailure::from(LabImportCode::MasterAlreadyExists).with_prior_evidence(evidence)
         );
     }
 
@@ -1494,9 +1492,8 @@ async fn import_admitted_masters(
             let (response, post_evidence) =
                 post_lab_batch(server, &identity, "lab_import_masters.write", xml).await?;
             evidence = combine_evidence(evidence.clone(), post_evidence);
-            let outcome = bridge_tally_protocol::parse_import_outcome(&response).map_err(|_| {
-                ToolFailure::from(LabImportCode::ResponseInvalid.as_str().to_string())
-            })?;
+            let outcome = bridge_tally_protocol::parse_import_outcome(&response)
+                .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
             let counters = outcome.counters();
 
             if tally_rejected(counters) {
@@ -1603,7 +1600,7 @@ async fn import_admitted_masters(
             post_lab_batch(server, &identity, "lab_import_masters.write.reconcile", xml).await?;
         evidence = combine_evidence(evidence.clone(), post_evidence);
         let outcome = bridge_tally_protocol::parse_import_outcome(&response)
-            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid.as_str().to_string()))?;
+            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
         let counters = outcome.counters();
         counts.insert("LedgerReconcileAlter".to_string(), json!(to_alter.len()));
         if tally_rejected(counters) {
@@ -2741,8 +2738,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
     let (_company, identity, mut evidence) = admit_lab_target(server).await?;
     if !identity_matches_requested_guid(&identity, guid) {
         return Err(
-            ToolFailure::from(LabImportCode::TargetCompanyMismatch.as_str().to_string())
-                .with_prior_evidence(evidence),
+            ToolFailure::from(LabImportCode::TargetCompanyMismatch).with_prior_evidence(evidence)
         );
     }
 
@@ -2762,8 +2758,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
         let window_date = |voucher: Option<&BookVoucher>| {
             bridge_tally_core::TallyDate::parse(voucher.map(|v| v.date.clone()).unwrap_or_default())
                 .map_err(|_| {
-                    ToolFailure::from(ReadCode::InvalidDate.as_str().to_string())
-                        .with_prior_evidence(evidence.clone())
+                    ToolFailure::from(ReadCode::InvalidDate).with_prior_evidence(evidence.clone())
                 })
         };
         let from = window_date(batch.first())?;
@@ -2811,12 +2806,10 @@ pub(in crate::agent) async fn lab_import_vouchers(
                 "verified": verified_count, "posted": false,
                 "mismatch_details": mismatch_details,
             }));
-            return Err(ToolFailure::from(
-                LabImportCode::BatchPartiallyVerifiedUncertain
-                    .as_str()
-                    .to_string(),
-            )
-            .with_prior_evidence(evidence));
+            return Err(
+                ToolFailure::from(LabImportCode::BatchPartiallyVerifiedUncertain)
+                    .with_prior_evidence(evidence),
+            );
         }
 
         // Deterministic, not `Uuid::new_v4()`: the marker embedded here must
@@ -2832,7 +2825,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
             post_lab_batch(server, &identity, "lab_import_vouchers.write", xml).await?;
         evidence = combine_evidence(evidence.clone(), post_evidence);
         let outcome = bridge_tally_protocol::parse_import_outcome(&response)
-            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid.as_str().to_string()))?;
+            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
         let counters = outcome.counters();
 
         if tally_rejected(counters) {

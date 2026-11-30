@@ -122,7 +122,7 @@ impl LabGuardConfig {
 fn require_lab_read_guards(server: &Server) -> Result<LabGuardConfig, ToolFailure> {
     require_lab_writes_env().map_err(ToolFailure::from)?;
     if server.settings.endpoint.port != 9001 {
-        return Err(LabToolCode::PortNot9001.as_str().to_string().into());
+        return Err(LabToolCode::PortNot9001.into());
     }
     LabGuardConfig::from_env().map_err(ToolFailure::from)
 }
@@ -474,12 +474,8 @@ pub(super) async fn lab_dated_master_read(
         .map_err(|failure| failure.with_prior_evidence(evidence.clone()))?;
     evidence = combine_evidence(evidence, closing_evidence);
     if closing_boundary != opening_boundary {
-        return Err(ToolFailure::from(
-            LabToolCode::MasterPeriodBoundaryChanged
-                .as_str()
-                .to_string(),
-        )
-        .with_prior_evidence(evidence));
+        return Err(ToolFailure::from(LabToolCode::MasterPeriodBoundaryChanged)
+            .with_prior_evidence(evidence));
     }
     Ok((xml, evidence))
 }
@@ -499,7 +495,7 @@ async fn observe_lab_boundary(
     let evidence = evidence_from_runtime_read(wire);
     let boundary =
         crate::tally::runtime::observed_opening_boundary(&probe.profile).map_err(|_| {
-            ToolFailure::from(LabToolCode::MasterPeriodUnobserved.as_str().to_string())
+            ToolFailure::from(LabToolCode::MasterPeriodUnobserved)
                 .with_prior_evidence(evidence.clone())
         })?;
     Ok((boundary, evidence))
@@ -1140,10 +1136,7 @@ pub(super) async fn lab_read_purchase_identity(
         return Err(super::failure_code::ReadCode::InvalidDateRange.into());
     }
     if !identity_window_fits(&from, &to) {
-        return Err(LabToolCode::IdentityWindowTooWide
-            .as_str()
-            .to_string()
-            .into());
+        return Err(LabToolCode::IdentityWindowTooWide.into());
     }
     require_lab_read_guards(server)?;
     let (company, identity, mut evidence) = server.verified_company(guid).await?;

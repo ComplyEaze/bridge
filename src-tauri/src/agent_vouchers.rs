@@ -606,7 +606,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                 type_guid,
                 identity.company_guid(),
             ) {
-                return Err(ToolFailure::from(VoucherListingCode::TypeGuidForeign.as_str().to_string()));
+                return Err(ToolFailure::from(VoucherListingCode::TypeGuidForeign));
             }
         }
         let requested_ledger = optional_string(args, "ledger")?;
@@ -663,7 +663,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                 .await?;
             accumulate_evidence(&mut accumulated, marks_evidence);
             if marks.masters() > GROUP_LEDGER_LIST_MARK_LIMIT {
-                let mut failure = ToolFailure::from(VoucherListingCode::SummaryGroupBookTooLarge.as_str().to_string());
+                let mut failure = ToolFailure::from(VoucherListingCode::SummaryGroupBookTooLarge);
                 failure.read_size = Some(Box::new(ReadSize {
                     master_alter_id: marks.masters(),
                     estimated_bytes: marks.masters().saturating_mul(GROUP_LEDGER_LIST_BYTES_PER_LEDGER),
@@ -784,7 +784,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                     return Err(super::failure_code::ReadCode::LedgerSnapshotDrifted.into());
                 }
                 if first != second {
-                    return Err(VoucherListingCode::GroupSnapshotDrifted.as_str().to_string().into());
+                    return Err(VoucherListingCode::GroupSnapshotDrifted.into());
                 }
                 Some(Arc::new(first))
             }
@@ -848,7 +848,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                     server.read_voucher_type_catalogue(&identity).await?;
                 accumulate_evidence(&mut accumulated, catalogue_evidence);
                 if let Some(nearest) = unknown_voucher_type(name, &book) {
-                    let mut failure = ToolFailure::from(VoucherListingCode::UnknownVoucherType.as_str().to_string());
+                    let mut failure = ToolFailure::from(VoucherListingCode::UnknownVoucherType);
                     failure.candidates = Some(Box::new(Candidates {
                         requested: Some(name.clone()),
                         items: nearest.into_iter().map(BookVoucherType::json).collect(),
@@ -999,7 +999,7 @@ impl Server {
     fn drop_voucher_page(&self, key: &VoucherPageKey) -> Result<(), ToolFailure> {
         self.voucher_pages
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .drop_key(key);
         Ok(())
     }
@@ -1014,7 +1014,7 @@ impl Server {
         let kept = self
             .voucher_pages
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .hold(snapshot.clone());
         Ok(kept.then_some(snapshot))
     }
@@ -1042,7 +1042,7 @@ impl Server {
         let held = self
             .voucher_pages
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .current(key);
         // Nothing held for this question: no marks are read for nothing.
         let Some(held) = held else {
@@ -1159,9 +1159,8 @@ impl Server {
         )
         .map_err(|error| {
             // The code names what failed and the cause why (bridge#676).
-            let mut failure =
-                ToolFailure::from(VoucherListingCode::TypeExportInvalid.as_str().to_string())
-                    .with_prior_evidence(evidence.clone());
+            let mut failure = ToolFailure::from(VoucherListingCode::TypeExportInvalid)
+                .with_prior_evidence(evidence.clone());
             failure.cause = Some(error.safe_code());
             failure
         })?;

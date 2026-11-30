@@ -146,20 +146,17 @@ impl Server {
         let batch_id = required_string(args, "batch_id")?;
         let snapshot = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let line = snapshot.batch.clone();
         // Refused before any read or dialog: nothing was sent.
         if !snapshot.dispatched || line.vouchers.is_empty() {
-            return Err(ImportAckCode::BatchNotPosted.as_str().to_string().into());
+            return Err(ImportAckCode::BatchNotPosted.into());
         }
         if !line
             .company_guid
             .eq_ignore_ascii_case(required_string(args, "company_guid")?)
         {
-            return Err(ImportAckCode::BatchCompanyMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         // Only a native post that recorded its pre-POST mark can be covered.
         if snapshot.pre_post_voucher_mark.is_none() {
@@ -176,7 +173,7 @@ impl Server {
             return Err(VOUCHERS_NOT_LISTED.to_string().into());
         };
         if self.import_row_release(&line.batch_id)? {
-            return Err(ImportAckCode::AlreadyRecorded.as_str().to_string().into());
+            return Err(ImportAckCode::AlreadyRecorded.into());
         }
 
         // The read the dialog shows. It must show the book rolled back, and a

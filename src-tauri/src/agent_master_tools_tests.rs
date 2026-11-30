@@ -806,11 +806,11 @@ fn a_stored_batch_that_is_not_one_admitted_ledger_is_refused() {
     assert!(creates_from_batch(&base(vec![good.clone()])).is_ok());
     assert_eq!(
         creates_from_batch(&base(vec![])),
-        Err("master_batch_invalid".to_string())
+        Err(MasterLedgerCode::BatchInvalid)
     );
     assert_eq!(
         creates_from_batch(&base(vec![good.clone(), good.clone()])),
-        Err("master_batch_invalid".to_string())
+        Err(MasterLedgerCode::BatchInvalid)
     );
     // More ledgers than a request may carry answer their own code.
     let eleven = (0..11)
@@ -818,7 +818,7 @@ fn a_stored_batch_that_is_not_one_admitted_ledger_is_refused() {
         .collect();
     assert_eq!(
         creates_from_batch(&base(eleven)),
-        Err("master_batch_too_large".to_string())
+        Err(MasterLedgerCode::BatchTooLarge)
     );
     // Two ledgers Tally would keep apart are one admitted batch.
     let second = stored_from_item(&item("Second Suspense Ledger"));

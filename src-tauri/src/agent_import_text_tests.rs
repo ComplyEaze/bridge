@@ -783,7 +783,7 @@ fn the_other_arguments_are_admitted_at_the_edges_the_schema_publishes() {
         let mut args = json!({ key: list });
         transfers::take_withdraw_skips(&mut args).map(|rows| rows.len())
     };
-    let bad = Err("argument_schema_invalid".to_string());
+    let bad = Err(crate::agent::failure_code::BankStatementCode::ArgumentSchemaInvalid);
     assert_eq!(admit(json!({ key: rows(1000) })), Ok(()));
     assert_eq!(admit(json!({ key: rows(1001) })), invalid(key));
     assert_eq!(admit(json!({ key: ["st-2026-09-01-x"] })), invalid(key));

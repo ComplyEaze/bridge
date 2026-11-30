@@ -856,7 +856,7 @@ fn withdraw_skips_are_distinct_statement_row_ids() {
         let mut args = bad.clone();
         assert_eq!(
             take_withdraw_skips(&mut args),
-            Err("argument_schema_invalid".to_string()),
+            Err(BankStatementCode::ArgumentSchemaInvalid),
             "{bad}"
         );
     }

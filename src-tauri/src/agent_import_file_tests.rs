@@ -142,6 +142,25 @@ fn absent_artifact_target_is_not_created_through_an_alias() {
 }
 
 #[test]
+fn each_lock_refusal_answers_the_code_the_tally_layer_names() {
+    let refusals = [LockRefusal::Busy, LockRefusal::Unavailable]
+        .into_iter()
+        .chain(
+            ImportPublicationCode::ALL
+                .iter()
+                .copied()
+                .map(LockRefusal::Unsettled),
+        );
+    for refusal in refusals {
+        assert_eq!(
+            lock_refusal_code(refusal).as_str(),
+            tally_admission_refusal(refusal).code(),
+            "{refusal:?}"
+        );
+    }
+}
+
+#[test]
 fn regular_artifacts_keep_read_append_lock_and_replace_behavior() {
     let directory = tempfile::tempdir().unwrap();
     let server = server(directory.path());

@@ -1320,7 +1320,9 @@ impl Server {
                         // the intent is written.
                         let _lock = super::admit_exclusively(&self.settings.data_dir).map_err(
                             |refusal| {
-                                BeforeDispatchError::Refused(UnderLockRefusal::Admission(refusal))
+                                BeforeDispatchError::Refused(UnderLockRefusal::Admission(
+                                    super::tally_admission_refusal(refusal),
+                                ))
                             },
                         )?;
                         let current = self

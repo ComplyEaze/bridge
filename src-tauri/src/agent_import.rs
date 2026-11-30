@@ -124,8 +124,9 @@ pub(super) use transfers::{check_not_run_section, counts_only_section, trim_sect
 mod verification;
 use super::failure_code::{
     CompanyReadCode, FailureCode, ImportAckCode, ImportBuildCode, ImportFileCode, ImportLedgerCode,
-    ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportVerificationCode, ImportVerifyCode,
-    ProposalsCode, ReadCode, ToolRequestCode, VoucherReadCode,
+    ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportPublicationCode,
+    ImportVerificationCode, ImportVerifyCode, ProposalsCode, ReadCode, ToolRequestCode,
+    VoucherReadCode,
 };
 use crate::local_files::visible_path::user_visible_path;
 use std::path::{Path, PathBuf};
@@ -3775,7 +3776,8 @@ impl Server {
     }
 
     pub(super) fn lock_import_admission(&self) -> Result<std::fs::File, String> {
-        admit_exclusively(&self.settings.data_dir).map_err(|refusal| refusal.code().to_string())
+        admit_exclusively(&self.settings.data_dir)
+            .map_err(|refusal| lock_refusal_code(refusal).as_str().to_string())
     }
 
     fn lock_import_admission_shared(&self) -> Result<std::fs::File, String> {
@@ -4295,17 +4297,49 @@ fn validate_dispatched_import_endpoint(
 /// if absent) and tried, and unsettled publications are checked
 /// (`persistence::require_settled`, which removes an empty publication marker folder
 /// and refuses on any other); nothing else is written.
-fn admit_exclusively(data_dir: &Path) -> Result<std::fs::File, AdmissionLockRefusal> {
+fn admit_exclusively(data_dir: &Path) -> Result<std::fs::File, LockRefusal> {
     let path = data_dir.join("agent-import-admission.lock");
-    let file = super::local_file::open_local_file(&path, true)
-        .map_err(|_| AdmissionLockRefusal::Unavailable)?;
+    let file =
+        super::local_file::open_local_file(&path, true).map_err(|_| LockRefusal::Unavailable)?;
     file.try_lock().map_err(|error| match error {
-        std::fs::TryLockError::WouldBlock => AdmissionLockRefusal::Busy,
-        std::fs::TryLockError::Error(_) => AdmissionLockRefusal::Unavailable,
+        std::fs::TryLockError::WouldBlock => LockRefusal::Busy,
+        std::fs::TryLockError::Error(_) => LockRefusal::Unavailable,
     })?;
-    persistence::require_settled(&data_dir.join("imports"))
-        .map_err(|code| AdmissionLockRefusal::Unsettled(code.as_str()))?;
+    persistence::require_settled(&data_dir.join("imports")).map_err(LockRefusal::Unsettled)?;
     Ok(file)
+}
+
+/// Why the import admission lock was not taken, as this side holds it: the
+/// refusal's code is a declared one, and the Tally layer's
+/// [`AdmissionLockRefusal`] is made from it only where a post hands it over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LockRefusal {
+    /// Another holder, shared or exclusive, has it now.
+    Busy,
+    /// The lock file could not be opened, or locking it failed otherwise.
+    Unavailable,
+    /// Taken, then given up because a publication left unsettled blocks
+    /// admission.
+    Unsettled(ImportPublicationCode),
+}
+
+/// The code a lock refusal answers with.
+fn lock_refusal_code(refusal: LockRefusal) -> FailureCode {
+    match refusal {
+        LockRefusal::Busy => ImportFileCode::AdmissionBusy.into(),
+        LockRefusal::Unavailable => ImportFileCode::AdmissionLockUnavailable.into(),
+        LockRefusal::Unsettled(code) => code.into(),
+    }
+}
+
+/// The same refusal as the Tally layer names it, for a post's check under the
+/// lock.
+pub(super) fn tally_admission_refusal(refusal: LockRefusal) -> AdmissionLockRefusal {
+    match refusal {
+        LockRefusal::Busy => AdmissionLockRefusal::Busy,
+        LockRefusal::Unavailable => AdmissionLockRefusal::Unavailable,
+        LockRefusal::Unsettled(code) => AdmissionLockRefusal::Unsettled(code.as_str()),
+    }
 }
 
 fn append_private_import_ledger(

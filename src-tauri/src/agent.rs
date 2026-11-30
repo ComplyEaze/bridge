@@ -3701,7 +3701,7 @@ impl Server {
                     truncated: false,
                 })
             }
-            "local_data_report" => self.local_data_report().map_err(Into::into),
+            "local_data_report" => Ok(self.local_data_report()),
             "masters" => in_own_frame(|| self.masters(args)).await,
             "month_register" => in_own_frame(|| self.month_register(args)).await,
             "negative_ledgers" => in_own_frame(|| self.negative_ledgers(args)).await,
@@ -3807,7 +3807,7 @@ impl Server {
     /// import journal is settled. Reads Bridge's own data folder and the per-user
     /// lease-lock folder, and names no path: the result enters the AI conversation. The call is logged in the
     /// egress log like any tool call.
-    fn local_data_report(&self) -> Result<ToolOutcome, String> {
+    fn local_data_report(&self) -> ToolOutcome {
         let (payload, incomplete) = agent_import::local_data::tool_payload(&self.settings.data_dir);
         let evidence = Evidence {
             request_sha256: sha256_hex(b"local_data_report"),
@@ -3824,12 +3824,12 @@ impl Server {
             duration_ms: None,
             reason_code: incomplete.map(str::to_string),
         };
-        Ok(ToolOutcome {
+        ToolOutcome {
             payload: json!({"result": payload}),
             evidence,
             company_guid: None,
             truncated: false,
-        })
+        }
     }
 
     fn egress_log(&self, args: &Value) -> Result<ToolOutcome, failure_code::FailureCode> {

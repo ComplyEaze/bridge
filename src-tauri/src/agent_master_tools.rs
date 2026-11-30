@@ -276,7 +276,8 @@ fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, String> 
         .items
         .iter()
         .map(item_from_stored)
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|code| code.as_str().to_string())?;
     LedgerCreateBatch::new(items).map_err(|error| {
         match error {
             LedgerCreateBatchError::TooMany => batch_code(error),
@@ -287,10 +288,10 @@ fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, String> 
 }
 
 /// One stored item, parsed as a caller's input is.
-fn item_from_stored(stored: &StoredLedgerCreate) -> Result<LedgerCreateItem, String> {
-    let refused = || MasterLedgerCode::BatchInvalid.as_str().to_string();
+fn item_from_stored(stored: &StoredLedgerCreate) -> Result<LedgerCreateItem, MasterLedgerCode> {
+    let refused = || MasterLedgerCode::BatchInvalid;
     let name = MasterName::new(&stored.name).map_err(|_| refused())?;
-    let party = |side| -> Result<AdmittedLedgerKind, String> {
+    let party = |side| -> Result<AdmittedLedgerKind, MasterLedgerCode> {
         Ok(AdmittedLedgerKind::Party {
             side,
             gstin: stored

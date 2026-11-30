@@ -192,14 +192,11 @@ impl Server {
 
 pub(super) fn parse_native_company_guid(
     value: &str,
-) -> Result<bridge_tally_core::company_guid::CompanyGuid, String> {
+) -> Result<bridge_tally_core::company_guid::CompanyGuid, super::failure_code::CompanyCode> {
     // Native company GUIDs use hyphenated UUID spelling. Case is accepted and
     // normalised; no UUID alias that the native identity bracket rejects is.
-    bridge_tally_core::company_guid::CompanyGuid::parse(value).map_err(|_| {
-        super::failure_code::CompanyCode::GuidInvalid
-            .as_str()
-            .to_string()
-    })
+    bridge_tally_core::company_guid::CompanyGuid::parse(value)
+        .map_err(|_| super::failure_code::CompanyCode::GuidInvalid)
 }
 
 pub(super) fn company_json(company: &TallyCompany, all: &[TallyCompany]) -> Value {

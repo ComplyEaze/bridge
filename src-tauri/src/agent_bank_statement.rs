@@ -1140,11 +1140,7 @@ pub(super) fn resolve_import_arguments(
                                 bridge_bank_statement::proposals::CASH_PAYMENT_ID_SUFFIX,
                             ) == Some(row_id)
                         })
-                        .ok_or_else(|| {
-                            failure_code::ProposalsCode::FileInvalid
-                                .as_str()
-                                .to_string()
-                        })?,
+                        .ok_or(failure_code::ProposalsCode::FileInvalid)?,
                     if payee {
                         record["paid_to"]["ledger"].as_str()
                     } else {

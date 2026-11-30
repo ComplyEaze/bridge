@@ -101,10 +101,7 @@ impl Server {
         guid: &str,
     ) -> Result<(TallyCompany, VerifiedCompanyIdentity, Evidence), ToolFailure> {
         if guid.trim().is_empty() {
-            return Err(super::failure_code::CompanyCode::GuidRequired
-                .as_str()
-                .to_string()
-                .into());
+            return Err(super::failure_code::CompanyCode::GuidRequired.into());
         }
         let (companies, evidence) = self.companies().await?;
         let result: Result<(TallyCompany, VerifiedCompanyIdentity, Evidence), ToolFailure> =
@@ -131,12 +128,8 @@ impl Server {
                 if matches.len() != 1 {
                     return Err(if matches.is_empty() {
                         super::failure_code::CompanyCode::IdentityNotFound
-                            .as_str()
-                            .to_string()
                     } else {
                         super::failure_code::CompanyCode::IdentityAmbiguous
-                            .as_str()
-                            .to_string()
                     }
                     .into());
                 }

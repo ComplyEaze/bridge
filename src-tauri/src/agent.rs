@@ -3641,24 +3641,18 @@ impl Server {
         if matches!(name, "post_import" | "acknowledge_post_review")
             && !self.settings.posting.enabled()
         {
-            return Err(AgentToolCode::ImportPostingDisabled
-                .as_str()
-                .to_string()
-                .into());
+            return Err(AgentToolCode::ImportPostingDisabled.into());
         }
         if name == "post_import" && self.settings.posting == Posting::RetiredSettingPresent {
-            return Err(AgentSettingCode::SettingRetired.as_str().to_string().into());
+            return Err(AgentSettingCode::SettingRetired.into());
         }
         if matches!(name, "post_ledger_creates" | "prepare_ledger_creates")
             && !self.settings.master_writes_enabled
         {
-            return Err(AgentToolCode::MasterWritesDisabled
-                .as_str()
-                .to_string()
-                .into());
+            return Err(AgentToolCode::MasterWritesDisabled.into());
         }
         if name == "audit_test_run" && !self.settings.audit_enabled {
-            return Err(AgentToolCode::AuditToolDisabled.as_str().to_string().into());
+            return Err(AgentToolCode::AuditToolDisabled.into());
         }
         #[cfg(feature = "lab-writes")]
         if matches!(
@@ -3759,7 +3753,7 @@ impl Server {
             "lab_import_masters" => in_own_frame(|| lab::lab_import_masters(self, args)).await,
             #[cfg(feature = "lab-writes")]
             "lab_import_vouchers" => in_own_frame(|| lab::lab_import_vouchers(self, args)).await,
-            _ => Err(AgentToolCode::ToolNotFound.as_str().to_string().into()),
+            _ => Err(AgentToolCode::ToolNotFound.into()),
         }
     }
 

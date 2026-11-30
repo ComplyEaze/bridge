@@ -538,12 +538,7 @@ impl Server {
                 // (#852).
                 let answered_at_join = dialog.answered().is_some();
                 let waited = match wait_for_answer(dialog, call_budget(call_started)).await {
-                    Waited::Cancelled => {
-                        return Err(ToolRequestCode::RequestCancelled
-                            .as_str()
-                            .to_string()
-                            .into())
-                    }
+                    Waited::Cancelled => return Err(ToolRequestCode::RequestCancelled.into()),
                     Waited::Open(dialog) => Err(dialog),
                     Waited::Answered(answer) => Ok(*answer),
                 };
@@ -602,10 +597,7 @@ impl Server {
             vouchers,
         } = *target;
         match wait_for_answer(asked, call_budget(call_started)).await {
-            Waited::Cancelled => Err(ToolRequestCode::RequestCancelled
-                .as_str()
-                .to_string()
-                .into()),
+            Waited::Cancelled => Err(ToolRequestCode::RequestCancelled.into()),
             Waited::Open(dialog) => {
                 let remaining = dialog.remaining();
                 self.post_approvals
@@ -688,9 +680,7 @@ impl Server {
                 {
                     Pass::Done(outcome) => Ok(outcome),
                     // Unreachable: only a Join hands on a redeem.
-                    Pass::Redeem { .. } => {
-                        Err(ImportApprovalCode::Revoked.as_str().to_string().into())
-                    }
+                    Pass::Redeem { .. } => Err(ImportApprovalCode::Revoked.into()),
                 }
             }
         }
@@ -752,15 +742,12 @@ impl Server {
         let admitted: Result<_, ToolFailure> = (|| {
             let snapshot = self
                 .latest_import_snapshot(batch_id)?
-                .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+                .ok_or(ImportAckCode::ImportBatchNotFound)?;
             if expected_sha256.is_some_and(|expected| snapshot.batch.sha256 != expected) {
                 return Err("import_batch_changed".to_string().into());
             }
             if !batch_guid_matches(&snapshot.batch.company_guid, guid) {
-                return Err(ImportAckCode::BatchCompanyMismatch
-                    .as_str()
-                    .to_string()
-                    .into());
+                return Err(ImportAckCode::BatchCompanyMismatch.into());
             }
             Ok(snapshot)
         })();
@@ -875,7 +862,7 @@ impl Server {
                 // dialog below, so it is refused before anything could ask
                 // (#725 slice 2.0).
                 PostScope::JournalOnly if redeem_only => {
-                    return Err(ImportApprovalCode::Revoked.as_str().to_string().into())
+                    return Err(ImportApprovalCode::Revoked.into())
                 }
                 PostScope::JournalOnly => (false, PreviewForm::Listed),
                 // Re-entered to redeem what its Join found: only that
@@ -910,7 +897,7 @@ impl Server {
                 self.import_remote_ids_recorded_while_admitted(remote_ids.as_slice())?
             };
             if recorded {
-                return Err(ImportPostCode::RemoteIdReused.as_str().to_string().into());
+                return Err(ImportPostCode::RemoteIdReused.into());
             }
             // A row another batch already sent to Tally is refused here too,
             // before the person is asked to approve it (#876); the check that
@@ -920,7 +907,7 @@ impl Server {
                 self.import_rows_already_posted_while_admitted(&line)?
             };
             if row_posted.is_some() {
-                return Err(ImportPostCode::TxnAlreadyPosted.as_str().to_string().into());
+                return Err(ImportPostCode::TxnAlreadyPosted.into());
             }
             // The transfer view, as the build judged it, against the journal as it
             // is now: refused before the person is asked, with the build's code.
@@ -981,7 +968,7 @@ impl Server {
                 .iter()
                 .any(|item| item["match_state"] != "exact")
             {
-                return Err(ImportPostCode::MastersChanged.as_str().to_string().into());
+                return Err(ImportPostCode::MastersChanged.into());
             }
             // A ledger that now folds equal to another live ledger could be
             // taken for it by Tally's import lookup (bridge#626). Refused as the
@@ -1005,15 +992,12 @@ impl Server {
             if line_break_twins.len() < twins.len()
                 || (scope == PostScope::JournalOnly && !twins.is_empty())
             {
-                return Err(ImportPostCode::LedgerHasFoldedTwin
-                    .as_str()
-                    .to_string()
-                    .into());
+                return Err(ImportPostCode::LedgerHasFoldedTwin.into());
             }
             let ledger_binding = catalogue_identities
                 .catalog()
                 .bind_selected(requested.clone())
-                .map_err(|_| ImportPostCode::MastersChanged.as_str().to_string())?;
+                .map_err(|_| ImportPostCode::MastersChanged)?;
             // The same ledgers must still carry the GUIDs the build bound them
             // to (#239): a name alone cannot tell a ledger renamed and replaced
             // under its old name between build and post.
@@ -1045,7 +1029,7 @@ impl Server {
                     catalogue_identities
                         .catalog()
                         .bind_selected(requested.iter().cloned().chain(others))
-                        .map_err(|_| ImportPostCode::MastersChanged.as_str().to_string())?,
+                        .map_err(|_| ImportPostCode::MastersChanged)?,
                     shown.text,
                     shown.lists_vouchers,
                 )
@@ -1059,7 +1043,7 @@ impl Server {
                 &super::bill_wise::named_ledgers(&payload),
                 line.on_account_approved.as_deref().unwrap_or_default(),
             ) {
-                return Err(ImportPostCode::BillWiseChanged.as_str().to_string().into());
+                return Err(ImportPostCode::BillWiseChanged.into());
             }
             // A Payment, Receipt or Contra is only the right type while every
             // leg classifies as its build found it. The build's own check is
@@ -1091,10 +1075,7 @@ impl Server {
                 let observed =
                     ObservedMasters::new(catalogue_identities.catalog().parents(), groups);
                 if cash_bank_refusals(&payload, &observed, RECHECK_REFUSAL_BUDGET).is_refused() {
-                    return Err(ImportPostCode::BankClassificationChanged
-                        .as_str()
-                        .to_string()
-                        .into());
+                    return Err(ImportPostCode::BankClassificationChanged.into());
                 }
                 // A ledger a cash answer named as cash in hand must still be
                 // one: under Bank Accounts its Contra moves the cash bank to
@@ -1107,10 +1088,7 @@ impl Server {
                     RECHECK_REFUSAL_BUDGET,
                 ) {
                     cash_in_hand_refused = Some(refused);
-                    return Err(ImportPostCode::CashLedgerNotCashInHand
-                        .as_str()
-                        .to_string()
-                        .into());
+                    return Err(ImportPostCode::CashLedgerNotCashInHand.into());
                 }
                 // The book the deposit was projected on must still be the book
                 // (#1761). This asks before the dialog; the read is repeated
@@ -1138,10 +1116,7 @@ impl Server {
                 // A cash-in-hand ledger rides only on a Contra out of cash,
                 // a bank voucher: one recorded without one would skip the
                 // check above, so the record is refused as inconsistent (#815).
-                return Err(ImportPostCode::AdmissionInconsistent
-                    .as_str()
-                    .to_string()
-                    .into());
+                return Err(ImportPostCode::AdmissionInconsistent.into());
             } else {
                 None
             };
@@ -1288,10 +1263,7 @@ impl Server {
                     // fault, refused as a changed binding with the approval
                     // unspent (the redemption lapses as this returns).
                     let HeldRequest::Vouchers(native) = held else {
-                        return Err(ImportApprovalCode::BindingChanged
-                            .as_str()
-                            .to_string()
-                            .into());
+                        return Err(ImportApprovalCode::BindingChanged.into());
                     };
                     (request.with_invoice(invoice_plan.clone()), native)
                 }
@@ -1848,18 +1820,18 @@ impl Server {
             let _lease = dispatch_lease::acquire_observation(&self.settings.endpoint)
                 .map_err(lease_refusal)?;
             self.latest_import_snapshot(batch_id)?
-                .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?
+                .ok_or(ImportAckCode::ImportBatchNotFound)?
         };
         if snapshot.batch.sha256 != expected_sha256 {
             return Err("import_batch_changed".to_string().into());
         }
         if !snapshot.dispatched {
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
             if snapshot.batch.endpoint_origin.as_deref() != Some(origin.as_str()) {
-                return Err(ImportPostCode::EndpointMismatch.as_str().to_string().into());
+                return Err(ImportPostCode::EndpointMismatch.into());
             }
-            return Err(ImportPostCode::NotDispatched.as_str().to_string().into());
+            return Err(ImportPostCode::NotDispatched.into());
         }
         self.reconcile_dispatched_import(args, snapshot).await
     }
@@ -1871,10 +1843,7 @@ impl Server {
     ) -> Result<ToolOutcome, ToolFailure> {
         let guid = required_string(args, "company_guid")?;
         if !batch_guid_matches(&snapshot.batch.company_guid, guid) {
-            return Err(ImportAckCode::BatchCompanyMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         // Retain batch and endpoint integrity without applying approval-only
         // display restrictions or constructing an approval request.

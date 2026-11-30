@@ -3231,7 +3231,7 @@ pub(super) fn admit_saved_voucher_integrity(
         vouchers: line.vouchers.clone(),
         amends_batch_id: None,
     };
-    validate_payload(payload)?;
+    validate_payload(payload).map_err(|code| code.as_str().to_string())?;
     // An invoice renders only from what its build observed in Tally: one saved
     // without that is not postable, and is never rendered as an empty message.
     if line.vouchers.iter().any(|voucher| {
@@ -3248,7 +3248,7 @@ pub(super) fn admit_saved_voucher_integrity(
     // it came to be saved: the same list the build refuses on.
     super::refuse_unqualified_types(&line.vouchers, super::qualified_voucher_types())
         .map_err(|code| code.as_str().to_string())?;
-    totals(&line.vouchers)?;
+    totals(&line.vouchers).map_err(|code| code.as_str().to_string())?;
     let name = company
         .validated_name()
         .map_err(|code| code.as_str().to_string())?;
@@ -3485,7 +3485,7 @@ fn review_text(
         .ok_or(ImportPostCode::CompanyMissing.as_str())?;
     let origin = super::super::canonical_loopback_origin(endpoint)
         .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str())?;
-    let (debit, credit) = totals(&line.vouchers)?;
+    let (debit, credit) = totals(&line.vouchers).map_err(|code| code.as_str().to_string())?;
     if line.vouchers.len() > 1 {
         return batch_review_text(line, company, &origin, &debit, &credit, footer, form);
     }

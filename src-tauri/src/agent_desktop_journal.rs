@@ -151,7 +151,8 @@ impl DesktopJournalService {
             .batch
             .company
             .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?;
-        let (total_debit, total_credit) = totals(&snapshot.batch.vouchers)?;
+        let (total_debit, total_credit) =
+            totals(&snapshot.batch.vouchers).map_err(|code| code.as_str().to_string())?;
         let details = DesktopJournalDetails {
             date: voucher.date.as_str().to_owned(),
             reference: voucher.reference.clone(),

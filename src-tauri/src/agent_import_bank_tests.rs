@@ -480,7 +480,7 @@ fn a_batch_mixing_the_two_rendered_shapes_is_refused() {
     mixed.vouchers[1].voucher_type = VoucherType::Payment;
     assert_eq!(
         payload_verdict(&mixed),
-        Err("voucher_type_shapes_mixed".to_string())
+        Err(ImportPayloadCode::ShapesMixed.into())
     );
     // Within a family, mixing stays allowed in both directions.
     for (first, second) in [

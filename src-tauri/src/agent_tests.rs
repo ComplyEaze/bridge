@@ -2407,7 +2407,7 @@ fn a_tool_date_that_is_not_a_tally_date_is_refused_at_the_boundary() {
     ] {
         assert_eq!(
             normalized_date(text),
-            Err("invalid_date".to_string()),
+            Err(ReadCode::InvalidDate),
             "{text:?}"
         );
     }

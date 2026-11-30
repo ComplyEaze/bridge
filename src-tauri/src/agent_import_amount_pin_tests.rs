@@ -180,7 +180,7 @@ fn every_amount_form_a_released_build_wrote_loads_and_is_written_back_as_it_was(
     let first: Value = serde_json::from_str(WA1_JOURNAL.lines().next().unwrap()).unwrap();
     for amount in released_forms() {
         payload_verdict(&batch_with_amount(&amount))
-            .unwrap_or_else(|code| panic!("{amount}: {code}"));
+            .unwrap_or_else(|code| panic!("{amount}: {}", code.as_str()));
         let mut record = first.clone();
         for entry in record["vouchers"][0]["entries"].as_array_mut().unwrap() {
             entry["amount"] = json!(amount);
@@ -239,7 +239,7 @@ fn an_amount_no_released_build_wrote_is_refused_as_voucher_entry_invalid() {
     for amount in refused {
         assert_eq!(
             payload_verdict(&batch_with_amount(&amount)),
-            Err("voucher_entry_invalid".to_string()),
+            Err(ImportPayloadCode::EntryInvalid.into()),
             "{amount:?}"
         );
     }

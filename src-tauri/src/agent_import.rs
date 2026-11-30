@@ -326,13 +326,13 @@ trait PayloadDate {
     /// `D` names both and the batch types keep their one parameter.
     type Amount: PayloadAmount;
 
-    fn tally_date(&self) -> Result<TallyDate, String>;
+    fn tally_date(&self) -> Result<TallyDate, ReadCode>;
 }
 
 impl PayloadDate for String {
     type Amount = String;
 
-    fn tally_date(&self) -> Result<TallyDate, String> {
+    fn tally_date(&self) -> Result<TallyDate, ReadCode> {
         normalized_date(self)
     }
 }
@@ -340,7 +340,7 @@ impl PayloadDate for String {
 impl PayloadDate for TallyDate {
     type Amount = ImportAmount;
 
-    fn tally_date(&self) -> Result<TallyDate, String> {
+    fn tally_date(&self) -> Result<TallyDate, ReadCode> {
         Ok(self.clone())
     }
 }
@@ -4436,34 +4436,34 @@ fn parse_payload(args: &Value) -> Result<ImportPayload<String>, ImportPayloadCod
 
 fn import_company_tuple(
     company: &bridge_tally_protocol::TallyCompany,
-) -> Result<ImportCompanyTuple, String> {
+) -> Result<ImportCompanyTuple, ReadCode> {
     Ok(ImportCompanyTuple {
         name: nonempty_company_field(&company.name)?,
         guid: nonempty_company_field(
             company
                 .guid
                 .as_deref()
-                .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
+                .ok_or(ReadCode::CompanyIdentityIncomplete)?,
         )?,
         company_number: nonempty_company_field(
             company
                 .company_number
                 .as_deref()
-                .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
+                .ok_or(ReadCode::CompanyIdentityIncomplete)?,
         )?,
         books_from: normalized_date(
             company
                 .books_from
                 .as_deref()
-                .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
+                .ok_or(ReadCode::CompanyIdentityIncomplete)?,
         )?,
     })
 }
 
-fn nonempty_company_field(value: &str) -> Result<String, String> {
+fn nonempty_company_field(value: &str) -> Result<String, ReadCode> {
     (!value.trim().is_empty())
         .then(|| value.to_string())
-        .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())
+        .ok_or(ReadCode::CompanyIdentityIncomplete)
 }
 
 /// A catalogue answer that cannot be used: `code` keeps naming what failed; the
@@ -4740,7 +4740,9 @@ fn renders_bank_shape(vouchers: &[ImportVoucher]) -> bool {
 /// (§9.8 against §9.13). No file mixing the two has been imported — the
 /// reallocation Journals went in on their own — so the union is refused rather
 /// than assumed from holding both citations at once.
-fn refuse_mixed_shapes<D: PayloadDate>(vouchers: &[ImportVoucher<D>]) -> Result<(), String> {
+fn refuse_mixed_shapes<D: PayloadDate>(
+    vouchers: &[ImportVoucher<D>],
+) -> Result<(), ImportPayloadCode> {
     // An invoice is its own shape and is built alone: its masters, its type's
     // numbering and its party are read for that one voucher.
     let invoices = vouchers
@@ -4748,10 +4750,10 @@ fn refuse_mixed_shapes<D: PayloadDate>(vouchers: &[ImportVoucher<D>]) -> Result<
         .filter(|voucher| voucher.voucher_type.invoice_class().is_some())
         .count();
     if invoices > 0 && invoices != vouchers.len() {
-        return Err(ImportPayloadCode::ShapesMixed.as_str().to_string());
+        return Err(ImportPayloadCode::ShapesMixed);
     }
     if invoices > 1 {
-        return Err(ImportPayloadCode::InvoiceOnePerBatch.as_str().to_string());
+        return Err(ImportPayloadCode::InvoiceOnePerBatch);
     }
     let bank = vouchers
         .iter()
@@ -4759,41 +4761,39 @@ fn refuse_mixed_shapes<D: PayloadDate>(vouchers: &[ImportVoucher<D>]) -> Result<
         .count();
     (bank == 0 || bank == vouchers.len())
         .then_some(())
-        .ok_or_else(|| ImportPayloadCode::ShapesMixed.as_str().to_string())
+        .ok_or(ImportPayloadCode::ShapesMixed)
 }
 
 /// Every check a batch must pass before Tally is read, and its vouchers with
 /// their dates parsed. A date is parsed where it is checked, so a batch with
 /// several defects is refused for the same one whatever `D` is.
-fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportPayload, String> {
+fn validate_payload<D: PayloadDate>(
+    payload: ImportPayload<D>,
+) -> Result<ImportPayload, FailureCode> {
     refuse_mixed_shapes(&payload.vouchers)?;
     if payload.company_guid.trim().is_empty()
         || payload.vouchers.is_empty()
         || payload.vouchers.len() > MAX_VOUCHERS
     {
-        return Err(ImportPayloadCode::CountInvalid.as_str().to_string());
+        return Err(ImportPayloadCode::CountInvalid.into());
     }
     let mut txn_ids = BTreeSet::new();
     let mut ledger_names = BTreeSet::new();
     let mut vouchers = Vec::with_capacity(payload.vouchers.len());
     for voucher in &payload.vouchers {
         if !valid_txn_id(&voucher.bridge_txn_id) || !txn_ids.insert(&voucher.bridge_txn_id) {
-            return Err(ImportPayloadCode::TxnIdInvalidOrDuplicate
-                .as_str()
-                .to_string());
+            return Err(ImportPayloadCode::TxnIdInvalidOrDuplicate.into());
         }
         let date = voucher.date.tally_date()?;
         if voucher.entries.len() < 2 {
-            return Err(ImportPayloadCode::EntriesTooFew.as_str().to_string());
+            return Err(ImportPayloadCode::EntriesTooFew.into());
         }
         for text in [voucher.narration.as_deref(), voucher.reference.as_deref()]
             .into_iter()
             .flatten()
         {
             if contains_reserved_marker(text) {
-                return Err(ImportPayloadCode::NarrationReservedMarker
-                    .as_str()
-                    .to_string());
+                return Err(ImportPayloadCode::NarrationReservedMarker.into());
             }
         }
         for text in [voucher.narration.as_deref(), voucher.reference.as_deref()]
@@ -4805,7 +4805,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
                 || text.chars().count() > MAX_TEXT_CHARS
                 || text.chars().any(char::is_control)
             {
-                return Err(ImportPayloadCode::TextInvalid.as_str().to_string());
+                return Err(ImportPayloadCode::TextInvalid.into());
             }
         }
         if let Some(number) = voucher.voucher_number.as_deref() {
@@ -4819,7 +4819,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
                 || number.chars().any(char::is_control)
                 || reads_back_as_other_text(number)
             {
-                return Err(ImportPayloadCode::TextInvalid.as_str().to_string());
+                return Err(ImportPayloadCode::TextInvalid.into());
             }
         }
         if voucher.voucher_number.as_deref().is_some_and(|number| {
@@ -4828,7 +4828,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
             // posted; white space at the start is refused too, unmeasured.
             number.chars().count() > 32 || number.contains('$') || number.trim() != number
         }) {
-            return Err(ImportPayloadCode::NumberInvalid.as_str().to_string());
+            return Err(ImportPayloadCode::NumberInvalid.into());
         }
         // The amount is parsed here, where its text used to be checked, so a batch with
         // several defects is refused for the same one as before (#1872).
@@ -4844,13 +4844,11 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
                     || reads_back_as_other_text(&entry.ledger),
                 amount,
             ) else {
-                return Err(ImportPayloadCode::EntryInvalid.as_str().to_string());
+                return Err(ImportPayloadCode::EntryInvalid.into());
             };
             ledger_names.insert(entry.ledger.as_str());
             if ledger_names.len() > MAX_MASTER_NAMES {
-                return Err(ImportPayloadCode::UniqueLedgerLimitExceeded
-                    .as_str()
-                    .to_string());
+                return Err(ImportPayloadCode::UniqueLedgerLimitExceeded.into());
             }
             entries.push(ImportEntry {
                 ledger: entry.ledger.clone(),
@@ -4861,12 +4859,12 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
         let admitted = voucher.admitted(date, entries);
         let (debit, credit) = totals(std::slice::from_ref(&admitted))?;
         if !debit.numeric_eq(&credit) {
-            return Err(ImportPayloadCode::NotBalanced.as_str().to_string());
+            return Err(ImportPayloadCode::NotBalanced.into());
         }
         if admitted.voucher_type.bank_shape().is_some() {
             validate_bank_voucher_shape(&admitted)?;
         }
-        invoice::validate_invoice_voucher(&admitted).map_err(|code| code.as_str().to_string())?;
+        invoice::validate_invoice_voucher(&admitted)?;
         vouchers.push(admitted);
     }
     Ok(ImportPayload {
@@ -4892,7 +4890,9 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
 /// through Tally's Import menu.
 ///
 /// One ledger on both sides would net inside the voucher, so it is refused.
-fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Result<(), String> {
+fn validate_bank_voucher_shape<D: PayloadDate>(
+    voucher: &ImportVoucher<D>,
+) -> Result<(), ImportPayloadCode> {
     let debits = voucher
         .entries
         .iter()
@@ -4907,13 +4907,13 @@ fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Re
     // balance checks run first; kept so this function stays correct on its own
     // if that order changes.
     if debits.is_empty() || credits.is_empty() {
-        return Err(ImportPayloadCode::EntryPairRequired.as_str().to_string());
+        return Err(ImportPayloadCode::EntryPairRequired);
     }
     if debits
         .iter()
         .any(|debit| credits.iter().any(|credit| credit.ledger == debit.ledger))
     {
-        return Err(ImportPayloadCode::EntryLedgerRepeated.as_str().to_string());
+        return Err(ImportPayloadCode::EntryLedgerRepeated);
     }
     // A supplied VOUCHERNUMBER's fate is decided by the *voucher type's*
     // numbering method (§9.8), which is per-type configuration this build has
@@ -4926,9 +4926,7 @@ fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Re
     // number for exactly this reason. The bank's own reference belongs in the
     // narration, which survives either way.
     if voucher.voucher_number.is_some() {
-        return Err(ImportPayloadCode::NumberUnqualifiedForType
-            .as_str()
-            .to_string());
+        return Err(ImportPayloadCode::NumberUnqualifiedForType);
     }
     // §9.13's measured shape carries no REFERENCE element. Tally may well
     // accept one here, but no file carrying it has been imported and read
@@ -4937,9 +4935,7 @@ fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Re
     // were dropped or rewritten. Refuse it rather than write an unmeasured
     // variant while claiming the qualified shape.
     if voucher.reference.is_some() {
-        return Err(ImportPayloadCode::ReferenceUnqualifiedForType
-            .as_str()
-            .to_string());
+        return Err(ImportPayloadCode::ReferenceUnqualifiedForType);
     }
     Ok(())
 }
@@ -5258,17 +5254,13 @@ fn date_window<'a>(
     Some((from.clone(), to.clone()))
 }
 
-fn validate_dates(payload: &ImportPayload, books_from: Option<&str>) -> Result<(), String> {
-    let from = normalized_date(
-        books_from.ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
-    )?;
+fn validate_dates(payload: &ImportPayload, books_from: Option<&str>) -> Result<(), FailureCode> {
+    let from = normalized_date(books_from.ok_or(ReadCode::CompanyIdentityIncomplete)?)?;
     let today = super::tally_host_today();
     for voucher in &payload.vouchers {
         let date = &voucher.date;
         if *date < from || date.as_str() > today.as_str() {
-            return Err(ImportPayloadCode::DateOutsideCompanyExtent
-                .as_str()
-                .to_string());
+            return Err(ImportPayloadCode::DateOutsideCompanyExtent.into());
         }
     }
     Ok(())
@@ -5355,7 +5347,7 @@ pub(in crate::agent) fn valid_txn_id(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
-fn totals(vouchers: &[ImportVoucher]) -> Result<(ExactDecimal, ExactDecimal), String> {
+fn totals(vouchers: &[ImportVoucher]) -> Result<(ExactDecimal, ExactDecimal), ImportPostCode> {
     let mut debit = ExactDecimal::zero();
     let mut credit = ExactDecimal::zero();
     for entry in vouchers.iter().flat_map(|voucher| &voucher.entries) {
@@ -5364,12 +5356,12 @@ fn totals(vouchers: &[ImportVoucher]) -> Result<(ExactDecimal, ExactDecimal), St
             EntrySide::Dr => {
                 debit = debit
                     .checked_add(amount)
-                    .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?
+                    .map_err(|_| ImportPostCode::VoucherAmountOverflow)?
             }
             EntrySide::Cr => {
                 credit = credit
                     .checked_add(amount)
-                    .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?
+                    .map_err(|_| ImportPostCode::VoucherAmountOverflow)?
             }
         }
     }

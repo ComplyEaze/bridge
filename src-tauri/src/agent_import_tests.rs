@@ -55,7 +55,7 @@ fn admitted_payload() -> ImportPayload {
 }
 
 /// `validate_payload`'s verdict on a batch, without the batch it returns.
-fn payload_verdict<D: PayloadDate + Clone>(payload: &ImportPayload<D>) -> Result<(), String> {
+fn payload_verdict<D: PayloadDate + Clone>(payload: &ImportPayload<D>) -> Result<(), FailureCode> {
     validate_payload(payload.clone()).map(drop)
 }
 
@@ -168,7 +168,7 @@ async fn a_batch_with_several_defects_reports_the_validation_defect_before_the_n
     both.vouchers[1].entries[0].ledger = String::new();
     assert_eq!(
         payload_verdict(&both),
-        Err("voucher_entry_invalid".to_string())
+        Err(ImportPayloadCode::EntryInvalid.into())
     );
     let failure = build(&both).await;
     assert_eq!(failure.code, "voucher_entry_invalid");
@@ -211,7 +211,7 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
         input.vouchers[0].date = text.into();
         assert_eq!(
             payload_verdict(&input),
-            Err("invalid_date".to_string()),
+            Err(ReadCode::InvalidDate.into()),
             "{text}"
         );
     }
@@ -221,7 +221,7 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
     input.vouchers[1].date = "20260431".into();
     assert_eq!(
         payload_verdict(&input),
-        Err("voucher_entries_too_few".to_string())
+        Err(ImportPayloadCode::EntriesTooFew.into())
     );
     // Within one voucher, the transaction id is checked before the date...
     let mut input = payload();
@@ -229,13 +229,13 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
     input.vouchers[0].date = "20260431".into();
     assert_eq!(
         payload_verdict(&input),
-        Err("bridge_txn_id_invalid_or_duplicate".to_string())
+        Err(ImportPayloadCode::TxnIdInvalidOrDuplicate.into())
     );
     // ...and the date before the entries.
     let mut input = payload();
     input.vouchers[0].date = "20260431".into();
     input.vouchers[0].entries.truncate(1);
-    assert_eq!(payload_verdict(&input), Err("invalid_date".to_string()));
+    assert_eq!(payload_verdict(&input), Err(ReadCode::InvalidDate.into()));
 }
 
 /// The saved-batch check (`admit_saved_voucher_integrity`) runs
@@ -245,51 +245,56 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
 #[test]
 fn a_saved_batch_gets_every_non_date_refusal_a_tool_payload_gets() {
     type Edit = fn(&mut ImportPayload<String>);
-    let cases: [(&str, Edit); 17] = [
-        ("voucher_type_shapes_mixed", |input| {
+    let cases: [(FailureCode, Edit); 17] = [
+        (ImportPayloadCode::ShapesMixed.into(), |input| {
             input.vouchers[1].voucher_type = VoucherType::Journal;
         }),
-        ("voucher_count_invalid", |input| {
+        (ImportPayloadCode::CountInvalid.into(), |input| {
             input.company_guid = " ".into()
         }),
-        ("voucher_count_invalid", |input| input.vouchers.clear()),
-        ("voucher_count_invalid", |input| {
+        (ImportPayloadCode::CountInvalid.into(), |input| {
+            input.vouchers.clear()
+        }),
+        (ImportPayloadCode::CountInvalid.into(), |input| {
             input.vouchers = vec![input.vouchers[0].clone(); MAX_VOUCHERS + 1];
         }),
-        ("bridge_txn_id_invalid_or_duplicate", |input| {
+        (ImportPayloadCode::TxnIdInvalidOrDuplicate.into(), |input| {
             input.vouchers[1].bridge_txn_id = input.vouchers[0].bridge_txn_id.clone();
         }),
-        ("voucher_entries_too_few", |input| {
+        (ImportPayloadCode::EntriesTooFew.into(), |input| {
             input.vouchers[0].entries.truncate(1);
         }),
-        ("narration_reserved_marker", |input| {
+        (ImportPayloadCode::NarrationReservedMarker.into(), |input| {
             input.vouchers[0].narration = Some("[BRIDGE:forged]".into());
         }),
-        ("voucher_text_invalid", |input| {
+        (ImportPayloadCode::TextInvalid.into(), |input| {
             input.vouchers[0].narration = Some(String::new());
         }),
-        ("voucher_text_invalid", |input| {
+        (ImportPayloadCode::TextInvalid.into(), |input| {
             input.vouchers[0].voucher_number = Some("PV\u{1}".into());
         }),
-        ("voucher_number_invalid", |input| {
+        (ImportPayloadCode::NumberInvalid.into(), |input| {
             input.vouchers[0].voucher_number = Some("PV$1".into());
         }),
-        ("voucher_entry_invalid", |input| {
+        (ImportPayloadCode::EntryInvalid.into(), |input| {
             input.vouchers[0].entries[0].ledger = String::new();
         }),
-        ("voucher_unique_ledger_limit_exceeded", |input| {
-            let entry = input.vouchers[0].entries[0].clone();
-            input.vouchers[0].entries = (0..=MAX_MASTER_NAMES)
-                .map(|index| ImportEntry {
-                    ledger: format!("Ledger {index}"),
-                    ..entry.clone()
-                })
-                .collect();
-        }),
-        ("voucher_not_balanced", |input| {
+        (
+            ImportPayloadCode::UniqueLedgerLimitExceeded.into(),
+            |input| {
+                let entry = input.vouchers[0].entries[0].clone();
+                input.vouchers[0].entries = (0..=MAX_MASTER_NAMES)
+                    .map(|index| ImportEntry {
+                        ledger: format!("Ledger {index}"),
+                        ..entry.clone()
+                    })
+                    .collect();
+            },
+        ),
+        (ImportPayloadCode::NotBalanced.into(), |input| {
             input.vouchers[0].entries[0].amount = "13.50".into();
         }),
-        ("voucher_amount_overflow", |input| {
+        (ImportPostCode::VoucherAmountOverflow.into(), |input| {
             let huge = format!("{}.99", "9".repeat(253));
             let entry = input.vouchers[0].entries[0].clone();
             input.vouchers[0].entries.push(ImportEntry {
@@ -300,28 +305,31 @@ fn a_saved_batch_gets_every_non_date_refusal_a_tool_payload_gets() {
                 entry.amount = huge.clone();
             }
         }),
-        ("voucher_entry_ledger_repeated", |input| {
+        (ImportPayloadCode::EntryLedgerRepeated.into(), |input| {
             input.vouchers[0].entries[1].ledger = input.vouchers[0].entries[0].ledger.clone();
         }),
-        ("voucher_number_unqualified_for_type", |input| {
-            input.vouchers[0].voucher_number = Some("PV-1".into());
-        }),
-        ("voucher_reference_unqualified_for_type", |input| {
-            input.vouchers[0].reference = Some("REF-1".into());
-        }),
+        (
+            ImportPayloadCode::NumberUnqualifiedForType.into(),
+            |input| {
+                input.vouchers[0].voucher_number = Some("PV-1".into());
+            },
+        ),
+        (
+            ImportPayloadCode::ReferenceUnqualifiedForType.into(),
+            |input| {
+                input.vouchers[0].reference = Some("REF-1".into());
+            },
+        ),
     ];
     for (code, edit) in cases {
         let mut wire = payload();
         edit(&mut wire);
-        assert_eq!(
-            payload_verdict(&wire),
-            Err(code.to_string()),
-            "tool: {code}"
-        );
+        assert_eq!(payload_verdict(&wire), Err(code), "tool: {}", code.as_str());
         assert_eq!(
             payload_verdict(&saved(&wire)),
-            Err(code.to_string()),
-            "saved: {code}"
+            Err(code),
+            "saved: {}",
+            code.as_str()
         );
     }
     assert_eq!(payload_verdict(&saved(&payload())), Ok(()));
@@ -374,14 +382,14 @@ fn narration_and_reference_reject_reserved_markers_after_entity_decoding() {
         input.vouchers[0].narration = Some(text.to_string());
         assert_eq!(
             payload_verdict(&input),
-            Err("narration_reserved_marker".to_string())
+            Err(ImportPayloadCode::NarrationReservedMarker.into())
         );
 
         let mut input = payload();
         input.vouchers[0].reference = Some(text.to_string());
         assert_eq!(
             payload_verdict(&input),
-            Err("narration_reserved_marker".to_string())
+            Err(ImportPayloadCode::NarrationReservedMarker.into())
         );
     }
 }
@@ -673,7 +681,7 @@ fn schema_balance_matcher_rendering_and_ledger_append_are_fail_closed() {
     unbalanced.vouchers[0].entries[1].amount = ImportAmount::parse("12.49").unwrap();
     assert_eq!(
         payload_verdict(&unbalanced),
-        Err("voucher_not_balanced".to_string())
+        Err(ImportPayloadCode::NotBalanced.into())
     );
     // The generic agent catalogue carries no scope-qualified fold authority.
     // It may offer the observed spelling, but only byte equality is `exact`.
@@ -2214,7 +2222,7 @@ fn optional_voucher_number_is_rendered_only_when_valid_and_supplied() {
     input.vouchers[0].voucher_number = Some("bad$number".to_string());
     assert_eq!(
         payload_verdict(&input),
-        Err("voucher_number_invalid".to_string())
+        Err(ImportPayloadCode::NumberInvalid.into())
     );
 }
 
@@ -2234,19 +2242,19 @@ fn voucher_number_length_counts_unicode_characters_and_preserves_safety_checks()
         assert_eq!(payload_verdict(&input), Ok(()));
     }
     for (number, code) in [
-        ("क".repeat(33), "voucher_number_invalid"),
-        ("A".repeat(33), "voucher_number_invalid"),
-        ("bad$number".into(), "voucher_number_invalid"),
-        ("PV-1 ".into(), "voucher_number_invalid"),
-        (" PV-1".into(), "voucher_number_invalid"),
-        ("PV-1\u{a0}".into(), "voucher_number_invalid"),
-        (" ".into(), "voucher_number_invalid"),
-        ("bad\nnumber".into(), "voucher_text_invalid"),
-        ("bad\u{007f}number".into(), "voucher_text_invalid"),
-        (String::new(), "voucher_text_invalid"),
+        ("क".repeat(33), ImportPayloadCode::NumberInvalid),
+        ("A".repeat(33), ImportPayloadCode::NumberInvalid),
+        ("bad$number".into(), ImportPayloadCode::NumberInvalid),
+        ("PV-1 ".into(), ImportPayloadCode::NumberInvalid),
+        (" PV-1".into(), ImportPayloadCode::NumberInvalid),
+        ("PV-1\u{a0}".into(), ImportPayloadCode::NumberInvalid),
+        (" ".into(), ImportPayloadCode::NumberInvalid),
+        ("bad\nnumber".into(), ImportPayloadCode::TextInvalid),
+        ("bad\u{007f}number".into(), ImportPayloadCode::TextInvalid),
+        (String::new(), ImportPayloadCode::TextInvalid),
     ] {
         input.vouchers[0].voucher_number = Some(number);
-        assert_eq!(payload_verdict(&input), Err(code.to_string()));
+        assert_eq!(payload_verdict(&input), Err(code.into()));
     }
 }
 
@@ -2309,14 +2317,14 @@ fn text_that_would_read_back_changed_is_refused_before_posting() {
         changed.vouchers[0].voucher_number = Some(text.to_string());
         assert_eq!(
             payload_verdict(&changed),
-            Err("voucher_text_invalid".to_string()),
+            Err(ImportPayloadCode::TextInvalid.into()),
             "{text:?}"
         );
         let mut changed = input.clone();
         changed.vouchers[0].entries[0].ledger = text.to_string();
         assert_eq!(
             payload_verdict(&changed),
-            Err("voucher_entry_invalid".to_string()),
+            Err(ImportPayloadCode::EntryInvalid.into()),
             "{text:?}"
         );
         // The narration is refused at build, or the post's binding would be
@@ -3434,7 +3442,7 @@ async fn import_bounds_distinct_ledger_names_before_tally_without_reducing_vouch
     assert_eq!(payload_verdict(&at_limit), Ok(()));
     assert_eq!(
         payload_verdict(&unique),
-        Err("voucher_unique_ledger_limit_exceeded".into())
+        Err(ImportPayloadCode::UniqueLedgerLimitExceeded.into())
     );
     let directory = tempfile::tempdir().unwrap();
     let server = Server::new(super::super::Settings {

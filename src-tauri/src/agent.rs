@@ -3918,8 +3918,8 @@ pub(crate) async fn desktop_selected_vouchers(
         },
         runtime.clone(),
     );
-    let normalized_from = normalized_date(&from)?;
-    let normalized_to = normalized_date(&to)?;
+    let normalized_from = normalized_date(&from).map_err(|code| code.as_str().to_string())?;
+    let normalized_to = normalized_date(&to).map_err(|code| code.as_str().to_string())?;
     let company_guid = identity.company_guid().to_string();
     let company = TallyCompany {
         name: identity.display_name().to_string(),
@@ -4362,9 +4362,9 @@ fn arg_positive_usize(args: &Value, key: &str, default: usize) -> Result<usize, 
 }
 /// A tool's date argument, parsed once at the boundary: every `-` is dropped, and
 /// the rest must be a valid `YYYYMMDD` date.
-fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, String> {
+fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, failure_code::ReadCode> {
     bridge_tally_core::TallyDate::parse(value.replace('-', ""))
-        .map_err(|_| failure_code::ReadCode::InvalidDate.as_str().to_string())
+        .map_err(|_| failure_code::ReadCode::InvalidDate)
 }
 
 fn add_decimal(left: &str, right: &str) -> Result<String, String> {

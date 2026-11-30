@@ -2651,17 +2651,18 @@ fn refusal_details_follow_the_masking_setting() {
 #[test]
 fn an_invoice_is_built_alone_and_never_amended() {
     use crate::agent::agent_import::refuse_mixed_shapes;
+    use crate::agent::failure_code::ImportPayloadCode;
     let mut journal = voucher();
     journal.voucher_type = VoucherType::Journal;
     journal.invoice = None;
     assert_eq!(refuse_mixed_shapes(&[voucher()]), Ok(()));
     assert_eq!(
         refuse_mixed_shapes(&[voucher(), voucher()]),
-        Err("invoice_one_per_batch".to_string())
+        Err(ImportPayloadCode::InvoiceOnePerBatch)
     );
     assert_eq!(
         refuse_mixed_shapes(&[voucher(), journal.clone()]),
-        Err("voucher_type_shapes_mixed".to_string())
+        Err(ImportPayloadCode::ShapesMixed)
     );
     // Each refusal tells the caller how to split the batch.
     assert!(crate::agent::refusal_remediation("invoice_one_per_batch")

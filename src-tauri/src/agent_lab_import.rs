@@ -2137,7 +2137,7 @@ fn render_accounting_voucher_xml(
     remote_id: Uuid,
     attribution_id: Uuid,
 ) -> Result<String, String> {
-    let date = normalized_date(&voucher.date)?;
+    let date = normalized_date(&voucher.date).map_err(|code| code.as_str().to_string())?;
     let date = date.as_str();
     let bank = is_bank_shape(&voucher.voucher_type);
     let mut lines: Vec<&BookLedgerLine> = voucher.ledger_lines.iter().collect();
@@ -2257,7 +2257,7 @@ fn render_invoice_voucher_xml(
     remote_id: Uuid,
     attribution_id: Uuid,
 ) -> Result<String, String> {
-    let date = normalized_date(&voucher.date)?;
+    let date = normalized_date(&voucher.date).map_err(|code| code.as_str().to_string())?;
     let date = date.as_str();
     let party = voucher
         .party

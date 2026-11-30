@@ -23,6 +23,8 @@ use bridge_tally_protocol::{decode_tally_xml_response_bytes_limited, ExpectedTal
 use chrono::NaiveDate;
 use sha2::{Digest, Sha256};
 
+use super::failure_code::FailureCode;
+
 use super::{
     parse_agent_changed_rows, parse_agent_rows, parse_agent_rows_withholding,
     parse_all_company_marks, parse_company_high_water, parse_company_marks,
@@ -144,17 +146,23 @@ fn coded<T: Debug>(result: Result<T, String>) -> String {
     }
 }
 
+/// [`coded`] for a parser whose error is a declared code: the code is recorded as its text, as it
+/// was while the parser returned the text itself.
+fn coded_failure<T: Debug>(result: Result<T, FailureCode>) -> String {
+    coded(result.map_err(|code| code.as_str().to_string()))
+}
+
 fn day(yyyymmdd: &str) -> NaiveDate {
     NaiveDate::parse_from_str(yyyymmdd, "%Y%m%d").expect("a date copied from a capture")
 }
 
 fn agent_rows(text: &str, guid: &str) -> String {
-    coded(parse_agent_rows(text, guid))
+    coded_failure(parse_agent_rows(text, guid))
 }
 
 fn stock_line_rows(text: &str, guid: &str) -> String {
     use super::voucher_parse::{parse_agent_rows_reading_gst, NamedVoucherFields, StockLines};
-    coded(parse_agent_rows_reading_gst(
+    coded_failure(parse_agent_rows_reading_gst(
         text,
         guid,
         super::GstDetailsShown::Withheld,
@@ -171,7 +179,7 @@ fn e_invoice_rows(text: &str, guid: &str) -> String {
         parse_agent_rows_withholding_reading_gst, EInvoiceFields, NamedVoucherFields, StockLines,
         VoucherGstFields,
     };
-    coded(parse_agent_rows_withholding_reading_gst(
+    coded_failure(parse_agent_rows_withholding_reading_gst(
         text,
         guid,
         super::GstDetailsShown::Withheld,
@@ -184,11 +192,11 @@ fn e_invoice_rows(text: &str, guid: &str) -> String {
 }
 
 fn withholding(text: &str, guid: &str) -> String {
-    coded(parse_agent_rows_withholding(text, guid))
+    coded_failure(parse_agent_rows_withholding(text, guid))
 }
 
 fn verification(text: &str, guid: &str) -> String {
-    coded(parse_import_verification_rows(text, guid))
+    coded_failure(parse_import_verification_rows(text, guid))
 }
 
 /// A one-day census, as the window and census reads ask for it, with no ALTERID span.
@@ -1033,12 +1041,12 @@ fn rows() -> Vec<Row> {
     rows.push(row!(
         "agent/movement-forexgroup-book-20250401.utf16le.xml",
         "parse_agent_changed_rows(FX_72_LAB)",
-        |_, t| coded(parse_agent_changed_rows(t, FX_72_LAB))
+        |_, t| coded_failure(parse_agent_changed_rows(t, FX_72_LAB))
     ));
     rows.push(row!(
         "agent/movement-forexgroup-usd-customer-20250401.utf16le.xml",
         "parse_agent_changed_rows(FX_72_LAB)",
-        |_, t| coded(parse_agent_changed_rows(t, FX_72_LAB))
+        |_, t| coded_failure(parse_agent_changed_rows(t, FX_72_LAB))
     ));
     // A synthetic voucher-import file, read as bytes (`source_draft_xml_tests.rs`).
     rows.push(Row {

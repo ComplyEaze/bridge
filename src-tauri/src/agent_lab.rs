@@ -610,7 +610,7 @@ fn parse_lab_master_rows(
 ) -> Result<Vec<BTreeMap<String, String>>, String> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml)?;
+    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
     let row_tag = row_tag.to_ascii_uppercase();
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
@@ -654,7 +654,7 @@ fn parse_lab_master_rows(
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text)?);
+                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
             }
             // See the identical arm in `agent_lab_import.rs`'s
             // `parse_voucher_readback_nested`: quick_xml delivers an entity
@@ -664,7 +664,10 @@ fn parse_lab_master_rows(
             // that read "Duties & Taxes" back as "Duties  Taxes". Both event
             // kinds feed one buffer, so a value split across them is rejoined.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(&decoded_agent_reference(reference)?);
+                buffer.push(
+                    &decoded_agent_reference(reference)
+                        .map_err(|code| code.as_str().to_string())?,
+                );
             }
             // Tally splits a scalar across CDATA too: the production parser's
             // `scalar_content_preserves_cdata_and_rejects_nested_markup` pins
@@ -799,7 +802,7 @@ const BATCH_PREFIX: [&str; 7] = [
 fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml)?;
+    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut path: Vec<String> = Vec::new();
@@ -831,12 +834,15 @@ fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text)?);
+                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
             }
             // Same entity-reference gap as `parse_lab_master_rows` above; both
             // event kinds feed one buffer so a value split across them rejoins.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(&decoded_agent_reference(reference)?);
+                buffer.push(
+                    &decoded_agent_reference(reference)
+                        .map_err(|code| code.as_str().to_string())?,
+                );
             }
             // Tally splits a scalar across CDATA too: the production parser's
             // `scalar_content_preserves_cdata_and_rejects_nested_markup` pins
@@ -1179,7 +1185,7 @@ pub(super) async fn lab_read_purchase_identity(
         });
         match narrow {
             Err(code) => {
-                result["narrow"] = json!({"refused": code});
+                result["narrow"] = json!({"refused": code.as_str()});
             }
             Ok(narrow) => {
                 let differences = purchase_identity_differences(&agent, &narrow);

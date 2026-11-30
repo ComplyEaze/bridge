@@ -1503,12 +1503,12 @@ fn a_row_the_shared_parser_refuses_is_refused_under_the_verification_code_of_its
         "<GUID>company-guid-synthetic-0001</GUID><VOUCHERTYPENAME>Journal</VOUCHERTYPENAME>";
     assert_eq!(
         parse_import_voucher_rows(&verification_xml(no_date, "Yes"), BATCH_COMPANY),
-        Err("import_verification_export_invalid".to_string())
+        Err(ImportVerificationCode::ExportInvalid.into())
     );
     let bad_reference = format!("{WHOLE_ROW}<REFERENCEDATE>15-Apr-2026</REFERENCEDATE>");
     assert_eq!(
         parse_import_voucher_rows(&verification_xml(&bad_reference, "Yes"), BATCH_COMPANY),
-        Err("import_verification_export_invalid".to_string())
+        Err(ImportVerificationCode::ExportInvalid.into())
     );
     let no_identity = concat!(
         "<DATE>2026",
@@ -1516,7 +1516,7 @@ fn a_row_the_shared_parser_refuses_is_refused_under_the_verification_code_of_its
     );
     assert_eq!(
         parse_import_voucher_rows(&verification_xml(no_identity, "Yes"), BATCH_COMPANY),
-        Err("import_verification_identity_invalid".to_string())
+        Err(ImportVerifyCode::IdentityInvalid.into())
     );
 }
 
@@ -1942,6 +1942,6 @@ fn a_row_the_shared_parser_admits_is_always_read_whole() {
     let too_far = format!("{narrowest}<ALTERID>{past}</ALTERID>");
     assert_eq!(
         parse_import_voucher_rows(&verification_xml(&too_far, "Yes"), BATCH_COMPANY),
-        Err("voucher_alter_id_invalid".to_string())
+        Err(VoucherReadCode::AlterIdInvalid.into())
     );
 }

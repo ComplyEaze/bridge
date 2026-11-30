@@ -1,4 +1,5 @@
 use super::egress::EGRESS_TAIL_CHUNK_BYTES;
+use super::failure_code::{ReadCode, VoucherReadCode};
 use super::*;
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
@@ -55,7 +56,7 @@ fn ordinary_vouchers_reject_missing_or_empty_core_fields_before_selection() {
                 .replace(&format!("<{field}>{value}</{field}>"), &replacement);
             assert_eq!(
                 parse_agent_rows(&xml, "voucher"),
-                Err("agent_read_protocol_invalid".into()),
+                Err(ReadCode::ReadProtocolInvalid.into()),
                 "{field}"
             );
         }
@@ -1448,11 +1449,11 @@ fn voucher_and_changed_parsers_reject_incomplete_ledger_entries() {
         );
         assert_eq!(
             parse_agent_rows(&xml, "voucher"),
-            Err("agent_read_protocol_invalid".to_string())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
         assert_eq!(
             parse_agent_changed_rows(&xml, "voucher"),
-            Err("agent_read_protocol_invalid".to_string())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
     }
 }
@@ -1545,7 +1546,7 @@ fn changed_voucher_rows_require_typed_accounting_state() {
     let absent = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION><VOUCHER><DATE>20260901</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME><GUID>voucher-guid</GUID><ALTERID>3</ALTERID><ISCANCELLED>No</ISCANCELLED></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>";
     assert_eq!(
         parse_agent_changed_rows(absent, "voucher"),
-        Err("voucher_accounting_state_not_observed".to_string())
+        Err(VoucherReadCode::AccountingStateNotObserved.into())
     );
 }
 
@@ -1554,13 +1555,13 @@ fn changed_voucher_rows_require_a_stable_identity() {
     let missing = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION><VOUCHER><DATE>20260901</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME><ALTERID>3</ALTERID><ISCANCELLED>No</ISCANCELLED><ISOPTIONAL>No</ISOPTIONAL></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>";
     assert_eq!(
         parse_agent_changed_rows(missing, "voucher"),
-        Err("voucher_company_identity_invalid".to_string())
+        Err(VoucherReadCode::CompanyIdentityInvalid.into())
     );
 
     let master_id = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION><VOUCHER><DATE>20260901</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME><MASTERID>3</MASTERID><ALTERID>3</ALTERID><ISCANCELLED>No</ISCANCELLED><ISOPTIONAL>No</ISOPTIONAL></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>";
     assert_eq!(
         parse_agent_changed_rows(master_id, "voucher"),
-        Err("voucher_company_identity_invalid".into())
+        Err(VoucherReadCode::CompanyIdentityInvalid.into())
     );
 }
 
@@ -1575,7 +1576,7 @@ fn changed_voucher_rows_require_date_and_voucher_type() {
         );
         assert_eq!(
             parse_agent_changed_rows(&xml, "voucher"),
-            Err("change_row_core_field_invalid".to_string())
+            Err(VoucherReadCode::ChangeRowCoreFieldInvalid.into())
         );
     }
 }

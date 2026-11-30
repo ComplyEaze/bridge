@@ -318,13 +318,13 @@ fn a_row_resolves_only_from_every_class_element_and_fails_closed_on_a_gap() {
         .collect::<Vec<_>>();
     assert_eq!(
         resolve_row_voucher_type(&as_map(&gap), COMPANY),
-        Err("voucher_type_class_missing".to_string())
+        Err(VoucherTypeClassCode::ClassMissing)
     );
     let mut foreign = full.clone();
     foreign[0].1 = "0f000000-0000-0000-0000-000000000000-0000002e".to_string();
     assert_eq!(
         resolve_row_voucher_type(&as_map(&foreign), COMPANY),
-        Err("voucher_type_unresolved".to_string())
+        Err(VoucherTypeClassCode::Unresolved)
     );
     let mut two = full.clone();
     two.iter_mut()
@@ -333,16 +333,16 @@ fn a_row_resolves_only_from_every_class_element_and_fails_closed_on_a_gap() {
         .1 = "Yes".to_string();
     assert_eq!(
         resolve_row_voucher_type(&as_map(&two), COMPANY),
-        Err("voucher_type_class_contradictory".to_string())
+        Err(VoucherTypeClassCode::ClassContradictory)
     );
     assert_eq!(
         resolve_row_voucher_type(&as_map(&purchase_row("Sales")), COMPANY),
-        Err("voucher_type_class_contradictory".to_string()),
+        Err(VoucherTypeClassCode::ClassContradictory),
         "the type's own reserved name disagrees with the class function"
     );
     assert_eq!(
         resolve_row_voucher_type(&as_map(&purchase_row("Memorandum")), COMPANY),
-        Err("voucher_type_class_contradictory".to_string()),
+        Err(VoucherTypeClassCode::ClassContradictory),
         "a reserved type outside the measured classes answering Yes is unmeasured"
     );
     for answer in ["", "Maybe"] {
@@ -354,7 +354,7 @@ fn a_row_resolves_only_from_every_class_element_and_fails_closed_on_a_gap() {
             .1 = answer.to_string();
         assert_eq!(
             resolve_row_voucher_type(&as_map(&invalid), COMPANY),
-            Err("voucher_type_class_invalid".to_string()),
+            Err(VoucherTypeClassCode::ClassInvalid),
             "{answer:?} is not a No"
         );
     }

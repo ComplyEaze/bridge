@@ -2369,7 +2369,7 @@ struct ObservedVoucher {
 fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, String> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml)?;
+    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut path: Vec<String> = Vec::new();
@@ -2409,7 +2409,7 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text)?);
+                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
             }
             // quick_xml delivers a general entity/character reference
             // (`&amp;`, `&#4;`, ...) as its own `GeneralRef` event, separate
@@ -2424,7 +2424,10 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
             // agent_company_checkpoint.rs, source_draft_xml.rs) already
             // handles this event; the lab read-back path did not.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(&decoded_agent_reference(reference)?);
+                buffer.push(
+                    &decoded_agent_reference(reference)
+                        .map_err(|code| code.as_str().to_string())?,
+                );
             }
             // And the same CDATA gap: a scalar split across a CDATA section
             // read back short, silently. All three event kinds feed one buffer.

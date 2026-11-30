@@ -15,7 +15,7 @@
 //! Every estimate here is a planning figure, not a bound (§12a.8). The transport
 //! cap stays the final safeguard; this only stops Bridge from *asking* for a
 //! response it already expects to be too large.
-use super::failure_code::{CensusReuseCode, ReadCode, VoucherReadCode};
+use super::failure_code::{CensusReuseCode, FailureCode, ReadCode, VoucherReadCode};
 use super::*;
 use bridge_tally_core::book_presence::WindowRead;
 use bridge_tally_core::{DateSpan, TallyDate};
@@ -1999,7 +1999,7 @@ impl<'a> AuditWindowReader<'a> {
     ) -> AuditWindowRead<T>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         let outcome = read_voucher_window_with(
             &self,
@@ -2205,7 +2205,7 @@ impl Server {
     ) -> Result<WindowReadOutcome<T>, ToolFailure>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         self.read_scoped_voucher_window(
             identity,
@@ -2236,7 +2236,7 @@ impl Server {
     ) -> Result<WindowReadOutcome<T>, ToolFailure>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         read_scoped_voucher_window_with(
             &AgentReader(self),
@@ -2289,7 +2289,7 @@ pub(super) async fn read_voucher_window_with<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     read_scoped_voucher_window_with(
         reader,
@@ -2325,7 +2325,7 @@ pub(super) async fn read_scoped_voucher_window_with<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     reader.begin_window();
     if reader.seals_its_reads()
@@ -2411,7 +2411,7 @@ async fn read_voucher_window_timed<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     let first = day_of(from)?;
     let last = day_of(to)?;
@@ -3330,7 +3330,9 @@ fn admit_part<T: WindowRow>(
 fn admit_union<T: WindowRow>(rows: &[T]) -> Result<(), String> {
     let mut identities = VoucherSourceIdentities::default();
     for row in rows {
-        identities.admit(row.window_guid(), row.window_master_id()?)?;
+        identities
+            .admit(row.window_guid(), row.window_master_id()?)
+            .map_err(|code| code.as_str().to_string())?;
     }
     Ok(())
 }
@@ -3443,7 +3445,7 @@ pub(super) fn parse_voucher_census(
     span: Option<AlterIdSpan>,
 ) -> Result<Vec<CensusRow>, String> {
     use quick_xml::events::Event;
-    validate_agent_envelope(xml)?;
+    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
     let invalid = || ReadCode::ReadProtocolInvalid.as_str().to_string();
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
@@ -3470,11 +3472,12 @@ pub(super) fn parse_voucher_census(
                 // pushed, so only the voucher's own DATE, ALTERID and GUID are
                 // claimed.
                 if scope.row("VOUCHER") && wanted(&name) {
-                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)?;
+                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)
+                        .map_err(|code| code.as_str().to_string())?;
                 }
                 scope.start(name.clone());
                 if empty {
-                    scope.end(&name)?;
+                    scope.end(&name).map_err(|code| code.as_str().to_string())?;
                     tag.clear();
                 } else {
                     tag = name;
@@ -3485,7 +3488,11 @@ pub(super) fn parse_voucher_census(
                     .as_mut()
                     .filter(|_| scope.field("VOUCHER") && wanted(&tag))
                 {
-                    append_agent_text(row, &tag, decoded_agent_text(text)?);
+                    append_agent_text(
+                        row,
+                        &tag,
+                        decoded_agent_text(text).map_err(|code| code.as_str().to_string())?,
+                    );
                 }
             }
             Ok(Event::GeneralRef(reference)) => {
@@ -3493,12 +3500,17 @@ pub(super) fn parse_voucher_census(
                     .as_mut()
                     .filter(|_| scope.field("VOUCHER") && wanted(&tag))
                 {
-                    append_agent_text(row, &tag, decoded_agent_reference(reference)?);
+                    append_agent_text(
+                        row,
+                        &tag,
+                        decoded_agent_reference(reference)
+                            .map_err(|code| code.as_str().to_string())?,
+                    );
                 }
             }
             Ok(Event::End(event)) => {
                 let end = event.name().as_ref().to_ascii_uppercase();
-                scope.end(&end)?;
+                scope.end(&end).map_err(|code| code.as_str().to_string())?;
                 if end == "VOUCHER" && scope.collection() {
                     let row = current.take().ok_or_else(invalid)?;
                     let day = row
@@ -3535,7 +3547,7 @@ pub(super) fn parse_voucher_census(
             _ => {}
         }
     }
-    scope.finish()?;
+    scope.finish().map_err(|code| code.as_str().to_string())?;
     Ok(rows)
 }
 

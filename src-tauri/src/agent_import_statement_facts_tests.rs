@@ -1912,36 +1912,24 @@ fn the_skip_file_refuses_what_the_journal_framing_refuses() {
     let line = serde_json::to_string(&record).unwrap();
     let read = |text: &str| read_skip_records(Cursor::new(text.as_bytes()));
     // the record delimiter is required, or the next append would run on
-    assert_eq!(read(&line), Err("import_ledger_invalid".to_string()));
-    assert_eq!(
-        read("{not json}\n"),
-        Err("import_ledger_invalid".to_string())
-    );
+    assert_eq!(read(&line), Err(ImportLedgerCode::Invalid));
+    assert_eq!(read("{not json}\n"), Err(ImportLedgerCode::Invalid));
     assert_eq!(
         read_skip_records(Cursor::new(&b"\xff\n"[..])),
-        Err("import_ledger_unavailable".to_string())
+        Err(ImportLedgerCode::Unavailable)
     );
     // an unknown field is not skipped over
     let mut value = serde_json::to_value(&record).unwrap();
     value["extra"] = json!(1);
-    assert_eq!(
-        read(&format!("{value}\n")),
-        Err("import_ledger_invalid".to_string())
-    );
+    assert_eq!(read(&format!("{value}\n")), Err(ImportLedgerCode::Invalid));
     // a date that is not a date
     let mut value = serde_json::to_value(&record).unwrap();
     value["statement"]["skip_rows"][0]["date"] = json!("20261301");
-    assert_eq!(
-        read(&format!("{value}\n")),
-        Err("import_ledger_invalid".to_string())
-    );
+    assert_eq!(read(&format!("{value}\n")), Err(ImportLedgerCode::Invalid));
     // a direction that is neither
     let mut value = serde_json::to_value(&record).unwrap();
     value["statement"]["skip_rows"][0]["direction"] = json!("sideways");
-    assert_eq!(
-        read(&format!("{value}\n")),
-        Err("import_ledger_invalid".to_string())
-    );
+    assert_eq!(read(&format!("{value}\n")), Err(ImportLedgerCode::Invalid));
 }
 
 #[test]
@@ -2466,12 +2454,12 @@ fn a_record_carrying_two_names_for_the_binding_does_not_parse() {
         let text = format!("{both}\n");
         assert_eq!(
             ledger::read_snapshot(Cursor::new(text.as_bytes()), None).map(drop),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{first} {second}"
         );
         assert_eq!(
             ledger::settlement(Cursor::new(text.as_bytes())).map(drop),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{first} {second}"
         );
     }

@@ -3,7 +3,6 @@ use super::{
     import_ledger_catalogue_read, native_group_snapshot_read, normalized_date, optional_string,
     parse_company_high_water, party_name, required_string, sha256_hex, sha256_json,
     standard_ledger_catalog_read, Evidence, Server, ToolFailure, ToolOutcome,
-    VOUCHER_CHECKPOINT_NOT_OBSERVED,
 };
 use crate::tally::agent_read_request::AgentReadRequest;
 use crate::tally::approved_import::AdmissionLockRefusal;
@@ -60,7 +59,6 @@ pub(crate) mod desktop_journal_review;
 #[path = "agent_desktop_journal_tests.rs"]
 mod desktop_journal_tests;
 use crate::endpoint_coordination as dispatch_lease;
-use crate::local_files::file::lock_error as import_admission_lock_error;
 use crate::local_files::lock_set::LockSetError;
 
 /// The declared code a dispatch lease refusal answers with (#1942): the one
@@ -123,9 +121,10 @@ pub(super) use transfers::{check_not_run_section, counts_only_section, trim_sect
 #[path = "agent_import_verification.rs"]
 mod verification;
 use super::failure_code::{
-    CompanyReadCode, ImportAckCode, ImportBuildCode, ImportFileCode, ImportLedgerCode,
-    ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportVerifyCode, ProposalsCode,
-    ReadCode, ToolRequestCode,
+    CompanyCheckpointCode, CompanyReadCode, FailureCode, ImportAckCode, ImportBuildCode,
+    ImportFileCode, ImportLedgerCode, ImportMastersCode, ImportPayloadCode, ImportPostCode,
+    ImportPublicationCode, ImportVerificationCode, ImportVerifyCode, ProposalsCode, ReadCode,
+    ToolRequestCode, VoucherReadCode,
 };
 use crate::local_files::visible_path::user_visible_path;
 use std::path::{Path, PathBuf};
@@ -192,11 +191,11 @@ const MAX_TEXT_CHARS: usize = 2_000;
 ///
 /// Kept pure and separate from `pre_import_mark` so the mapping is provable
 /// without a live gateway or a scripted response sequence.
-fn pre_import_mark_refusal(parse_error: &str) -> &'static str {
-    if parse_error == VOUCHER_CHECKPOINT_NOT_OBSERVED {
-        "empty_book_first_import"
+fn pre_import_mark_refusal(parse_error: FailureCode) -> ImportBuildCode {
+    if parse_error == FailureCode::from(CompanyCheckpointCode::VoucherCheckpointNotObserved) {
+        ImportBuildCode::EmptyBookFirstImport
     } else {
-        ImportBuildCode::MarkUnobserved.as_str()
+        ImportBuildCode::MarkUnobserved
     }
 }
 
@@ -204,9 +203,8 @@ fn pre_import_mark_refusal(parse_error: &str) -> &'static str {
 /// them, or the code the build refuses with. The queue's re-read of an
 /// invoice's masters judges the marks it read as its binding reads began with
 /// this too (#1337).
-fn pre_import_mark_of(xml: &str, guid: &str) -> Result<PreImportMark, String> {
-    let high_water = parse_company_high_water(xml, guid)
-        .map_err(|code| pre_import_mark_refusal(&code).to_string())?;
+fn pre_import_mark_of(xml: &str, guid: &str) -> Result<PreImportMark, ImportBuildCode> {
+    let high_water = parse_company_high_water(xml, guid).map_err(pre_import_mark_refusal)?;
     company_high_water_mark(&high_water)
 }
 
@@ -326,13 +324,13 @@ trait PayloadDate {
     /// `D` names both and the batch types keep their one parameter.
     type Amount: PayloadAmount;
 
-    fn tally_date(&self) -> Result<TallyDate, String>;
+    fn tally_date(&self) -> Result<TallyDate, ReadCode>;
 }
 
 impl PayloadDate for String {
     type Amount = String;
 
-    fn tally_date(&self) -> Result<TallyDate, String> {
+    fn tally_date(&self) -> Result<TallyDate, ReadCode> {
         normalized_date(self)
     }
 }
@@ -340,7 +338,7 @@ impl PayloadDate for String {
 impl PayloadDate for TallyDate {
     type Amount = ImportAmount;
 
-    fn tally_date(&self) -> Result<TallyDate, String> {
+    fn tally_date(&self) -> Result<TallyDate, ReadCode> {
         Ok(self.clone())
     }
 }
@@ -985,10 +983,6 @@ struct LedgerBindingRecord {
     cash_projection: Option<cash_projection::CashProjectionRecord>,
 }
 
-/// The journal's refusal of a batch line whose binding no build writes, apart
-/// from `import_ledger_invalid` for a line that does not parse.
-const IMPORT_LEDGER_BINDING_MISMATCH: &str = "import_ledger_binding_mismatch";
-
 /// How a written binding disagrees with the line's projection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 enum LedgerBindingMismatch {
@@ -1028,10 +1022,10 @@ enum BatchLineRefusal {
 }
 
 impl BatchLineRefusal {
-    fn code(self) -> &'static str {
+    fn code(self) -> ImportLedgerCode {
         match self {
-            Self::Binding(_) => IMPORT_LEDGER_BINDING_MISMATCH,
-            Self::Unreadable => "import_ledger_invalid",
+            Self::Binding(_) => ImportLedgerCode::BindingMismatch,
+            Self::Unreadable => ImportLedgerCode::Invalid,
         }
     }
 }
@@ -1105,6 +1099,14 @@ struct ImportCompanyTuple {
     books_from: TallyDate,
 }
 
+impl ImportCompanyTuple {
+    /// The stored name as a request may carry it: the one parse of a name read
+    /// back from the journal, refused as a listed company's name is (#2397).
+    fn validated_name(&self) -> Result<ValidatedCompanyName, CompanyReadCode> {
+        ValidatedCompanyName::new(self.name.clone()).map_err(|_| CompanyReadCode::NameInvalid)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 struct PreImportMark {
     kind: String,
@@ -1151,7 +1153,7 @@ impl super::WindowRow for ReadVoucher {
     fn window_guid(&self) -> Option<&str> {
         self.guid.as_deref()
     }
-    fn window_master_id(&self) -> Result<Option<u64>, String> {
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode> {
         super::master_id_of(self.master_id.as_deref())
     }
 }
@@ -1296,7 +1298,7 @@ struct ImportReadSource {
 }
 
 impl ImportReadSource {
-    fn admit(mut rows: Vec<ReadVoucher>) -> Result<Self, String> {
+    fn admit(mut rows: Vec<ReadVoucher>) -> Result<Self, FailureCode> {
         let mut identities = super::VoucherSourceIdentities::default();
         let mut transaction_tags = BTreeSet::new();
         for row in &mut rows {
@@ -1305,14 +1307,14 @@ impl ImportReadSource {
             }
             let master_id = super::parse_optional_tally_u64(
                 row.master_id.as_deref(),
-                "import_verification_master_id_invalid",
+                ImportVerificationCode::MasterIdInvalid.into(),
             )?;
             identities
                 .admit(row.guid.as_deref(), master_id)
-                .map_err(|_| ImportVerifyCode::IdentityInvalid.as_str().to_string())?;
+                .map_err(|_| ImportVerifyCode::IdentityInvalid)?;
             row.master_id = master_id.map(|id| id.to_string());
             if row.guid.is_none() && row.master_id.is_none() {
-                return Err(ImportVerifyCode::IdentityInvalid.as_str().into());
+                return Err(ImportVerifyCode::IdentityInvalid.into());
             }
             let narration = row.narration.as_deref().unwrap_or_default();
             let mut markers = narration_markers(narration);
@@ -1321,13 +1323,13 @@ impl ImportReadSource {
                 // first would resolve that silently, which is what the
                 // presence contract refuses on the same evidence.
                 if markers.next().is_some() {
-                    return Err(ImportVerifyCode::TagAmbiguous.as_str().into());
+                    return Err(ImportVerifyCode::TagAmbiguous.into());
                 }
                 let tag = first
                     .filter(|id| valid_txn_id(id))
-                    .ok_or_else(|| ImportVerifyCode::TagInvalid.as_str().to_string())?;
+                    .ok_or(ImportVerifyCode::TagInvalid)?;
                 if !transaction_tags.insert(tag.to_string()) {
-                    return Err(ImportVerifyCode::TagAmbiguous.as_str().into());
+                    return Err(ImportVerifyCode::TagAmbiguous.into());
                 }
             }
         }
@@ -1336,9 +1338,9 @@ impl ImportReadSource {
 }
 
 impl Server {
-    pub(super) fn voucher_schema(&self) -> Result<ToolOutcome, String> {
+    pub(super) fn voucher_schema(&self) -> ToolOutcome {
         let schema = voucher_input_schema();
-        Ok(ToolOutcome {
+        ToolOutcome {
             payload: json!({"result": {"schema": schema, "rules": [
                 "bridge_txn_id is client-supplied, unique within this batch, 1-64 ASCII characters from [A-Za-z0-9_-]",
                 "new files accept Journal, Payment, Receipt and Contra, the voucher types with recorded live import/readback evidence, and Sales, whose live evidence is PARTIAL (synthetic books, one TallyPrime release)",
@@ -1356,7 +1358,7 @@ impl Server {
             evidence: local_evidence("voucher_schema"),
             company_guid: None,
             truncated: false,
-        })
+        }
     }
 
     pub(super) async fn validate_masters(&self, args: &Value) -> Result<ToolOutcome, ToolFailure> {
@@ -1364,12 +1366,12 @@ impl Server {
         let ledgers = args
             .get("ledgers")
             .and_then(Value::as_array)
-            .ok_or_else(|| ImportMastersCode::LedgersRequired.as_str().to_string())?
+            .ok_or(ImportMastersCode::LedgersRequired)?
             .iter()
             .map(Value::as_str)
             .collect::<Option<Vec<_>>>()
             .filter(|names| !names.is_empty())
-            .ok_or_else(|| ImportMastersCode::LedgersRequired.as_str().to_string())?;
+            .ok_or(ImportMastersCode::LedgersRequired)?;
         // Before either read. A name the core refuses is refused at any
         // catalogue, so verifying the company and reading its ledgers first
         // would spend two live round trips — and retain evidence of them — to
@@ -1557,7 +1559,7 @@ impl Server {
             // the voucher. A journal-only or bank batch never takes this path.
             if payload.vouchers.iter().any(|voucher| voucher.voucher_type.invoice_class().is_some()) {
                 match self
-                    .admit_sales_invoice(&identity, &company, &mut payload.vouchers[0], &ledger_masters)
+                    .admit_sales_invoice(&identity, &mut payload.vouchers[0], &ledger_masters)
                     .await
                 {
                     Ok(evidence) => {
@@ -1673,7 +1675,7 @@ impl Server {
                     .import_invoice_stop_while_admitted(&payload.company_guid)?
                     .is_some()
             {
-                return Err(ToolFailure::from(ImportBuildCode::InvoiceCompanyStopped.as_str().to_string())
+                return Err(ToolFailure::from(ImportBuildCode::InvoiceCompanyStopped)
                     .with_prior_evidence(accumulated.clone()));
             }
             let lineage = match payload.amends_batch_id {
@@ -1715,7 +1717,7 @@ impl Server {
             let batch_id = format!("bridge-{}", Uuid::new_v4());
             let built_at = now();
             let origin = super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
             let amends_batch_id = lineage
                 .as_ref()
                 .map(|lineage| lineage.identity_batch_id.clone());
@@ -1795,7 +1797,7 @@ impl Server {
             // batch whose approval was asked.
             let digest_company = import_company_tuple(&company)?;
             let digest_endpoint = super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
             let bill_wise_context = bill_wise::DigestContext {
                 company: &digest_company,
                 endpoint_origin: &digest_endpoint,
@@ -1848,7 +1850,7 @@ impl Server {
             let vouchers = payload.vouchers.iter().map(ImportVoucher::numbering_at_build);
             let master_mark = mark
                 .master_value
-                .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+                .ok_or(ImportBuildCode::MarkUnobserved)?;
             match self
                 .admit_voucher_numbering(&identity, master_mark, vouchers, &mut accumulated)
                 .await
@@ -1937,7 +1939,7 @@ impl Server {
             // Compare the complete captured catalogue, including identities and parents.
             // This proves stability across these observations, not an atomic snapshot.
             if catalogue_evidence.response_sha256 != repeated_catalogue_evidence.response_sha256 {
-                return Err(ImportBuildCode::CatalogueChanged.as_str().to_string().into());
+                return Err(ImportBuildCode::CatalogueChanged.into());
             }
             // The classification that admitted these legs rests on the group
             // collection as much as on the catalogue, so hold it to the same
@@ -1947,7 +1949,7 @@ impl Server {
                     self.read_group_collection(&identity).await?;
                 accumulated = combine_evidence(accumulated.clone(), repeated_group_evidence.clone());
                 if group_evidence.response_sha256 != repeated_group_evidence.response_sha256 {
-                    return Err(ImportBuildCode::GroupsChanged.as_str().to_string().into());
+                    return Err(ImportBuildCode::GroupsChanged.into());
                 }
             }
             // The flags came in the catalogue rows, so the byte comparison above
@@ -1961,7 +1963,7 @@ impl Server {
                 None => date_window(payload.vouchers.iter().map(|voucher| &voucher.date)),
             }
             // `validate_payload` refuses an empty batch the same way.
-            .ok_or_else(|| ImportPayloadCode::CountInvalid.as_str().to_string())?;
+            .ok_or(ImportPayloadCode::CountInvalid)?;
             // Exercise the exact future readback projection before publishing a file.
             // This observes today's source, not a bound on later Tally mutations.
             // The high-water mark was read just above, so the pre-flight bound
@@ -2031,10 +2033,10 @@ impl Server {
             let closing_profile = self.qualified_import_profile().await?;
             accumulated = combine_evidence(accumulated.clone(), closing_profile.evidence);
             if closing_profile.admission_key != opening_profile.admission_key {
-                return Err(ImportBuildCode::ModeChangedDuringBuild.as_str().to_string().into());
+                return Err(ImportBuildCode::ModeChangedDuringBuild.into());
             }
             let xml = render_import_xml(
-                &company.name,
+                identity.company_name(),
                 &payload.vouchers,
                 amends_batch_id.as_deref().unwrap_or(&batch_id),
             );
@@ -2044,7 +2046,7 @@ impl Server {
                 identity_scheme: Some(ImportIdentityScheme::BatchV1),
                 amends_batch_id,
                 company_guid: canonical_batch_guid(&payload.company_guid),
-                endpoint_origin: Some(super::canonical_loopback_origin(&self.settings.endpoint).map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?),
+                endpoint_origin: Some(super::canonical_loopback_origin(&self.settings.endpoint).map_err(|_| ToolRequestCode::HostSettingInvalid)?),
                 company: Some(import_company_tuple(&company)?),
                 txn_ids: payload
                     .vouchers
@@ -2087,7 +2089,7 @@ impl Server {
                     self.post_voucher_limit(post::PostScope::Vouchers),
                 ) {
                     // The details' own lines can be what takes it over (#2574).
-                    if code == "import_review_too_large"
+                    if code == FailureCode::from(ImportPostCode::ReviewTooLarge)
                         && post::e_invoice_details_pushed_review_over(&line, &self.settings.endpoint)
                     {
                         return Err(
@@ -2107,11 +2109,11 @@ impl Server {
                 persistence::Persisted::Built { folder_left } => folder_left,
                 persistence::Persisted::Incomplete(error) => {
                     return Ok(ToolOutcome {
-                    payload: json!({"result":{"batch_id":batch_id,"error":{"code":error,
+                    payload: json!({"result":{"batch_id":batch_id,"error":{"code":error.as_str(),
                         "message":"Local batch publication is incomplete; reconcile its recovery journal before continuing."}}}),
                     evidence: Evidence {
                         state: "partial",
-                        reason_code: Some(error),
+                        reason_code: Some(error.as_str().to_string()),
                         ..accumulated.clone()
                     },
                     company_guid: Some(line.company_guid.clone()),
@@ -2133,10 +2135,11 @@ impl Server {
                 post::PostScope::Vouchers,
                 Self::post_voucher_limit_when_enabled(post::PostScope::Vouchers),
             )
-            .err();
+            .err()
+            .map(FailureCode::as_str);
             let (mut warnings, next_step) = build_import_guidance(
                 self.settings.posting.enabled(),
-                native_post_refusal.as_deref(),
+                native_post_refusal,
                 renders_bank_shape(&line.vouchers),
                 line.on_account_approved
                     .as_deref()
@@ -2174,7 +2177,7 @@ impl Server {
                         if let Some(first) = list.first_mut() {
                             *first = json!(first_warning_without_route(
                                 self.settings.posting.enabled(),
-                                native_post_refusal.as_deref()
+                                native_post_refusal
                             ));
                         }
                         list.insert(0, json!(rows_in_book_warning(&ids, line.vouchers.len())));
@@ -2268,17 +2271,11 @@ impl Server {
             .map_err(approval_invalid)?
             .is_empty()
         {
-            return Err(ImportBuildCode::SkipOnlyTakesNoApprovals
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportBuildCode::SkipOnlyTakesNoApprovals.into());
         }
         let payload = parse_payload(&args)?;
         if payload.amends_batch_id.is_some() {
-            return Err(ImportBuildCode::SkipOnlyCannotAmend
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportBuildCode::SkipOnlyCannotAmend.into());
         }
         let (company, identity, identity_evidence) =
             self.verified_company(&payload.company_guid).await?;
@@ -2309,7 +2306,7 @@ impl Server {
             record_id: format!("skips-{}", Uuid::new_v4().hyphenated()),
             company_guid: company_guid.clone(),
             endpoint_origin: super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?,
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?,
             built_at: now(),
             statement: StatementFacts::of_statement(statement, &binding),
         };
@@ -2321,7 +2318,8 @@ impl Server {
                 &company_guid,
             ));
         }
-        let fail = |code: String| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
+        let fail =
+            |code: FailureCode| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
         let _admission_lock = self.lock_import_admission().map_err(fail)?;
         let transfers = match self
             .admit_transfers_while_admitted(transfers::TransferInput {
@@ -2338,6 +2336,7 @@ impl Server {
                 carries_statement: true,
                 subject: None,
             })
+            .map_err(FailureCode::from)
             .map_err(fail)?
         {
             transfers::Admission::Refused(refusal) => {
@@ -2357,7 +2356,8 @@ impl Server {
                 &mut accumulated,
             )
             .await;
-        let fail = |code: String| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
+        let fail =
+            |code: FailureCode| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
         self.append_skip_record_while_admitted(&record)
             .map_err(fail)?;
         let mut payload = json!({"company": company_json(&company, std::slice::from_ref(&company)), "result": {
@@ -2388,10 +2388,7 @@ impl Server {
             return self.verify_import_page(args, &proof_sha256, offset);
         }
         if offset != 0 {
-            return Err(ImportVerifyCode::PageRequiresProof
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportVerifyCode::PageRequiresProof.into());
         }
         let batch_id = required_string(args, "batch_id")?;
         let guid = required_string(args, "company_guid")?;
@@ -2408,10 +2405,8 @@ impl Server {
         let (proof, page) = served_verification_page(&persisted, 0)
             .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
         if proof["batch_id"] != batch_id {
-            return Err(ToolFailure::from(
-                ImportVerifyCode::ProofBatchMismatch.as_str().to_string(),
-            )
-            .with_prior_evidence(evidence));
+            return Err(ToolFailure::from(ImportVerifyCode::ProofBatchMismatch)
+                .with_prior_evidence(evidence));
         }
         let essential = self
             .admit_verification_page(&page)
@@ -2439,7 +2434,7 @@ impl Server {
         let sha256 = sha256_hex(&persisted);
         // A newer verification replaced the proof this page belongs to.
         if sha256 != proof_sha256 {
-            return Err(ImportVerifyCode::ProofChanged.as_str().to_string().into());
+            return Err(ImportVerifyCode::ProofChanged.into());
         }
         let (proof, page) = served_verification_page(&persisted, offset)?;
         if proof["batch_id"] != batch_id
@@ -2447,10 +2442,7 @@ impl Server {
                 .as_str()
                 .is_some_and(|recorded| batch_guid_matches(recorded, guid))
         {
-            return Err(ImportVerifyCode::ProofBatchMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportVerifyCode::ProofBatchMismatch.into());
         }
         let _ = self.admit_verification_page(&page)?;
         // From the whole proof, so every page states the same outcome.
@@ -2482,10 +2474,7 @@ impl Server {
     fn admit_verification_page(&self, page: &Value) -> Result<usize, ToolFailure> {
         let size = verification_page_essential_bytes(page);
         if size > self.settings.max_bytes {
-            return Err(ImportVerifyCode::TooLargeToReport
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportVerifyCode::TooLargeToReport.into());
         }
         Ok(size)
     }
@@ -2563,12 +2552,9 @@ impl Server {
             ..
         } = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if !batch_guid_matches(&line.company_guid, guid) {
-            return Err(ImportAckCode::BatchCompanyMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         // A batch that was never sent is refused as the build and the post
         // refuse it, before any request. A batch that was sent is still read:
@@ -2875,7 +2861,7 @@ impl Server {
                     return Err(refusal.verification_code().to_string().into());
                 }
                 if closing_mode.admission_key != opening_mode.admission_key {
-                    return Err(ImportVerifyCode::ModeChangedDuringRead.as_str().to_string().into());
+                    return Err(ImportVerifyCode::ModeChangedDuringRead.into());
                 }
                 closing_mode_evidence = Some(closing_mode.evidence);
             }
@@ -3048,14 +3034,14 @@ impl Server {
         line: &ImportLedgerLine,
         status: VerificationStatus,
         expected_generation: ledger::VerificationGeneration,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         let mut update = line.clone();
         update.status = status.as_str().into();
         let update = &update;
         let _admission_lock = self.lock_import_admission()?;
         let current = self.import_snapshot_while_admitted(Some(&update.batch_id))?;
         if current.as_ref().map(|snapshot| snapshot.generation) != Some(expected_generation) {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         // A rollback another verification recorded since this one read the
         // journal covers this batch: it is not verified, and the next
@@ -3068,7 +3054,7 @@ impl Server {
                     .covered_by
                     .is_some()
                 {
-                    return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+                    return Err(ImportVerifyCode::ConflictRetry.into());
                 }
             }
         }
@@ -3080,7 +3066,7 @@ impl Server {
         // copy says, so the proof and the ledger status cannot disagree.
         local_proof["verification_status"] = json!(update.status);
         let json = serde_json::to_vec_pretty(&local_proof)
-            .map_err(|_| ImportAckCode::ProofSerializationFailed.as_str().to_string())?;
+            .map_err(|_| ImportAckCode::ProofSerializationFailed)?;
         let markdown = render_proof_markdown(&local_proof);
         persistence::publish_proofs(
             &imports,
@@ -3184,10 +3170,10 @@ impl Server {
         identity: &super::VerifiedCompanyIdentity,
         company_name: &str,
     ) -> Result<(bridge_tally_protocol::StandardLedgerCatalog, Evidence), ToolFailure> {
-        let read = standard_ledger_catalog_read(company_name)
-            .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+        let read =
+            standard_ledger_catalog_read(company_name).map_err(|_| CompanyReadCode::NameInvalid)?;
         admit_standard_ledger_catalog_request(read.as_str().to_string())
-            .map_err(|_| ImportMastersCode::LedgerExportInvalid.as_str().to_string())?;
+            .map_err(|_| ImportMastersCode::LedgerExportInvalid)?;
         let (xml, evidence) = self.post_read(identity, read).await?;
         let catalogue =
             parse_standard_ledger_catalog_response(&xml, company_name, identity.company_guid())
@@ -3212,10 +3198,10 @@ impl Server {
         ),
         ToolFailure,
     > {
-        let read = import_ledger_catalogue_read(company_name)
-            .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+        let read =
+            import_ledger_catalogue_read(company_name).map_err(|_| CompanyReadCode::NameInvalid)?;
         let request = admit_standard_ledger_catalog_request(read.as_str().to_string())
-            .map_err(|_| ImportMastersCode::LedgerExportInvalid.as_str().to_string())?;
+            .map_err(|_| ImportMastersCode::LedgerExportInvalid)?;
         let (xml, evidence) = self.post_read(identity, read).await?;
         let catalogue =
             parse_import_ledger_catalog_response(&xml, company_name, identity.company_guid())
@@ -3244,9 +3230,8 @@ impl Server {
             .await?;
         let groups =
             parse_native_group_snapshot(&xml, identity.company_guid()).map_err(|error| {
-                let mut failure =
-                    ToolFailure::from(ImportMastersCode::GroupExportInvalid.as_str().to_string())
-                        .with_prior_evidence(evidence.clone());
+                let mut failure = ToolFailure::from(ImportMastersCode::GroupExportInvalid)
+                    .with_prior_evidence(evidence.clone());
                 // The snapshot parser already names each refusal with a data-free
                 // code; keep it as the cause instead of dropping it (bridge#676).
                 failure.cause = crate::tally::approved_import::group_snapshot_cause(&error);
@@ -3438,16 +3423,16 @@ impl Server {
         line: &ImportLedgerLine,
         verdict: &ledger::PostSpanVerdict,
         expected: ledger::VerificationGeneration,
-    ) -> Result<(ledger::PostSpanVerdict, ledger::VerificationGeneration), String> {
+    ) -> Result<(ledger::PostSpanVerdict, ledger::VerificationGeneration), FailureCode> {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if current.batch.sha256 != line.sha256 || current.generation != expected {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         if current.span_verdict.is_some() {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         // Another batch may have bound one of these GUIDs since the check
         // before this lock: checked again here, where no other writer can.
@@ -3477,20 +3462,20 @@ impl Server {
         ))?;
         let recorded = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if recorded.span_verdict.as_ref() != Some(verdict) {
-            return Err(ImportVerifyCode::BindingNotRecorded.as_str().into());
+            return Err(ImportVerifyCode::BindingNotRecorded.into());
         }
         Ok((verdict.clone(), recorded.generation))
     }
 
     /// What the journal's rollback-seen records say about `batch_id`, read
     /// under the shared lock.
-    fn rollback_scan(&self, batch_id: &str) -> Result<ledger::RollbackScan, String> {
+    fn rollback_scan(&self, batch_id: &str) -> Result<ledger::RollbackScan, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::rollback_cover(reader, batch_id),
-            None => Err(ImportAckCode::ImportBatchNotFound.as_str().into()),
+            Some(reader) => ledger::rollback_cover(reader, batch_id).map_err(FailureCode::from),
+            None => Err(ImportAckCode::ImportBatchNotFound.into()),
         }
     }
 
@@ -3507,13 +3492,13 @@ impl Server {
         mark: u64,
         records_before_read: u64,
         expected: ledger::VerificationGeneration,
-    ) -> Result<Option<(ledger::VerificationGeneration, Vec<String>)>, String> {
+    ) -> Result<Option<(ledger::VerificationGeneration, Vec<String>)>, FailureCode> {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if current.batch.sha256 != line.sha256 || current.generation != expected {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         // Judged again where no other writer can: a record another check wrote
         // since may already cover what this one would.
@@ -3533,7 +3518,7 @@ impl Server {
         ))?;
         let recorded = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let others = match self.import_journal_while_admitted()? {
             Some(reader) => ledger::covered_by_last_record(reader)?
                 .into_iter()
@@ -3552,11 +3537,12 @@ impl Server {
         batch_id: &str,
         mark: u64,
         records_before_read: u64,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
             Some(reader) => {
                 ledger::rollback_record_extends(reader, batch_id, mark, records_before_read)
+                    .map_err(FailureCode::from)
             }
             None => Ok(false),
         }
@@ -3578,7 +3564,7 @@ impl Server {
         poster: &str,
         mark: u64,
         records_before_read: u64,
-    ) -> Result<Option<Vec<String>>, String> {
+    ) -> Result<Option<Vec<String>>, FailureCode> {
         let Some(reader) = self.import_journal_while_admitted()? else {
             return Ok(None);
         };
@@ -3588,10 +3574,10 @@ impl Server {
         };
         let snapshot = self
             .import_snapshot_while_admitted(Some(&named))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         #[cfg(test)]
         if TEST_ROLLBACK_AT_POST_APPEND_FAILS.try_with(|()| ()).is_ok() {
-            return Err(ImportFileCode::JournalWriteFailed.as_str().into());
+            return Err(ImportFileCode::JournalWriteFailed.into());
         }
         self.append_import_record_while_admitted(&ledger::StatusRecord::rollback_seen(
             &snapshot.batch,
@@ -3606,10 +3592,12 @@ impl Server {
     }
 
     /// Every GUID another batch's post-span verdict bound.
-    fn guids_bound_elsewhere(&self, own_batch_id: &str) -> Result<BTreeSet<String>, String> {
+    fn guids_bound_elsewhere(&self, own_batch_id: &str) -> Result<BTreeSet<String>, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::guids_bound_elsewhere(reader, own_batch_id),
+            Some(reader) => {
+                ledger::guids_bound_elsewhere(reader, own_batch_id).map_err(FailureCode::from)
+            }
             None => Ok(BTreeSet::new()),
         }
     }
@@ -3628,13 +3616,12 @@ impl Server {
         let guid = company
             .guid
             .as_deref()
-            .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+            .ok_or(ImportBuildCode::MarkUnobserved)?;
         let (xml, evidence) = self
-            .post_read(identity, company_high_water_read(&company.name))
+            .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         let mark = super::change_parse::company_voucher_mark(&xml, guid).map_err(|code| {
-            ToolFailure::from(pre_import_mark_refusal(&code).to_string())
-                .with_prior_evidence(evidence.clone())
+            ToolFailure::from(pre_import_mark_refusal(code)).with_prior_evidence(evidence.clone())
         })?;
         Ok((mark, evidence))
     }
@@ -3647,9 +3634,9 @@ impl Server {
         let guid = company
             .guid
             .as_deref()
-            .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+            .ok_or(ImportBuildCode::MarkUnobserved)?;
         let (xml, evidence) = self
-            .post_read(identity, company_high_water_read(&company.name))
+            .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         let mark = pre_import_mark_of(&xml, guid)
             .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
@@ -3661,30 +3648,30 @@ impl Server {
     /// exactly as `publish_proofs` names it, from the recorded id and the
     /// recorded proof name, so a caller's argument never becomes a path on
     /// its own. A saved proof must hash to the digest its name records.
-    fn read_persisted_proof(&self, batch_id: &str) -> Result<Vec<u8>, String> {
+    fn read_persisted_proof(&self, batch_id: &str) -> Result<Vec<u8>, FailureCode> {
         const MAX_PERSISTED_PROOF_BYTES: usize = 32 * 1024 * 1024;
         let snapshot = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let recorded = &snapshot.batch.batch_id;
         let path = self.imports_dir()?.join(match &snapshot.current_proof {
             ledger::CurrentProof::Saved(name) => name.json_file(recorded),
             ledger::CurrentProof::Legacy => format!("{recorded}.proof.json"),
         });
         let file = super::local_file::open_local_file(&path, false)
-            .map_err(|_| ImportVerifyCode::ProofMissing.as_str().to_string())?;
+            .map_err(|_| ImportVerifyCode::ProofMissing)?;
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(
             &mut std::io::Read::take(file, (MAX_PERSISTED_PROOF_BYTES + 1) as u64),
             &mut bytes,
         )
-        .map_err(|_| ImportVerifyCode::ProofMissing.as_str().to_string())?;
+        .map_err(|_| ImportVerifyCode::ProofMissing)?;
         if bytes.len() > MAX_PERSISTED_PROOF_BYTES {
-            return Err(ImportVerifyCode::ProofTooLarge.as_str().into());
+            return Err(ImportVerifyCode::ProofTooLarge.into());
         }
         if let ledger::CurrentProof::Saved(name) = &snapshot.current_proof {
             if sha256_hex(&bytes) != name.sha256() {
-                return Err(ImportVerifyCode::ProofAltered.as_str().into());
+                return Err(ImportVerifyCode::ProofAltered.into());
             }
         }
         Ok(bytes)
@@ -3730,78 +3717,65 @@ impl Server {
     /// desktop review and the post path both compare it byte for byte with
     /// what they accept or send, so a journal record that agrees only with
     /// itself cannot stand in for the batch Bridge built (bridge#575).
-    pub(super) fn read_persisted_import_xml(&self, batch_id: &str) -> Result<Vec<u8>, String> {
+    pub(super) fn read_persisted_import_xml(
+        &self,
+        batch_id: &str,
+    ) -> Result<Vec<u8>, ImportFileCode> {
         const MAX_PERSISTED_IMPORT_XML_BYTES: usize = 5_000_000;
         let uuid = batch_id
             .strip_prefix("bridge-")
             .and_then(|value| uuid::Uuid::parse_str(value).ok())
-            .ok_or_else(|| "import_batch_identifier_invalid".to_string())?;
+            .ok_or(ImportFileCode::BatchIdentifierInvalid)?;
         let path = self.imports_dir()?.join(format!("bridge-{uuid}.xml"));
-        let mut file = super::local_file::open_local_file(&path, false).map_err(|_| {
-            ImportFileCode::PersistedFileUnavailable
-                .as_str()
-                .to_string()
-        })?;
+        let mut file = super::local_file::open_local_file(&path, false)
+            .map_err(|_| ImportFileCode::PersistedFileUnavailable)?;
         let length = file
             .metadata()
-            .map_err(|_| {
-                ImportFileCode::PersistedFileUnavailable
-                    .as_str()
-                    .to_string()
-            })?
+            .map_err(|_| ImportFileCode::PersistedFileUnavailable)?
             .len();
         if length > MAX_PERSISTED_IMPORT_XML_BYTES as u64 {
-            return Err(ImportFileCode::PersistedFileTooLarge.as_str().into());
+            return Err(ImportFileCode::PersistedFileTooLarge);
         }
         let mut bytes = Vec::with_capacity(length as usize);
         std::io::Read::read_to_end(
             &mut std::io::Read::take(&mut file, (MAX_PERSISTED_IMPORT_XML_BYTES + 1) as u64),
             &mut bytes,
         )
-        .map_err(|_| {
-            ImportFileCode::PersistedFileUnavailable
-                .as_str()
-                .to_string()
-        })?;
+        .map_err(|_| ImportFileCode::PersistedFileUnavailable)?;
         if bytes.len() > MAX_PERSISTED_IMPORT_XML_BYTES {
-            return Err(ImportFileCode::PersistedFileTooLarge.as_str().into());
+            return Err(ImportFileCode::PersistedFileTooLarge);
         }
         Ok(bytes)
     }
 
-    fn imports_dir(&self) -> Result<PathBuf, String> {
+    fn imports_dir(&self) -> Result<PathBuf, ImportFileCode> {
         let path = self.settings.data_dir.join("imports");
         super::ensure_private_directory(&path).map_err(|error| match error {
-            super::DirectoryAdmissionError::Unavailable => {
-                ImportFileCode::ImportsDirUnavailable.as_str().to_string()
-            }
+            super::DirectoryAdmissionError::Unavailable => ImportFileCode::ImportsDirUnavailable,
             #[cfg(unix)]
-            super::DirectoryAdmissionError::Permissions => {
-                ImportFileCode::FilePermissionsFailed.as_str().to_string()
-            }
+            super::DirectoryAdmissionError::Permissions => ImportFileCode::FilePermissionsFailed,
         })?;
         Ok(path)
     }
 
-    pub(super) fn lock_import_admission(&self) -> Result<std::fs::File, String> {
-        admit_exclusively(&self.settings.data_dir).map_err(|refusal| refusal.code().to_string())
+    pub(super) fn lock_import_admission(&self) -> Result<std::fs::File, FailureCode> {
+        admit_exclusively(&self.settings.data_dir).map_err(lock_refusal_code)
     }
 
-    fn lock_import_admission_shared(&self) -> Result<std::fs::File, String> {
+    fn lock_import_admission_shared(&self) -> Result<std::fs::File, FailureCode> {
         let path = self.settings.data_dir.join("agent-import-admission.lock");
-        let file = super::local_file::open_local_file(&path, true).map_err(|_| {
-            ImportFileCode::AdmissionLockUnavailable
-                .as_str()
-                .to_string()
+        let file = super::local_file::open_local_file(&path, true)
+            .map_err(|_| ImportFileCode::AdmissionLockUnavailable)?;
+        file.try_lock_shared().map_err(|error| match error {
+            std::fs::TryLockError::WouldBlock => ImportFileCode::AdmissionBusy,
+            std::fs::TryLockError::Error(_) => ImportFileCode::AdmissionLockUnavailable,
         })?;
-        file.try_lock_shared()
-            .map_err(import_admission_lock_error)?;
         persistence::require_settled(&self.settings.data_dir.join("imports"))?;
         Ok(file)
     }
 
     #[cfg(test)]
-    fn import_ledger(&self) -> Result<Vec<ImportLedgerLine>, String> {
+    fn import_ledger(&self) -> Result<Vec<ImportLedgerLine>, FailureCode> {
         let _admission_lock = self.lock_import_admission_shared()?;
         let history = match self.import_journal_while_admitted()? {
             Some(reader) => ledger::read_history(reader)?,
@@ -3812,12 +3786,12 @@ impl Server {
 
     fn import_journal_while_admitted(
         &self,
-    ) -> Result<Option<std::io::BufReader<std::fs::File>>, String> {
+    ) -> Result<Option<std::io::BufReader<std::fs::File>>, ImportLedgerCode> {
         let path = self.settings.data_dir.join("agent-import-ledger.jsonl");
         let file = match super::local_file::open_local_file(&path, false) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(ImportLedgerCode::Unavailable.as_str().to_string()),
+            Err(_) => return Err(ImportLedgerCode::Unavailable),
         };
         Ok(Some(std::io::BufReader::new(file)))
     }
@@ -3825,7 +3799,7 @@ impl Server {
     fn import_snapshot_while_admitted(
         &self,
         batch_id: Option<&str>,
-    ) -> Result<Option<ledger::BatchSnapshot>, String> {
+    ) -> Result<Option<ledger::BatchSnapshot>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
             Some(reader) => ledger::read_snapshot(reader, batch_id),
             None => Ok(None),
@@ -3837,7 +3811,7 @@ impl Server {
     pub(super) fn import_remote_ids_recorded_while_admitted(
         &self,
         remote_ids: &[Uuid],
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
             Some(reader) => ledger::remote_ids_recorded(reader, remote_ids),
             None => Ok(false),
@@ -3848,7 +3822,7 @@ impl Server {
     pub(super) fn import_rows_already_posted_while_admitted(
         &self,
         line: &ImportLedgerLine,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
             Some(reader) => ledger::rows_already_posted(reader, line),
             None => Ok(None),
@@ -3860,7 +3834,10 @@ impl Server {
     /// them. A batch with no invoice takes the journal's lock and reads it not
     /// at all, so Payment, Receipt, Contra and Journal posts and their
     /// readbacks behave as they did before the number joined the identity.
-    fn import_invoice_identity(&self, line: &ImportLedgerLine) -> Result<InvoiceIdentity, String> {
+    fn import_invoice_identity(
+        &self,
+        line: &ImportLedgerLine,
+    ) -> Result<InvoiceIdentity, FailureCode> {
         if !holds_an_invoice(line) {
             return Ok(InvoiceIdentity::ByNumber);
         }
@@ -3878,7 +3855,7 @@ impl Server {
         line: &ImportLedgerLine,
         observed: &ImportReadSource,
         attribution: Attribution<'_>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, FailureCode> {
         let identity = self.import_invoice_identity(line)?;
         verify_batch_as(line, observed, attribution, identity)
     }
@@ -3889,10 +3866,12 @@ impl Server {
     pub(super) fn import_unsettled_invoice_twin_for_refusal(
         &self,
         line: &ImportLedgerLine,
-    ) -> Option<Result<Option<String>, String>> {
+    ) -> Option<Result<Option<String>, FailureCode>> {
         holds_an_invoice(line).then(|| {
-            self.lock_import_admission_shared()
-                .and_then(|_lock| self.import_unsettled_invoice_twin_while_admitted(line))
+            self.lock_import_admission_shared().and_then(|_lock| {
+                self.import_unsettled_invoice_twin_while_admitted(line)
+                    .map_err(FailureCode::from)
+            })
         })
     }
 
@@ -3903,10 +3882,11 @@ impl Server {
         &self,
         company_guid: &str,
         year: (&str, &str),
-    ) -> Result<ledger::NumberControl, String> {
+    ) -> Result<ledger::NumberControl, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::invoice_number_control(reader, company_guid, year),
+            Some(reader) => ledger::invoice_number_control(reader, company_guid, year)
+                .map_err(FailureCode::from),
             None => Ok(ledger::NumberControl::NoneStanding),
         }
     }
@@ -3914,9 +3894,13 @@ impl Server {
     /// The batch of this company that stops every further Sales post
     /// (`ledger::invoice_stop`), read under the shared admission lock and
     /// released at once.
-    pub(super) fn import_invoice_stop(&self, company_guid: &str) -> Result<Option<String>, String> {
+    pub(super) fn import_invoice_stop(
+        &self,
+        company_guid: &str,
+    ) -> Result<Option<String>, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         self.import_invoice_stop_while_admitted(company_guid)
+            .map_err(FailureCode::from)
     }
 
     /// Whether `line` is an invoice that a stop of its company holds back. A
@@ -3925,7 +3909,7 @@ impl Server {
     pub(super) fn stopped_company_while_admitted(
         &self,
         line: &ImportLedgerLine,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ImportLedgerCode> {
         if !holds_an_invoice(line) {
             return Ok(false);
         }
@@ -3938,7 +3922,7 @@ impl Server {
     pub(super) fn import_invoice_stops_while_admitted(
         &self,
         company_guid: &str,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
             Some(reader) => ledger::invoice_stops(reader, company_guid),
             None => Ok(Vec::new()),
@@ -3951,7 +3935,7 @@ impl Server {
     pub(super) fn import_invoice_stop_while_admitted(
         &self,
         company_guid: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         Ok(self
             .import_invoice_stops_while_admitted(company_guid)?
             .into_iter()
@@ -3964,7 +3948,7 @@ impl Server {
     pub(super) fn import_unsettled_invoice_twin_while_admitted(
         &self,
         line: &ImportLedgerLine,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
             Some(reader) => ledger::unsettled_invoice_twin(reader, line),
             None => Ok(None),
@@ -3977,7 +3961,7 @@ impl Server {
         &self,
         company_guid: &str,
         vouchers: &[ImportVoucher],
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
             Some(reader) => ledger::vouchers_already_posted(reader, company_guid, None, vouchers),
             None => Ok(None),
@@ -3992,24 +3976,24 @@ impl Server {
         &self,
         company_guid: &str,
         vouchers: &Value,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, FailureCode> {
         // A statement file's vouchers carry the caller's date text, as a build
         // receives them; each is parsed the way a build parses it.
-        let vouchers: Vec<ImportVoucher<String>> = serde_json::from_value(vouchers.clone())
-            .map_err(|_| ProposalsCode::FileInvalid.as_str().to_string())?;
+        let vouchers: Vec<ImportVoucher<String>> =
+            serde_json::from_value(vouchers.clone()).map_err(|_| ProposalsCode::FileInvalid)?;
         let vouchers = vouchers
             .into_iter()
             .map(|voucher| {
-                let date = normalized_date(&voucher.date)
-                    .map_err(|_| ProposalsCode::FileInvalid.as_str().to_string())?;
+                let date =
+                    normalized_date(&voucher.date).map_err(|_| ProposalsCode::FileInvalid)?;
                 // An amount that is not an import amount is refused here as the date is: the
                 // build would refuse it later (#1872).
                 let entries = voucher
                     .parsed_entries()
-                    .map_err(|_| ProposalsCode::FileInvalid.as_str().to_string())?;
+                    .map_err(|_| ProposalsCode::FileInvalid)?;
                 Ok(voucher.admitted(date, entries))
             })
-            .collect::<Result<Vec<ImportVoucher>, String>>()?;
+            .collect::<Result<Vec<ImportVoucher>, ProposalsCode>>()?;
         let _admission_lock = self.lock_import_admission_shared()?;
         Ok(self
             .import_vouchers_already_posted_while_admitted(
@@ -4022,31 +4006,38 @@ impl Server {
     fn latest_import_snapshot(
         &self,
         batch_id: &str,
-    ) -> Result<Option<ledger::BatchSnapshot>, String> {
+    ) -> Result<Option<ledger::BatchSnapshot>, FailureCode> {
         let _admission_lock = self.lock_import_admission_shared()?;
         self.import_snapshot_while_admitted(Some(batch_id))
+            .map_err(FailureCode::from)
     }
 
     #[cfg(test)]
-    pub(super) fn append_import_ledger(&self, line: &ImportLedgerLine) -> Result<(), String> {
+    pub(super) fn append_import_ledger(&self, line: &ImportLedgerLine) -> Result<(), FailureCode> {
         let _admission_lock = self.lock_import_admission()?;
         self.append_import_ledger_while_admitted(line)
     }
 
-    fn append_import_ledger_while_admitted(&self, line: &ImportLedgerLine) -> Result<(), String> {
+    fn append_import_ledger_while_admitted(
+        &self,
+        line: &ImportLedgerLine,
+    ) -> Result<(), FailureCode> {
         self.append_import_record_while_admitted(line)
     }
 
     pub(super) fn append_import_record_while_admitted(
         &self,
         line: &impl Serialize,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         self.append_record_while_admitted("agent-import-ledger.jsonl", line)
     }
 
     /// One record of a statement that posts nothing, in the file beside the
     /// journal that only the transfer facts read.
-    fn append_skip_record_while_admitted(&self, record: &SkipOnlyRecord) -> Result<(), String> {
+    fn append_skip_record_while_admitted(
+        &self,
+        record: &SkipOnlyRecord,
+    ) -> Result<(), FailureCode> {
         self.append_record_while_admitted(statement_facts::SKIPS_FILE, record)
     }
 
@@ -4054,13 +4045,13 @@ impl Server {
         &self,
         file_name: &str,
         line: &impl Serialize,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         let path = self.settings.data_dir.join(file_name);
-        let encoded = serde_json::to_string(line)
-            .map_err(|_| ImportLedgerCode::SerializationFailed.as_str().to_string())?;
+        let encoded =
+            serde_json::to_string(line).map_err(|_| ImportLedgerCode::SerializationFailed)?;
         let encoded = format!("{encoded}\n");
         if encoded.len() > ledger::MAX_RECORD_BYTES {
-            return Err(ImportLedgerCode::RecordTooLarge.as_str().into());
+            return Err(ImportLedgerCode::RecordTooLarge.into());
         }
         append_private_import_ledger(&path, encoded.as_bytes(), set_private_file)
     }
@@ -4072,21 +4063,21 @@ impl Server {
     fn amendment_lineage_while_admitted(
         &self,
         payload: &ImportPayload,
-    ) -> Result<amend::Lineage, String> {
+    ) -> Result<amend::Lineage, FailureCode> {
         let named_id = payload
             .amends_batch_id
             .as_deref()
             .filter(|id| valid_batch_id(id))
-            .ok_or_else(|| ImportBuildCode::AmendBatchIdInvalid.as_str().to_string())?;
+            .ok_or(ImportBuildCode::AmendBatchIdInvalid)?;
         let named = self
             .import_snapshot_while_admitted(Some(named_id))?
-            .ok_or_else(|| ImportBuildCode::AmendBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportBuildCode::AmendBatchNotFound)?;
         let builds = match self.import_journal_while_admitted()? {
             Some(reader) => ledger::read_lineage(reader, named.batch.identity_batch_id())?,
             None => Vec::new(),
         };
         let origin = super::canonical_loopback_origin(&self.settings.endpoint)
-            .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+            .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
         let lineage = amend::admit_lineage(&named, builds, &payload.company_guid, &origin)?;
         lineage.admit_proposal(&payload.vouchers)?;
         Ok(lineage)
@@ -4188,15 +4179,11 @@ const INVOICE_POST_NOT_ENABLED: &str = "invoice_post_not_enabled";
 /// invoice: the post's own code, except for the refusals of the approval text,
 /// which also refuse the other voucher types and so carry a code of their own
 /// here, with advice about an invoice.
-fn invoice_route_refusal(code: String) -> String {
+fn invoice_route_refusal(code: FailureCode) -> FailureCode {
     match code.as_str() {
-        "import_review_layout_text" => ImportBuildCode::InvoiceReviewLayoutText
-            .as_str()
-            .to_string(),
-        "import_review_format_text" => ImportBuildCode::InvoiceReviewFormatText
-            .as_str()
-            .to_string(),
-        "import_review_too_large" => ImportBuildCode::InvoiceReviewTooLarge.as_str().to_string(),
+        "import_review_layout_text" => ImportBuildCode::InvoiceReviewLayoutText.into(),
+        "import_review_format_text" => ImportBuildCode::InvoiceReviewFormatText.into(),
+        "import_review_too_large" => ImportBuildCode::InvoiceReviewTooLarge.into(),
         _ => code,
     }
 }
@@ -4261,14 +4248,14 @@ fn validate_dispatched_import_endpoint(
     line: &ImportLedgerLine,
     dispatched: bool,
     endpoint: &super::TallyEndpointConfig,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     if !dispatched {
         return Ok(());
     }
     let origin = super::canonical_loopback_origin(endpoint)
-        .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+        .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
     if line.endpoint_origin.as_deref() != Some(origin.as_str()) {
-        return Err(ImportPostCode::EndpointMismatch.as_str().into());
+        return Err(ImportPostCode::EndpointMismatch.into());
     }
     Ok(())
 }
@@ -4278,25 +4265,58 @@ fn validate_dispatched_import_endpoint(
 /// once, and contention is an in-band refusal, not a deferred posting request.
 /// No refusal has written the import journal: the lock file is opened (made
 /// if absent) and tried, and unsettled publications are checked
-/// (`persistence::settled`, which removes an empty publication marker folder
+/// (`persistence::require_settled`, which removes an empty publication marker folder
 /// and refuses on any other); nothing else is written.
-fn admit_exclusively(data_dir: &Path) -> Result<std::fs::File, AdmissionLockRefusal> {
+fn admit_exclusively(data_dir: &Path) -> Result<std::fs::File, LockRefusal> {
     let path = data_dir.join("agent-import-admission.lock");
-    let file = super::local_file::open_local_file(&path, true)
-        .map_err(|_| AdmissionLockRefusal::Unavailable)?;
+    let file =
+        super::local_file::open_local_file(&path, true).map_err(|_| LockRefusal::Unavailable)?;
     file.try_lock().map_err(|error| match error {
-        std::fs::TryLockError::WouldBlock => AdmissionLockRefusal::Busy,
-        std::fs::TryLockError::Error(_) => AdmissionLockRefusal::Unavailable,
+        std::fs::TryLockError::WouldBlock => LockRefusal::Busy,
+        std::fs::TryLockError::Error(_) => LockRefusal::Unavailable,
     })?;
-    persistence::settled(&data_dir.join("imports")).map_err(AdmissionLockRefusal::Unsettled)?;
+    persistence::require_settled(&data_dir.join("imports")).map_err(LockRefusal::Unsettled)?;
     Ok(file)
+}
+
+/// Why the import admission lock was not taken, as this side holds it: the
+/// refusal's code is a declared one, and the Tally layer's
+/// [`AdmissionLockRefusal`] is made from it only where a post hands it over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LockRefusal {
+    /// Another holder, shared or exclusive, has it now.
+    Busy,
+    /// The lock file could not be opened, or locking it failed otherwise.
+    Unavailable,
+    /// Taken, then given up because a publication left unsettled blocks
+    /// admission.
+    Unsettled(ImportPublicationCode),
+}
+
+/// The code a lock refusal answers with.
+fn lock_refusal_code(refusal: LockRefusal) -> FailureCode {
+    match refusal {
+        LockRefusal::Busy => ImportFileCode::AdmissionBusy.into(),
+        LockRefusal::Unavailable => ImportFileCode::AdmissionLockUnavailable.into(),
+        LockRefusal::Unsettled(code) => code.into(),
+    }
+}
+
+/// The same refusal as the Tally layer names it, for a post's check under the
+/// lock.
+pub(super) fn tally_admission_refusal(refusal: LockRefusal) -> AdmissionLockRefusal {
+    match refusal {
+        LockRefusal::Busy => AdmissionLockRefusal::Busy,
+        LockRefusal::Unavailable => AdmissionLockRefusal::Unavailable,
+        LockRefusal::Unsettled(code) => AdmissionLockRefusal::Unsettled(code.as_str()),
+    }
 }
 
 fn append_private_import_ledger(
     path: &Path,
     bytes: &[u8],
-    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), String>,
-) -> Result<(), String> {
+    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), ImportFileCode>,
+) -> Result<(), FailureCode> {
     append_private_import_ledger_syncing(
         path,
         bytes,
@@ -4310,15 +4330,15 @@ fn append_private_import_ledger(
 fn append_private_import_ledger_syncing(
     path: &Path,
     bytes: &[u8],
-    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), String>,
+    prepare_permissions: impl FnOnce(&std::fs::File) -> Result<(), ImportFileCode>,
     sync_directory: impl FnOnce(&Path) -> std::io::Result<()>,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     // Admission serializes writers; read/write access also permits Windows rollback.
     let mut file = super::local_file::open_local_file(path, true)
-        .map_err(|_| ImportLedgerCode::Unavailable.as_str().to_string())?;
+        .map_err(|_| ImportLedgerCode::Unavailable)?;
     prepare_permissions(&file)?;
     file.seek(SeekFrom::End(0))
-        .map_err(|_| ImportLedgerCode::Unavailable.as_str().to_string())?;
+        .map_err(|_| ImportLedgerCode::Unavailable)?;
     let mut journal = JournalFile {
         file,
         directory: path.parent().unwrap_or(path).to_path_buf(),
@@ -4373,10 +4393,8 @@ impl<S: FnOnce(&Path) -> std::io::Result<()>> ImportLedgerWriter for JournalFile
 fn append_import_ledger_bytes(
     writer: &mut impl ImportLedgerWriter,
     bytes: &[u8],
-) -> Result<(), String> {
-    let original_length = writer
-        .length()
-        .map_err(|_| ImportLedgerCode::Unavailable.as_str().to_string())?;
+) -> Result<(), FailureCode> {
+    let original_length = writer.length().map_err(|_| ImportLedgerCode::Unavailable)?;
     // The length is read afresh for every append: a journal that is empty here
     // (just created, or left empty by an append that stopped) may lack a durable
     // directory entry, so the write is not complete until that is synced.
@@ -4394,8 +4412,8 @@ fn append_import_ledger_bytes(
         writer
             .truncate(original_length)
             .and_then(|_| writer.sync())
-            .map_err(|_| ImportFileCode::JournalRollbackFailed.as_str().to_string())?;
-        return Err(ImportLedgerCode::Unavailable.as_str().to_string());
+            .map_err(|_| ImportFileCode::JournalRollbackFailed)?;
+        return Err(ImportLedgerCode::Unavailable.into());
     }
     Ok(())
 }
@@ -4408,41 +4426,40 @@ fn batch_guid_matches(stored: &str, supplied: &str) -> bool {
     stored.eq_ignore_ascii_case(supplied)
 }
 
-fn parse_payload(args: &Value) -> Result<ImportPayload<String>, String> {
-    serde_json::from_value(args.clone())
-        .map_err(|_| ImportPayloadCode::SchemaInvalid.as_str().to_string())
+fn parse_payload(args: &Value) -> Result<ImportPayload<String>, ImportPayloadCode> {
+    serde_json::from_value(args.clone()).map_err(|_| ImportPayloadCode::SchemaInvalid)
 }
 
 fn import_company_tuple(
     company: &bridge_tally_protocol::TallyCompany,
-) -> Result<ImportCompanyTuple, String> {
+) -> Result<ImportCompanyTuple, ReadCode> {
     Ok(ImportCompanyTuple {
         name: nonempty_company_field(&company.name)?,
         guid: nonempty_company_field(
             company
                 .guid
                 .as_deref()
-                .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
+                .ok_or(ReadCode::CompanyIdentityIncomplete)?,
         )?,
         company_number: nonempty_company_field(
             company
                 .company_number
                 .as_deref()
-                .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
+                .ok_or(ReadCode::CompanyIdentityIncomplete)?,
         )?,
         books_from: normalized_date(
             company
                 .books_from
                 .as_deref()
-                .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
+                .ok_or(ReadCode::CompanyIdentityIncomplete)?,
         )?,
     })
 }
 
-fn nonempty_company_field(value: &str) -> Result<String, String> {
+fn nonempty_company_field(value: &str) -> Result<String, ReadCode> {
     (!value.trim().is_empty())
         .then(|| value.to_string())
-        .ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())
+        .ok_or(ReadCode::CompanyIdentityIncomplete)
 }
 
 /// A catalogue answer that cannot be used: `code` keeps naming what failed; the
@@ -4451,19 +4468,14 @@ fn catalogue_failure(
     error: bridge_tally_protocol::StandardLedgerCatalogError,
     evidence: &Evidence,
 ) -> ToolFailure {
-    let mut failure =
-        ToolFailure::from(ImportMastersCode::LedgerExportInvalid.as_str().to_string())
-            .with_prior_evidence(evidence.clone());
+    let mut failure = ToolFailure::from(ImportMastersCode::LedgerExportInvalid)
+        .with_prior_evidence(evidence.clone());
     failure.cause = Some(error.safe_code());
     failure
 }
 
 fn approval_invalid(error: bill_wise::ApprovalError) -> ToolFailure {
-    let mut failure = ToolFailure::from(
-        ImportBuildCode::OnAccountApprovalInvalid
-            .as_str()
-            .to_string(),
-    );
+    let mut failure = ToolFailure::from(ImportBuildCode::OnAccountApprovalInvalid);
     failure.cause = Some(error.cause());
     failure
 }
@@ -4695,16 +4707,12 @@ fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
 fn refuse_unqualified_types<D: PayloadDate>(
     vouchers: &[ImportVoucher<D>],
     qualified: &[VoucherType],
-) -> Result<(), String> {
+) -> Result<(), ImportPayloadCode> {
     vouchers
         .iter()
         .all(|voucher| qualified.contains(&voucher.voucher_type))
         .then_some(())
-        .ok_or_else(|| {
-            ImportPayloadCode::VoucherTypeUnqualified
-                .as_str()
-                .to_string()
-        })
+        .ok_or(ImportPayloadCode::VoucherTypeUnqualified)
 }
 
 /// Whether this batch renders the bank shape at all.
@@ -4728,7 +4736,9 @@ fn renders_bank_shape(vouchers: &[ImportVoucher]) -> bool {
 /// (§9.8 against §9.13). No file mixing the two has been imported — the
 /// reallocation Journals went in on their own — so the union is refused rather
 /// than assumed from holding both citations at once.
-fn refuse_mixed_shapes<D: PayloadDate>(vouchers: &[ImportVoucher<D>]) -> Result<(), String> {
+fn refuse_mixed_shapes<D: PayloadDate>(
+    vouchers: &[ImportVoucher<D>],
+) -> Result<(), ImportPayloadCode> {
     // An invoice is its own shape and is built alone: its masters, its type's
     // numbering and its party are read for that one voucher.
     let invoices = vouchers
@@ -4736,10 +4746,10 @@ fn refuse_mixed_shapes<D: PayloadDate>(vouchers: &[ImportVoucher<D>]) -> Result<
         .filter(|voucher| voucher.voucher_type.invoice_class().is_some())
         .count();
     if invoices > 0 && invoices != vouchers.len() {
-        return Err(ImportPayloadCode::ShapesMixed.as_str().to_string());
+        return Err(ImportPayloadCode::ShapesMixed);
     }
     if invoices > 1 {
-        return Err(ImportPayloadCode::InvoiceOnePerBatch.as_str().to_string());
+        return Err(ImportPayloadCode::InvoiceOnePerBatch);
     }
     let bank = vouchers
         .iter()
@@ -4747,41 +4757,39 @@ fn refuse_mixed_shapes<D: PayloadDate>(vouchers: &[ImportVoucher<D>]) -> Result<
         .count();
     (bank == 0 || bank == vouchers.len())
         .then_some(())
-        .ok_or_else(|| ImportPayloadCode::ShapesMixed.as_str().to_string())
+        .ok_or(ImportPayloadCode::ShapesMixed)
 }
 
 /// Every check a batch must pass before Tally is read, and its vouchers with
 /// their dates parsed. A date is parsed where it is checked, so a batch with
 /// several defects is refused for the same one whatever `D` is.
-fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportPayload, String> {
+fn validate_payload<D: PayloadDate>(
+    payload: ImportPayload<D>,
+) -> Result<ImportPayload, FailureCode> {
     refuse_mixed_shapes(&payload.vouchers)?;
     if payload.company_guid.trim().is_empty()
         || payload.vouchers.is_empty()
         || payload.vouchers.len() > MAX_VOUCHERS
     {
-        return Err(ImportPayloadCode::CountInvalid.as_str().to_string());
+        return Err(ImportPayloadCode::CountInvalid.into());
     }
     let mut txn_ids = BTreeSet::new();
     let mut ledger_names = BTreeSet::new();
     let mut vouchers = Vec::with_capacity(payload.vouchers.len());
     for voucher in &payload.vouchers {
         if !valid_txn_id(&voucher.bridge_txn_id) || !txn_ids.insert(&voucher.bridge_txn_id) {
-            return Err(ImportPayloadCode::TxnIdInvalidOrDuplicate
-                .as_str()
-                .to_string());
+            return Err(ImportPayloadCode::TxnIdInvalidOrDuplicate.into());
         }
         let date = voucher.date.tally_date()?;
         if voucher.entries.len() < 2 {
-            return Err(ImportPayloadCode::EntriesTooFew.as_str().to_string());
+            return Err(ImportPayloadCode::EntriesTooFew.into());
         }
         for text in [voucher.narration.as_deref(), voucher.reference.as_deref()]
             .into_iter()
             .flatten()
         {
             if contains_reserved_marker(text) {
-                return Err(ImportPayloadCode::NarrationReservedMarker
-                    .as_str()
-                    .to_string());
+                return Err(ImportPayloadCode::NarrationReservedMarker.into());
             }
         }
         for text in [voucher.narration.as_deref(), voucher.reference.as_deref()]
@@ -4793,7 +4801,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
                 || text.chars().count() > MAX_TEXT_CHARS
                 || text.chars().any(char::is_control)
             {
-                return Err(ImportPayloadCode::TextInvalid.as_str().to_string());
+                return Err(ImportPayloadCode::TextInvalid.into());
             }
         }
         if let Some(number) = voucher.voucher_number.as_deref() {
@@ -4807,7 +4815,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
                 || number.chars().any(char::is_control)
                 || reads_back_as_other_text(number)
             {
-                return Err(ImportPayloadCode::TextInvalid.as_str().to_string());
+                return Err(ImportPayloadCode::TextInvalid.into());
             }
         }
         if voucher.voucher_number.as_deref().is_some_and(|number| {
@@ -4816,7 +4824,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
             // posted; white space at the start is refused too, unmeasured.
             number.chars().count() > 32 || number.contains('$') || number.trim() != number
         }) {
-            return Err(ImportPayloadCode::NumberInvalid.as_str().to_string());
+            return Err(ImportPayloadCode::NumberInvalid.into());
         }
         // The amount is parsed here, where its text used to be checked, so a batch with
         // several defects is refused for the same one as before (#1872).
@@ -4832,13 +4840,11 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
                     || reads_back_as_other_text(&entry.ledger),
                 amount,
             ) else {
-                return Err(ImportPayloadCode::EntryInvalid.as_str().to_string());
+                return Err(ImportPayloadCode::EntryInvalid.into());
             };
             ledger_names.insert(entry.ledger.as_str());
             if ledger_names.len() > MAX_MASTER_NAMES {
-                return Err(ImportPayloadCode::UniqueLedgerLimitExceeded
-                    .as_str()
-                    .to_string());
+                return Err(ImportPayloadCode::UniqueLedgerLimitExceeded.into());
             }
             entries.push(ImportEntry {
                 ledger: entry.ledger.clone(),
@@ -4849,7 +4855,7 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
         let admitted = voucher.admitted(date, entries);
         let (debit, credit) = totals(std::slice::from_ref(&admitted))?;
         if !debit.numeric_eq(&credit) {
-            return Err(ImportPayloadCode::NotBalanced.as_str().to_string());
+            return Err(ImportPayloadCode::NotBalanced.into());
         }
         if admitted.voucher_type.bank_shape().is_some() {
             validate_bank_voucher_shape(&admitted)?;
@@ -4880,7 +4886,9 @@ fn validate_payload<D: PayloadDate>(payload: ImportPayload<D>) -> Result<ImportP
 /// through Tally's Import menu.
 ///
 /// One ledger on both sides would net inside the voucher, so it is refused.
-fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Result<(), String> {
+fn validate_bank_voucher_shape<D: PayloadDate>(
+    voucher: &ImportVoucher<D>,
+) -> Result<(), ImportPayloadCode> {
     let debits = voucher
         .entries
         .iter()
@@ -4895,13 +4903,13 @@ fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Re
     // balance checks run first; kept so this function stays correct on its own
     // if that order changes.
     if debits.is_empty() || credits.is_empty() {
-        return Err(ImportPayloadCode::EntryPairRequired.as_str().to_string());
+        return Err(ImportPayloadCode::EntryPairRequired);
     }
     if debits
         .iter()
         .any(|debit| credits.iter().any(|credit| credit.ledger == debit.ledger))
     {
-        return Err(ImportPayloadCode::EntryLedgerRepeated.as_str().to_string());
+        return Err(ImportPayloadCode::EntryLedgerRepeated);
     }
     // A supplied VOUCHERNUMBER's fate is decided by the *voucher type's*
     // numbering method (§9.8), which is per-type configuration this build has
@@ -4914,9 +4922,7 @@ fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Re
     // number for exactly this reason. The bank's own reference belongs in the
     // narration, which survives either way.
     if voucher.voucher_number.is_some() {
-        return Err(ImportPayloadCode::NumberUnqualifiedForType
-            .as_str()
-            .to_string());
+        return Err(ImportPayloadCode::NumberUnqualifiedForType);
     }
     // §9.13's measured shape carries no REFERENCE element. Tally may well
     // accept one here, but no file carrying it has been imported and read
@@ -4925,9 +4931,7 @@ fn validate_bank_voucher_shape<D: PayloadDate>(voucher: &ImportVoucher<D>) -> Re
     // were dropped or rewritten. Refuse it rather than write an unmeasured
     // variant while claiming the qualified shape.
     if voucher.reference.is_some() {
-        return Err(ImportPayloadCode::ReferenceUnqualifiedForType
-            .as_str()
-            .to_string());
+        return Err(ImportPayloadCode::ReferenceUnqualifiedForType);
     }
     Ok(())
 }
@@ -5216,13 +5220,13 @@ fn reads_back_as_other_text(value: &str) -> bool {
 /// nothing ([`draws_nothing`]). `validate_payload` still admits such a saved
 /// batch for review and reconciliation. The reference is never compared, so it
 /// is not refused.
-fn refuse_rewritten_narration(vouchers: &[ImportVoucher]) -> Result<(), String> {
+fn refuse_rewritten_narration(vouchers: &[ImportVoucher]) -> Result<(), ImportPayloadCode> {
     if vouchers.iter().any(|voucher| {
         voucher.narration.as_deref().is_some_and(|narration| {
             reads_back_as_other_text(narration) || narration.chars().any(draws_nothing)
         })
     }) {
-        return Err(ImportPayloadCode::TextInvalid.as_str().to_string());
+        return Err(ImportPayloadCode::TextInvalid);
     }
     Ok(())
 }
@@ -5246,17 +5250,13 @@ fn date_window<'a>(
     Some((from.clone(), to.clone()))
 }
 
-fn validate_dates(payload: &ImportPayload, books_from: Option<&str>) -> Result<(), String> {
-    let from = normalized_date(
-        books_from.ok_or_else(|| ReadCode::CompanyIdentityIncomplete.as_str().to_string())?,
-    )?;
+fn validate_dates(payload: &ImportPayload, books_from: Option<&str>) -> Result<(), FailureCode> {
+    let from = normalized_date(books_from.ok_or(ReadCode::CompanyIdentityIncomplete)?)?;
     let today = super::tally_host_today();
     for voucher in &payload.vouchers {
         let date = &voucher.date;
         if *date < from || date.as_str() > today.as_str() {
-            return Err(ImportPayloadCode::DateOutsideCompanyExtent
-                .as_str()
-                .to_string());
+            return Err(ImportPayloadCode::DateOutsideCompanyExtent.into());
         }
     }
     Ok(())
@@ -5277,13 +5277,11 @@ fn boundary_profile_for(profile: &ImportProfileObservation) -> DateBoundaryProfi
 fn validate_import_dates_for_profile(
     payload: &ImportPayload,
     profile: &ImportProfileObservation,
-) -> Result<(), String> {
+) -> Result<(), ImportPayloadCode> {
     let boundary_profile = boundary_profile_for(profile);
     for voucher in &payload.vouchers {
         if !boundary_profile.accepts_boundary(&voucher.date) {
-            return Err(ImportPayloadCode::EducationDateUnsupported
-                .as_str()
-                .to_string());
+            return Err(ImportPayloadCode::EducationDateUnsupported);
         }
     }
     Ok(())
@@ -5345,7 +5343,7 @@ pub(in crate::agent) fn valid_txn_id(value: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
-fn totals(vouchers: &[ImportVoucher]) -> Result<(ExactDecimal, ExactDecimal), String> {
+fn totals(vouchers: &[ImportVoucher]) -> Result<(ExactDecimal, ExactDecimal), ImportPostCode> {
     let mut debit = ExactDecimal::zero();
     let mut credit = ExactDecimal::zero();
     for entry in vouchers.iter().flat_map(|voucher| &voucher.entries) {
@@ -5354,12 +5352,12 @@ fn totals(vouchers: &[ImportVoucher]) -> Result<(ExactDecimal, ExactDecimal), St
             EntrySide::Dr => {
                 debit = debit
                     .checked_add(amount)
-                    .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?
+                    .map_err(|_| ImportPostCode::VoucherAmountOverflow)?
             }
             EntrySide::Cr => {
                 credit = credit
                     .checked_add(amount)
-                    .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?
+                    .map_err(|_| ImportPostCode::VoucherAmountOverflow)?
             }
         }
     }
@@ -5451,7 +5449,7 @@ fn bind_ledgers(
     Ok(ledger_masters
         .catalog()
         .bind_selected(names)
-        .map_err(|_| ImportPostCode::MastersChanged.as_str().to_string())?
+        .map_err(|_| ImportPostCode::MastersChanged)?
         .pairs()
         .map(|(name, guid)| BoundLedger {
             name: name.to_string(),
@@ -5891,7 +5889,11 @@ fn master_recovery_guidance(report: &[Value]) -> String {
     guidance.join(" ")
 }
 
-fn render_import_xml(company: &str, vouchers: &[ImportVoucher], batch_id: &str) -> String {
+fn render_import_xml(
+    company: &ValidatedCompanyName,
+    vouchers: &[ImportVoucher],
+    batch_id: &str,
+) -> String {
     let messages = vouchers
         .iter()
         .map(|voucher| {
@@ -5918,7 +5920,7 @@ fn render_import_xml(company: &str, vouchers: &[ImportVoucher], batch_id: &str) 
 /// native post is attributed by its own AlterID span instead
 /// (`agent_import_span_identity.rs`).
 fn render_native_vouchers_xml<'a>(
-    company: &str,
+    company: &ValidatedCompanyName,
     vouchers_with_remote_ids: impl Iterator<Item = (&'a ImportVoucher, Uuid)>,
 ) -> String {
     render_native_vouchers_as(VoucherAction::Create, company, vouchers_with_remote_ids)
@@ -5927,7 +5929,7 @@ fn render_native_vouchers_xml<'a>(
 /// The native request with `action` on every voucher; nothing else depends on it.
 fn render_native_vouchers_as<'a>(
     action: VoucherAction,
-    company: &str,
+    company: &ValidatedCompanyName,
     vouchers_with_remote_ids: impl Iterator<Item = (&'a ImportVoucher, Uuid)>,
 ) -> String {
     let messages: String = vouchers_with_remote_ids
@@ -6237,12 +6239,12 @@ fn read_capped_record(file: &mut fs::File) -> Option<Vec<u8>> {
 
 /// Staged under a name no other writer uses, then renamed into place, so
 /// writers need no lock and never collide.
-fn write_masters_record(path: &Path, record: &Value) -> Result<(), String> {
+fn write_masters_record(path: &Path, record: &Value) -> Result<(), ImportAckCode> {
     let staged = path.with_extension(format!("{}.next", Uuid::new_v4()));
-    let bytes = serde_json::to_vec_pretty(record)
-        .map_err(|_| ImportAckCode::ProofSerializationFailed.as_str().to_string())?;
+    let bytes =
+        serde_json::to_vec_pretty(record).map_err(|_| ImportAckCode::ProofSerializationFailed)?;
     super::local_file::replace_private_file(&staged, path, &bytes)
-        .map_err(|_| ImportAckCode::ImportFileWriteFailed.as_str().to_string())
+        .map_err(|_| ImportAckCode::ImportFileWriteFailed)
 }
 
 impl Server {
@@ -6251,7 +6253,10 @@ impl Server {
     /// write then reads a doubt, never an absent record; a post whose record
     /// cannot be written is not sent. It never touches an observed doubt.
     #[cfg(test)]
-    pub(super) fn record_masters_check_pending(&self, batch_id: &str) -> Result<(), String> {
+    pub(super) fn record_masters_check_pending(
+        &self,
+        batch_id: &str,
+    ) -> Result<(), ImportFileCode> {
         self.record_post_checks_pending(batch_id, false)
     }
 
@@ -6261,18 +6266,16 @@ impl Server {
         &self,
         batch_id: &str,
         batch: bool,
-    ) -> Result<(), String> {
-        let unavailable = |_| {
-            ImportFileCode::PostMastersRecordUnavailable
-                .as_str()
-                .to_string()
-        };
-        let imports = self.imports_dir().map_err(unavailable)?;
+    ) -> Result<(), ImportFileCode> {
+        let imports = self
+            .imports_dir()
+            .map_err(|_| ImportFileCode::PostMastersRecordUnavailable)?;
         let mut pending = json!({"state": MASTERS_CHECK_PENDING});
         if batch {
             pending["batch_step"] = json!({"state": MASTERS_CHECK_PENDING});
         }
-        write_masters_record(&masters_check_path(&imports, batch_id), &pending).map_err(unavailable)
+        write_masters_record(&masters_check_path(&imports, batch_id), &pending)
+            .map_err(|_| ImportFileCode::PostMastersRecordUnavailable)
     }
 
     /// Record a batch's step verdict: `matched` only when the target's
@@ -6438,11 +6441,15 @@ fn read_baseline_files(
 /// keeps its value. The vouchers this verification adds go to a file of their
 /// own, written once, so no earlier file changes (#911). Called under the
 /// import admission lock.
-fn record_verified_baseline(imports: &Path, batch_id: &str, proof: &Value) -> Result<(), String> {
+fn record_verified_baseline(
+    imports: &Path,
+    batch_id: &str,
+    proof: &Value,
+) -> Result<(), ImportVerifyCode> {
     // An unreadable baseline is never added to: nothing proves which values
     // were first, so amendments of this build stay refused.
     let (recorded, next) = read_baseline_files(imports, batch_id)
-        .map_err(|()| ImportVerifyCode::BaselineUnreadable.as_str().to_string())?;
+        .map_err(|()| ImportVerifyCode::BaselineUnreadable)?;
     let recorded = recorded.unwrap_or_default();
     let mut baseline = recorded.clone();
     if !amend::record_first_verified(&mut baseline, proof) {
@@ -6451,11 +6458,8 @@ fn record_verified_baseline(imports: &Path, batch_id: &str, proof: &Value) -> Re
     baseline
         .vouchers
         .retain(|txn_id, _| !recorded.vouchers.contains_key(txn_id));
-    let bytes = serde_json::to_vec_pretty(&baseline).map_err(|_| {
-        ImportVerifyCode::BaselineSerializationFailed
-            .as_str()
-            .to_string()
-    })?;
+    let bytes = serde_json::to_vec_pretty(&baseline)
+        .map_err(|_| ImportVerifyCode::BaselineSerializationFailed)?;
     // Placed whole or not at all, so a failed write leaves the earlier files
     // as they were rather than a truncated one that would refuse every
     // amendment.
@@ -6463,7 +6467,7 @@ fn record_verified_baseline(imports: &Path, batch_id: &str, proof: &Value) -> Re
         &verified_baseline_addition_path(imports, batch_id, next),
         &bytes,
     )
-    .map_err(|_| ImportVerifyCode::BaselinePublishFailed.as_str().to_string())
+    .map_err(|_| ImportVerifyCode::BaselinePublishFailed)
 }
 
 fn verified_baselines(imports: &Path, lineage: &amend::Lineage) -> amend::VerifiedBaselines {
@@ -6483,16 +6487,16 @@ fn verified_baselines(imports: &Path, lineage: &amend::Lineage) -> amend::Verifi
     )
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write_private(path: &Path, bytes: &[u8]) -> Result<(), ImportAckCode> {
     super::local_file::write_private_file(path, bytes)
-        .map_err(|_| ImportAckCode::ImportFileWriteFailed.as_str().to_string())
+        .map_err(|_| ImportAckCode::ImportFileWriteFailed)
 }
-fn set_private_file(file: &std::fs::File) -> Result<(), String> {
+fn set_private_file(file: &std::fs::File) -> Result<(), ImportFileCode> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|_| ImportFileCode::FilePermissionsFailed.as_str().to_string())?;
+            .map_err(|_| ImportFileCode::FilePermissionsFailed)?;
     }
     #[cfg(not(unix))]
     let _ = file;
@@ -6525,9 +6529,12 @@ fn verification_page_essential_bytes(page: &Value) -> usize {
 /// proof, with every ledger name marked so the response's redaction applies,
 /// and the page from `offset`. Page 1 and every later page are served
 /// through this, so they cannot differ in what they mark.
-fn served_verification_page(persisted: &[u8], offset: usize) -> Result<(Value, Value), String> {
-    let mut proof: Value = serde_json::from_slice(persisted)
-        .map_err(|_| ImportVerifyCode::ProofUnreadable.as_str().to_string())?;
+fn served_verification_page(
+    persisted: &[u8],
+    offset: usize,
+) -> Result<(Value, Value), ImportVerifyCode> {
+    let mut proof: Value =
+        serde_json::from_slice(persisted).map_err(|_| ImportVerifyCode::ProofUnreadable)?;
     mark_verification_names(&mut proof);
     let page = verification_response_page(&proof, &sha256_hex(persisted), offset);
     Ok((proof, page))

@@ -504,9 +504,7 @@ impl Server {
             .map_err(NumberingFailure::Read)?;
         *accumulated = combine_evidence(accumulated.clone(), evidence);
         let master_mark = mark.master_value.ok_or_else(|| {
-            NumberingFailure::Read(ToolFailure::from(
-                ImportBuildCode::MarkUnobserved.as_str().to_string(),
-            ))
+            NumberingFailure::Read(ToolFailure::from(ImportBuildCode::MarkUnobserved))
         })?;
         self.admit_voucher_numbering(
             identity,

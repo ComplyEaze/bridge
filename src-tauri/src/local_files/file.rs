@@ -194,14 +194,6 @@ pub(crate) fn file_identity(path: &Path) -> u64 {
     }
 }
 
-pub(crate) fn lock_error(error: std::fs::TryLockError) -> String {
-    match error {
-        std::fs::TryLockError::WouldBlock => "import_admission_busy",
-        std::fs::TryLockError::Error(_) => "import_admission_lock_unavailable",
-    }
-    .into()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

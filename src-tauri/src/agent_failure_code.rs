@@ -463,9 +463,7 @@ failure_codes! {
     /// post writes for the same refusals.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) enum MasterPostCode {
-        BatchIdInvalid = "import_batch_identifier_invalid",
         CompanyIdentityMismatch = "company_identity_mismatch",
-        BatchChanged = "import_batch_changed",
     }
 }
 
@@ -842,6 +840,21 @@ failure_codes! {
         /// A voucher's amounts overflow when they are added up, for its balance check or its review
         /// text.
         VoucherAmountOverflow = "voucher_amount_overflow",
+        /// The batch's verification window is one the pre-flight bound (§11c) would read in parts,
+        /// but the pre-post check inside the dispatch lease sends it as one request. Refused before
+        /// approval; the batch can be posted over a narrower window.
+        WindowNotBounded = "import_post_window_not_bounded",
+        /// The saved batch is not the one chosen or recorded: its digest, its file or what it
+        /// renders no longer matches.
+        BatchChanged = "import_batch_changed",
+        /// The batch was saved before the build recorded its On Account approvals: rebuilt, not
+        /// posted.
+        BatchPredatesBillWiseRecord = "import_batch_predates_bill_wise_record",
+        /// The desktop was given a saved Journal naming a ledger whose name ends in a line break.
+        DesktopLedgerLineBreak = "import_desktop_ledger_line_break",
+        /// A review text would show a ledger the batch approves On Account without its mark or
+        /// the legend.
+        ReviewOnAccountUnmarked = "import_review_on_account_unmarked",
     }
 }
 
@@ -990,6 +1003,8 @@ failure_codes! {
         /// mark read did not parse for a reason other than a book with no voucher, or the build's
         /// mark gave no master value. A verification's read of the mark refuses the same way.
         MarkUnobserved = "pre_import_mark_unobserved",
+        /// The mark read found a company that has never held a voucher, so the build has no mark.
+        EmptyBookFirstImport = "empty_book_first_import",
     }
 }
 
@@ -1084,6 +1099,8 @@ failure_codes! {
         /// A journal append failed; only a test seam gives this code now.
         #[cfg_attr(not(test), allow(dead_code))]
         JournalWriteFailed = "import_ledger_write_failed",
+        /// The batch id is not one Bridge makes (`bridge-` and a UUID): it names no file or record.
+        BatchIdentifierInvalid = "import_batch_identifier_invalid",
     }
 }
 
@@ -1333,6 +1350,13 @@ failure_codes! {
         MarksNameAbsent = "company_marks_name_absent",
         /// A loaded company's row has no GUID.
         MarksGuidAbsent = "company_marks_guid_absent",
+        /// The company's row has no master AlterID (`ALTMSTID`).
+        MasterCheckpointNotObserved = "master_checkpoint_not_observed",
+        /// The company's master AlterID (`ALTMSTID`) is not a whole number.
+        MasterCheckpointInvalid = "master_checkpoint_invalid",
+        /// The company's row has no voucher AlterID (`ALTVCHID`): with the master axis observed,
+        /// a company that has never held a voucher.
+        VoucherCheckpointNotObserved = "voucher_checkpoint_not_observed",
     }
 }
 
@@ -1484,6 +1508,8 @@ failure_codes! {
     pub(crate) enum ImportLedgerCode {
         /// A journal record or its place in the journal is invalid.
         Invalid = "import_ledger_invalid",
+        /// A batch line's ledger binding is one no build writes.
+        BindingMismatch = "import_ledger_binding_mismatch",
         /// One persisted request digest names more than one batch.
         BatchDigestAmbiguous = "import_batch_digest_ambiguous",
         /// The journal's bytes could not be read.

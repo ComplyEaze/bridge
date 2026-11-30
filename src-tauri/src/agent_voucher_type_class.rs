@@ -149,7 +149,7 @@ pub(super) struct ResolvedVoucherType {
 pub(super) fn resolve_row_voucher_type(
     row: &Map<String, String>,
     company_guid: &str,
-) -> Result<Option<ResolvedVoucherType>, String> {
+) -> Result<Option<ResolvedVoucherType>, VoucherTypeClassCode> {
     let present = voucher_type_class_tags()
         .filter(|tag| row.contains_key(*tag))
         .count();
@@ -157,25 +157,23 @@ pub(super) fn resolve_row_voucher_type(
         return Ok(None);
     }
     if present != voucher_type_class_tags().count() {
-        return Err(VoucherTypeClassCode::ClassMissing.as_str().to_string());
+        return Err(VoucherTypeClassCode::ClassMissing);
     }
     let guid = row[VOUCHER_TYPE_GUID_TAG].trim();
     if guid.is_empty() || !bridge_tally_protocol::master_guid_belongs_to_company(guid, company_guid)
     {
-        return Err(VoucherTypeClassCode::Unresolved.as_str().to_string());
+        return Err(VoucherTypeClassCode::Unresolved);
     }
     let mut classes = Vec::new();
     for class in ReservedVoucherClass::ALL {
         match row[class.tag()].trim() {
             "Yes" => classes.push(class),
             "No" => {}
-            _ => return Err(VoucherTypeClassCode::ClassInvalid.as_str().to_string()),
+            _ => return Err(VoucherTypeClassCode::ClassInvalid),
         }
     }
     if classes.len() > 1 {
-        return Err(VoucherTypeClassCode::ClassContradictory
-            .as_str()
-            .to_string());
+        return Err(VoucherTypeClassCode::ClassContradictory);
     }
     let class = classes.first().copied();
     let reserved_name = row[VOUCHER_TYPE_RESERVED_NAME_TAG].trim();
@@ -185,14 +183,10 @@ pub(super) fn resolve_row_voucher_type(
     // unmeasured, so it is refused rather than counted in that class.
     match ReservedVoucherClass::parse(reserved_name) {
         Some(direct) if class != Some(direct) => {
-            return Err(VoucherTypeClassCode::ClassContradictory
-                .as_str()
-                .to_string())
+            return Err(VoucherTypeClassCode::ClassContradictory)
         }
         None if !reserved_name.is_empty() && class.is_some() => {
-            return Err(VoucherTypeClassCode::ClassContradictory
-                .as_str()
-                .to_string())
+            return Err(VoucherTypeClassCode::ClassContradictory)
         }
         _ => {}
     }
@@ -224,17 +218,11 @@ impl VoucherTypeSelector {
             (None, None, None) => Ok(None),
             (Some(class), None, None) => ReservedVoucherClass::parse(&class)
                 .map(|class| Some(Self::Class(class)))
-                .ok_or_else(|| {
-                    ToolFailure::from(VoucherTypeClassCode::ClassUnsupported.as_str().to_string())
-                }),
+                .ok_or_else(|| ToolFailure::from(VoucherTypeClassCode::ClassUnsupported)),
             (None, Some(guid), None) => Ok(Some(Self::Guid(guid))),
             (None, None, Some(name)) if !name.is_empty() => Ok(Some(Self::Name(name))),
-            (None, None, Some(_)) => Err(ToolFailure::from(
-                VoucherTypeClassCode::TypeInvalid.as_str().to_string(),
-            )),
-            _ => Err(ToolFailure::from(
-                VoucherTypeClassCode::SelectorsConflict.as_str().to_string(),
-            )),
+            (None, None, Some(_)) => Err(ToolFailure::from(VoucherTypeClassCode::TypeInvalid)),
+            _ => Err(ToolFailure::from(VoucherTypeClassCode::SelectorsConflict)),
         }
     }
 }

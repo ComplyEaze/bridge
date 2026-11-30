@@ -78,24 +78,37 @@ impl Placement {
     }
 }
 
-/// Why a ledger has no placement: the typed reason the walk stopped, as a code.
-pub(super) fn gap_code(gap: AncestryGap) -> &'static str {
-    match gap {
-        AncestryGap::NoParent => "no_parent",
-        AncestryGap::ReachedRoot => "reached_root",
-        AncestryGap::GroupAbsent => "group_absent",
-        AncestryGap::GroupNameRepeated => "group_name_repeated",
-        AncestryGap::ReservedNameMissing => "reserved_name_missing",
-        AncestryGap::Cycle => "cycle",
-        AncestryGap::Exhausted => "exhausted",
+/// Why a ledger has no placement: the typed reason the walk stopped, or a chain whose top group is not
+/// directly under the reserved root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PlacementGap {
+    /// The shared walker stopped with this gap.
+    Walk(AncestryGap),
+    /// The walk ended at a group whose own parent is not the reserved root.
+    TopGroupNotUnderRoot,
+}
+
+impl PlacementGap {
+    /// The gap's code, as a refusal names it in its `cause`.
+    pub(super) const fn code(self) -> &'static str {
+        match self {
+            Self::Walk(AncestryGap::NoParent) => "no_parent",
+            Self::Walk(AncestryGap::ReachedRoot) => "reached_root",
+            Self::Walk(AncestryGap::GroupAbsent) => "group_absent",
+            Self::Walk(AncestryGap::GroupNameRepeated) => "group_name_repeated",
+            Self::Walk(AncestryGap::ReservedNameMissing) => "reserved_name_missing",
+            Self::Walk(AncestryGap::Cycle) => "cycle",
+            Self::Walk(AncestryGap::Exhausted) => "exhausted",
+            Self::TopGroupNotUnderRoot => "top_group_not_under_root",
+        }
     }
 }
 
-/// Every ledger of the catalogue with its placement or the code of the gap that stopped the walk.
+/// Every ledger of the catalogue with its placement or the gap that stopped the walk.
 /// Two reads that produced equal values saw the same ledgers under the same chains.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Placements {
-    ledgers: BTreeMap<String, Result<Placement, &'static str>>,
+    ledgers: BTreeMap<String, Result<Placement, PlacementGap>>,
 }
 
 impl Placements {
@@ -123,7 +136,7 @@ impl Placements {
         Self { ledgers }
     }
 
-    pub(super) fn get(&self, ledger: &str) -> Option<&Result<Placement, &'static str>> {
+    pub(super) fn get(&self, ledger: &str) -> Option<&Result<Placement, PlacementGap>> {
         self.ledgers.get(ledger)
     }
 
@@ -156,34 +169,15 @@ impl Placements {
     }
 }
 
-/// The static form of a code carried through a summary refusal as text, for its typed cause.
-pub(super) fn static_gap_code(code: &str) -> &'static str {
-    [
-        "no_parent",
-        "reached_root",
-        "group_absent",
-        "group_name_repeated",
-        "reserved_name_missing",
-        "cycle",
-        "exhausted",
-        "top_group_not_under_root",
-        "ledger_not_in_catalogue",
-        "no_placements",
-    ]
-    .into_iter()
-    .find(|known| *known == code)
-    .unwrap_or("unknown")
-}
-
 fn place(
     index: &GroupIndex,
     parents: &BTreeMap<String, Option<String>>,
     parent: Option<&str>,
-) -> Result<Placement, &'static str> {
+) -> Result<Placement, PlacementGap> {
     // Blankness is judged on the trimmed text; the walk matches the text exactly, as the shared walker
     // requires (a trimmed hop could resolve an incoherent pair against a real group).
     let Some(parent) = parent.filter(|text| !text.trim().is_empty()) else {
-        return Err(gap_code(AncestryGap::NoParent));
+        return Err(PlacementGap::Walk(AncestryGap::NoParent));
     };
     if is_tally_reserved_root(parent) {
         let label = parent
@@ -198,17 +192,17 @@ fn place(
     }
     let chain = index.ancestry_chain(Some(parent));
     if let Some(gap) = chain.gap {
-        return Err(gap_code(gap));
+        return Err(PlacementGap::Walk(gap));
     }
     let Some(top) = chain.hops.last() else {
-        return Err("top_group_not_under_root");
+        return Err(PlacementGap::TopGroupNotUnderRoot);
     };
     let under_root = parents
         .get(&top.name)
         .and_then(|parent| parent.as_deref())
         .is_some_and(is_tally_reserved_root);
     if !under_root {
-        return Err("top_group_not_under_root");
+        return Err(PlacementGap::TopGroupNotUnderRoot);
     }
     Ok(Placement {
         chain: chain

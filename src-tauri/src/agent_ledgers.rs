@@ -355,7 +355,9 @@ fn requested_gstin_as_of(args: &Value) -> Result<Option<String>, String> {
             .as_str()
             .to_string());
     }
-    normalized_date(&as_of).map(|date| Some(date.as_str().to_string()))
+    normalized_date(&as_of)
+        .map(|date| Some(date.as_str().to_string()))
+        .map_err(|code| code.as_str().to_string())
 }
 
 /// Whether the caller asked for each ledger's dated GST details
@@ -678,7 +680,7 @@ impl ListingSnapshots {
 /// it: the book moved, or the snapshot is no longer held (expired, replaced
 /// by a newer first page, evicted, or never held).
 pub(super) fn snapshot_refusal(cause: &'static str) -> ToolFailure {
-    let mut failure = ToolFailure::from(ListingSnapshotCode::Changed.as_str().to_string());
+    let mut failure = ToolFailure::from(ListingSnapshotCode::Changed);
     failure.cause = Some(cause);
     failure
 }
@@ -725,7 +727,7 @@ impl Server {
             let mut ledgers = snapshot.rows.iter().collect::<Vec<_>>();
             let group_filter = match (group.as_deref(), snapshot.groups.as_ref().map(|groups| &groups.index)) {
                 (Some(group), Some(index)) => Some(apply_group_filter(&mut ledgers, scope, group, index)),
-                (Some(_), None) => return Err(LedgerMastersCode::SnapshotGroupsMissing.as_str().to_string().into()),
+                (Some(_), None) => return Err(LedgerMastersCode::SnapshotGroupsMissing.into()),
                 (None, _) => None,
             };
             let total = ledgers.len();
@@ -789,7 +791,7 @@ impl Server {
         let held = self
             .listings
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .current(identity.company_guid(), kind);
         match (held, snapshot_id) {
             (Some(held), Some(id)) if held.id == id => {
@@ -812,7 +814,7 @@ impl Server {
         let snapshot = Arc::new(snapshot);
         self.listings
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .hold(snapshot.clone());
         Ok(snapshot)
     }
@@ -827,7 +829,7 @@ impl Server {
     ) -> Result<(), ToolFailure> {
         self.listings
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .drop_kind(identity.company_guid(), kind);
         Ok(())
     }
@@ -961,10 +963,7 @@ impl Server {
             ListingKind::TrialBalance { .. }
             | ListingKind::Masters { .. }
             | ListingKind::StockSummary { .. } => {
-                return Err(LedgerMastersCode::KindNotALedgerListing
-                    .as_str()
-                    .to_string()
-                    .into());
+                return Err(LedgerMastersCode::KindNotALedgerListing.into());
             }
         };
         Ok(ListingSnapshot::new(

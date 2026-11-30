@@ -6446,11 +6446,15 @@ fn read_baseline_files(
 /// keeps its value. The vouchers this verification adds go to a file of their
 /// own, written once, so no earlier file changes (#911). Called under the
 /// import admission lock.
-fn record_verified_baseline(imports: &Path, batch_id: &str, proof: &Value) -> Result<(), String> {
+fn record_verified_baseline(
+    imports: &Path,
+    batch_id: &str,
+    proof: &Value,
+) -> Result<(), ImportVerifyCode> {
     // An unreadable baseline is never added to: nothing proves which values
     // were first, so amendments of this build stay refused.
     let (recorded, next) = read_baseline_files(imports, batch_id)
-        .map_err(|()| ImportVerifyCode::BaselineUnreadable.as_str().to_string())?;
+        .map_err(|()| ImportVerifyCode::BaselineUnreadable)?;
     let recorded = recorded.unwrap_or_default();
     let mut baseline = recorded.clone();
     if !amend::record_first_verified(&mut baseline, proof) {
@@ -6459,11 +6463,8 @@ fn record_verified_baseline(imports: &Path, batch_id: &str, proof: &Value) -> Re
     baseline
         .vouchers
         .retain(|txn_id, _| !recorded.vouchers.contains_key(txn_id));
-    let bytes = serde_json::to_vec_pretty(&baseline).map_err(|_| {
-        ImportVerifyCode::BaselineSerializationFailed
-            .as_str()
-            .to_string()
-    })?;
+    let bytes = serde_json::to_vec_pretty(&baseline)
+        .map_err(|_| ImportVerifyCode::BaselineSerializationFailed)?;
     // Placed whole or not at all, so a failed write leaves the earlier files
     // as they were rather than a truncated one that would refuse every
     // amendment.
@@ -6471,7 +6472,7 @@ fn record_verified_baseline(imports: &Path, batch_id: &str, proof: &Value) -> Re
         &verified_baseline_addition_path(imports, batch_id, next),
         &bytes,
     )
-    .map_err(|_| ImportVerifyCode::BaselinePublishFailed.as_str().to_string())
+    .map_err(|_| ImportVerifyCode::BaselinePublishFailed)
 }
 
 fn verified_baselines(imports: &Path, lineage: &amend::Lineage) -> amend::VerifiedBaselines {
@@ -6533,9 +6534,12 @@ fn verification_page_essential_bytes(page: &Value) -> usize {
 /// proof, with every ledger name marked so the response's redaction applies,
 /// and the page from `offset`. Page 1 and every later page are served
 /// through this, so they cannot differ in what they mark.
-fn served_verification_page(persisted: &[u8], offset: usize) -> Result<(Value, Value), String> {
-    let mut proof: Value = serde_json::from_slice(persisted)
-        .map_err(|_| ImportVerifyCode::ProofUnreadable.as_str().to_string())?;
+fn served_verification_page(
+    persisted: &[u8],
+    offset: usize,
+) -> Result<(Value, Value), ImportVerifyCode> {
+    let mut proof: Value =
+        serde_json::from_slice(persisted).map_err(|_| ImportVerifyCode::ProofUnreadable)?;
     mark_verification_names(&mut proof);
     let page = verification_response_page(&proof, &sha256_hex(persisted), offset);
     Ok((proof, page))

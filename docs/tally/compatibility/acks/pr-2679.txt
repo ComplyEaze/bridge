@@ -1,0 +1,11 @@
+src-tauri/src/agent.rs
+src-tauri/src/agent_bank_statement.rs
+src-tauri/src/agent_bill_trail.rs
+src-tauri/src/agent_company.rs
+src-tauri/src/agent_import.rs
+src-tauri/src/agent_import_post.rs
+src-tauri/src/agent_import_stop.rs
+src-tauri/src/agent_ledgers.rs
+src-tauri/src/agent_voucher_type_class.rs
+src-tauri/src/agent_vouchers.rs
+reviewer: lamemustafa

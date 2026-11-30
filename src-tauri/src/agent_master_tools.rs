@@ -214,7 +214,7 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
 fn batch_code(error: LedgerCreateBatchError) -> &'static str {
     match error {
         LedgerCreateBatchError::Empty => "argument_invalid:ledgers",
-        LedgerCreateBatchError::TooMany => "master_batch_too_large",
+        LedgerCreateBatchError::TooMany => MasterLedgerCode::BatchTooLarge.as_str(),
         LedgerCreateBatchError::MixedParents => "master_batch_mixed_parents",
         LedgerCreateBatchError::NamesMayBeOneMaster => "master_batch_names_may_be_one_master",
     }
@@ -271,19 +271,15 @@ fn stored_from_item(item: &LedgerCreateItem) -> StoredLedgerCreate {
 /// Every item of a stored batch, parsed through the same constructors as a
 /// caller's input and admitted as one batch again: a record that no longer
 /// parses as an admitted batch is refused, not sent.
-fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, String> {
+fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, MasterLedgerCode> {
     let items = batch
         .items
         .iter()
         .map(item_from_stored)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|code| code.as_str().to_string())?;
-    LedgerCreateBatch::new(items).map_err(|error| {
-        match error {
-            LedgerCreateBatchError::TooMany => batch_code(error),
-            _ => MasterLedgerCode::BatchInvalid.as_str(),
-        }
-        .to_string()
+        .collect::<Result<Vec<_>, _>>()?;
+    LedgerCreateBatch::new(items).map_err(|error| match error {
+        LedgerCreateBatchError::TooMany => MasterLedgerCode::BatchTooLarge,
+        _ => MasterLedgerCode::BatchInvalid,
     })
 }
 
@@ -931,6 +927,7 @@ impl Server {
                             },
                         )
                         .await
+                        .map_err(|code| code.as_str().to_string())
                     }
                     None => Err(MasterLedgerCode::BatchNotFound.as_str().to_string()),
                 },
@@ -1140,7 +1137,10 @@ impl Server {
             Ok(lease) => lease,
             Err(refusal) => {
                 let code = lease_refusal(refusal).as_str();
-                return match self.unconfirmed_while_dispatch_is_busy(state, code) {
+                return match self
+                    .unconfirmed_while_dispatch_is_busy(state, code)
+                    .map_err(|code| code.as_str().to_string())
+                {
                     Ok(payload) => ToolOutcome {
                         payload,
                         evidence,
@@ -1169,8 +1169,8 @@ impl Server {
             Err(failure) => Err(failure.code),
         };
         let payload = match verified {
-            Ok(identity) => {
-                self.verify_master_batch(
+            Ok(identity) => self
+                .verify_master_batch(
                     state,
                     Moment::Reconcile,
                     &identity,
@@ -1179,7 +1179,7 @@ impl Server {
                     PostedAnswer::recorded(state),
                 )
                 .await
-            }
+                .map_err(|code| code.as_str().to_string()),
             Err(code) => Err(code),
         };
         match payload {

@@ -443,7 +443,7 @@ fn numeric_voucher_ids_distinguish_absence_from_invalid_observations() {
         Ok(Some(1))
     );
     assert_eq!(
-        parse_optional_tally_u64(Some("18446744073709551615"), invalid),
+        parse_optional_tally_u64(Some(u64::MAX.to_string().as_str()), invalid),
         Ok(Some(u64::MAX))
     );
 }

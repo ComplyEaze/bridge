@@ -14,10 +14,8 @@ use super::*;
 pub(super) fn parse_import_vouchers(
     xml: &str,
     company_guid: &str,
-) -> Result<ImportReadSource, String> {
-    ImportReadSource::admit(
-        parse_import_voucher_rows(xml, company_guid).map_err(|code| code.as_str().to_string())?,
-    )
+) -> Result<ImportReadSource, FailureCode> {
+    ImportReadSource::admit(parse_import_voucher_rows(xml, company_guid)?)
 }
 
 /// Parse one verification response into rows **without admitting them.**
@@ -119,11 +117,11 @@ pub(super) fn corroborate_verification_window(
     Ok(())
 }
 
-pub(super) fn canonical_verification_amount(value: &str) -> Result<String, String> {
+pub(super) fn canonical_verification_amount(value: &str) -> Result<String, ImportVerificationCode> {
     ExactDecimal::parse(value.to_string())
         .and_then(|amount| amount.checked_add(&ExactDecimal::zero()))
         .map(|amount| amount.as_str().to_string())
-        .map_err(|_| ImportVerificationCode::AmountInvalid.as_str().to_string())
+        .map_err(|_| ImportVerificationCode::AmountInvalid)
 }
 
 /// What a batch voucher and a book row are matched by. Every voucher but a
@@ -348,7 +346,7 @@ pub(super) fn verify_batch(
     line: &ImportLedgerLine,
     observed: &ImportReadSource,
     attribution: Attribution<'_>,
-) -> Result<Value, String> {
+) -> Result<Value, FailureCode> {
     verify_batch_as(line, observed, attribution, InvoiceIdentity::ByNumber)
 }
 
@@ -360,7 +358,7 @@ pub(super) fn verify_batch_as(
     observed: &ImportReadSource,
     attribution: Attribution<'_>,
     invoice_identity: InvoiceIdentity,
-) -> Result<Value, String> {
+) -> Result<Value, FailureCode> {
     let (bindings, tags_attribute) = match attribution {
         Attribution::Tag => (None, true),
         Attribution::Span(bindings) => (bindings, false),
@@ -771,7 +769,7 @@ fn attributed_status(
     entries_match: bool,
     narration: WrittenNarration<'_>,
     counts: &mut BTreeMap<&'static str, u64>,
-) -> Result<Value, String> {
+) -> Result<Value, VoucherReadCode> {
     let diffs = voucher_diffs(expected, matched, entries_match, narration);
     let mut count = |key: &'static str| {
         counts.entry(key).and_modify(|count| *count += 1);
@@ -1202,13 +1200,13 @@ pub(super) fn content_matches_in_the_accounts(vouchers: &Value) -> usize {
     })
 }
 
-pub(super) fn voucher_is_accounting_effective(voucher: &ReadVoucher) -> Result<bool, String> {
+pub(super) fn voucher_is_accounting_effective(
+    voucher: &ReadVoucher,
+) -> Result<bool, VoucherReadCode> {
     match (voucher.cancelled, voucher.optional) {
         (Some(false), Some(false)) => Ok(true),
         (Some(true), _) | (_, Some(true)) => Ok(false),
-        _ => Err(VoucherReadCode::AccountingStateNotObserved
-            .as_str()
-            .to_string()),
+        _ => Err(VoucherReadCode::AccountingStateNotObserved),
     }
 }
 
@@ -1586,7 +1584,7 @@ pub(super) fn actual_entry_fingerprint(voucher: &ReadVoucher) -> Vec<String> {
     result
 }
 
-pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String, String> {
+pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String, ImportVerifyCode> {
     voucher
         .guid
         .as_deref()
@@ -1599,7 +1597,7 @@ pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String,
                 .filter(|id| !id.trim().is_empty())
                 .map(|id| format!("master_id:{id}"))
         })
-        .ok_or_else(|| ImportVerifyCode::IdentityInvalid.as_str().to_string())
+        .ok_or(ImportVerifyCode::IdentityInvalid)
 }
 
 pub(super) fn duplicates(
@@ -1645,13 +1643,15 @@ pub(super) fn duplicates(
     result
 }
 
-pub(super) fn company_high_water_mark(high_water: &Value) -> Result<PreImportMark, String> {
+pub(super) fn company_high_water_mark(
+    high_water: &Value,
+) -> Result<PreImportMark, ImportBuildCode> {
     let voucher = high_water["altvchid"]
         .as_u64()
-        .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+        .ok_or(ImportBuildCode::MarkUnobserved)?;
     let master = high_water["altmstid"]
         .as_u64()
-        .ok_or_else(|| ImportBuildCode::MarkUnobserved.as_str().to_string())?;
+        .ok_or(ImportBuildCode::MarkUnobserved)?;
     Ok(PreImportMark {
         kind: "company_high_water".to_string(),
         value: Some(voucher),

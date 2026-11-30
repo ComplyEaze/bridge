@@ -178,7 +178,7 @@ impl Lineage {
                 refused.push(json!({"bridge_txn_id":txn_id,"reason":"not_in_book"}));
                 continue;
             };
-            if !voucher_is_accounting_effective(row)? {
+            if !voucher_is_accounting_effective(row).map_err(|code| code.as_str().to_string())? {
                 refused.push(
                     json!({"bridge_txn_id":txn_id,"reason":"voucher_cancelled_or_optional",
                     "guid":row.guid,"alter_id":row.alter_id}),
@@ -276,7 +276,8 @@ impl Lineage {
 fn canonical_read_voucher(voucher: &ReadVoucher) -> Result<ReadVoucher, String> {
     let mut voucher = voucher.clone();
     for entry in &mut voucher.entries {
-        entry.amount = canonical_verification_amount(&entry.amount)?;
+        entry.amount = canonical_verification_amount(&entry.amount)
+            .map_err(|code| code.as_str().to_string())?;
     }
     Ok(voucher)
 }

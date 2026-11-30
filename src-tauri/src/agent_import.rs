@@ -207,7 +207,7 @@ fn pre_import_mark_refusal(parse_error: &str) -> &'static str {
 fn pre_import_mark_of(xml: &str, guid: &str) -> Result<PreImportMark, String> {
     let high_water = parse_company_high_water(xml, guid)
         .map_err(|code| pre_import_mark_refusal(&code).to_string())?;
-    company_high_water_mark(&high_water)
+    company_high_water_mark(&high_water).map_err(|code| code.as_str().to_string())
 }
 
 /// A batch's vouchers. `D` is the voucher date: the tool's text as
@@ -1300,7 +1300,7 @@ struct ImportReadSource {
 }
 
 impl ImportReadSource {
-    fn admit(mut rows: Vec<ReadVoucher>) -> Result<Self, String> {
+    fn admit(mut rows: Vec<ReadVoucher>) -> Result<Self, FailureCode> {
         let mut identities = super::VoucherSourceIdentities::default();
         let mut transaction_tags = BTreeSet::new();
         for row in &mut rows {
@@ -1310,14 +1310,13 @@ impl ImportReadSource {
             let master_id = super::parse_optional_tally_u64(
                 row.master_id.as_deref(),
                 ImportVerificationCode::MasterIdInvalid.into(),
-            )
-            .map_err(|code| code.as_str().to_string())?;
+            )?;
             identities
                 .admit(row.guid.as_deref(), master_id)
-                .map_err(|_| ImportVerifyCode::IdentityInvalid.as_str().to_string())?;
+                .map_err(|_| ImportVerifyCode::IdentityInvalid)?;
             row.master_id = master_id.map(|id| id.to_string());
             if row.guid.is_none() && row.master_id.is_none() {
-                return Err(ImportVerifyCode::IdentityInvalid.as_str().into());
+                return Err(ImportVerifyCode::IdentityInvalid.into());
             }
             let narration = row.narration.as_deref().unwrap_or_default();
             let mut markers = narration_markers(narration);
@@ -1326,13 +1325,13 @@ impl ImportReadSource {
                 // first would resolve that silently, which is what the
                 // presence contract refuses on the same evidence.
                 if markers.next().is_some() {
-                    return Err(ImportVerifyCode::TagAmbiguous.as_str().into());
+                    return Err(ImportVerifyCode::TagAmbiguous.into());
                 }
                 let tag = first
                     .filter(|id| valid_txn_id(id))
-                    .ok_or_else(|| ImportVerifyCode::TagInvalid.as_str().to_string())?;
+                    .ok_or(ImportVerifyCode::TagInvalid)?;
                 if !transaction_tags.insert(tag.to_string()) {
-                    return Err(ImportVerifyCode::TagAmbiguous.as_str().into());
+                    return Err(ImportVerifyCode::TagAmbiguous.into());
                 }
             }
         }
@@ -3910,6 +3909,7 @@ impl Server {
     ) -> Result<Value, String> {
         let identity = self.import_invoice_identity(line)?;
         verify_batch_as(line, observed, attribution, identity)
+            .map_err(|code| code.as_str().to_string())
     }
 
     /// What a refusal for rows already in the book says of the journal: `None`

@@ -839,7 +839,7 @@ fn an_amount_or_identity_the_book_cannot_state_refuses_the_whole_readback() {
             },
             Attribution::Tag
         ),
-        Err("import_verification_amount_invalid".to_string())
+        Err(ImportVerificationCode::AmountInvalid.into())
     );
     let mut nameless = read_row(1);
     nameless.guid = Some(" ".into());
@@ -852,7 +852,7 @@ fn an_amount_or_identity_the_book_cannot_state_refuses_the_whole_readback() {
             },
             Attribution::Tag
         ),
-        Err("import_verification_identity_invalid".to_string())
+        Err(ImportVerifyCode::IdentityInvalid.into())
     );
 }
 
@@ -1340,10 +1340,7 @@ fn a_rows_identity_is_its_guid_lowered_else_its_master_id_and_blank_is_none() {
         identity(None, Some("  ")),
         identity(Some(" "), None),
     ] {
-        assert_eq!(
-            none,
-            Err("import_verification_identity_invalid".to_string())
-        );
+        assert_eq!(none, Err(ImportVerifyCode::IdentityInvalid));
     }
 }
 
@@ -1400,7 +1397,7 @@ fn the_company_mark_needs_both_of_its_counters() {
     for partial in [json!({"altvchid":7}), json!({"altmstid":3}), json!({})] {
         assert_eq!(
             company_high_water_mark(&partial).err(),
-            Some("pre_import_mark_unobserved".to_string()),
+            Some(ImportBuildCode::MarkUnobserved),
             "{partial}"
         );
     }
@@ -1533,7 +1530,7 @@ fn an_amount_is_canonical_only_as_exactly_written() {
     for bad in [" 1.50", "1.50 ", "1e2", "abc", "", "1.5.0"] {
         assert_eq!(
             canonical_verification_amount(bad),
-            Err("import_verification_amount_invalid".to_string()),
+            Err(ImportVerificationCode::AmountInvalid),
             "{bad:?}"
         );
     }
@@ -1793,7 +1790,7 @@ fn a_window_never_holds_one_guid_twice() {
     again.guid = Some(" ROW-GUID-1 ".into());
     assert_eq!(
         ImportReadSource::admit(vec![read_row(1), again]).err(),
-        Some("import_verification_identity_invalid".to_string())
+        Some(ImportVerifyCode::IdentityInvalid.into())
     );
 }
 

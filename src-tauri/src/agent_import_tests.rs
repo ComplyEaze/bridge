@@ -1037,11 +1037,11 @@ fn verification_reports_absence_divergence_and_duplicate_fingerprints() {
     assert_eq!(result["duplicates"].as_array().map(Vec::len), Some(1));
     assert_eq!(
         parse_import_vouchers("", CAPTURED_GUID),
-        Err("import_verification_protocol_invalid".to_string())
+        Err(ImportVerificationCode::ProtocolInvalid.into())
     );
     assert_eq!(
         parse_import_vouchers("<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><RESPONSE>error</RESPONSE></BODY></ENVELOPE>", CAPTURED_GUID),
-        Err("import_verification_protocol_invalid".to_string())
+        Err(ImportVerificationCode::ProtocolInvalid.into())
     );
 }
 
@@ -1469,7 +1469,7 @@ fn a_cancelled_copy_of_a_batch_marker_is_refused_before_the_duplicate_check() {
     ] {
         assert_eq!(
             verify_observed_batch(&line, &observed),
-            Err("import_verification_tag_ambiguous".into())
+            Err(ImportVerifyCode::TagAmbiguous.into())
         );
     }
     // With the marker only on A, the unrelated cancel does not touch the verdict.
@@ -2083,7 +2083,7 @@ fn verified_import_vouchers_require_observed_effective_accounting_flags() {
     missing.optional = None;
     assert_eq!(
         verify_observed_batch(&line, &[missing]),
-        Err("voucher_accounting_state_not_observed".to_string())
+        Err(VoucherReadCode::AccountingStateNotObserved.into())
     );
 }
 
@@ -2122,7 +2122,7 @@ fn the_oversized_window_codes_match_the_transport_vocabulary() {
 fn company_high_water_mark_refuses_voucher_scan_shapes_and_preserves_attribution_boundary() {
     assert_eq!(
         company_high_water_mark(&json!({"vouchers":[{"alter_id":999}]})),
-        Err("pre_import_mark_unobserved".to_string())
+        Err(ImportBuildCode::MarkUnobserved)
     );
     let mark =
         company_high_water_mark(&json!({"altvchid":10,"altmstid":7})).expect("company high water");
@@ -2178,7 +2178,7 @@ fn verification_rejects_unknown_entities_in_ledger_and_narration_fragments() {
     ] {
         assert_eq!(
             parse_import_vouchers(xml, CAPTURED_GUID),
-            Err("import_verification_export_invalid".to_string())
+            Err(ImportVerificationCode::ExportInvalid.into())
         );
     }
 }
@@ -2195,7 +2195,7 @@ fn verification_rejects_incomplete_ledger_entries() {
         );
         assert_eq!(
             parse_import_vouchers(&xml, CAPTURED_GUID),
-            Err("import_verification_export_invalid".to_string())
+            Err(ImportVerificationCode::ExportInvalid.into())
         );
     }
 }
@@ -3706,7 +3706,10 @@ fn a_copy_must_carry_the_cancelled_vouchers_own_content_left_unconsumed() {
     );
 }
 
-fn verify_observed_batch(line: &ImportLedgerLine, rows: &[ReadVoucher]) -> Result<Value, String> {
+fn verify_observed_batch(
+    line: &ImportLedgerLine,
+    rows: &[ReadVoucher],
+) -> Result<Value, FailureCode> {
     verify_batch(
         line,
         &ImportReadSource::admit(rows.to_vec())?,
@@ -3982,8 +3985,9 @@ fn corroborate_observed_window(
     to: &str,
 ) -> Result<(), String> {
     corroborate_verification_window(
-        &ImportReadSource::admit(observed.to_vec())?,
-        &ImportReadSource::admit(corroboration.to_vec())?,
+        &ImportReadSource::admit(observed.to_vec()).map_err(|code| code.as_str().to_string())?,
+        &ImportReadSource::admit(corroboration.to_vec())
+            .map_err(|code| code.as_str().to_string())?,
         from,
         to,
     )
@@ -3998,7 +4002,7 @@ mod index_tests;
 #[path = "agent_import_number_identity_tests.rs"]
 mod number_identity_tests;
 
-fn test_duplicates(observed: &[ReadVoucher]) -> Result<Vec<Value>, String> {
+fn test_duplicates(observed: &[ReadVoucher]) -> Result<Vec<Value>, ImportVerifyCode> {
     let identities = observed
         .iter()
         .map(observed_voucher_identity)

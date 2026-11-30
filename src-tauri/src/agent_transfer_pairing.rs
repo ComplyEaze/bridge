@@ -644,7 +644,9 @@ pub(crate) trait DayReader: WindowReader {
 
 impl DayReader for AgentReader<'_> {
     fn endpoint_origin(&self) -> Result<EndpointOrigin, String> {
-        super::endpoint_origin(&self.0.settings.endpoint).map(EndpointOrigin::new)
+        super::endpoint_origin(&self.0.settings.endpoint)
+            .map(EndpointOrigin::new)
+            .map_err(|code| code.as_str().to_string())
     }
 }
 

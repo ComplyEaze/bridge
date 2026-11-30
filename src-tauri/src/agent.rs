@@ -485,28 +485,24 @@ enum Redaction {
 }
 
 impl Redaction {
-    fn from_env() -> Result<Self, String> {
+    fn from_env() -> Result<Self, AgentSettingCode> {
         match env::var("BRIDGE_AGENT_REDACTION") {
             Ok(value) => Self::from_setting(Some(&value)),
             Err(env::VarError::NotPresent) => Self::from_setting(None),
-            Err(_) => Err(AgentSettingCode::RedactionSettingInvalid
-                .as_str()
-                .to_string()),
+            Err(_) => Err(AgentSettingCode::RedactionSettingInvalid),
         }
     }
 
-    fn from_setting(value: Option<&str>) -> Result<Self, String> {
+    fn from_setting(value: Option<&str>) -> Result<Self, AgentSettingCode> {
         value.map_or(Ok(Self::None), Self::parse)
     }
 
-    fn parse(value: &str) -> Result<Self, String> {
+    fn parse(value: &str) -> Result<Self, AgentSettingCode> {
         match value {
             "none" => Ok(Self::None),
             "mask_parties" => Ok(Self::MaskParties),
             "drop_narration" => Ok(Self::DropNarration),
-            _ => Err(AgentSettingCode::RedactionSettingInvalid
-                .as_str()
-                .to_string()),
+            _ => Err(AgentSettingCode::RedactionSettingInvalid),
         }
     }
 
@@ -591,10 +587,11 @@ impl Settings {
             Ok(port) => Some(port),
             Err(env::VarError::NotPresent) => None,
             Err(_) => return Err(AgentSettingCode::PortSettingInvalid.as_str().to_string()),
-        })?;
+        })
+        .map_err(|code| code.as_str().to_string())?;
         let endpoint = TallyEndpointConfig { host, port };
         canonical_loopback_origin(&endpoint).map_err(|_| "host_setting_invalid".to_string())?;
-        let redaction = Redaction::from_env()?;
+        let redaction = Redaction::from_env().map_err(|code| code.as_str().to_string())?;
         let max_rows = bounded_env("BRIDGE_AGENT_MAX_ROWS", 500, 1, 10_000)?;
         let max_bytes = bounded_env("BRIDGE_AGENT_MAX_BYTES", 200_000, 256, 5_000_000)?;
         // The transport remains the authoritative hard cap.  The agent cap only
@@ -618,7 +615,8 @@ impl Settings {
                 .as_str()
                 .to_string(),
         })?;
-        let posting = posting_from_env(process_variable)?;
+        let posting =
+            posting_from_env(process_variable).map_err(|code| code.as_str().to_string())?;
         let writes_enabled = posting.enabled();
         Ok(Self {
             endpoint,
@@ -626,28 +624,30 @@ impl Settings {
             max_rows,
             max_bytes,
             redaction,
-            import_enabled: enabled_setting("BRIDGE_AGENT_ENABLE_IMPORT")? || writes_enabled,
+            import_enabled: enabled_setting("BRIDGE_AGENT_ENABLE_IMPORT")
+                .map_err(|code| code.as_str().to_string())?
+                || writes_enabled,
             posting,
             master_writes_enabled: master_writes_effective(
                 env::var("BRIDGE_AGENT_ENABLE_MASTER_WRITES"),
                 posting,
-            )?,
-            audit_enabled: audit_from_env(process_variable)?,
+            )
+            .map_err(|code| code.as_str().to_string())?,
+            audit_enabled: audit_from_env(process_variable)
+                .map_err(|code| code.as_str().to_string())?,
         })
     }
 }
 
-fn enabled_setting(name: &str) -> Result<bool, String> {
+fn enabled_setting(name: &str) -> Result<bool, AgentSettingCode> {
     enabled_value(env::var(name))
 }
 
-fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, String> {
+fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, AgentSettingCode> {
     match value {
         Err(env::VarError::NotPresent) => boolean_setting(None),
         Ok(value) => boolean_setting(Some(&value)),
-        Err(env::VarError::NotUnicode(_)) => {
-            Err(AgentSettingCode::BooleanSettingInvalid.as_str().into())
-        }
+        Err(env::VarError::NotUnicode(_)) => Err(AgentSettingCode::BooleanSettingInvalid),
     }
 }
 
@@ -658,18 +658,18 @@ fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, String> {
 fn master_writes_effective(
     setting: Result<String, env::VarError>,
     posting: Posting,
-) -> Result<bool, String> {
+) -> Result<bool, AgentSettingCode> {
     Ok(enabled_value(setting)? && posting == Posting::On)
 }
 
 /// A boolean setting's raw value: absent is off, and anything but `true`,
 /// `false`, `1` or `0` fails loud.
-fn boolean_setting(value: Option<&str>) -> Result<bool, String> {
+fn boolean_setting(value: Option<&str>) -> Result<bool, AgentSettingCode> {
     match value {
         None => Ok(false),
         Some("1" | "true") => Ok(true),
         Some("0" | "false") => Ok(false),
-        Some(_) => Err(AgentSettingCode::BooleanSettingInvalid.as_str().into()),
+        Some(_) => Err(AgentSettingCode::BooleanSettingInvalid),
     }
 }
 
@@ -688,7 +688,7 @@ const RETIRED_BATCH_POST_SETTING: &str = "BRIDGE_AGENT_ENABLE_BATCH_POST";
 /// so a host may pass its placeholder unresolved, or an empty string: both read
 /// as off, so the upgrader starts with posting off and every read keeps working.
 /// Anything else that is not a plain boolean still fails loud.
-fn posting_setting(value: Option<&str>) -> Result<bool, String> {
+fn posting_setting(value: Option<&str>) -> Result<bool, AgentSettingCode> {
     match value {
         Some("" | POSTING_PLACEHOLDER) => Ok(false),
         other => boolean_setting(other),
@@ -705,12 +705,14 @@ pub(super) const AUDIT_SETTING_VARIABLE: &str = "BRIDGE_AGENT_ENABLE_TAX_AUDIT";
 
 /// The tax-audit setting, read through `var` as [`posting_from_env`] reads posting: absent,
 /// empty or the unresolved placeholder is off; anything but a plain boolean fails loud.
-fn audit_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<bool, String> {
+fn audit_from_env(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<bool, AgentSettingCode> {
     let value = var(AUDIT_SETTING_VARIABLE)
         .map(|value| {
             value
                 .into_string()
-                .map_err(|_| AgentSettingCode::BooleanSettingInvalid.as_str().to_string())
+                .map_err(|_| AgentSettingCode::BooleanSettingInvalid)
         })
         .transpose()?;
     match value.as_deref() {
@@ -725,12 +727,14 @@ fn process_variable(name: &str) -> Option<std::ffi::OsString> {
 
 /// The posting setting and whether the retired batch setting is present, read
 /// through `var`: the process environment in `Settings::from_env`, a map in tests.
-fn posting_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<Posting, String> {
+fn posting_from_env(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<Posting, AgentSettingCode> {
     let writes = var("BRIDGE_AGENT_ENABLE_WRITES")
         .map(|value| {
             value
                 .into_string()
-                .map_err(|_| AgentSettingCode::BooleanSettingInvalid.as_str().to_string())
+                .map_err(|_| AgentSettingCode::BooleanSettingInvalid)
         })
         .transpose()?;
     Ok(Posting::from_settings(
@@ -739,14 +743,14 @@ fn posting_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<
     ))
 }
 
-fn tally_port(value: Option<String>) -> Result<u16, String> {
+fn tally_port(value: Option<String>) -> Result<u16, AgentSettingCode> {
     match value {
         None => Ok(9000),
         Some(value) => value
             .parse::<u16>()
             .ok()
             .filter(|port| *port > 0)
-            .ok_or_else(|| AgentSettingCode::PortSettingInvalid.as_str().to_string()),
+            .ok_or(AgentSettingCode::PortSettingInvalid),
     }
 }
 
@@ -766,9 +770,8 @@ fn parse_bounded_limit(name: &str, value: &str, min: usize, max: usize) -> Resul
         .ok_or_else(|| format!("limit_setting_invalid:{name}"))
 }
 
-fn endpoint_origin(endpoint: &TallyEndpointConfig) -> Result<String, String> {
-    canonical_loopback_origin(endpoint)
-        .map_err(|_| AgentSettingCode::EndpointInvalid.as_str().to_string())
+fn endpoint_origin(endpoint: &TallyEndpointConfig) -> Result<String, AgentSettingCode> {
+    canonical_loopback_origin(endpoint).map_err(|_| AgentSettingCode::EndpointInvalid)
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -545,6 +545,19 @@ const IMPORT_POST: &[(ImportPostCode, &str)] = &[
         ImportPostCode::WindowNotBounded,
         "import_post_window_not_bounded",
     ),
+    (ImportPostCode::BatchChanged, "import_batch_changed"),
+    (
+        ImportPostCode::BatchPredatesBillWiseRecord,
+        "import_batch_predates_bill_wise_record",
+    ),
+    (
+        ImportPostCode::DesktopLedgerLineBreak,
+        "import_desktop_ledger_line_break",
+    ),
+    (
+        ImportPostCode::ReviewOnAccountUnmarked,
+        "import_review_on_account_unmarked",
+    ),
 ];
 
 const AGENT_SETTING: &[(AgentSettingCode, &str)] = &[
@@ -2049,14 +2062,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 22, 8, 11, 19, 14, 4, 17, 10,
+        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 26, 8, 11, 19, 14, 4, 17, 10,
         6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 22, 8, 11, 21, 19, 14, 4, 17,
+        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 26, 8, 11, 21, 19, 14, 4, 17,
         10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2,
     ]
     .iter()
@@ -2072,6 +2085,25 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
         );
         assert!(seen.insert(text), "{text} is declared twice");
     }
+}
+
+/// Two of the post's texts are also written by the Tally layer's own refusals, which the agent
+/// passes on as they are: each is held equal to the variant that declares it.
+#[test]
+fn the_tally_layers_batch_refusals_write_the_post_codes_texts() {
+    use crate::tally::approved_import::{ApprovedImportAdmissionError, UnderLockRefusal};
+    assert_eq!(
+        UnderLockRefusal::BatchChanged.code(),
+        ImportPostCode::BatchChanged.as_str()
+    );
+    assert_eq!(
+        UnderLockRefusal::BatchChanged.to_string(),
+        ImportPostCode::BatchChanged.as_str()
+    );
+    assert_eq!(
+        ApprovedImportAdmissionError::BillWiseNotRecorded.to_string(),
+        ImportPostCode::BatchPredatesBillWiseRecord.as_str()
+    );
 }
 
 /// The read-back's registration differences (#2464), declared new, so each string is pinned as

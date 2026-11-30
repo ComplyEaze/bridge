@@ -32,7 +32,7 @@
 //! whether the answer is on file. The call that got Tally's answer never says
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
-use super::super::failure_code::MasterLedgerCode;
+use super::super::failure_code::{ImportPostCode, MasterLedgerCode};
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
     append, append_intent, read_journal, remove_pre_image, write_pre_image, BatchState,
@@ -742,7 +742,7 @@ impl Server {
             // journal holds that no longer renders to its own digest is not sent.
             let request = MasterPostRequest::render(creates.clone(), &identity);
             if request.sha256() != batch.batch_sha256 {
-                return Err("import_batch_changed".to_string().into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
                 .map_err(|_| "host_setting_invalid".to_string())?;

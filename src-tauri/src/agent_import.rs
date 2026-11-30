@@ -2089,7 +2089,7 @@ impl Server {
                     self.post_voucher_limit(post::PostScope::Vouchers),
                 ) {
                     // The details' own lines can be what takes it over (#2574).
-                    if code == "import_review_too_large"
+                    if code == FailureCode::from(ImportPostCode::ReviewTooLarge)
                         && post::e_invoice_details_pushed_review_over(&line, &self.settings.endpoint)
                     {
                         return Err(
@@ -2135,10 +2135,11 @@ impl Server {
                 post::PostScope::Vouchers,
                 Self::post_voucher_limit_when_enabled(post::PostScope::Vouchers),
             )
-            .err();
+            .err()
+            .map(FailureCode::as_str);
             let (mut warnings, next_step) = build_import_guidance(
                 self.settings.posting.enabled(),
-                native_post_refusal.as_deref(),
+                native_post_refusal,
                 renders_bank_shape(&line.vouchers),
                 line.on_account_approved
                     .as_deref()
@@ -2176,7 +2177,7 @@ impl Server {
                         if let Some(first) = list.first_mut() {
                             *first = json!(first_warning_without_route(
                                 self.settings.posting.enabled(),
-                                native_post_refusal.as_deref()
+                                native_post_refusal
                             ));
                         }
                         list.insert(0, json!(rows_in_book_warning(&ids, line.vouchers.len())));
@@ -4178,15 +4179,11 @@ const INVOICE_POST_NOT_ENABLED: &str = "invoice_post_not_enabled";
 /// invoice: the post's own code, except for the refusals of the approval text,
 /// which also refuse the other voucher types and so carry a code of their own
 /// here, with advice about an invoice.
-fn invoice_route_refusal(code: String) -> String {
+fn invoice_route_refusal(code: FailureCode) -> FailureCode {
     match code.as_str() {
-        "import_review_layout_text" => ImportBuildCode::InvoiceReviewLayoutText
-            .as_str()
-            .to_string(),
-        "import_review_format_text" => ImportBuildCode::InvoiceReviewFormatText
-            .as_str()
-            .to_string(),
-        "import_review_too_large" => ImportBuildCode::InvoiceReviewTooLarge.as_str().to_string(),
+        "import_review_layout_text" => ImportBuildCode::InvoiceReviewLayoutText.into(),
+        "import_review_format_text" => ImportBuildCode::InvoiceReviewFormatText.into(),
+        "import_review_too_large" => ImportBuildCode::InvoiceReviewTooLarge.into(),
         _ => code,
     }
 }

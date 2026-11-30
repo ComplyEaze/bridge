@@ -44,10 +44,10 @@ impl PostScope {
         }
     }
 
-    fn refusal(self) -> &'static str {
+    fn refusal(self) -> ImportPostCode {
         match self {
-            Self::JournalOnly => ImportPostCode::RequiresOneJournal.as_str(),
-            Self::Vouchers => ImportPostCode::RequiresOneVoucher.as_str(),
+            Self::JournalOnly => ImportPostCode::RequiresOneJournal,
+            Self::Vouchers => ImportPostCode::RequiresOneVoucher,
         }
     }
 }
@@ -742,7 +742,7 @@ impl Server {
                 .latest_import_snapshot(batch_id)?
                 .ok_or(ImportAckCode::ImportBatchNotFound)?;
             if expected_sha256.is_some_and(|expected| snapshot.batch.sha256 != expected) {
-                return Err("import_batch_changed".to_string().into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             if !batch_guid_matches(&snapshot.batch.company_guid, guid) {
                 return Err(ImportAckCode::BatchCompanyMismatch.into());
@@ -830,7 +830,7 @@ impl Server {
             // here, so every accounting field and narration it sends is the
             // one checked.
             if self.read_persisted_import_xml(batch_id)? != xml.as_bytes() {
-                return Err("import_batch_changed".to_string().into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             // Decidable from the record alone, so refused after the file check
             // and before any Tally request (#239): a batch saved before Bridge
@@ -1827,7 +1827,7 @@ impl Server {
                 .ok_or(ImportAckCode::ImportBatchNotFound)?
         };
         if snapshot.batch.sha256 != expected_sha256 {
-            return Err("import_batch_changed".to_string().into());
+            return Err(ImportPostCode::BatchChanged.into());
         }
         if !snapshot.dispatched {
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
@@ -3180,9 +3180,9 @@ pub(super) fn native_post_request(
     })
 }
 
-pub(super) fn require_native_numbering(voucher: &ImportVoucher) -> Result<(), String> {
+pub(super) fn require_native_numbering(voucher: &ImportVoucher) -> Result<(), ImportPostCode> {
     if voucher.voucher_number.is_some() {
-        return Err(ImportPostCode::NumberedJournalUnsupported.as_str().into());
+        return Err(ImportPostCode::NumberedJournalUnsupported);
     }
     Ok(())
 }
@@ -3190,7 +3190,7 @@ pub(super) fn require_native_numbering(voucher: &ImportVoucher) -> Result<(), St
 pub(super) fn admit_saved_journal_integrity(
     line: &ImportLedgerLine,
     endpoint: &super::super::TallyEndpointConfig,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     admit_saved_voucher_integrity(line, endpoint, PostScope::JournalOnly, 1)
 }
 
@@ -3202,7 +3202,7 @@ pub(super) fn admit_saved_voucher_integrity(
     endpoint: &super::super::TallyEndpointConfig,
     scope: PostScope,
     max_vouchers: usize,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     if line.vouchers.is_empty()
         || (line.vouchers.len() > 1 && max_vouchers < 2)
         || !line
@@ -3214,28 +3214,28 @@ pub(super) fn admit_saved_voucher_integrity(
         return Err(scope.refusal().into());
     }
     if line.vouchers.len() > max_vouchers.min(ledger::MAX_BATCH_POST_VOUCHERS) {
-        return Err(ImportPostCode::BatchTooLarge.as_str().into());
+        return Err(ImportPostCode::BatchTooLarge.into());
     }
     // A native post uses a fresh private REMOTEID, so it can only create. An
     // amendment exists to alter a voucher already in the book in place.
     if line.amends_batch_id.is_some() {
-        return Err(ImportPostCode::AmendmentRequiresFileImport.as_str().into());
+        return Err(ImportPostCode::AmendmentRequiresFileImport.into());
     }
     let origin = super::super::canonical_loopback_origin(endpoint)
-        .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str())?;
+        .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
     if line.endpoint_origin.as_deref() != Some(origin.as_str()) {
-        return Err(ImportPostCode::EndpointMismatch.as_str().into());
+        return Err(ImportPostCode::EndpointMismatch.into());
     }
     let company = line
         .company
         .as_ref()
-        .ok_or(ImportPostCode::CompanyMissing.as_str())?;
+        .ok_or(ImportPostCode::CompanyMissing)?;
     let payload = ImportPayload {
         company_guid: line.company_guid.clone(),
         vouchers: line.vouchers.clone(),
         amends_batch_id: None,
     };
-    validate_payload(payload).map_err(|code| code.as_str().to_string())?;
+    validate_payload(payload)?;
     // An invoice renders only from what its build observed in Tally: one saved
     // without that is not postable, and is never rendered as an empty message.
     if line.vouchers.iter().any(|voucher| {
@@ -3246,19 +3246,16 @@ pub(super) fn admit_saved_voucher_integrity(
                 .and_then(|detail| detail.observed.as_ref())
                 .is_none()
     }) {
-        return Err(ImportPostCode::InvoiceNotObserved.as_str().into());
+        return Err(ImportPostCode::InvoiceNotObserved.into());
     }
     // A saved voucher of a type that is not qualified is never posted, however
     // it came to be saved: the same list the build refuses on.
-    super::refuse_unqualified_types(&line.vouchers, super::qualified_voucher_types())
-        .map_err(|code| code.as_str().to_string())?;
-    totals(&line.vouchers).map_err(|code| code.as_str().to_string())?;
-    let name = company
-        .validated_name()
-        .map_err(|code| code.as_str().to_string())?;
+    super::refuse_unqualified_types(&line.vouchers, super::qualified_voucher_types())?;
+    totals(&line.vouchers)?;
+    let name = company.validated_name()?;
     let xml = render_import_xml(&name, &line.vouchers, line.identity_batch_id());
     if sha256_hex(xml.as_bytes()) != line.sha256 {
-        return Err("import_batch_changed".into());
+        return Err(ImportPostCode::BatchChanged.into());
     }
     Ok(xml)
 }
@@ -3266,7 +3263,7 @@ pub(super) fn admit_saved_voucher_integrity(
 pub(super) fn admit_saved_journal(
     line: &ImportLedgerLine,
     endpoint: &super::super::TallyEndpointConfig,
-) -> Result<(String, String), String> {
+) -> Result<(String, String), FailureCode> {
     admit_saved_voucher(line, endpoint, PostScope::JournalOnly, 1)
 }
 
@@ -3275,7 +3272,7 @@ pub(super) fn admit_saved_voucher(
     endpoint: &super::super::TallyEndpointConfig,
     scope: PostScope,
     max_vouchers: usize,
-) -> Result<(String, String), String> {
+) -> Result<(String, String), FailureCode> {
     let xml = admit_saved_voucher_integrity(line, endpoint, scope, max_vouchers)?;
     let preview = review_preview_for(line, endpoint, scope)?;
     // A batch about to be posted, not one only to be reconciled: saved before
@@ -3284,7 +3281,7 @@ pub(super) fn admit_saved_voucher(
     // older build can still be reconciled. Content refusals above win, so a
     // rebuild is never advised for a batch that would be refused again.
     if line.on_account_approved.is_none() {
-        return Err(super::bill_wise::BILL_WISE_NOT_RECORDED.into());
+        return Err(ImportPostCode::BatchPredatesBillWiseRecord.into());
     }
     Ok((xml, preview))
 }
@@ -3308,14 +3305,14 @@ fn classification_review_line(voucher_type: &VoucherType) -> Option<&'static str
 fn admit_fresh_saved_voucher(
     line: &ImportLedgerLine,
     endpoint: &super::super::TallyEndpointConfig,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     refuse_a_line_break_name_on_the_desktop(line)?;
     review_preview_with(line, endpoint, &[])
 }
 
 /// What the desktop answers for a saved Journal that names a ledger whose
 /// name ends in a line break.
-pub(super) const DESKTOP_LEDGER_LINE_BREAK: &str = "import_desktop_ledger_line_break";
+pub(super) const DESKTOP_LEDGER_LINE_BREAK: &str = ImportPostCode::DesktopLedgerLineBreak.as_str();
 /// What the desktop's post and reconcile say with that code: the message
 /// and the remediation its review gives for the same Journal.
 pub(super) const DESKTOP_LEDGER_LINE_BREAK_ACTION: &str = "This saved Journal names a ledger whose name in Tally ends in a line break, and this screen cannot show such a name. Use the assistant for this Journal: its approval dialog shows such a name with the line break written out, and it can check a Journal that was already posted. If this one was already posted, do not post it again.";
@@ -3326,14 +3323,14 @@ pub(super) const DESKTOP_LEDGER_LINE_BREAK_ACTION: &str = "This saved Journal na
 /// to reconcile once it was sent (bridge#626).
 pub(super) fn refuse_a_line_break_name_on_the_desktop(
     line: &ImportLedgerLine,
-) -> Result<(), String> {
+) -> Result<(), ImportPostCode> {
     if line
         .vouchers
         .iter()
         .flat_map(|voucher| &voucher.entries)
         .any(|entry| entry.ledger.ends_with("\r\n"))
     {
-        return Err(DESKTOP_LEDGER_LINE_BREAK.into());
+        return Err(ImportPostCode::DesktopLedgerLineBreak);
     }
     Ok(())
 }
@@ -3359,7 +3356,7 @@ pub(super) fn review_preview_for(
     line: &ImportLedgerLine,
     endpoint: &super::super::TallyEndpointConfig,
     scope: PostScope,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     match scope {
         PostScope::JournalOnly => admit_fresh_saved_voucher(line, endpoint),
         PostScope::Vouchers => agent_review_preview(line, endpoint),
@@ -3373,7 +3370,7 @@ pub(super) fn review_preview_for_form(
     endpoint: &super::super::TallyEndpointConfig,
     scope: PostScope,
     form: PreviewForm,
-) -> Result<ShownPreview, String> {
+) -> Result<ShownPreview, FailureCode> {
     match scope {
         PostScope::JournalOnly => {
             admit_fresh_saved_voucher(line, endpoint).map(|text| ShownPreview {
@@ -3418,7 +3415,7 @@ fn review_preview_with_twins(
     endpoint: &super::super::TallyEndpointConfig,
     form: PreviewForm,
     twins: &[super::LineBreakTwin],
-) -> Result<ShownPreview, String> {
+) -> Result<ShownPreview, FailureCode> {
     let footer = line_break_twin_lines(twins)
         .map_err(ReviewTextRefusal::import_code)?
         .into_iter()
@@ -3443,7 +3440,7 @@ pub(super) struct ShownPreview {
 pub(super) fn agent_review_preview(
     line: &ImportLedgerLine,
     endpoint: &super::super::TallyEndpointConfig,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     review_preview_with(line, endpoint, &agent_post_timing_lines())
 }
 
@@ -3464,7 +3461,7 @@ fn review_preview_with(
     line: &ImportLedgerLine,
     endpoint: &super::super::TallyEndpointConfig,
     footer: &[String],
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     review_preview_with_form(line, endpoint, footer, PreviewForm::Listed)
 }
 
@@ -3473,7 +3470,7 @@ fn review_preview_with_form(
     endpoint: &super::super::TallyEndpointConfig,
     footer: &[String],
     form: PreviewForm,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     review_text(line, endpoint, footer, form).map(ReviewText::into_string)
 }
 
@@ -3482,14 +3479,14 @@ fn review_text(
     endpoint: &super::super::TallyEndpointConfig,
     footer: &[String],
     form: PreviewForm,
-) -> Result<ReviewText, String> {
+) -> Result<ReviewText, FailureCode> {
     let company = line
         .company
         .as_ref()
-        .ok_or(ImportPostCode::CompanyMissing.as_str())?;
+        .ok_or(ImportPostCode::CompanyMissing)?;
     let origin = super::super::canonical_loopback_origin(endpoint)
-        .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str())?;
-    let (debit, credit) = totals(&line.vouchers).map_err(|code| code.as_str().to_string())?;
+        .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
+    let (debit, credit) = totals(&line.vouchers)?;
     if line.vouchers.len() > 1 {
         return batch_review_text(line, company, &origin, &debit, &credit, footer, form);
     }
@@ -3582,7 +3579,7 @@ fn review_text(
         || preview.lines().count() > ONE_VOUCHER_MAX_LINES
         || preview.lines().any(|line| line.chars().count() > 100)
     {
-        return Err(ImportPostCode::ReviewTooLarge.as_str().into());
+        return Err(ImportPostCode::ReviewTooLarge.into());
     }
     marks.seal(line, preview)
 }
@@ -3629,41 +3626,41 @@ fn invoice_review_preview(
     origin: &str,
     (debit, credit): (&str, &str),
     footer: &[String],
-) -> Result<ReviewText, String> {
+) -> Result<ReviewText, FailureCode> {
     let voucher = &line.vouchers[0];
     let detail = voucher
         .invoice
         .as_ref()
-        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
+        .ok_or(ImportPostCode::InvoiceNotObserved)?;
     let observed = detail
         .observed
         .as_ref()
-        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
+        .ok_or(ImportPostCode::InvoiceNotObserved)?;
     let number = voucher
         .voucher_number
         .as_deref()
-        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
+        .ok_or(ImportPostCode::InvoiceNotObserved)?;
     let mut review_text = std::iter::once(company.name.as_str())
         .chain(std::iter::once(number))
         .chain(std::iter::once(detail.voucher_type_name.as_str()))
         .chain(voucher.narration.iter().map(String::as_str))
         .chain(voucher.entries.iter().map(|entry| entry.ledger.as_str()));
     if review_text.clone().any(has_unsafe_review_layout_character) {
-        return Err(StockItemCreateCode::ReviewLayoutText.as_str().into());
+        return Err(StockItemCreateCode::ReviewLayoutText.into());
     }
     if review_text.any(has_unreviewable_format_character) {
-        return Err(StockItemCreateCode::ReviewFormatText.as_str().into());
+        return Err(StockItemCreateCode::ReviewFormatText.into());
     }
     if super::invoice::InvoiceNumber::parse(number).is_none() {
-        return Err(StockItemCreateCode::ReviewLayoutText.as_str().into());
+        return Err(StockItemCreateCode::ReviewLayoutText.into());
     }
     let marks = OnAccountMarks::of(line);
     let quoted = |text: &str| serde_json::to_string(text).expect("string serialization");
     let party = super::invoice::party_entry(voucher)
         .map(|entry| entry.ledger.as_str())
-        .ok_or(ImportPostCode::InvoiceNotObserved.as_str())?;
+        .ok_or(ImportPostCode::InvoiceNotObserved)?;
     if marks.marks(party) {
-        return Err(ImportPostCode::InvoiceNotObserved.as_str().into());
+        return Err(ImportPostCode::InvoiceNotObserved.into());
     }
     let registration = match observed.party_gstin.as_deref() {
         Some(gstin) => format!("Regular, GSTIN {gstin}"),
@@ -3693,7 +3690,7 @@ fn invoice_review_preview(
                 marks.named(ledger)
             ))
         })
-        .collect::<Result<Vec<_>, String>>()?
+        .collect::<Result<Vec<_>, FailureCode>>()?
         .join("\n");
     // The line under the entries is the legend of the ledgers approved On Account;
     // with none it is not printed, which keeps a bill of several sales legs inside
@@ -3752,7 +3749,7 @@ fn invoice_review_preview(
         || preview.lines().count() > ONE_VOUCHER_MAX_LINES
         || preview.lines().any(|line| line.chars().count() > 100)
     {
-        return Err(ImportPostCode::ReviewTooLarge.as_str().into());
+        return Err(ImportPostCode::ReviewTooLarge.into());
     }
     marks.seal(line, preview)
 }
@@ -3802,10 +3799,10 @@ pub(super) fn narration_lines(value: Option<&str>) -> Result<Vec<String>, Vouche
 }
 
 /// [`narration_lines`] for the approval: a refusal as the import code.
-fn approval_narration_lines(value: Option<&str>) -> Result<Vec<String>, String> {
+fn approval_narration_lines(value: Option<&str>) -> Result<Vec<String>, FailureCode> {
     narration_lines(value).map_err(|refusal| match refusal {
-        VoucherTextRefusal::DoesNotFit => ImportPostCode::ReviewTooLarge.as_str().to_string(),
-        VoucherTextRefusal::Layout => ReviewTextRefusal::Layout.import_code(),
+        VoucherTextRefusal::DoesNotFit => ImportPostCode::ReviewTooLarge.into(),
+        VoucherTextRefusal::Layout => ReviewTextRefusal::Layout.import_code().into(),
     })
 }
 
@@ -3937,7 +3934,9 @@ pub(super) fn reads_like_a_dialog_line(text: &str) -> bool {
 /// `None` when they cannot all be listed so: over
 /// `BATCH_REVIEW_MAX_VOUCHER_LINES`, a text the dialog cannot show as it is,
 /// or a line over the box's width. A release never lists only some.
-pub(super) fn listed_voucher_lines(line: &ImportLedgerLine) -> Result<Option<Vec<String>>, String> {
+pub(super) fn listed_voucher_lines(
+    line: &ImportLedgerLine,
+) -> Result<Option<Vec<String>>, FailureCode> {
     if line.vouchers.len() > BATCH_REVIEW_MAX_VOUCHER_LINES {
         return Ok(None);
     }
@@ -3976,7 +3975,7 @@ pub(super) fn listed_voucher_lines(line: &ImportLedgerLine) -> Result<Option<Vec
 fn voucher_review_lines(
     vouchers: &[ImportVoucher],
     legend: bool,
-) -> Result<Option<Vec<String>>, String> {
+) -> Result<Option<Vec<String>>, FailureCode> {
     let shown_text = vouchers.iter().flat_map(|voucher| {
         super::posted_narration(voucher)
             .into_iter()
@@ -3998,14 +3997,14 @@ fn voucher_review_lines(
         {
             value = value
                 .checked_add(entry.amount.decimal())
-                .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?;
+                .map_err(|_| ImportPostCode::VoucherAmountOverflow)?;
         }
         let shown = |name: &str| {
             ReviewLedgerName::parse(name)
                 .map(ReviewLedgerName::shown)
                 .map_err(ReviewTextRefusal::import_code)
         };
-        let side_named = |side: EntrySide| -> Result<String, String> {
+        let side_named = |side: EntrySide| -> Result<String, FailureCode> {
             let named: Vec<&str> = voucher
                 .entries
                 .iter()
@@ -4104,7 +4103,7 @@ fn batch_review_text(
     credit: &ExactDecimal,
     footer: &[String],
     form: PreviewForm,
-) -> Result<ReviewText, String> {
+) -> Result<ReviewText, FailureCode> {
     let names = admit_review_text(
         [company.name.as_str()],
         line.vouchers
@@ -4116,10 +4115,10 @@ fn batch_review_text(
     for voucher in &line.vouchers {
         require_native_numbering(voucher)?;
     }
-    let add = |total: &mut ExactDecimal, amount: &ImportAmount| -> Result<(), String> {
+    let add = |total: &mut ExactDecimal, amount: &ImportAmount| -> Result<(), FailureCode> {
         *total = total
             .checked_add(amount.decimal())
-            .map_err(|_| ImportPostCode::VoucherAmountOverflow.as_str().to_string())?;
+            .map_err(|_| ImportPostCode::VoucherAmountOverflow)?;
         Ok(())
     };
     let mut by_type = BTreeMap::<&str, usize>::new();
@@ -4132,7 +4131,7 @@ fn batch_review_text(
         for entry in &voucher.entries {
             let name = admitted
                 .next()
-                .ok_or(StockItemCreateCode::ReviewLayoutText.as_str())?;
+                .ok_or(StockItemCreateCode::ReviewLayoutText)?;
             let totals = ledgers
                 .entry(name)
                 .or_insert_with(|| (ExactDecimal::zero(), ExactDecimal::zero(), 0));
@@ -4151,7 +4150,7 @@ fn batch_review_text(
         }
     }
     let (first, last) = date_window(line.vouchers.iter().map(|voucher| &voucher.date))
-        .ok_or("voucher_count_invalid")?;
+        .ok_or(ImportPayloadCode::CountInvalid)?;
     let (first, last) = (shown_date(first.as_str()), shown_date(last.as_str()));
     let quoted = |text: &str| serde_json::to_string(text).expect("string serialization");
     let marks = OnAccountMarks::of(line);
@@ -4271,7 +4270,7 @@ fn batch_review_text(
     };
     let summary = whole(vec![reason.to_string()]);
     if !fits(&summary) {
-        return Err(ImportPostCode::ReviewTooLarge.as_str().into());
+        return Err(ImportPostCode::ReviewTooLarge.into());
     }
     marks.seal(line, summary.join("\n"))
 }
@@ -4296,10 +4295,10 @@ impl ReviewTextRefusal {
     }
 
     /// The code an approval dialog refuses with.
-    fn import_code(self) -> String {
+    fn import_code(self) -> StockItemCreateCode {
         match self {
-            Self::Layout => StockItemCreateCode::ReviewLayoutText.as_str().into(),
-            Self::Format => StockItemCreateCode::ReviewFormatText.as_str().into(),
+            Self::Layout => StockItemCreateCode::ReviewLayoutText,
+            Self::Format => StockItemCreateCode::ReviewFormatText,
         }
     }
 }

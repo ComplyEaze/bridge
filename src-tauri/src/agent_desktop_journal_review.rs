@@ -203,6 +203,7 @@ pub(crate) async fn pick_for_review(
         .map_err(DesktopJournalError::refused)?;
     let review = service
         .review_selected_xml(&selected)
+        .map_err(|code| code.as_str().to_string())
         .map_err(DesktopJournalError::refused)?;
     Ok(Some(review))
 }

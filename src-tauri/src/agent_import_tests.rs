@@ -2328,7 +2328,7 @@ fn text_that_would_read_back_changed_is_refused_before_posting() {
         assert_eq!(payload_verdict(&changed), Ok(()), "{text:?}");
         assert_eq!(
             refuse_rewritten_narration(&changed.vouchers),
-            Err("voucher_text_invalid".to_string()),
+            Err(ImportPayloadCode::TextInvalid),
             "{text:?}"
         );
         let mut changed = input.clone();
@@ -2370,7 +2370,7 @@ fn a_narration_holding_a_character_that_draws_nothing_is_refused_before_posting(
         assert_eq!(payload_verdict(&changed), Ok(()), "{text:?}");
         assert_eq!(
             refuse_rewritten_narration(&changed.vouchers),
-            Err("voucher_text_invalid".to_string()),
+            Err(ImportPayloadCode::TextInvalid),
             "{text:?}"
         );
         let mut changed = input.clone();

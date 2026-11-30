@@ -195,11 +195,14 @@ fn a_stored_company_name_the_validator_refuses_is_refused_before_its_request_is_
         );
         // The native request parses the same name, after the id count.
         let refused = native_post_request(&line, RemoteIds::from_ids(vec![Uuid::new_v4()]));
-        assert_eq!(refused.err().as_deref(), Some(code));
+        assert_eq!(
+            refused.err(),
+            Some(FailureCode::from(CompanyReadCode::NameInvalid))
+        );
         let refused = native_post_request(&line, RemoteIds::from_ids(Vec::new()));
         assert_eq!(
-            refused.err().as_deref(),
-            Some(ImportPostCode::RemoteIdsMismatch.as_str()),
+            refused.err(),
+            Some(FailureCode::from(ImportPostCode::RemoteIdsMismatch)),
             "the id count is still refused first"
         );
     }
@@ -1409,7 +1412,7 @@ fn post_date_refusal_retains_the_completed_profile_probe_evidence() {
     let expected = combine_evidence(accumulated.clone(), profile_evidence);
     assert_eq!(
         validate_post_profile_with_evidence(&payload, &profile, &mut accumulated).unwrap_err(),
-        "education_voucher_date_unsupported"
+        ImportPayloadCode::EducationDateUnsupported
     );
     assert_eq!(accumulated.request_sha256, expected.request_sha256);
     assert_eq!(accumulated.response_sha256, expected.response_sha256);
@@ -1426,7 +1429,7 @@ fn absence_is_required_before_a_first_attempt() {
     ] {
         assert_eq!(
             require_absent_verification_result(&payload, 1).unwrap_err(),
-            "import_preexisting_identity"
+            ImportPostCode::PreexistingIdentity
         );
     }
     assert!(require_absent_verification_result(
@@ -3564,8 +3567,8 @@ fn remote_ids_are_minted_one_per_voucher_and_distinct() {
         .collect::<std::collections::BTreeSet<_>>();
     assert_eq!((ids.as_slice().len(), distinct.len()), (3, 3));
     assert_eq!(
-        RemoteIds::mint(0).err().as_deref(),
-        Some("import_post_requires_one_voucher")
+        RemoteIds::mint(0).err(),
+        Some(ImportPostCode::RequiresOneVoucher)
     );
     // Never more than the journal admits on read.
     assert_eq!(
@@ -3575,10 +3578,8 @@ fn remote_ids_are_minted_one_per_voucher_and_distinct() {
         Some(ledger::MAX_BATCH_POST_VOUCHERS)
     );
     assert_eq!(
-        RemoteIds::mint(ledger::MAX_BATCH_POST_VOUCHERS + 1)
-            .err()
-            .as_deref(),
-        Some("import_post_batch_too_large")
+        RemoteIds::mint(ledger::MAX_BATCH_POST_VOUCHERS + 1).err(),
+        Some(ImportPostCode::BatchTooLarge)
     );
 }
 
@@ -3612,10 +3613,8 @@ fn a_native_request_renders_every_voucher_with_its_own_remote_id() {
             .collect::<Vec<_>>()
     );
     assert_eq!(
-        native_post_request(&line, RemoteIds::from_ids(vec![ids[0]]))
-            .err()
-            .as_deref(),
-        Some("import_post_remote_ids_mismatch")
+        native_post_request(&line, RemoteIds::from_ids(vec![ids[0]])).err(),
+        Some(FailureCode::from(ImportPostCode::RemoteIdsMismatch))
     );
 }
 
@@ -3662,10 +3661,8 @@ fn absence_is_required_for_every_voucher() {
     assert!(require_absent_verification_result(&result(2, 2), 2).is_ok());
     for (not_found, rows, count) in [(1, 2, 2), (2, 1, 2), (1, 1, 2), (0, 0, 0)] {
         assert_eq!(
-            require_absent_verification_result(&result(not_found, rows), count)
-                .err()
-                .as_deref(),
-            Some("import_preexisting_identity"),
+            require_absent_verification_result(&result(not_found, rows), count).err(),
+            Some(ImportPostCode::PreexistingIdentity),
             "{not_found} {rows} {count}"
         );
     }

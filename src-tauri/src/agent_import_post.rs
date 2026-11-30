@@ -2533,18 +2533,21 @@ fn validate_post_profile_with_evidence(
     payload: &ImportPayload,
     profile: &ImportProfileObservation,
     accumulated: &mut Evidence,
-) -> Result<(), String> {
+) -> Result<(), ImportPayloadCode> {
     *accumulated = combine_evidence(accumulated.clone(), profile.evidence.clone());
     validate_import_dates_for_profile(payload, profile)
 }
 
 /// Every one of the batch's `voucher_count` vouchers is absent from the book.
-fn require_absent_verification_result(result: &Value, voucher_count: usize) -> Result<(), String> {
+fn require_absent_verification_result(
+    result: &Value,
+    voucher_count: usize,
+) -> Result<(), ImportPostCode> {
     if voucher_count == 0
         || result["counts"]["not_found"].as_u64() != Some(voucher_count as u64)
         || result["vouchers"].as_array().map(Vec::len) != Some(voucher_count)
     {
-        return Err(ImportPostCode::PreexistingIdentity.as_str().into());
+        return Err(ImportPostCode::PreexistingIdentity);
     }
     Ok(())
 }
@@ -2702,12 +2705,14 @@ fn recheck_import_admission(
     .map_err(anyhow::Error::msg)?;
     let result = verify_batch_as(line, &observed, Attribution::Tag, invoice_identity)
         .map_err(|code| anyhow::Error::msg(code.as_str()))?;
-    require_absent_verification_result(&result, line.vouchers.len()).map_err(|code| match code
-        .as_str()
-    {
-        "import_preexisting_identity" => ApprovedImportAdmissionError::PreexistingIdentity.into(),
-        _ => anyhow::Error::msg(code),
-    })?;
+    require_absent_verification_result(&result, line.vouchers.len()).map_err(
+        |code| match code {
+            ImportPostCode::PreexistingIdentity => {
+                ApprovedImportAdmissionError::PreexistingIdentity.into()
+            }
+            _ => anyhow::Error::msg(code.as_str()),
+        },
+    )?;
     let catalogue = crate::tally::standard_ledger_catalog::parse_import_ledger_catalog_response(
         catalogue,
         company_name,
@@ -3088,9 +3093,9 @@ pub(super) struct RemoteIds(Vec<Uuid>);
 impl RemoteIds {
     /// At least one id; a repeat, which a v4 UUID makes vanishingly rare, is
     /// discarded, and a run of repeats refuses rather than loop.
-    pub(super) fn mint(count: usize) -> Result<Self, String> {
+    pub(super) fn mint(count: usize) -> Result<Self, ImportPostCode> {
         if count == 0 {
-            return Err(ImportPostCode::RequiresOneVoucher.as_str().into());
+            return Err(ImportPostCode::RequiresOneVoucher);
         }
         #[cfg(test)]
         if let Ok(scripted) = SCRIPTED_REMOTE_IDS.try_with(Clone::clone) {
@@ -3101,7 +3106,7 @@ impl RemoteIds {
         // No more than the journal will admit on read, so an intent is never
         // written that the next journal read would refuse.
         if count > ledger::MAX_BATCH_POST_VOUCHERS {
-            return Err(ImportPostCode::BatchTooLarge.as_str().into());
+            return Err(ImportPostCode::BatchTooLarge);
         }
         let mut ids = Vec::with_capacity(count);
         let mut repeats = 0;
@@ -3110,7 +3115,7 @@ impl RemoteIds {
             if ids.contains(&id) {
                 repeats += 1;
                 if repeats > 3 {
-                    return Err(ImportPostCode::RemoteIdReused.as_str().into());
+                    return Err(ImportPostCode::RemoteIdReused);
                 }
             } else {
                 ids.push(id);
@@ -3145,17 +3150,15 @@ pub(super) struct NativePostRequest {
 pub(super) fn native_post_request(
     line: &ImportLedgerLine,
     remote_ids: RemoteIds,
-) -> Result<NativePostRequest, String> {
+) -> Result<NativePostRequest, FailureCode> {
     let company = line
         .company
         .as_ref()
-        .ok_or_else(|| ImportPostCode::CompanyMissing.as_str().to_string())?;
+        .ok_or(ImportPostCode::CompanyMissing)?;
     if remote_ids.as_slice().len() != line.vouchers.len() {
-        return Err(ImportPostCode::RemoteIdsMismatch.as_str().into());
+        return Err(ImportPostCode::RemoteIdsMismatch.into());
     }
-    let company = company
-        .validated_name()
-        .map_err(|code| code.as_str().to_string())?;
+    let company = company.validated_name()?;
     let xml = render_native_vouchers_xml(
         &company,
         line.vouchers
@@ -3243,7 +3246,8 @@ pub(super) fn admit_saved_voucher_integrity(
     }
     // A saved voucher of a type that is not qualified is never posted, however
     // it came to be saved: the same list the build refuses on.
-    super::refuse_unqualified_types(&line.vouchers, super::qualified_voucher_types())?;
+    super::refuse_unqualified_types(&line.vouchers, super::qualified_voucher_types())
+        .map_err(|code| code.as_str().to_string())?;
     totals(&line.vouchers)?;
     let name = company
         .validated_name()

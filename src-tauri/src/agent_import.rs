@@ -4284,14 +4284,14 @@ fn validate_dispatched_import_endpoint(
     line: &ImportLedgerLine,
     dispatched: bool,
     endpoint: &super::TallyEndpointConfig,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     if !dispatched {
         return Ok(());
     }
     let origin = super::canonical_loopback_origin(endpoint)
-        .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
+        .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
     if line.endpoint_origin.as_deref() != Some(origin.as_str()) {
-        return Err(ImportPostCode::EndpointMismatch.as_str().into());
+        return Err(ImportPostCode::EndpointMismatch.into());
     }
     Ok(())
 }
@@ -4430,9 +4430,8 @@ fn batch_guid_matches(stored: &str, supplied: &str) -> bool {
     stored.eq_ignore_ascii_case(supplied)
 }
 
-fn parse_payload(args: &Value) -> Result<ImportPayload<String>, String> {
-    serde_json::from_value(args.clone())
-        .map_err(|_| ImportPayloadCode::SchemaInvalid.as_str().to_string())
+fn parse_payload(args: &Value) -> Result<ImportPayload<String>, ImportPayloadCode> {
+    serde_json::from_value(args.clone()).map_err(|_| ImportPayloadCode::SchemaInvalid)
 }
 
 fn import_company_tuple(
@@ -4712,16 +4711,12 @@ fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
 fn refuse_unqualified_types<D: PayloadDate>(
     vouchers: &[ImportVoucher<D>],
     qualified: &[VoucherType],
-) -> Result<(), String> {
+) -> Result<(), ImportPayloadCode> {
     vouchers
         .iter()
         .all(|voucher| qualified.contains(&voucher.voucher_type))
         .then_some(())
-        .ok_or_else(|| {
-            ImportPayloadCode::VoucherTypeUnqualified
-                .as_str()
-                .to_string()
-        })
+        .ok_or(ImportPayloadCode::VoucherTypeUnqualified)
 }
 
 /// Whether this batch renders the bank shape at all.
@@ -5233,13 +5228,13 @@ fn reads_back_as_other_text(value: &str) -> bool {
 /// nothing ([`draws_nothing`]). `validate_payload` still admits such a saved
 /// batch for review and reconciliation. The reference is never compared, so it
 /// is not refused.
-fn refuse_rewritten_narration(vouchers: &[ImportVoucher]) -> Result<(), String> {
+fn refuse_rewritten_narration(vouchers: &[ImportVoucher]) -> Result<(), ImportPayloadCode> {
     if vouchers.iter().any(|voucher| {
         voucher.narration.as_deref().is_some_and(|narration| {
             reads_back_as_other_text(narration) || narration.chars().any(draws_nothing)
         })
     }) {
-        return Err(ImportPayloadCode::TextInvalid.as_str().to_string());
+        return Err(ImportPayloadCode::TextInvalid);
     }
     Ok(())
 }
@@ -5294,13 +5289,11 @@ fn boundary_profile_for(profile: &ImportProfileObservation) -> DateBoundaryProfi
 fn validate_import_dates_for_profile(
     payload: &ImportPayload,
     profile: &ImportProfileObservation,
-) -> Result<(), String> {
+) -> Result<(), ImportPayloadCode> {
     let boundary_profile = boundary_profile_for(profile);
     for voucher in &payload.vouchers {
         if !boundary_profile.accepts_boundary(&voucher.date) {
-            return Err(ImportPayloadCode::EducationDateUnsupported
-                .as_str()
-                .to_string());
+            return Err(ImportPayloadCode::EducationDateUnsupported);
         }
     }
     Ok(())
@@ -6258,12 +6251,12 @@ fn read_capped_record(file: &mut fs::File) -> Option<Vec<u8>> {
 
 /// Staged under a name no other writer uses, then renamed into place, so
 /// writers need no lock and never collide.
-fn write_masters_record(path: &Path, record: &Value) -> Result<(), String> {
+fn write_masters_record(path: &Path, record: &Value) -> Result<(), ImportAckCode> {
     let staged = path.with_extension(format!("{}.next", Uuid::new_v4()));
-    let bytes = serde_json::to_vec_pretty(record)
-        .map_err(|_| ImportAckCode::ProofSerializationFailed.as_str().to_string())?;
+    let bytes =
+        serde_json::to_vec_pretty(record).map_err(|_| ImportAckCode::ProofSerializationFailed)?;
     super::local_file::replace_private_file(&staged, path, &bytes)
-        .map_err(|_| ImportAckCode::ImportFileWriteFailed.as_str().to_string())
+        .map_err(|_| ImportAckCode::ImportFileWriteFailed)
 }
 
 impl Server {
@@ -6272,7 +6265,10 @@ impl Server {
     /// write then reads a doubt, never an absent record; a post whose record
     /// cannot be written is not sent. It never touches an observed doubt.
     #[cfg(test)]
-    pub(super) fn record_masters_check_pending(&self, batch_id: &str) -> Result<(), String> {
+    pub(super) fn record_masters_check_pending(
+        &self,
+        batch_id: &str,
+    ) -> Result<(), ImportFileCode> {
         self.record_post_checks_pending(batch_id, false)
     }
 
@@ -6282,18 +6278,16 @@ impl Server {
         &self,
         batch_id: &str,
         batch: bool,
-    ) -> Result<(), String> {
-        let unavailable = |_| {
-            ImportFileCode::PostMastersRecordUnavailable
-                .as_str()
-                .to_string()
-        };
-        let imports = self.imports_dir().map_err(unavailable)?;
+    ) -> Result<(), ImportFileCode> {
+        let imports = self
+            .imports_dir()
+            .map_err(|_| ImportFileCode::PostMastersRecordUnavailable)?;
         let mut pending = json!({"state": MASTERS_CHECK_PENDING});
         if batch {
             pending["batch_step"] = json!({"state": MASTERS_CHECK_PENDING});
         }
-        write_masters_record(&masters_check_path(&imports, batch_id), &pending).map_err(unavailable)
+        write_masters_record(&masters_check_path(&imports, batch_id), &pending)
+            .map_err(|_| ImportFileCode::PostMastersRecordUnavailable)
     }
 
     /// Record a batch's step verdict: `matched` only when the target's

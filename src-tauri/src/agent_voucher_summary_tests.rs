@@ -3,6 +3,7 @@
 //! party debit against one `WR2 Sales` credit. Variants change dates, flags or amounts of those
 //! rows and are derived rows, not live captures.
 use super::*;
+use bridge_tally_protocol::group_ancestry::AncestryGap;
 
 const CAPTURED_COMPANY_GUID: &str = "61c6de69-1748-461c-ad3f-162cb949df9f";
 
@@ -238,8 +239,8 @@ fn an_unbalanced_voucher_refuses_the_whole_summary_under_every_grouping() {
         SummaryGroup::VoucherType,
     ] {
         assert_eq!(
-            summarise(&rows, &request(group, None)).err().as_deref(),
-            Some("voucher_entries_unbalanced")
+            summarise(&rows, &request(group, None)).err(),
+            Some(ReadCode::VoucherEntriesUnbalanced.into())
         );
     }
 }
@@ -1209,7 +1210,14 @@ fn a_ledger_whose_chain_cannot_be_walked_refuses_the_whole_group_summary_with_th
         let err = summarise(&rows, &live_request(group, build(&touched)))
             .err()
             .expect("refused");
-        assert_eq!(err, "summary_group_unresolved:no_parent:Cash", "{group:?}");
+        assert_eq!(
+            err,
+            SummaryRefusal::LedgerUnplaced {
+                ledger: "Cash".to_string(),
+                gap: PlacementGap::Walk(AncestryGap::NoParent),
+            },
+            "{group:?}"
+        );
     }
     // A ledger the window never touches may have a gap: nothing is placed under it.
     let untouched = catalogue_parents("Drawings");
@@ -1230,7 +1238,9 @@ fn a_ledger_whose_chain_cannot_be_walked_refuses_the_whole_group_summary_with_th
     .expect("refused");
     assert_eq!(
         err,
-        "summary_group_unresolved:ledger_not_in_catalogue:Not In The Catalogue"
+        SummaryRefusal::LedgerNotInCatalogue {
+            ledger: "Not In The Catalogue".to_string(),
+        }
     );
     // And a request that asks for a group grouping with no placements at all cannot summarise.
     let none = SummaryRequest {
@@ -1238,10 +1248,76 @@ fn a_ledger_whose_chain_cannot_be_walked_refuses_the_whole_group_summary_with_th
         selected_ledger: None,
         placements: None,
     };
-    assert_eq!(
-        summarise(&rows, &none).err().unwrap(),
-        "summary_group_unresolved:no_placements"
-    );
+    let refusal = summarise(&rows, &none).err().unwrap();
+    assert_eq!(refusal, SummaryRefusal::NoPlacements);
+    // It names its cause and no ledger.
+    let failure = super::super::vouchers::summary_failure(refusal);
+    assert_eq!(failure.code, "summary_group_unresolved");
+    assert_eq!(failure.cause, Some("no_placements"));
+    assert!(failure.read_detail.is_none());
+}
+
+/// A ledger's name travels as a field of the refusal, never inside a code: a name that looks like a
+/// code, or holds colons, is the whole `unplaced_ledger` and never the cause.
+#[test]
+fn a_ledger_name_that_looks_like_a_code_refuses_whole_and_never_becomes_the_cause() {
+    // Derived: the live ledger `Cash` renamed in the vouchers, and in the catalogue or not.
+    for name in ["no_parent:Cash", "Acme: North, Ltd: Unit 2"] {
+        let mut rows = live_rows();
+        for entry in rows
+            .iter_mut()
+            .flat_map(|row| row["amounts"].as_array_mut().unwrap().iter_mut())
+            .filter(|entry| entry["ledger"] == "Cash")
+        {
+            entry["ledger"] = json!(name);
+        }
+        let parents = |listed: bool| -> Vec<(String, Option<String>)> {
+            crate::agent::voucher_groups::tests::live_parents()
+                .into_iter()
+                .filter_map(|(ledger, parent)| match (ledger == "Cash", listed) {
+                    (true, true) => Some((name.to_string(), None)),
+                    (true, false) => None,
+                    (false, _) => Some((ledger, parent)),
+                })
+                .collect()
+        };
+        for (listed, refusal, cause) in [
+            (
+                true,
+                SummaryRefusal::LedgerUnplaced {
+                    ledger: name.to_string(),
+                    gap: PlacementGap::Walk(AncestryGap::NoParent),
+                },
+                "no_parent",
+            ),
+            (
+                false,
+                SummaryRefusal::LedgerNotInCatalogue {
+                    ledger: name.to_string(),
+                },
+                "ledger_not_in_catalogue",
+            ),
+        ] {
+            let listed_parents = parents(listed);
+            let placements = Placements::build(
+                listed_parents
+                    .iter()
+                    .map(|(ledger, parent)| (ledger.as_str(), parent.as_deref())),
+                crate::agent::voucher_groups::tests::live_groups(),
+            );
+            let err = summarise(&rows, &live_request(SummaryGroup::Group, placements))
+                .err()
+                .expect("refused");
+            assert_eq!(err, refusal, "{name}");
+            let failure = super::super::vouchers::summary_failure(err);
+            assert_eq!(failure.code, "summary_group_unresolved", "{name}");
+            assert_eq!(failure.cause, Some(cause), "{name}");
+            assert_eq!(
+                failure.read_detail.unwrap().unplaced_ledger.as_deref(),
+                Some(name)
+            );
+        }
+    }
 }
 
 #[test]
@@ -1632,7 +1708,7 @@ fn cost_key_rows() -> Vec<Value> {
 
 /// `summarise` keeps a centre, a category and a member ledger as party-name markers; the tool turns
 /// them into names (`presented`), and these tests read the names.
-fn by_centre(rows: &[Value], ledger: Option<&str>) -> Result<Summary, String> {
+fn by_centre(rows: &[Value], ledger: Option<&str>) -> Result<Summary, SummaryRefusal> {
     summarise(rows, &request(SummaryGroup::CostCentre, ledger))
 }
 
@@ -1845,8 +1921,8 @@ fn a_category_that_does_not_add_up_to_its_entry_refuses_the_summary() {
         let mut rows = cost_key_rows();
         allocated_entry(&mut rows, 0)["cost_centre_allocations"][1]["amount"] = json!(amount);
         assert_eq!(
-            by_centre(&rows, None).err().as_deref(),
-            Some("summary_cost_centre_allocation_mismatch"),
+            by_centre(&rows, None).err(),
+            Some(VoucherSummaryCode::CostCentreAllocationMismatch.into()),
             "{amount}"
         );
     }
@@ -1854,8 +1930,8 @@ fn a_category_that_does_not_add_up_to_its_entry_refuses_the_summary() {
     let mut rows = cost_key_rows();
     allocated_entry(&mut rows, 1)["cost_centre_allocations"][1]["amount"] = json!("-499.99");
     assert_eq!(
-        by_centre(&rows, None).err().as_deref(),
-        Some("summary_cost_centre_allocation_mismatch")
+        by_centre(&rows, None).err(),
+        Some(VoucherSummaryCode::CostCentreAllocationMismatch.into())
     );
 }
 
@@ -1868,17 +1944,26 @@ fn an_entry_whose_allocations_could_not_be_read_refuses_the_summary_with_its_rea
         .unwrap()
         .remove("cost_centre_allocations");
     entry["cost_centre_allocations_unreadable"] = json!("cost_category_repeated");
-    let code = by_centre(&rows, None).err().unwrap();
+    let refusal = by_centre(&rows, None).err().unwrap();
     assert_eq!(
-        code,
-        "summary_cost_centre_unreadable:cost_category_repeated"
+        refusal,
+        SummaryRefusal::CostCentreUnreadable(Some(CostCentreProblem::CategoryRepeated))
     );
-    let failure = super::super::vouchers::summary_failure(code);
+    let failure = super::super::vouchers::summary_failure(refusal);
     assert_eq!(failure.code, "summary_cost_centre_unreadable");
     assert_eq!(failure.cause, Some("cost_category_repeated"));
-    let unknown = super::super::vouchers::summary_failure(
-        "summary_cost_centre_unreadable:not a reason".to_string(),
-    );
+    // A reason the reader does not write is no problem it knows: the cause says so.
+    let mut rows = cost_key_rows();
+    let entry = allocated_entry(&mut rows, 1);
+    entry
+        .as_object_mut()
+        .unwrap()
+        .remove("cost_centre_allocations");
+    entry["cost_centre_allocations_unreadable"] = json!("not a reason");
+    let unknown = by_centre(&rows, None).err().unwrap();
+    assert_eq!(unknown, SummaryRefusal::CostCentreUnreadable(None));
+    let unknown = super::super::vouchers::summary_failure(unknown);
+    assert_eq!(unknown.code, "summary_cost_centre_unreadable");
     assert_eq!(unknown.cause, Some("unknown"));
     // Another grouping does not read the allocations, so it is not refused.
     assert!(summarise(&rows, &request(SummaryGroup::Ledger, None)).is_ok());

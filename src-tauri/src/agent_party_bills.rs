@@ -31,11 +31,8 @@ fn admitted_party(party: &str, ledgers: &[Vec<String>]) -> Result<OpenBillsParty
         ledgers.iter().map(|names| names.iter().map(String::as_str)),
     )
     .map_err(|refusal| {
-        let mut failure = ToolFailure::from(
-            super::failure_code::OutstandingsDetailCode::PartyNameNotAdmitted
-                .as_str()
-                .to_string(),
-        );
+        let mut failure =
+            ToolFailure::from(super::failure_code::OutstandingsDetailCode::PartyNameNotAdmitted);
         failure.cause = Some(refusal.code());
         failure
     })
@@ -53,18 +50,11 @@ impl Server {
         reference: Option<&str>,
     ) -> Result<ToolOutcome, ToolFailure> {
         let party_argument = party_argument.ok_or_else(|| {
-            ToolFailure::from(
-                super::failure_code::OutstandingsDetailCode::DetailRequiresParty
-                    .as_str()
-                    .to_string(),
-            )
+            ToolFailure::from(super::failure_code::OutstandingsDetailCode::DetailRequiresParty)
         })?;
         if reference.is_some() {
             return Err(
-                super::failure_code::OutstandingsDetailCode::ReferenceRequiresBillTrail
-                    .as_str()
-                    .to_string()
-                    .into(),
+                super::failure_code::OutstandingsDetailCode::ReferenceRequiresBillTrail.into(),
             );
         }
         let to = match optional_string(args, "as_of")?

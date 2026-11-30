@@ -314,42 +314,32 @@ pub(super) const GROUP_BASIS: &str = "groups are the book's masters read now (ea
 pub(super) const COST_CENTRE_BASIS: &str = "a `cost_centre` bucket is one cost centre under one cost category (`category`; a centre named under two categories has two buckets) and adds the cost-centre allocations of each counted entry, each on the side its own amount's sign gives; `members` lists the ledgers whose allocations fall in it, largest movement first and at most 10; each category allocates the whole entry, so the categories overlap and their buckets are not added across categories: `category_totals` gives each category's figure, `totals` counts each allocated entry once, and `entries_unallocated` holds the counted entries with no allocation (with `totals`, every counted entry); an empty summary says that nothing in the window was allocated, not that the company's Cost Centres setting is off (allocations were read on a book with the setting at No); an entry whose allocations could not be read (`summary_cost_centre_unreadable`) or whose category does not add up to the entry (`summary_cost_centre_allocation_mismatch`) refuses the summary";
 
 /// A refused summary as a failure: a ledger whose group chain could not be walked names the gap as
-/// the cause, so the answer says what to look at in the book's groups.
-pub(super) fn summary_failure(code: String) -> ToolFailure {
-    // An entry's own reason is the cause: the code travels with it as text, never data.
-    if let Some(reason) = code.strip_prefix("summary_cost_centre_unreadable:") {
-        let mut failure = ToolFailure::from(
-            VoucherListingCode::SummaryCostCentreUnreadable
-                .as_str()
-                .to_string(),
-        );
-        failure.cause = Some(
-            CostCentreProblem::from_reason(reason).map_or("unknown", CostCentreProblem::reason),
-        );
-        return failure;
-    }
-    match code.strip_prefix("summary_group_unresolved:") {
-        Some(rest) => {
-            let (gap, ledger) = match rest.split_once(':') {
-                Some((gap, ledger)) => (gap, Some(ledger)),
-                None => (rest, None),
-            };
-            let mut failure = ToolFailure::from(
-                VoucherListingCode::SummaryGroupUnresolved
-                    .as_str()
-                    .to_string(),
-            );
-            failure.cause = Some(voucher_groups::static_gap_code(gap));
-            if let Some(ledger) = ledger {
-                failure
-                    .read_detail
-                    .get_or_insert_with(Box::default)
-                    .unplaced_ledger = Some(ledger.to_string());
-            }
-            failure
+/// the cause, and the ledger beside it, so the answer says what to look at in the book's groups; an
+/// entry whose cost-centre allocations could not be read names its reason.
+pub(super) fn summary_failure(refusal: voucher_summary::SummaryRefusal) -> ToolFailure {
+    use voucher_summary::SummaryRefusal;
+    let (cause, ledger) = match refusal {
+        SummaryRefusal::Code(code) => return ToolFailure::from(code),
+        SummaryRefusal::CostCentreUnreadable(problem) => {
+            let mut failure = ToolFailure::from(VoucherListingCode::SummaryCostCentreUnreadable);
+            failure.cause = Some(problem.map_or("unknown", CostCentreProblem::reason));
+            return failure;
         }
-        None => ToolFailure::from(code),
+        SummaryRefusal::NoPlacements => ("no_placements", None),
+        SummaryRefusal::LedgerNotInCatalogue { ledger } => {
+            ("ledger_not_in_catalogue", Some(ledger))
+        }
+        SummaryRefusal::LedgerUnplaced { ledger, gap } => (gap.code(), Some(ledger)),
+    };
+    let mut failure = ToolFailure::from(VoucherListingCode::SummaryGroupUnresolved);
+    failure.cause = Some(cause);
+    if let Some(ledger) = ledger {
+        failure
+            .read_detail
+            .get_or_insert_with(Box::default)
+            .unplaced_ledger = Some(ledger);
     }
+    failure
 }
 
 /// Why stock lines are not compared with the Stock Summary (protocol reference §8.2i).
@@ -616,7 +606,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                 type_guid,
                 identity.company_guid(),
             ) {
-                return Err(ToolFailure::from(VoucherListingCode::TypeGuidForeign.as_str().to_string()));
+                return Err(ToolFailure::from(VoucherListingCode::TypeGuidForeign));
             }
         }
         let requested_ledger = optional_string(args, "ledger")?;
@@ -673,7 +663,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                 .await?;
             accumulate_evidence(&mut accumulated, marks_evidence);
             if marks.masters() > GROUP_LEDGER_LIST_MARK_LIMIT {
-                let mut failure = ToolFailure::from(VoucherListingCode::SummaryGroupBookTooLarge.as_str().to_string());
+                let mut failure = ToolFailure::from(VoucherListingCode::SummaryGroupBookTooLarge);
                 failure.read_size = Some(Box::new(ReadSize {
                     master_alter_id: marks.masters(),
                     estimated_bytes: marks.masters().saturating_mul(GROUP_LEDGER_LIST_BYTES_PER_LEDGER),
@@ -794,7 +784,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                     return Err(super::failure_code::ReadCode::LedgerSnapshotDrifted.into());
                 }
                 if first != second {
-                    return Err(VoucherListingCode::GroupSnapshotDrifted.as_str().to_string().into());
+                    return Err(VoucherListingCode::GroupSnapshotDrifted.into());
                 }
                 Some(Arc::new(first))
             }
@@ -858,7 +848,7 @@ pub(crate) async fn selected_voucher_operation_for_verified(
                     server.read_voucher_type_catalogue(&identity).await?;
                 accumulate_evidence(&mut accumulated, catalogue_evidence);
                 if let Some(nearest) = unknown_voucher_type(name, &book) {
-                    let mut failure = ToolFailure::from(VoucherListingCode::UnknownVoucherType.as_str().to_string());
+                    let mut failure = ToolFailure::from(VoucherListingCode::UnknownVoucherType);
                     failure.candidates = Some(Box::new(Candidates {
                         requested: Some(name.clone()),
                         items: nearest.into_iter().map(BookVoucherType::json).collect(),
@@ -1009,7 +999,7 @@ impl Server {
     fn drop_voucher_page(&self, key: &VoucherPageKey) -> Result<(), ToolFailure> {
         self.voucher_pages
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .drop_key(key);
         Ok(())
     }
@@ -1024,7 +1014,7 @@ impl Server {
         let kept = self
             .voucher_pages
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .hold(snapshot.clone());
         Ok(kept.then_some(snapshot))
     }
@@ -1052,7 +1042,7 @@ impl Server {
         let held = self
             .voucher_pages
             .lock()
-            .map_err(|_| ListingSnapshotCode::StoreUnavailable.as_str().to_string())?
+            .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .current(key);
         // Nothing held for this question: no marks are read for nothing.
         let Some(held) = held else {
@@ -1169,9 +1159,8 @@ impl Server {
         )
         .map_err(|error| {
             // The code names what failed and the cause why (bridge#676).
-            let mut failure =
-                ToolFailure::from(VoucherListingCode::TypeExportInvalid.as_str().to_string())
-                    .with_prior_evidence(evidence.clone());
+            let mut failure = ToolFailure::from(VoucherListingCode::TypeExportInvalid)
+                .with_prior_evidence(evidence.clone());
             failure.cause = Some(error.safe_code());
             failure
         })?;
@@ -1290,7 +1279,7 @@ impl Server {
                 Some(mark)
             } else {
                 let (high_water_xml, high_water_evidence) = self
-                    .post_read(identity, company_high_water_read(identity.display_name()))
+                    .post_read(identity, company_high_water_read(identity.company_name()))
                     .await?;
                 evidence = combine_evidence(evidence.clone(), high_water_evidence);
                 Some(company_voucher_high_water(

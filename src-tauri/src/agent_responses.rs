@@ -75,9 +75,13 @@ fn page_shape(response: &Value) -> Option<(PageShape, usize)> {
     })
 }
 
-fn retain_page_width(response: &mut Value, shape: PageShape, width: usize) -> Result<(), String> {
+fn retain_page_width(
+    response: &mut Value,
+    shape: PageShape,
+    width: usize,
+) -> Result<(), AgentResponseCode> {
     if width == 0 {
-        return Err(AgentResponseCode::TooLarge.as_str().into());
+        return Err(AgentResponseCode::TooLarge);
     }
     let result = &mut response["result"];
     let offset = result["offset"]
@@ -254,7 +258,7 @@ fn trim_page(
     width: usize,
     max_bytes: usize,
     encoded_len: &mut impl FnMut(&mut Value) -> usize,
-) -> Result<Option<Value>, String> {
+) -> Result<Option<Value>, AgentResponseCode> {
     let (mut lower, mut upper) = (1, width.saturating_sub(1));
     let mut best = None;
     while lower <= upper {
@@ -286,7 +290,7 @@ fn fit_response(
     structured_path: &str,
     max_bytes: usize,
     mut encoded_len: impl FnMut(&mut Value) -> usize,
-) -> Result<bool, String> {
+) -> Result<bool, AgentResponseCode> {
     if encoded_len(response) <= max_bytes {
         return Ok(false);
     }
@@ -346,7 +350,7 @@ fn fit_response(
                 return Ok(true);
             }
         }
-        return Err(AgentResponseCode::TooLarge.as_str().to_string());
+        return Err(AgentResponseCode::TooLarge);
     };
     let mut original = response.clone();
     if let Some(section) = &section {
@@ -372,7 +376,7 @@ fn fit_response(
         max_bytes,
         &mut encoded_len,
     )?;
-    *response = trimmed.ok_or_else(|| AgentResponseCode::TooLarge.as_str().to_string())?;
+    *response = trimmed.ok_or(AgentResponseCode::TooLarge)?;
     if let Some(section) = &section {
         fit_section(
             response,
@@ -388,7 +392,7 @@ fn fit_response(
 pub(super) fn enforce_response_byte_cap(
     mut response: Value,
     max_bytes: usize,
-) -> Result<(Value, bool, usize), String> {
+) -> Result<(Value, bool, usize), AgentResponseCode> {
     let truncated = fit_response(&mut response, "", max_bytes, |value| {
         value.to_string().len()
     })?;
@@ -397,7 +401,7 @@ pub(super) fn enforce_response_byte_cap(
 }
 
 #[cfg(test)]
-pub(super) fn truncate_response_items(response: &mut Value) -> Result<bool, String> {
+pub(super) fn truncate_response_items(response: &mut Value) -> Result<bool, AgentResponseCode> {
     let Some((shape, width)) = page_shape(response).filter(|(_, width)| *width > 0) else {
         return Ok(false);
     };
@@ -444,7 +448,7 @@ pub(super) fn enforce_mcp_result_byte_cap(
     max_bytes: usize,
     _name: &str,
     _fallback_rows: usize,
-) -> Result<(), String> {
+) -> Result<(), AgentResponseCode> {
     fit_response(mcp_response, "/structuredContent", max_bytes, |value| {
         set_mcp_content_json(value);
         value.to_string().len()
@@ -455,7 +459,7 @@ pub(super) fn enforce_mcp_result_byte_cap(
 pub(super) fn enforce_jsonrpc_response_byte_cap(
     response: &mut Value,
     max_bytes: usize,
-) -> Result<(), String> {
+) -> Result<(), AgentResponseCode> {
     fit_response(response, "/result/structuredContent", max_bytes, |value| {
         if value["result"]["structuredContent"].is_object() {
             set_mcp_content_json(&mut value["result"]);

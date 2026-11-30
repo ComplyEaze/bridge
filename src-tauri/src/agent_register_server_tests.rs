@@ -12,6 +12,7 @@ use tally_protocol_simulator::{
 };
 
 use super::*;
+use crate::agent::failure_code::VoucherReadCode;
 
 const COMPANY_GUID: &str = "ae1490be-52c5-4544-9ffc-4b7da85f9797";
 
@@ -1383,8 +1384,8 @@ fn the_class_entry_window_refused_at_a_bill_allocation_and_now_reads_each_at_its
         "agent/forex-register/forex-register-window.utf16le.xml",
     ));
     assert_eq!(
-        parse_agent_rows(&window, FOREX_GUID).err().as_deref(),
-        Some("bill_allocation_amount_invalid")
+        parse_agent_rows(&window, FOREX_GUID).err(),
+        Some(VoucherReadCode::BillAllocationAmountInvalid.into())
     );
     let shape = VoucherReadShape::ClassEntryWildcard;
     let rows = parse_agent_rows_withholding_reading_gst(

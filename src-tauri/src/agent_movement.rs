@@ -857,7 +857,7 @@ fn parse_movement_polarity<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<bool, D::Error> {
     let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-    required_tally_bool(Some(&value)).map_err(serde::de::Error::custom)
+    required_tally_bool(Some(&value)).map_err(|code| serde::de::Error::custom(code.as_str()))
 }
 
 /// Each day's net movement on `ledger` in `vouchers`, a debit positive.

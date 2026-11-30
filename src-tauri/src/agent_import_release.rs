@@ -146,20 +146,17 @@ impl Server {
         let batch_id = required_string(args, "batch_id")?;
         let snapshot = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let line = snapshot.batch.clone();
         // Refused before any read or dialog: nothing was sent.
         if !snapshot.dispatched || line.vouchers.is_empty() {
-            return Err(ImportAckCode::BatchNotPosted.as_str().to_string().into());
+            return Err(ImportAckCode::BatchNotPosted.into());
         }
         if !line
             .company_guid
             .eq_ignore_ascii_case(required_string(args, "company_guid")?)
         {
-            return Err(ImportAckCode::BatchCompanyMismatch
-                .as_str()
-                .to_string()
-                .into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         // Only a native post that recorded its pre-POST mark can be covered.
         if snapshot.pre_post_voucher_mark.is_none() {
@@ -176,7 +173,7 @@ impl Server {
             return Err(VOUCHERS_NOT_LISTED.to_string().into());
         };
         if self.import_row_release(&line.batch_id)? {
-            return Err(ImportAckCode::AlreadyRecorded.as_str().to_string().into());
+            return Err(ImportAckCode::AlreadyRecorded.into());
         }
 
         // The read the dialog shows. It must show the book rolled back, and a
@@ -192,11 +189,11 @@ impl Server {
         }
         let held = self
             .latest_import_snapshot(batch_id)
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let cover = self
             .rollback_scan(&held.batch.batch_id)
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .covered_by
             .ok_or_else(|| fail(ROLLED_BACK_NOT_ESTABLISHED))?;
         let record = ledger::StatusRecord::row_release(&held.batch, &cover)
@@ -218,11 +215,11 @@ impl Server {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let admitted = match self
             .import_journal_while_admitted()
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
         {
             Some(reader) => ledger::row_release_after(reader, &record).unwrap_or(false),
             None => false,
@@ -231,7 +228,7 @@ impl Server {
             return Err(fail("ack_changed_while_reviewing"));
         }
         self.append_import_record_while_admitted(&record)
-            .map_err(|code| fail(&code))?;
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
         Ok(ToolOutcome {
             payload: json!({"result": {
                 "batch_id": line.batch_id,
@@ -246,10 +243,10 @@ impl Server {
     }
 
     /// Whether a release of the batch's rows stands, under a shared lock.
-    pub(super) fn import_row_release(&self, batch_id: &str) -> Result<bool, String> {
+    pub(super) fn import_row_release(&self, batch_id: &str) -> Result<bool, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::row_release(reader, batch_id),
+            Some(reader) => ledger::row_release(reader, batch_id).map_err(FailureCode::from),
             None => Ok(false),
         }
     }

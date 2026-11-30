@@ -1,4 +1,5 @@
 use super::egress::EGRESS_TAIL_CHUNK_BYTES;
+use super::failure_code::{AgentResponseCode, ReadCode, VoucherReadCode};
 use super::*;
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
@@ -55,7 +56,7 @@ fn ordinary_vouchers_reject_missing_or_empty_core_fields_before_selection() {
                 .replace(&format!("<{field}>{value}</{field}>"), &replacement);
             assert_eq!(
                 parse_agent_rows(&xml, "voucher"),
-                Err("agent_read_protocol_invalid".into()),
+                Err(ReadCode::ReadProtocolInvalid.into()),
                 "{field}"
             );
         }
@@ -1118,7 +1119,7 @@ fn redaction_setting_defaults_only_when_unset_and_rejects_unknown_values() {
     );
     assert_eq!(
         Redaction::parse("mask_everything"),
-        Err("redaction_setting_invalid".to_string())
+        Err(AgentSettingCode::RedactionSettingInvalid)
     );
 }
 
@@ -1316,7 +1317,7 @@ async fn pagination_rejects_present_invalid_values_in_helpers_and_row_tools() {
     for value in [json!(-1), json!(1.5), json!("10")] {
         assert_eq!(
             arg_usize(&json!({"limit": value}), "limit", 20),
-            Err("pagination_invalid".to_string())
+            Err(AgentToolCode::PaginationInvalid)
         );
     }
     for key in ["limit", "top"] {
@@ -1324,7 +1325,7 @@ async fn pagination_rejects_present_invalid_values_in_helpers_and_row_tools() {
         args[key] = json!(0);
         assert_eq!(
             arg_positive_usize(&args, key, 20),
-            Err("pagination_invalid".to_string())
+            Err(AgentToolCode::PaginationInvalid)
         );
     }
 
@@ -1448,11 +1449,11 @@ fn voucher_and_changed_parsers_reject_incomplete_ledger_entries() {
         );
         assert_eq!(
             parse_agent_rows(&xml, "voucher"),
-            Err("agent_read_protocol_invalid".to_string())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
         assert_eq!(
             parse_agent_changed_rows(&xml, "voucher"),
-            Err("agent_read_protocol_invalid".to_string())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
     }
 }
@@ -1511,7 +1512,7 @@ fn voucher_window_is_validated_before_the_ledger_selector() {
     ];
     assert_eq!(
         validate_then_filter_voucher_rows(rows, "20260901", "20260902", Some("AB")),
-        Err("window_not_honoured".to_string())
+        Err(ReadCode::WindowNotHonoured)
     );
 }
 
@@ -1545,7 +1546,7 @@ fn changed_voucher_rows_require_typed_accounting_state() {
     let absent = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION><VOUCHER><DATE>20260901</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME><GUID>voucher-guid</GUID><ALTERID>3</ALTERID><ISCANCELLED>No</ISCANCELLED></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>";
     assert_eq!(
         parse_agent_changed_rows(absent, "voucher"),
-        Err("voucher_accounting_state_not_observed".to_string())
+        Err(VoucherReadCode::AccountingStateNotObserved.into())
     );
 }
 
@@ -1554,13 +1555,13 @@ fn changed_voucher_rows_require_a_stable_identity() {
     let missing = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION><VOUCHER><DATE>20260901</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME><ALTERID>3</ALTERID><ISCANCELLED>No</ISCANCELLED><ISOPTIONAL>No</ISOPTIONAL></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>";
     assert_eq!(
         parse_agent_changed_rows(missing, "voucher"),
-        Err("voucher_company_identity_invalid".to_string())
+        Err(VoucherReadCode::CompanyIdentityInvalid.into())
     );
 
     let master_id = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION><VOUCHER><DATE>20260901</DATE><VOUCHERTYPENAME>Payment</VOUCHERTYPENAME><MASTERID>3</MASTERID><ALTERID>3</ALTERID><ISCANCELLED>No</ISCANCELLED><ISOPTIONAL>No</ISOPTIONAL></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>";
     assert_eq!(
         parse_agent_changed_rows(master_id, "voucher"),
-        Err("voucher_company_identity_invalid".into())
+        Err(VoucherReadCode::CompanyIdentityInvalid.into())
     );
 }
 
@@ -1575,7 +1576,7 @@ fn changed_voucher_rows_require_date_and_voucher_type() {
         );
         assert_eq!(
             parse_agent_changed_rows(&xml, "voucher"),
-            Err("change_row_core_field_invalid".to_string())
+            Err(VoucherReadCode::ChangeRowCoreFieldInvalid.into())
         );
     }
 }
@@ -1710,7 +1711,7 @@ fn the_posting_setting_reads_an_absent_empty_or_unresolved_value_as_off() {
     ] {
         assert_eq!(
             posting_setting(Some(bad)),
-            Err("boolean_setting_invalid".to_string()),
+            Err(AgentSettingCode::BooleanSettingInvalid),
             "{bad:?} must still fail at settings admission"
         );
     }
@@ -1734,7 +1735,7 @@ fn the_tax_audit_setting_is_off_unless_turned_on_and_is_the_manifests_own() {
     assert_eq!(read(Some("1")), Ok(true));
     assert_eq!(
         read(Some("yes")),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
     let manifest: Value =
         serde_json::from_str(include_str!("../../packaging/mcpb/manifest.json")).unwrap();
@@ -1812,12 +1813,12 @@ fn posting_is_read_from_its_variable_and_the_retired_one_by_presence() {
     }
     assert_eq!(
         read(&[(WRITES, "yes")]),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
     // The released extension key's placeholder is not the posting key's.
     assert_eq!(
         read(&[(WRITES, "${user_config.enable_writes}")]),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
 }
 
@@ -1828,7 +1829,7 @@ fn other_boolean_settings_still_refuse_an_unresolved_placeholder() {
     for refused in [POSTING_PLACEHOLDER, "", "yes"] {
         assert_eq!(
             boolean_setting(Some(refused)),
-            Err("boolean_setting_invalid".to_string()),
+            Err(AgentSettingCode::BooleanSettingInvalid),
             "{refused:?}"
         );
     }
@@ -1847,7 +1848,7 @@ fn tally_port_defaults_only_when_the_environment_value_is_absent() {
     for value in ["0", "65536", "-1", "", "not-a-port"] {
         assert_eq!(
             tally_port(Some(value.to_string())),
-            Err("port_setting_invalid".to_string()),
+            Err(AgentSettingCode::PortSettingInvalid),
             "{value} must fail at settings admission"
         );
     }
@@ -1862,7 +1863,7 @@ fn only_change_feed_responses_may_trim_cursor_rows() {
         let response = json!({"result": {key: [{"value": "x".repeat(512)}]}});
         assert_eq!(
             enforce_response_byte_cap(response, 128),
-            Err("agent_response_too_large".to_string()),
+            Err(AgentResponseCode::TooLarge),
             "{tool} must not have rows trimmed without a change-feed cursor"
         );
     }
@@ -1913,7 +1914,7 @@ fn ledger_masters_evidence_changes_when_a_ledger_response_changes() {
 fn ledger_movement_rejects_a_window_before_the_observed_books_from() {
     assert_eq!(
         ensure_movement_window_within_books(&day("20260331"), &day("20260401")),
-        Err("window_precedes_books_from".to_string())
+        Err(AgentToolCode::WindowPrecedesBooksFrom)
     );
     assert_eq!(
         ensure_movement_window_within_books(&day("20260401"), &day("20260401")),
@@ -2309,7 +2310,7 @@ fn response_byte_cap_covers_both_complete_content_representations() {
     assert_eq!(bounded["result"]["next_offset"], 1);
     assert_eq!(
         enforce_response_byte_cap(json!({"result":{"items":[{"name":"x".repeat(500)}]}}), 32),
-        Err("agent_response_too_large".to_string())
+        Err(AgentResponseCode::TooLarge)
     );
 
     let one_item = json!({
@@ -2406,7 +2407,7 @@ fn a_tool_date_that_is_not_a_tally_date_is_refused_at_the_boundary() {
     ] {
         assert_eq!(
             normalized_date(text),
-            Err("invalid_date".to_string()),
+            Err(ReadCode::InvalidDate),
             "{text:?}"
         );
     }
@@ -2424,7 +2425,7 @@ fn empty_voucher_window_corroboration_handles_all_three_control_branches() {
     );
     assert_eq!(
         corroborate_empty_by_days(true, true, None),
-        Err("window_contradicted".to_string())
+        Err(AgentToolCode::WindowContradicted)
     );
     assert_eq!(
         corroborate_empty_by_days(false, false, Some(0)),
@@ -2437,7 +2438,7 @@ fn empty_voucher_window_corroboration_handles_all_three_control_branches() {
     // nothing found and no mark to decide on
     assert_eq!(
         corroborate_empty_by_days(false, false, None),
-        Err("voucher_checkpoint_invalid".to_string())
+        Err(AgentToolCode::VoucherCheckpointInvalid)
     );
     // the rows of a data read are in the window by their own day, ends included
     for (date, inside) in [
@@ -2791,7 +2792,7 @@ fn native_cmpinfo_counters_are_not_voucher_or_master_rows() {
         .is_empty());
     assert_eq!(
         parse_company_high_water(&xml, "missing-guid"),
-        Err("company_high_water_identity_absent".to_string())
+        Err(super::failure_code::CompanyCheckpointCode::HighWaterIdentityAbsent.into())
     );
 }
 

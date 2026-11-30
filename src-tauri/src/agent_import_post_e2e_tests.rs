@@ -336,7 +336,11 @@ fn saved_batch_of_row(server: &Server, txn: &str, narration: &str) -> (ImportLed
                 {"ledger":"Cash","amount":"12.50","side":"Cr"}]}]
     }))
     .unwrap();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();
@@ -366,7 +370,11 @@ async fn verification_refuses_a_voucher_type_that_is_not_qualified_before_any_re
     let mut line = journal_line.clone();
     line.batch_id = sentinel_batch_id(0x584);
     line.vouchers[0].voucher_type = VoucherType::Sales;
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     server.append_import_ledger(&line).unwrap();
     fs::write(
@@ -758,7 +766,11 @@ fn saved_batch_with_second(
     change(&mut second);
     line.vouchers.push(second);
     line.txn_ids.push("journal-583-2".into());
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();
@@ -1094,7 +1106,7 @@ async fn post_import_refuses_an_amendment_before_any_read_or_approval() {
     amendment.vouchers[0].entries[0].amount = ImportAmount::parse("13.50").unwrap();
     amendment.vouchers[0].entries[1].amount = ImportAmount::parse("13.50").unwrap();
     let rendered = render_import_xml(
-        "WR2 Unicode Lab",
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
         &amendment.vouchers,
         amendment.identity_batch_id(),
     );
@@ -1585,7 +1597,11 @@ fn saved_bank_line(
         "vouchers":vouchers
     }))
     .unwrap();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     line.cash_in_hand_ledgers = serde_json::from_value(cash_in_hand).unwrap();
@@ -3347,7 +3363,11 @@ fn saved_captured_line_edited(
     }))
     .unwrap();
     edit(&mut line);
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();
@@ -4982,7 +5002,10 @@ async fn a_marks_readback_that_failed_for_another_reason_is_sent_once() {
     let directory = tempfile::tempdir().unwrap();
     let server = server_at(simulator.address(), directory.path());
     let request = crate::tally::agent_read_request::AgentReadRequest::parse(
-        super::super::super::read_profiles::render_agent_company_high_water("Test Co"),
+        super::super::super::read_profiles::render_agent_company_high_water(
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("Test Co")
+                .unwrap(),
+        ),
     )
     .unwrap();
     let result = server
@@ -6496,7 +6519,11 @@ fn saved_journal_batch(server: &Server, amounts: &[&str]) -> (ImportLedgerLine, 
         .iter()
         .map(|voucher| voucher.bridge_txn_id.clone())
         .collect();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();

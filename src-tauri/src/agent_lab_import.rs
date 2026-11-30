@@ -297,9 +297,9 @@ fn parse_book_value<T: for<'de> Deserialize<'de>>(
         .and_then(Value::as_str)
         .ok_or_else(|| ToolFailure::from(format!("{inline_key}_or_book_path_required")))?;
     let text = fs::read_to_string(path)
-        .map_err(|_| ToolFailure::from(LabImportCode::BookPathUnreadable.as_str().to_string()))?;
+        .map_err(|_| ToolFailure::from(LabImportCode::BookPathUnreadable))?;
     let whole: Value = serde_json::from_str(&text)
-        .map_err(|_| ToolFailure::from(LabImportCode::BookPathInvalidJson.as_str().to_string()))?;
+        .map_err(|_| ToolFailure::from(LabImportCode::BookPathInvalidJson))?;
     let section = whole.get(section_key).cloned().unwrap_or(whole);
     serde_json::from_value(section).map_err(|_| ToolFailure::from(format!("{inline_key}_invalid")))
 }
@@ -868,7 +868,7 @@ fn render_stock_item_xml(s: &BookStockItem) -> String {
 }
 
 fn render_master_batch_xml(
-    company: &str,
+    company: &ValidatedCompanyName,
     kind: MasterKind,
     masters: &BookMasters,
 ) -> Result<String, LabMastersRefusal> {
@@ -1247,8 +1247,7 @@ pub(in crate::agent) async fn lab_import_masters(
     let (_company, identity, evidence) = admit_lab_target(server).await?;
     if !identity_matches_requested_guid(&identity, guid) {
         return Err(
-            ToolFailure::from(LabImportCode::TargetCompanyMismatch.as_str().to_string())
-                .with_prior_evidence(evidence),
+            ToolFailure::from(LabImportCode::TargetCompanyMismatch).with_prior_evidence(evidence)
         );
     }
     import_admitted_masters(server, masters, guid, identity, evidence).await
@@ -1426,8 +1425,7 @@ async fn import_admitted_masters(
     if !collisions.is_empty() {
         persist_lab_precheck_collisions(server, &collisions);
         return Err(
-            ToolFailure::from(LabImportCode::MasterAlreadyExists.as_str().to_string())
-                .with_prior_evidence(evidence),
+            ToolFailure::from(LabImportCode::MasterAlreadyExists).with_prior_evidence(evidence)
         );
     }
 
@@ -1489,14 +1487,13 @@ async fn import_admitted_masters(
 
             let chunk_masters = chunked_masters(&creatable, kind, chunk_start, MAX_MASTER_BATCH);
             let chunk_len = kind.count(&chunk_masters);
-            let xml = render_master_batch_xml(identity.display_name(), kind, &chunk_masters)
+            let xml = render_master_batch_xml(identity.company_name(), kind, &chunk_masters)
                 .map_err(|refusal| ToolFailure::from(refusal.code()))?;
             let (response, post_evidence) =
                 post_lab_batch(server, &identity, "lab_import_masters.write", xml).await?;
             evidence = combine_evidence(evidence.clone(), post_evidence);
-            let outcome = bridge_tally_protocol::parse_import_outcome(&response).map_err(|_| {
-                ToolFailure::from(LabImportCode::ResponseInvalid.as_str().to_string())
-            })?;
+            let outcome = bridge_tally_protocol::parse_import_outcome(&response)
+                .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
             let counters = outcome.counters();
 
             if tally_rejected(counters) {
@@ -1598,12 +1595,12 @@ async fn import_admitted_masters(
             .map(|(ledger, fields)| render_ledger_alter_xml(&ledger.name, fields))
             .collect();
         let xml =
-            render_import_envelope(identity.display_name(), ImportReport::AllMasters, &messages);
+            render_import_envelope(identity.company_name(), ImportReport::AllMasters, &messages);
         let (response, post_evidence) =
             post_lab_batch(server, &identity, "lab_import_masters.write.reconcile", xml).await?;
         evidence = combine_evidence(evidence.clone(), post_evidence);
         let outcome = bridge_tally_protocol::parse_import_outcome(&response)
-            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid.as_str().to_string()))?;
+            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
         let counters = outcome.counters();
         counts.insert("LedgerReconcileAlter".to_string(), json!(to_alter.len()));
         if tally_rejected(counters) {
@@ -2140,7 +2137,7 @@ fn render_accounting_voucher_xml(
     remote_id: Uuid,
     attribution_id: Uuid,
 ) -> Result<String, String> {
-    let date = normalized_date(&voucher.date)?;
+    let date = normalized_date(&voucher.date).map_err(|code| code.as_str().to_string())?;
     let date = date.as_str();
     let bank = is_bank_shape(&voucher.voucher_type);
     let mut lines: Vec<&BookLedgerLine> = voucher.ledger_lines.iter().collect();
@@ -2260,7 +2257,7 @@ fn render_invoice_voucher_xml(
     remote_id: Uuid,
     attribution_id: Uuid,
 ) -> Result<String, String> {
-    let date = normalized_date(&voucher.date)?;
+    let date = normalized_date(&voucher.date).map_err(|code| code.as_str().to_string())?;
     let date = date.as_str();
     let party = voucher
         .party
@@ -2303,7 +2300,7 @@ fn render_voucher_message(
 }
 
 fn render_voucher_batch_xml(
-    company: &str,
+    company: &ValidatedCompanyName,
     vouchers: &[BookVoucher],
     attribution_ids: &[Uuid],
 ) -> Result<String, String> {
@@ -2366,7 +2363,7 @@ struct ObservedVoucher {
 /// approach `parse_lab_inventory_vouchers` (agent_lab.rs) already established
 /// for `ALLINVENTORYENTRIES.LIST` -- generalised here to the ledger-entry
 /// list every non-invoice write in this document uses.
-fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, String> {
+fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, ReadCode> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
     validate_agent_envelope(xml)?;
@@ -2398,7 +2395,7 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                 let tag = event.name().as_ref().to_ascii_uppercase();
                 if path.len() == 4 && path == ["ENVELOPE", "BODY", "DATA", "COLLECTION"] {
                     if tag != "VOUCHER" {
-                        return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                        return Err(ReadCode::ReadProtocolInvalid);
                     }
                     voucher = Some(BTreeMap::new());
                     entries.clear();
@@ -2471,12 +2468,12 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                     }
                 }
                 if path.pop().as_deref() != Some(end.as_str()) {
-                    return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                    return Err(ReadCode::ReadProtocolInvalid);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
             Ok(_) => {}
-            Err(_) => return Err(ReadCode::ReadProtocolInvalid.as_str().to_string()),
+            Err(_) => return Err(ReadCode::ReadProtocolInvalid),
         }
     }
     Ok(rows)
@@ -2741,8 +2738,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
     let (_company, identity, mut evidence) = admit_lab_target(server).await?;
     if !identity_matches_requested_guid(&identity, guid) {
         return Err(
-            ToolFailure::from(LabImportCode::TargetCompanyMismatch.as_str().to_string())
-                .with_prior_evidence(evidence),
+            ToolFailure::from(LabImportCode::TargetCompanyMismatch).with_prior_evidence(evidence)
         );
     }
 
@@ -2762,8 +2758,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
         let window_date = |voucher: Option<&BookVoucher>| {
             bridge_tally_core::TallyDate::parse(voucher.map(|v| v.date.clone()).unwrap_or_default())
                 .map_err(|_| {
-                    ToolFailure::from(ReadCode::InvalidDate.as_str().to_string())
-                        .with_prior_evidence(evidence.clone())
+                    ToolFailure::from(ReadCode::InvalidDate).with_prior_evidence(evidence.clone())
                 })
         };
         let from = window_date(batch.first())?;
@@ -2811,12 +2806,10 @@ pub(in crate::agent) async fn lab_import_vouchers(
                 "verified": verified_count, "posted": false,
                 "mismatch_details": mismatch_details,
             }));
-            return Err(ToolFailure::from(
-                LabImportCode::BatchPartiallyVerifiedUncertain
-                    .as_str()
-                    .to_string(),
-            )
-            .with_prior_evidence(evidence));
+            return Err(
+                ToolFailure::from(LabImportCode::BatchPartiallyVerifiedUncertain)
+                    .with_prior_evidence(evidence),
+            );
         }
 
         // Deterministic, not `Uuid::new_v4()`: the marker embedded here must
@@ -2826,13 +2819,13 @@ pub(in crate::agent) async fn lab_import_vouchers(
             .iter()
             .map(|v| lab_marker_id(&v.source_guid))
             .collect();
-        let xml = render_voucher_batch_xml(identity.display_name(), batch, &attribution_ids)
+        let xml = render_voucher_batch_xml(identity.company_name(), batch, &attribution_ids)
             .map_err(ToolFailure::from)?;
         let (response, post_evidence) =
             post_lab_batch(server, &identity, "lab_import_vouchers.write", xml).await?;
         evidence = combine_evidence(evidence.clone(), post_evidence);
         let outcome = bridge_tally_protocol::parse_import_outcome(&response)
-            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid.as_str().to_string()))?;
+            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
         let counters = outcome.counters();
 
         if tally_rejected(counters) {

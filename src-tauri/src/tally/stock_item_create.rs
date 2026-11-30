@@ -76,6 +76,7 @@ use bridge_tally_protocol::native_masters::{NativeMasterRow, NativeMastersError}
 use bridge_tally_protocol::stock_item_candidate::{
     parse_candidate_stock_items, CandidateStockItem, ScalarObservation,
 };
+use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use bridge_tally_protocol::{sha256_hex, TALLY_SANITIZED_ROOT_MARKER};
 
 pub(crate) const GOODS: &str = "Goods";
@@ -423,7 +424,7 @@ impl StockItemWrites {
     ) -> Result<String, CreateRenderRefusal> {
         create_text_refusal(self)?;
         Ok(sha256_hex(
-            render_writes(company.display_name(), self).as_bytes(),
+            render_writes(company.company_name(), self).as_bytes(),
         ))
     }
 }
@@ -1292,12 +1293,12 @@ pub(crate) fn create_text_refusal(writes: &StockItemWrites) -> Result<(), Create
 /// checked, and Bridge does not know how Tally treats values other than the
 /// measured ones.
 pub(crate) fn render_stock_item_create(prepared: &PreparedStockItem) -> String {
-    render_writes(prepared.company().display_name(), prepared.writes())
+    render_writes(prepared.company().company_name(), prepared.writes())
 }
 
 /// The body of the one renderer, over the company's name and writes the text
 /// rule admitted; `create_sha256` takes only its digest.
-fn render_writes(company: &str, writes: &StockItemWrites) -> String {
+fn render_writes(company: &ValidatedCompanyName, writes: &StockItemWrites) -> String {
     let name = writes.name().as_str();
     let parent = writes.parent();
     let unit = writes.unit();

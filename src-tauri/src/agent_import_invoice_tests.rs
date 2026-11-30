@@ -182,7 +182,10 @@ fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
         change(&mut v);
         validate_invoice_voucher(&v).unwrap_err()
     };
-    assert_eq!(mutated(&|v| v.invoice = None), "invoice_detail_required");
+    assert_eq!(
+        mutated(&|v| v.invoice = None),
+        InvoiceInputCode::DetailRequired
+    );
     // What Tally returned is refused on the way in, and required on a saved record.
     let mut supplied = voucher();
     supplied.invoice.as_mut().unwrap().observed = Some(observed());
@@ -193,16 +196,16 @@ fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
     );
     assert_eq!(
         refuse_supplied_observed(&[supplied]),
-        Err("invoice_observed_not_input".to_string())
+        Err(InvoiceInputCode::ObservedNotInput)
     );
     assert_eq!(refuse_supplied_observed(&[voucher()]), Ok(()));
     assert_eq!(
         mutated(&|v| v.voucher_number = Some("A\"B".into())),
-        "invoice_number_invalid"
+        InvoiceInputCode::NumberInvalid
     );
     assert_eq!(
         mutated(&|v| v.voucher_number = Some(" 278".into())),
-        "invoice_number_invalid"
+        InvoiceInputCode::NumberInvalid
     );
     assert_eq!(
         validate_invoice_voucher(&{
@@ -216,44 +219,44 @@ fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
     for bad in ["INV 0042", "INV.0042", "INV_0042", &"1".repeat(17)] {
         assert_eq!(
             mutated(&|v| v.voucher_number = Some(bad.into())),
-            "invoice_number_invalid",
+            InvoiceInputCode::NumberInvalid,
             "{bad}"
         );
     }
     assert_eq!(
         mutated(&|v| v.voucher_number = None),
-        "invoice_number_required"
+        InvoiceInputCode::NumberRequired
     );
     assert_eq!(
         mutated(&|v| v.reference = Some("r".into())),
-        "invoice_reference_not_for_sales"
+        InvoiceInputCode::ReferenceNotForSales
     );
     assert_eq!(
         mutated(&|v| v.invoice.as_mut().unwrap().place_of_supply = "Rajastan".into()),
-        "invoice_place_of_supply_unknown"
+        InvoiceInputCode::PlaceOfSupplyUnknown
     );
     assert_eq!(
         mutated(&|v| v.invoice.as_mut().unwrap().voucher_type_name = " Sales".into()),
-        "invoice_voucher_type_name_invalid"
+        InvoiceInputCode::VoucherTypeNameInvalid
     );
     assert_eq!(
         mutated(&|v| v.invoice.as_mut().unwrap().round_off_ledger = Some("Absent".into())),
-        "invoice_round_off_ledger_invalid"
+        InvoiceInputCode::RoundOffLedgerInvalid
     );
     assert_eq!(
         mutated(&|v| v.entries.push(entry("Sales", "1.00", EntrySide::Dr))),
-        "invoice_ledger_repeated"
+        InvoiceInputCode::LedgerRepeated
     );
     assert_eq!(
         mutated(&|v| v.entries.truncate(3)),
-        "invoice_entry_shape_invalid"
+        InvoiceInputCode::EntryShapeInvalid
     );
     // A non-invoice voucher must not carry invoice detail.
     let mut journal = voucher();
     journal.voucher_type = VoucherType::Journal;
     assert_eq!(
         validate_invoice_voucher(&journal),
-        Err("invoice_detail_on_non_invoice".to_string())
+        Err(InvoiceInputCode::DetailOnNonInvoice)
     );
 }
 
@@ -989,7 +992,11 @@ fn an_invoice_with_nothing_observed_has_no_cancel_request() {
     };
     let id = RemoteId::parse(&uuid::Uuid::new_v4().to_string()).unwrap();
     assert_eq!(
-        render_native_cancel_xml("Synthetic company", &voucher(), id),
+        render_native_cancel_xml(
+            &crate::synthetic_company_name("Synthetic company"),
+            &voucher(),
+            id
+        ),
         Err(CancelRenderRefusal::VoucherNotRenderable)
     );
 }
@@ -2644,17 +2651,18 @@ fn refusal_details_follow_the_masking_setting() {
 #[test]
 fn an_invoice_is_built_alone_and_never_amended() {
     use crate::agent::agent_import::refuse_mixed_shapes;
+    use crate::agent::failure_code::ImportPayloadCode;
     let mut journal = voucher();
     journal.voucher_type = VoucherType::Journal;
     journal.invoice = None;
     assert_eq!(refuse_mixed_shapes(&[voucher()]), Ok(()));
     assert_eq!(
         refuse_mixed_shapes(&[voucher(), voucher()]),
-        Err("invoice_one_per_batch".to_string())
+        Err(ImportPayloadCode::InvoiceOnePerBatch)
     );
     assert_eq!(
         refuse_mixed_shapes(&[voucher(), journal.clone()]),
-        Err("voucher_type_shapes_mixed".to_string())
+        Err(ImportPayloadCode::ShapesMixed)
     );
     // Each refusal tells the caller how to split the batch.
     assert!(crate::agent::refusal_remediation("invoice_one_per_batch")
@@ -2665,7 +2673,7 @@ fn an_invoice_is_built_alone_and_never_amended() {
     );
     assert_eq!(
         refuse_invoice_amendment(&[voucher()]),
-        Err("invoice_amendment_not_supported".to_string())
+        Err(InvoiceInputCode::AmendmentNotSupported)
     );
     assert_eq!(refuse_invoice_amendment(&[journal]), Ok(()));
 }
@@ -2843,7 +2851,7 @@ fn several_sales_legs_share_one_pair_of_tax_heads() {
         .push(entry("Sales D", "1000.00", EntrySide::Cr));
     assert_eq!(
         validate_invoice_voucher(&four),
-        Err("invoice_too_many_entries".to_string())
+        Err(InvoiceInputCode::TooManyEntries)
     );
     let mut with_round_off = three.clone();
     with_round_off.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".into());
@@ -2852,7 +2860,7 @@ fn several_sales_legs_share_one_pair_of_tax_heads() {
         .push(entry("Round Off", "0.10", EntrySide::Cr));
     assert_eq!(
         validate_invoice_voucher(&with_round_off),
-        Err("invoice_too_many_entries".to_string())
+        Err(InvoiceInputCode::TooManyEntries)
     );
     // Two sales legs and a round off are within the cap.
     let mut two_and_round = two.clone();

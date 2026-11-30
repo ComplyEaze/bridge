@@ -1135,7 +1135,7 @@ impl Server {
         // the binding after it, never from the snapshot taken before.
         let bound = match self
             .latest_import_snapshot(batch_id)
-            .map_err(&fail_string)?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .and_then(|snapshot| snapshot.span_verdict)
         {
             Some(ledger::PostSpanVerdict::Bound(bound)) => Some(bound),

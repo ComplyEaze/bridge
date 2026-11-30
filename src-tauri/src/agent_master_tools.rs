@@ -32,7 +32,7 @@
 //! whether the answer is on file. The call that got Tally's answer never says
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
-use super::super::failure_code::MasterLedgerCode;
+use super::super::failure_code::{ImportPostCode, MasterLedgerCode};
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
     append, append_intent, read_journal, remove_pre_image, write_pre_image, BatchState,
@@ -407,7 +407,9 @@ impl Server {
 
     /// The journal `read` reads, under the shared admission lock.
     fn read_kind_journal_shared<B>(&self, read: KindReader<B>) -> Result<Journal<B>, String> {
-        let _lock = self.lock_import_admission_shared()?;
+        let _lock = self
+            .lock_import_admission_shared()
+            .map_err(|code| code.as_str().to_string())?;
         read(&self.settings.data_dir).map_err(|error| error.code().to_string())
     }
 
@@ -475,7 +477,7 @@ impl Server {
     ) -> Result<Option<bool>, ToolFailure> {
         let batch_id = required_string(args, "batch_id")?;
         if !valid_batch_id(batch_id) {
-            return Err("import_batch_identifier_invalid".to_string().into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         match self.read_master_journal() {
             Ok(journal) => Ok(journal.state(batch_id).map(|state| state.intent.is_some())),
@@ -681,14 +683,14 @@ impl Server {
         // withdraw, and must not withdraw a voucher batch's: it is refused
         // without touching the approval slot.
         if !valid_batch_id(batch_id) {
-            return Err("import_batch_identifier_invalid".to_string().into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         let admitted: Result<BatchState, ToolFailure> = (|| {
             let journal = self.read_master_journal()?;
             let state = journal
                 .state(batch_id)
                 .cloned()
-                .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
+                .ok_or(MasterLedgerCode::BatchNotFound)?;
             Ok(state)
         })();
         let state = admitted?;
@@ -736,7 +738,7 @@ impl Server {
             // journal holds that no longer renders to its own digest is not sent.
             let request = MasterPostRequest::render(creates.clone(), &identity);
             if request.sha256() != batch.batch_sha256 {
-                return Err("import_batch_changed".to_string().into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
                 .map_err(|_| "host_setting_invalid".to_string())?;
@@ -788,7 +790,7 @@ impl Server {
             let preview = master_review_text(&creates, &identity, &origin)
                 .map_err(|error| ToolFailure::from(error.code().to_string()))?;
             let company_marks_request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                super::super::read_profiles::render_agent_company_high_water(&company.name),
+                super::super::read_profiles::render_agent_company_high_water(identity.company_name()),
             )
             .map_err(|error| error.to_string())?;
             let binding =

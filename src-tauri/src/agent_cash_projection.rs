@@ -363,13 +363,11 @@ pub(super) fn established(
 /// The 31 March on or after `date`. A book's last entry leaves out a post-dated
 /// voucher, so it cannot end the window alone; this bound does, and the result
 /// names it.
-fn year_end(date: &TallyDate) -> Result<TallyDate, String> {
+fn year_end(date: &TallyDate) -> Result<TallyDate, super::super::failure_code::ReadCode> {
     let (year, month_day) = date.as_str().split_at(4);
-    let year = year.parse::<u32>().map_err(|_| {
-        super::super::failure_code::ReadCode::InvalidDateRange
-            .as_str()
-            .to_string()
-    })?;
+    let year = year
+        .parse::<u32>()
+        .map_err(|_| super::super::failure_code::ReadCode::InvalidDateRange)?;
     let year = if month_day <= "0331" { year } else { year + 1 };
     normalized_date(&format!("{year}0331"))
 }

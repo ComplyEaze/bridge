@@ -192,11 +192,8 @@ impl Server {
         // Before any read: a date or a list that cannot be honoured costs no Tally request.
         let as_of = normalized_date(required_string(args, "as_of")?)?;
         // The month-end rule is stock_summary's; its refusal is named for this tool.
-        let as_of = StockSummaryAsOf::new(as_of).map_err(|_| {
-            super::failure_code::StockAsOfCode::BatchNotMeasured
-                .as_str()
-                .to_string()
-        })?;
+        let as_of = StockSummaryAsOf::new(as_of)
+            .map_err(|_| super::failure_code::StockAsOfCode::BatchNotMeasured)?;
         let items = item_guids(args, MAX_STOCK_BY_BATCH_ITEMS)?
             .ok_or_else(|| "argument_invalid:items".to_string())?;
         let (company, identity, prior) = self.verified_company(guid).await?;

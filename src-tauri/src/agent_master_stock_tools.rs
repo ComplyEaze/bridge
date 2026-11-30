@@ -39,8 +39,8 @@ use super::super::master_review::{show_stock_item_draft, ShownStockItem};
 use super::*;
 use crate::agent::failure_code::{
     create_render_refusal_code, draft_refusal_code, item_name_refusal_code, not_goods_refusal_code,
-    sibling_refusal_code, stock_item_catalogue_refusal_code, ImportApprovalCode, MasterLedgerCode,
-    MasterPostCode, StockItemCreateCode,
+    sibling_refusal_code, stock_item_catalogue_refusal_code, ImportApprovalCode, ImportFileCode,
+    ImportPostCode, MasterLedgerCode, MasterPostCode, StockItemCreateCode,
 };
 use crate::tally::agent_read_request::AgentReadRequest;
 use crate::tally::approved_import::ApprovedImport;
@@ -174,7 +174,7 @@ impl Server {
         let redeem_only = carried.is_some();
         // Refused, as the ledger post refuses, without touching the approval slot.
         if !valid_batch_id(batch_id) {
-            return Err(MasterPostCode::BatchIdInvalid.into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         let state = (self.read_kind_journal_shared(read_stock_item_journal)?)
             .state(batch_id)
@@ -215,7 +215,7 @@ impl Server {
                 return Err(MasterPostCode::CompanyIdentityMismatch.into());
             }
             // The stored line was admitted only if it rebuilds.
-            let stored = (batch.stored_writes()).map_err(|_| MasterPostCode::BatchChanged)?;
+            let stored = (batch.stored_writes()).map_err(|_| ImportPostCode::BatchChanged)?;
             let origin = self.master_preview_origin()?;
             let shown = self
                 .show_from_book(
@@ -230,7 +230,7 @@ impl Server {
             let fresh = (shown.batch(batch_id.to_string()))
                 .map_err(|error| ToolFailure::from(create_render_refusal_code(&error)))?;
             if fresh != batch {
-                return Err(MasterPostCode::BatchChanged.into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             // A name an open stock dispatch holds is refused before the person
             // is asked; the check under the lock in the writer stays. A read
@@ -359,7 +359,7 @@ impl Server {
 /// The all-company marks request a stock read and a stock approval are sized by.
 fn stock_marks(identity: &VerifiedCompanyIdentity) -> Result<AgentReadRequest, ToolFailure> {
     AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
     )
     .map_err(|error| error.to_string().into())
 }
@@ -369,7 +369,7 @@ fn stock_marks(identity: &VerifiedCompanyIdentity) -> Result<AgentReadRequest, T
 /// queue, so a refusal leaves the approval unused and writes nothing.
 fn owed_digest(approved: &ApprovedImport, batch: &StockItemBatch) -> Result<(), ToolFailure> {
     if approved.xml_sha256() != batch.batch_sha256() {
-        return Err(MasterPostCode::BatchChanged.into());
+        return Err(ImportPostCode::BatchChanged.into());
     }
     Ok(())
 }
@@ -481,7 +481,7 @@ fn stock_post_failure(error: anyhow::Error) -> ToolFailure {
     use StockItemRecheckError::{Catalogue, Draft, DraftChanged, NameNotAbsent, NotGoods, Sibling};
     let refused = (error.chain()).find_map(|cause| cause.downcast_ref::<StockItemRecheckError>());
     let code = match refused {
-        Some(DraftChanged) => return MasterPostCode::BatchChanged.into(),
+        Some(DraftChanged) => return ImportPostCode::BatchChanged.into(),
         Some(NameNotAbsent(refusal)) => item_name_refusal_code(refusal),
         Some(Sibling(refusal)) => sibling_refusal_code(refusal),
         Some(NotGoods(refusal)) => not_goods_refusal_code(refusal),

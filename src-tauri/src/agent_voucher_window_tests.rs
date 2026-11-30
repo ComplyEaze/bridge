@@ -719,7 +719,7 @@ fn a_census_that_does_not_describe_what_was_asked_is_refused() {
     let xml = three_vouchers();
     assert_eq!(
         parse_voucher_census(&xml, (day("20260802"), day("20260803")), None),
-        Err("window_not_honoured".to_string())
+        Err(ReadCode::WindowNotHonoured)
     );
     assert_eq!(
         parse_voucher_census(
@@ -730,13 +730,13 @@ fn a_census_that_does_not_describe_what_was_asked_is_refused() {
                 through: 3
             })
         ),
-        Err("window_not_honoured".to_string())
+        Err(ReadCode::WindowNotHonoured)
     );
     let undated = xml.replacen("<DATE TYPE=\"Date\">20260801</DATE>", "", 1);
     assert_ne!(undated, xml);
     assert_eq!(
         parse_voucher_census(&undated, (day("20260801"), day("20260801")), None),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid)
     );
     // A census row without its GUID cannot admit the part it counts.
     let first_guid = parse_voucher_census(&xml, (day("20260801"), day("20260801")), None).unwrap()
@@ -747,7 +747,7 @@ fn a_census_that_does_not_describe_what_was_asked_is_refused() {
     assert_ne!(unidentified, xml);
     assert_eq!(
         parse_voucher_census(&unidentified, (day("20260801"), day("20260801")), None),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid)
     );
 }
 
@@ -949,10 +949,6 @@ fn identity() -> VerifiedCompanyIdentity {
         &companies,
     )
     .unwrap()
-}
-
-fn company() -> String {
-    identity().display_name().to_string()
 }
 
 fn server_at(address: std::net::SocketAddr, directory: &std::path::Path) -> Server {
@@ -1521,7 +1517,7 @@ async fn a_divided_read_is_bracketed_by_the_high_water_mark() {
         assert_eq!(observed.len(), 30);
         assert_eq!(
             observed[25].request_body_sha256,
-            request_sha(&render_agent_company_high_water(&company()))
+            request_sha(&render_agent_company_high_water(identity().company_name()))
         );
         match outcome {
             Ok(read) => {
@@ -1723,7 +1719,7 @@ async fn a_verification_part_tally_cannot_serve_is_halved_left_first() {
         assert_eq!(observed.len(), 20);
         assert_eq!(
             observed[15].request_body_sha256,
-            request_sha(&render_agent_company_high_water(&company()))
+            request_sha(&render_agent_company_high_water(identity().company_name()))
         );
         if !expect_ok {
             let failure = outcome.err().expect("a moved mark refuses the split read");
@@ -1891,7 +1887,7 @@ async fn a_sibling_as_wide_as_a_refused_part_is_split_without_being_sent() {
     );
     assert_eq!(
         observed[29].request_body_sha256,
-        request_sha(&render_agent_company_high_water(&company()))
+        request_sha(&render_agent_company_high_water(identity().company_name()))
     );
     // Every row one undivided read would have returned, in date order.
     assert_eq!(
@@ -2038,7 +2034,7 @@ async fn the_vouchers_tool_counts_a_small_book_before_reading_its_window() {
         &observed,
         &[5, 11, 13, 17, 19],
         &[
-            render_agent_company_high_water(&company()),
+            render_agent_company_high_water(identity().company_name()),
             render_agent_voucher_census(
                 identity().company_name(),
                 &tally_date("20260801"),
@@ -2630,7 +2626,7 @@ fn a_census_row_with_alterid_zero_is_refused() {
     assert_ne!(zero, three_vouchers());
     assert_eq!(
         parse_voucher_census(&zero, (day("20260801"), day("20260801")), None),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid)
     );
 }
 
@@ -3591,7 +3587,7 @@ async fn an_empty_window_beside_a_busy_day_is_partial_by_the_wider_reads_rows() 
         &observed,
         &[5, 11, 13, 17, 19, 23, 25],
         &[
-            render_agent_company_high_water(&company()),
+            render_agent_company_high_water(identity().company_name()),
             census.clone(),
             census,
             window.clone(),
@@ -8680,10 +8676,14 @@ async fn only_a_group_summary_carries_subtree_totals() {
 }
 
 #[test]
-fn a_ledger_name_with_colons_survives_the_trip_through_the_refusal_string() {
-    let failure = super::vouchers::summary_failure(
-        "summary_group_unresolved:no_parent:Acme: North, Ltd: Unit 2".to_string(),
-    );
+fn a_ledger_name_with_colons_is_the_whole_unplaced_ledger_of_the_refusal() {
+    let failure =
+        super::vouchers::summary_failure(super::voucher_summary::SummaryRefusal::LedgerUnplaced {
+            ledger: "Acme: North, Ltd: Unit 2".to_string(),
+            gap: super::voucher_groups::PlacementGap::Walk(
+                bridge_tally_protocol::group_ancestry::AncestryGap::NoParent,
+            ),
+        });
     assert_eq!(failure.code, "summary_group_unresolved");
     assert_eq!(failure.cause, Some("no_parent"));
     assert_eq!(
@@ -8981,7 +8981,7 @@ mod ledger_scoped {
             (day, day),
             Some(span(8192, 16384)),
         );
-        assert_eq!(refused.unwrap_err(), "window_not_honoured");
+        assert_eq!(refused.unwrap_err(), ReadCode::WindowNotHonoured);
     }
 
     const DENSE_GUID: &str = "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3";

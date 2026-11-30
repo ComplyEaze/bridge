@@ -737,14 +737,14 @@ fn double_booked_with<'a>(view: &'a TransferView, ours: &str) -> Option<&'a str>
 
 impl Server {
     /// The skip-only file, empty when there is none yet.
-    fn skip_file_while_admitted(&self) -> Result<Box<dyn std::io::BufRead>, String> {
+    fn skip_file_while_admitted(&self) -> Result<Box<dyn std::io::BufRead>, ImportLedgerCode> {
         let path = self.settings.data_dir.join(statement_facts::SKIPS_FILE);
         match super::super::local_file::open_local_file(&path, false) {
             Ok(file) => Ok(Box::new(std::io::BufReader::new(file))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 Ok(Box::new(std::io::empty()))
             }
-            Err(_) => Err(ImportLedgerCode::Unavailable.as_str().to_string()),
+            Err(_) => Err(ImportLedgerCode::Unavailable),
         }
     }
 
@@ -760,11 +760,17 @@ impl Server {
         let journal: Box<dyn std::io::BufRead> = match self.import_journal_while_admitted() {
             Ok(Some(reader)) => Box::new(reader),
             Ok(None) => Box::new(std::io::empty()),
-            Err(code) => return Err(TransferFactsError::JournalUnreadable { code }),
+            Err(code) => {
+                return Err(TransferFactsError::JournalUnreadable {
+                    code: code.as_str().to_string(),
+                })
+            }
         };
-        let skips = self
-            .skip_file_while_admitted()
-            .map_err(|code| TransferFactsError::SkipFileUnreadable { code })?;
+        let skips = self.skip_file_while_admitted().map_err(|code| {
+            TransferFactsError::SkipFileUnreadable {
+                code: code.as_str().to_string(),
+            }
+        })?;
         let facts = ledger::transfer_facts(journal, skips, company_guid, candidate, subject)?;
         let input = PairingInput::new(&facts.skips, &facts.contras, &facts.coverage)?;
         Ok((facts, input))
@@ -791,7 +797,7 @@ impl Server {
     pub(super) fn admit_transfers_while_admitted(
         &self,
         input: TransferInput,
-    ) -> Result<Admission, String> {
+    ) -> Result<Admission, ImportLedgerCode> {
         // C5b, from the journal alone: the view is not consulted.
         if !input.skip_rows.is_empty() {
             if let Some(journal) = self.import_journal_while_admitted()? {
@@ -800,9 +806,7 @@ impl Server {
                     &input.company_guid,
                     input.own_lineage.as_deref(),
                     &input.skip_rows,
-                )
-                .map_err(|code| code.as_str().to_string())?
-                {
+                )? {
                     let (listed, omitted) = rows_listed(rows);
                     return Ok(Admission::Refused(TransferRefusal {
                         reason: "skip_row_already_posted",
@@ -1014,7 +1018,7 @@ impl Server {
     pub(super) fn transfers_refusal_for_send_while_admitted(
         &self,
         line: &ImportLedgerLine,
-    ) -> Result<Option<TransferRefusal>, String> {
+    ) -> Result<Option<TransferRefusal>, ImportLedgerCode> {
         let statement = match &line.statement {
             Some(recorded) => match serde_json::from_value::<StatementFacts>(recorded.clone()) {
                 Ok(facts) => Some(facts),

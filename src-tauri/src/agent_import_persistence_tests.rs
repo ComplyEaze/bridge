@@ -89,11 +89,11 @@ async fn uncertain_build_retains_xml_journal_and_exact_recovery_error() {
         "batch_id":update.batch_id,"error":{"code":code.as_str()}}}});
     assert_eq!(
         server.lock_import_admission().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     assert_eq!(
         server.lock_import_admission_shared().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     for result in [
         result,
@@ -296,7 +296,7 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
         });
         assert_eq!(
             server.lock_import_admission().err(),
-            Some("import_publication_recovery_required".into())
+            Some(ImportPublicationCode::BuildRecoveryRequired.into())
         );
         let Ok(Persisted::Incomplete(code)) = result else {
             panic!("not incomplete: {result:?}")
@@ -356,11 +356,11 @@ fn interruption_after_xml_publication_keeps_admission_blocked() {
     });
     assert_eq!(
         server.lock_import_admission().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     assert_eq!(
         server.lock_import_admission_shared().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     assert!(!directory.path().join("agent-import-ledger.jsonl").exists());
 }
@@ -477,16 +477,11 @@ fn a_rolled_back_build_whose_folder_stays_keeps_its_recovery_id_and_settles_once
 
 #[test]
 fn admission_clears_only_an_empty_transaction_folder() {
-    for (name, typed, code) in [
-        (
-            TRANSACTION,
-            ImportPublicationCode::ProofRecoveryRequired,
-            "proof_publication_recovery_required",
-        ),
+    for (name, typed) in [
+        (TRANSACTION, ImportPublicationCode::ProofRecoveryRequired),
         (
             BUILD_TRANSACTION,
             ImportPublicationCode::BuildRecoveryRequired,
-            "import_publication_recovery_required",
         ),
     ] {
         let directory = tempfile::tempdir().unwrap();
@@ -504,7 +499,7 @@ fn admission_clears_only_an_empty_transaction_folder() {
         assert_eq!(require_settled(&imports), Err(typed));
         assert_eq!(
             server.lock_import_admission_shared().err(),
-            Some(code.into())
+            Some(typed.into())
         );
         assert!(folder.join("update.json").is_file());
         // A file of that name is not a folder to clear.
@@ -845,11 +840,11 @@ fn an_append_of_unknown_outcome_keeps_its_marker_and_blocks_import_admission() {
     });
     assert_eq!(
         server.lock_import_admission().err(),
-        Some("proof_publication_recovery_required".into())
+        Some(ImportPublicationCode::ProofRecoveryRequired.into())
     );
     assert_eq!(
         server.lock_import_admission_shared().err(),
-        Some("proof_publication_recovery_required".into())
+        Some(ImportPublicationCode::ProofRecoveryRequired.into())
     );
 }
 

@@ -60,7 +60,6 @@ pub(crate) mod desktop_journal_review;
 #[path = "agent_desktop_journal_tests.rs"]
 mod desktop_journal_tests;
 use crate::endpoint_coordination as dispatch_lease;
-use crate::local_files::file::lock_error as import_admission_lock_error;
 use crate::local_files::lock_set::LockSetError;
 
 /// The declared code a dispatch lease refusal answers with (#1942): the one
@@ -2320,7 +2319,8 @@ impl Server {
                 &company_guid,
             ));
         }
-        let fail = |code: String| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
+        let fail =
+            |code: FailureCode| ToolFailure::from(code).with_prior_evidence(accumulated.clone());
         let _admission_lock = self.lock_import_admission().map_err(fail)?;
         let transfers = match self
             .admit_transfers_while_admitted(transfers::TransferInput {
@@ -2337,6 +2337,7 @@ impl Server {
                 carries_statement: true,
                 subject: None,
             })
+            .map_err(FailureCode::from)
             .map_err(fail)?
         {
             transfers::Admission::Refused(refusal) => {
@@ -3034,14 +3035,14 @@ impl Server {
         line: &ImportLedgerLine,
         status: VerificationStatus,
         expected_generation: ledger::VerificationGeneration,
-    ) -> Result<(), String> {
+    ) -> Result<(), FailureCode> {
         let mut update = line.clone();
         update.status = status.as_str().into();
         let update = &update;
         let _admission_lock = self.lock_import_admission()?;
         let current = self.import_snapshot_while_admitted(Some(&update.batch_id))?;
         if current.as_ref().map(|snapshot| snapshot.generation) != Some(expected_generation) {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         // A rollback another verification recorded since this one read the
         // journal covers this batch: it is not verified, and the next
@@ -3050,18 +3051,15 @@ impl Server {
             && current.is_some_and(|snapshot| snapshot.pre_post_voucher_mark.is_some())
         {
             if let Some(reader) = self.import_journal_while_admitted()? {
-                if ledger::rollback_cover(reader, &update.batch_id)
-                    .map_err(|code| code.as_str().to_string())?
+                if ledger::rollback_cover(reader, &update.batch_id)?
                     .covered_by
                     .is_some()
                 {
-                    return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+                    return Err(ImportVerifyCode::ConflictRetry.into());
                 }
             }
         }
-        let imports = self
-            .imports_dir()
-            .map_err(|code| code.as_str().to_string())?;
+        let imports = self.imports_dir()?;
         // Saved with its party-name marks, so a page served from it masks
         // names as the response's redaction requires.
         let mut local_proof = proof.clone();
@@ -3069,7 +3067,7 @@ impl Server {
         // copy says, so the proof and the ledger status cannot disagree.
         local_proof["verification_status"] = json!(update.status);
         let json = serde_json::to_vec_pretty(&local_proof)
-            .map_err(|_| ImportAckCode::ProofSerializationFailed.as_str().to_string())?;
+            .map_err(|_| ImportAckCode::ProofSerializationFailed)?;
         let markdown = render_proof_markdown(&local_proof);
         persistence::publish_proofs(
             &imports,
@@ -3078,8 +3076,7 @@ impl Server {
             markdown.as_bytes(),
             |record| self.append_import_record_while_admitted(record),
             |_| Ok(()),
-        )
-        .map_err(|code| code.as_str().to_string())?;
+        )?;
         // The first verified ALTERID of each voucher, for a later amendment to
         // compare against (#239). Kept beside the proof, not in the journal, so
         // an older binary still reads the journal after a rollback. A failed
@@ -3427,24 +3424,23 @@ impl Server {
         line: &ImportLedgerLine,
         verdict: &ledger::PostSpanVerdict,
         expected: ledger::VerificationGeneration,
-    ) -> Result<(ledger::PostSpanVerdict, ledger::VerificationGeneration), String> {
+    ) -> Result<(ledger::PostSpanVerdict, ledger::VerificationGeneration), FailureCode> {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if current.batch.sha256 != line.sha256 || current.generation != expected {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         if current.span_verdict.is_some() {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         // Another batch may have bound one of these GUIDs since the check
         // before this lock: checked again here, where no other writer can.
         let verdict = match verdict {
             ledger::PostSpanVerdict::Bound(bound) => {
                 let elsewhere = match self.import_journal_while_admitted()? {
-                    Some(reader) => ledger::guids_bound_elsewhere(reader, &line.batch_id)
-                        .map_err(|code| code.as_str().to_string())?,
+                    Some(reader) => ledger::guids_bound_elsewhere(reader, &line.batch_id)?,
                     None => BTreeSet::new(),
                 };
                 match bound
@@ -3464,26 +3460,23 @@ impl Server {
         let verdict = &verdict;
         self.append_import_record_while_admitted(&ledger::StatusRecord::post_span_verdict(
             line, verdict,
-        ))
-        .map_err(|code| code.as_str().to_string())?;
+        ))?;
         let recorded = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if recorded.span_verdict.as_ref() != Some(verdict) {
-            return Err(ImportVerifyCode::BindingNotRecorded.as_str().into());
+            return Err(ImportVerifyCode::BindingNotRecorded.into());
         }
         Ok((verdict.clone(), recorded.generation))
     }
 
     /// What the journal's rollback-seen records say about `batch_id`, read
     /// under the shared lock.
-    fn rollback_scan(&self, batch_id: &str) -> Result<ledger::RollbackScan, String> {
+    fn rollback_scan(&self, batch_id: &str) -> Result<ledger::RollbackScan, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => {
-                ledger::rollback_cover(reader, batch_id).map_err(|code| code.as_str().to_string())
-            }
-            None => Err(ImportAckCode::ImportBatchNotFound.as_str().into()),
+            Some(reader) => ledger::rollback_cover(reader, batch_id).map_err(FailureCode::from),
+            None => Err(ImportAckCode::ImportBatchNotFound.into()),
         }
     }
 
@@ -3500,20 +3493,19 @@ impl Server {
         mark: u64,
         records_before_read: u64,
         expected: ledger::VerificationGeneration,
-    ) -> Result<Option<(ledger::VerificationGeneration, Vec<String>)>, String> {
+    ) -> Result<Option<(ledger::VerificationGeneration, Vec<String>)>, FailureCode> {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if current.batch.sha256 != line.sha256 || current.generation != expected {
-            return Err(ImportVerifyCode::ConflictRetry.as_str().into());
+            return Err(ImportVerifyCode::ConflictRetry.into());
         }
         // Judged again where no other writer can: a record another check wrote
         // since may already cover what this one would.
         let extends = match self.import_journal_while_admitted()? {
             Some(reader) => {
-                ledger::rollback_record_extends(reader, &line.batch_id, mark, records_before_read)
-                    .map_err(|code| code.as_str().to_string())?
+                ledger::rollback_record_extends(reader, &line.batch_id, mark, records_before_read)?
             }
             None => false,
         };
@@ -3524,14 +3516,12 @@ impl Server {
             line,
             mark,
             records_before_read,
-        ))
-        .map_err(|code| code.as_str().to_string())?;
+        ))?;
         let recorded = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let others = match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::covered_by_last_record(reader)
-                .map_err(|code| code.as_str().to_string())?
+            Some(reader) => ledger::covered_by_last_record(reader)?
                 .into_iter()
                 .filter(|batch_id| *batch_id != line.batch_id)
                 .collect(),
@@ -3548,12 +3538,12 @@ impl Server {
         batch_id: &str,
         mark: u64,
         records_before_read: u64,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
             Some(reader) => {
                 ledger::rollback_record_extends(reader, batch_id, mark, records_before_read)
-                    .map_err(|code| code.as_str().to_string())
+                    .map_err(FailureCode::from)
             }
             None => Ok(false),
         }
@@ -3575,43 +3565,40 @@ impl Server {
         poster: &str,
         mark: u64,
         records_before_read: u64,
-    ) -> Result<Option<Vec<String>>, String> {
+    ) -> Result<Option<Vec<String>>, FailureCode> {
         let Some(reader) = self.import_journal_while_admitted()? else {
             return Ok(None);
         };
-        let Some(named) = ledger::first_newly_covered(reader, poster, mark, records_before_read)
-            .map_err(|code| code.as_str().to_string())?
+        let Some(named) = ledger::first_newly_covered(reader, poster, mark, records_before_read)?
         else {
             return Ok(None);
         };
         let snapshot = self
             .import_snapshot_while_admitted(Some(&named))?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         #[cfg(test)]
         if TEST_ROLLBACK_AT_POST_APPEND_FAILS.try_with(|()| ()).is_ok() {
-            return Err(ImportFileCode::JournalWriteFailed.as_str().into());
+            return Err(ImportFileCode::JournalWriteFailed.into());
         }
         self.append_import_record_while_admitted(&ledger::StatusRecord::rollback_seen(
             &snapshot.batch,
             mark,
             records_before_read,
-        ))
-        .map_err(|code| code.as_str().to_string())?;
+        ))?;
         let covered = match self.import_journal_while_admitted()? {
-            Some(reader) => {
-                ledger::covered_by_last_record(reader).map_err(|code| code.as_str().to_string())?
-            }
+            Some(reader) => ledger::covered_by_last_record(reader)?,
             None => Vec::new(),
         };
         Ok(Some(covered))
     }
 
     /// Every GUID another batch's post-span verdict bound.
-    fn guids_bound_elsewhere(&self, own_batch_id: &str) -> Result<BTreeSet<String>, String> {
+    fn guids_bound_elsewhere(&self, own_batch_id: &str) -> Result<BTreeSet<String>, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::guids_bound_elsewhere(reader, own_batch_id)
-                .map_err(|code| code.as_str().to_string()),
+            Some(reader) => {
+                ledger::guids_bound_elsewhere(reader, own_batch_id).map_err(FailureCode::from)
+            }
             None => Ok(BTreeSet::new()),
         }
     }
@@ -3662,33 +3649,30 @@ impl Server {
     /// exactly as `publish_proofs` names it, from the recorded id and the
     /// recorded proof name, so a caller's argument never becomes a path on
     /// its own. A saved proof must hash to the digest its name records.
-    fn read_persisted_proof(&self, batch_id: &str) -> Result<Vec<u8>, String> {
+    fn read_persisted_proof(&self, batch_id: &str) -> Result<Vec<u8>, FailureCode> {
         const MAX_PERSISTED_PROOF_BYTES: usize = 32 * 1024 * 1024;
         let snapshot = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let recorded = &snapshot.batch.batch_id;
-        let path = self
-            .imports_dir()
-            .map_err(|code| code.as_str().to_string())?
-            .join(match &snapshot.current_proof {
-                ledger::CurrentProof::Saved(name) => name.json_file(recorded),
-                ledger::CurrentProof::Legacy => format!("{recorded}.proof.json"),
-            });
+        let path = self.imports_dir()?.join(match &snapshot.current_proof {
+            ledger::CurrentProof::Saved(name) => name.json_file(recorded),
+            ledger::CurrentProof::Legacy => format!("{recorded}.proof.json"),
+        });
         let file = super::local_file::open_local_file(&path, false)
-            .map_err(|_| ImportVerifyCode::ProofMissing.as_str().to_string())?;
+            .map_err(|_| ImportVerifyCode::ProofMissing)?;
         let mut bytes = Vec::new();
         std::io::Read::read_to_end(
             &mut std::io::Read::take(file, (MAX_PERSISTED_PROOF_BYTES + 1) as u64),
             &mut bytes,
         )
-        .map_err(|_| ImportVerifyCode::ProofMissing.as_str().to_string())?;
+        .map_err(|_| ImportVerifyCode::ProofMissing)?;
         if bytes.len() > MAX_PERSISTED_PROOF_BYTES {
-            return Err(ImportVerifyCode::ProofTooLarge.as_str().into());
+            return Err(ImportVerifyCode::ProofTooLarge.into());
         }
         if let ledger::CurrentProof::Saved(name) = &snapshot.current_proof {
             if sha256_hex(&bytes) != name.sha256() {
-                return Err(ImportVerifyCode::ProofAltered.as_str().into());
+                return Err(ImportVerifyCode::ProofAltered.into());
             }
         }
         Ok(bytes)
@@ -3775,32 +3759,27 @@ impl Server {
         Ok(path)
     }
 
-    pub(super) fn lock_import_admission(&self) -> Result<std::fs::File, String> {
-        admit_exclusively(&self.settings.data_dir)
-            .map_err(|refusal| lock_refusal_code(refusal).as_str().to_string())
+    pub(super) fn lock_import_admission(&self) -> Result<std::fs::File, FailureCode> {
+        admit_exclusively(&self.settings.data_dir).map_err(lock_refusal_code)
     }
 
-    fn lock_import_admission_shared(&self) -> Result<std::fs::File, String> {
+    fn lock_import_admission_shared(&self) -> Result<std::fs::File, FailureCode> {
         let path = self.settings.data_dir.join("agent-import-admission.lock");
-        let file = super::local_file::open_local_file(&path, true).map_err(|_| {
-            ImportFileCode::AdmissionLockUnavailable
-                .as_str()
-                .to_string()
+        let file = super::local_file::open_local_file(&path, true)
+            .map_err(|_| ImportFileCode::AdmissionLockUnavailable)?;
+        file.try_lock_shared().map_err(|error| match error {
+            std::fs::TryLockError::WouldBlock => ImportFileCode::AdmissionBusy,
+            std::fs::TryLockError::Error(_) => ImportFileCode::AdmissionLockUnavailable,
         })?;
-        file.try_lock_shared()
-            .map_err(import_admission_lock_error)?;
-        persistence::require_settled(&self.settings.data_dir.join("imports"))
-            .map_err(|code| code.as_str().to_string())?;
+        persistence::require_settled(&self.settings.data_dir.join("imports"))?;
         Ok(file)
     }
 
     #[cfg(test)]
-    fn import_ledger(&self) -> Result<Vec<ImportLedgerLine>, String> {
+    fn import_ledger(&self) -> Result<Vec<ImportLedgerLine>, FailureCode> {
         let _admission_lock = self.lock_import_admission_shared()?;
         let history = match self.import_journal_while_admitted()? {
-            Some(reader) => {
-                ledger::read_history(reader).map_err(|code| code.as_str().to_string())?
-            }
+            Some(reader) => ledger::read_history(reader)?,
             None => Vec::new(),
         };
         Ok(history.into_iter().map(|snapshot| snapshot.batch).collect())
@@ -3808,12 +3787,12 @@ impl Server {
 
     fn import_journal_while_admitted(
         &self,
-    ) -> Result<Option<std::io::BufReader<std::fs::File>>, String> {
+    ) -> Result<Option<std::io::BufReader<std::fs::File>>, ImportLedgerCode> {
         let path = self.settings.data_dir.join("agent-import-ledger.jsonl");
         let file = match super::local_file::open_local_file(&path, false) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(ImportLedgerCode::Unavailable.as_str().to_string()),
+            Err(_) => return Err(ImportLedgerCode::Unavailable),
         };
         Ok(Some(std::io::BufReader::new(file)))
     }
@@ -3821,11 +3800,9 @@ impl Server {
     fn import_snapshot_while_admitted(
         &self,
         batch_id: Option<&str>,
-    ) -> Result<Option<ledger::BatchSnapshot>, String> {
+    ) -> Result<Option<ledger::BatchSnapshot>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
-            Some(reader) => {
-                ledger::read_snapshot(reader, batch_id).map_err(|code| code.as_str().to_string())
-            }
+            Some(reader) => ledger::read_snapshot(reader, batch_id),
             None => Ok(None),
         }
     }
@@ -3835,10 +3812,9 @@ impl Server {
     pub(super) fn import_remote_ids_recorded_while_admitted(
         &self,
         remote_ids: &[Uuid],
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::remote_ids_recorded(reader, remote_ids)
-                .map_err(|code| code.as_str().to_string()),
+            Some(reader) => ledger::remote_ids_recorded(reader, remote_ids),
             None => Ok(false),
         }
     }
@@ -3847,11 +3823,9 @@ impl Server {
     pub(super) fn import_rows_already_posted_while_admitted(
         &self,
         line: &ImportLedgerLine,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
-            Some(reader) => {
-                ledger::rows_already_posted(reader, line).map_err(|code| code.as_str().to_string())
-            }
+            Some(reader) => ledger::rows_already_posted(reader, line),
             None => Ok(None),
         }
     }
@@ -3861,7 +3835,10 @@ impl Server {
     /// them. A batch with no invoice takes the journal's lock and reads it not
     /// at all, so Payment, Receipt, Contra and Journal posts and their
     /// readbacks behave as they did before the number joined the identity.
-    fn import_invoice_identity(&self, line: &ImportLedgerLine) -> Result<InvoiceIdentity, String> {
+    fn import_invoice_identity(
+        &self,
+        line: &ImportLedgerLine,
+    ) -> Result<InvoiceIdentity, FailureCode> {
         if !holds_an_invoice(line) {
             return Ok(InvoiceIdentity::ByNumber);
         }
@@ -3879,10 +3856,9 @@ impl Server {
         line: &ImportLedgerLine,
         observed: &ImportReadSource,
         attribution: Attribution<'_>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, FailureCode> {
         let identity = self.import_invoice_identity(line)?;
         verify_batch_as(line, observed, attribution, identity)
-            .map_err(|code| code.as_str().to_string())
     }
 
     /// What a refusal for rows already in the book says of the journal: `None`
@@ -3891,10 +3867,12 @@ impl Server {
     pub(super) fn import_unsettled_invoice_twin_for_refusal(
         &self,
         line: &ImportLedgerLine,
-    ) -> Option<Result<Option<String>, String>> {
+    ) -> Option<Result<Option<String>, FailureCode>> {
         holds_an_invoice(line).then(|| {
-            self.lock_import_admission_shared()
-                .and_then(|_lock| self.import_unsettled_invoice_twin_while_admitted(line))
+            self.lock_import_admission_shared().and_then(|_lock| {
+                self.import_unsettled_invoice_twin_while_admitted(line)
+                    .map_err(FailureCode::from)
+            })
         })
     }
 
@@ -3905,11 +3883,11 @@ impl Server {
         &self,
         company_guid: &str,
         year: (&str, &str),
-    ) -> Result<ledger::NumberControl, String> {
+    ) -> Result<ledger::NumberControl, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
             Some(reader) => ledger::invoice_number_control(reader, company_guid, year)
-                .map_err(|code| code.as_str().to_string()),
+                .map_err(FailureCode::from),
             None => Ok(ledger::NumberControl::NoneStanding),
         }
     }
@@ -3917,9 +3895,13 @@ impl Server {
     /// The batch of this company that stops every further Sales post
     /// (`ledger::invoice_stop`), read under the shared admission lock and
     /// released at once.
-    pub(super) fn import_invoice_stop(&self, company_guid: &str) -> Result<Option<String>, String> {
+    pub(super) fn import_invoice_stop(
+        &self,
+        company_guid: &str,
+    ) -> Result<Option<String>, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         self.import_invoice_stop_while_admitted(company_guid)
+            .map_err(FailureCode::from)
     }
 
     /// Whether `line` is an invoice that a stop of its company holds back. A
@@ -3928,7 +3910,7 @@ impl Server {
     pub(super) fn stopped_company_while_admitted(
         &self,
         line: &ImportLedgerLine,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ImportLedgerCode> {
         if !holds_an_invoice(line) {
             return Ok(false);
         }
@@ -3941,10 +3923,9 @@ impl Server {
     pub(super) fn import_invoice_stops_while_admitted(
         &self,
         company_guid: &str,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::invoice_stops(reader, company_guid)
-                .map_err(|code| code.as_str().to_string()),
+            Some(reader) => ledger::invoice_stops(reader, company_guid),
             None => Ok(Vec::new()),
         }
     }
@@ -3955,7 +3936,7 @@ impl Server {
     pub(super) fn import_invoice_stop_while_admitted(
         &self,
         company_guid: &str,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         Ok(self
             .import_invoice_stops_while_admitted(company_guid)?
             .into_iter()
@@ -3968,10 +3949,9 @@ impl Server {
     pub(super) fn import_unsettled_invoice_twin_while_admitted(
         &self,
         line: &ImportLedgerLine,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::unsettled_invoice_twin(reader, line)
-                .map_err(|code| code.as_str().to_string()),
+            Some(reader) => ledger::unsettled_invoice_twin(reader, line),
             None => Ok(None),
         }
     }
@@ -3982,10 +3962,9 @@ impl Server {
         &self,
         company_guid: &str,
         vouchers: &[ImportVoucher],
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ImportLedgerCode> {
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::vouchers_already_posted(reader, company_guid, None, vouchers)
-                .map_err(|code| code.as_str().to_string()),
+            Some(reader) => ledger::vouchers_already_posted(reader, company_guid, None, vouchers),
             None => Ok(None),
         }
     }
@@ -3998,24 +3977,24 @@ impl Server {
         &self,
         company_guid: &str,
         vouchers: &Value,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, FailureCode> {
         // A statement file's vouchers carry the caller's date text, as a build
         // receives them; each is parsed the way a build parses it.
-        let vouchers: Vec<ImportVoucher<String>> = serde_json::from_value(vouchers.clone())
-            .map_err(|_| ProposalsCode::FileInvalid.as_str().to_string())?;
+        let vouchers: Vec<ImportVoucher<String>> =
+            serde_json::from_value(vouchers.clone()).map_err(|_| ProposalsCode::FileInvalid)?;
         let vouchers = vouchers
             .into_iter()
             .map(|voucher| {
-                let date = normalized_date(&voucher.date)
-                    .map_err(|_| ProposalsCode::FileInvalid.as_str().to_string())?;
+                let date =
+                    normalized_date(&voucher.date).map_err(|_| ProposalsCode::FileInvalid)?;
                 // An amount that is not an import amount is refused here as the date is: the
                 // build would refuse it later (#1872).
                 let entries = voucher
                     .parsed_entries()
-                    .map_err(|_| ProposalsCode::FileInvalid.as_str().to_string())?;
+                    .map_err(|_| ProposalsCode::FileInvalid)?;
                 Ok(voucher.admitted(date, entries))
             })
-            .collect::<Result<Vec<ImportVoucher>, String>>()?;
+            .collect::<Result<Vec<ImportVoucher>, ProposalsCode>>()?;
         let _admission_lock = self.lock_import_admission_shared()?;
         Ok(self
             .import_vouchers_already_posted_while_admitted(
@@ -4028,16 +4007,16 @@ impl Server {
     fn latest_import_snapshot(
         &self,
         batch_id: &str,
-    ) -> Result<Option<ledger::BatchSnapshot>, String> {
+    ) -> Result<Option<ledger::BatchSnapshot>, FailureCode> {
         let _admission_lock = self.lock_import_admission_shared()?;
         self.import_snapshot_while_admitted(Some(batch_id))
+            .map_err(FailureCode::from)
     }
 
     #[cfg(test)]
-    pub(super) fn append_import_ledger(&self, line: &ImportLedgerLine) -> Result<(), String> {
+    pub(super) fn append_import_ledger(&self, line: &ImportLedgerLine) -> Result<(), FailureCode> {
         let _admission_lock = self.lock_import_admission()?;
         self.append_import_ledger_while_admitted(line)
-            .map_err(|code| code.as_str().to_string())
     }
 
     fn append_import_ledger_while_admitted(
@@ -4085,27 +4064,23 @@ impl Server {
     fn amendment_lineage_while_admitted(
         &self,
         payload: &ImportPayload,
-    ) -> Result<amend::Lineage, String> {
+    ) -> Result<amend::Lineage, FailureCode> {
         let named_id = payload
             .amends_batch_id
             .as_deref()
             .filter(|id| valid_batch_id(id))
-            .ok_or_else(|| ImportBuildCode::AmendBatchIdInvalid.as_str().to_string())?;
+            .ok_or(ImportBuildCode::AmendBatchIdInvalid)?;
         let named = self
             .import_snapshot_while_admitted(Some(named_id))?
-            .ok_or_else(|| ImportBuildCode::AmendBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportBuildCode::AmendBatchNotFound)?;
         let builds = match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::read_lineage(reader, named.batch.identity_batch_id())
-                .map_err(|code| code.as_str().to_string())?,
+            Some(reader) => ledger::read_lineage(reader, named.batch.identity_batch_id())?,
             None => Vec::new(),
         };
         let origin = super::canonical_loopback_origin(&self.settings.endpoint)
-            .map_err(|_| ToolRequestCode::HostSettingInvalid.as_str().to_string())?;
-        let lineage = amend::admit_lineage(&named, builds, &payload.company_guid, &origin)
-            .map_err(|code| code.as_str().to_string())?;
-        lineage
-            .admit_proposal(&payload.vouchers)
-            .map_err(|code| code.as_str().to_string())?;
+            .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
+        let lineage = amend::admit_lineage(&named, builds, &payload.company_guid, &origin)?;
+        lineage.admit_proposal(&payload.vouchers)?;
         Ok(lineage)
     }
 }

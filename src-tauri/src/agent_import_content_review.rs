@@ -220,7 +220,7 @@ impl Server {
         }
         let held = self
             .latest_import_snapshot(batch_id)
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let preview = review_preview(&line, reviewed, result);
         let count =
@@ -237,12 +237,12 @@ impl Server {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let record = ledger::StatusRecord::content_review(&line, reviewed);
         let admitted = match self
             .import_journal_while_admitted()
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
         {
             Some(reader) => ledger::content_review_after(reader, &record).ok().flatten(),
             None => None,
@@ -271,7 +271,9 @@ impl Server {
         &self,
         batch_id: &str,
     ) -> Result<Option<ledger::ReviewedBinding>, String> {
-        let _lock = self.lock_import_admission_shared()?;
+        let _lock = self
+            .lock_import_admission_shared()
+            .map_err(|code| code.as_str().to_string())?;
         self.import_content_review_while_admitted(batch_id)
     }
 
@@ -279,7 +281,10 @@ impl Server {
         &self,
         batch_id: &str,
     ) -> Result<Option<ledger::ReviewedBinding>, String> {
-        match self.import_journal_while_admitted()? {
+        match self
+            .import_journal_while_admitted()
+            .map_err(|code| code.as_str().to_string())?
+        {
             Some(reader) => {
                 ledger::content_review(reader, batch_id).map_err(|code| code.as_str().to_string())
             }

@@ -87,17 +87,17 @@ fn assert_alias_refused(symbolic: bool) {
                 );
                 assert_eq!(
                     server.import_snapshot_while_admitted(None).err(),
-                    Some("import_ledger_unavailable".into())
+                    Some(ImportLedgerCode::Unavailable)
                 );
             }
             "agent-import-admission.lock" => {
                 assert_eq!(
                     server.lock_import_admission().err(),
-                    Some("import_admission_lock_unavailable".into())
+                    Some(ImportFileCode::AdmissionLockUnavailable.into())
                 );
                 assert_eq!(
                     server.lock_import_admission_shared().err(),
-                    Some("import_admission_lock_unavailable".into())
+                    Some(ImportFileCode::AdmissionLockUnavailable.into())
                 );
             }
             "staged.xml" => assert_eq!(

@@ -258,7 +258,7 @@ fn stale_verifier_cannot_replace_a_newer_same_batch_publication() {
                 VerificationStatus::VerificationIncomplete,
                 stale.generation
             ),
-            Err("import_verification_conflict_retry".into())
+            Err(ImportVerifyCode::ConflictRetry.into())
         );
         assert_eq!(
             before,
@@ -712,7 +712,7 @@ fn a_verdict_is_recorded_only_against_the_journal_its_verification_read() {
         server
             .record_post_span_verdict(&line, &bound(&line), read_at)
             .err(),
-        Some("import_verification_conflict_retry".to_string())
+        Some(FailureCode::from(ImportVerifyCode::ConflictRetry))
     );
     assert_eq!(fs::read(&journal).unwrap(), before, "nothing was recorded");
     // Against the current journal it records, once.
@@ -734,7 +734,7 @@ fn a_verdict_is_recorded_only_against_the_journal_its_verification_read() {
                 after
             )
             .err(),
-        Some("import_verification_conflict_retry".to_string())
+        Some(FailureCode::from(ImportVerifyCode::ConflictRetry))
     );
     let snapshot = server
         .latest_import_snapshot(&line.batch_id)
@@ -888,7 +888,7 @@ fn a_rollback_recorded_meanwhile_stops_a_posted_verified_persist() {
         server
             .persist_import_verification(&proof, &p, VerificationStatus::PostedVerified, generation)
             .unwrap_err(),
-        "import_verification_conflict_retry"
+        FailureCode::from(ImportVerifyCode::ConflictRetry)
     );
     server
         .persist_import_verification(

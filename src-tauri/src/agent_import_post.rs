@@ -282,7 +282,9 @@ impl Server {
                 Ok(snapshot
                     .filter(|snapshot| batch_guid_matches(&snapshot.batch.company_guid, guid)))
             }
-            Err(error) if error == "import_admission_busy" => Err(error.into()),
+            Err(error) if error == FailureCode::from(ImportFileCode::AdmissionBusy) => {
+                Err(error.into())
+            }
             Err(_) => Ok(None),
         }
     }
@@ -782,7 +784,7 @@ impl Server {
         let mut preexisting_txn_ids: Option<Vec<String>> = None;
         // Set when the batch that met that refusal holds an invoice: the
         // unsettled batch of this machine with its figures, if there is one.
-        let mut preexisting_invoice: Option<Result<Option<String>, String>> = None;
+        let mut preexisting_invoice: Option<Result<Option<String>, FailureCode>> = None;
         // The reads of the invoice's masters the last re-read made, for the
         // queue to make again under its lock (#1337).
         let mut invoice_plan: Option<crate::tally::approved_import::InvoiceReadPlan> = None;
@@ -1327,6 +1329,7 @@ impl Server {
                         )?;
                         let current = self
                             .import_snapshot_while_admitted(Some(batch_id))
+                            .map_err(|code| code.as_str().to_string())
                             .map_err(BeforeDispatchError::Other)?
                             .ok_or(BeforeDispatchError::Refused(
                                 UnderLockRefusal::BatchNotFound,
@@ -1338,6 +1341,7 @@ impl Server {
                         }
                         if self
                             .import_remote_ids_recorded_while_admitted(native.remote_ids.as_slice())
+                            .map_err(|code| code.as_str().to_string())
                             .map_err(BeforeDispatchError::Other)?
                         {
                             return Err(BeforeDispatchError::Refused(
@@ -1353,6 +1357,7 @@ impl Server {
                         }
                         if self
                             .import_rows_already_posted_while_admitted(&line)
+                            .map_err(|code| code.as_str().to_string())
                             .map_err(BeforeDispatchError::Other)?
                             .is_some()
                         {
@@ -1366,6 +1371,7 @@ impl Server {
                         // open while another batch went out.
                         if self
                             .stopped_company_while_admitted(&line)
+                            .map_err(|code| code.as_str().to_string())
                             .map_err(BeforeDispatchError::Other)?
                         {
                             return Err(BeforeDispatchError::Refused(
@@ -1385,6 +1391,7 @@ impl Server {
                         // next call gives the whole reason before asking.
                         if let Some(refusal) = self
                             .transfers_refusal_for_send_while_admitted(&current.batch)
+                            .map_err(|code| code.as_str().to_string())
                             .map_err(BeforeDispatchError::Other)?
                         {
                             return Err(BeforeDispatchError::Refused(UnderLockRefusal::Transfers(
@@ -1558,7 +1565,6 @@ impl Server {
                 self.append_import_record_while_admitted(&ledger::StatusRecord::response(
                     &line, response,
                 ))
-                .map_err(|code| code.as_str().to_string())
             });
             // Where the voucher went (#574), read only once the journal write has
             // been attempted, so a slow or failed read delays nothing that records
@@ -2597,7 +2603,7 @@ fn name_transfer_refusal(payload: &mut Value, detail: &Value, step: &str) {
 fn name_preexisting_rows(
     payload: &mut Value,
     txn_ids: &[String],
-    invoice: Option<&Result<Option<String>, String>>,
+    invoice: Option<&Result<Option<String>, FailureCode>>,
 ) {
     if txn_ids.is_empty() {
         return;
@@ -2612,7 +2618,7 @@ fn name_preexisting_rows(
         Some(Ok(Some(batch_id))) => error["unsettled_batch_id"] = json!(batch_id),
         // The journal could not be read to say whether a batch is unconfirmed:
         // the refusal says so, never that there is none.
-        Some(Err(code)) => error["unsettled_batch_unread"] = json!(code),
+        Some(Err(code)) => error["unsettled_batch_unread"] = json!(code.as_str()),
         Some(Ok(None)) | None => {}
     }
     // Set only at the check before the dialog, where nothing was sent, so the

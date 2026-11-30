@@ -189,11 +189,11 @@ impl Server {
         }
         let held = self
             .latest_import_snapshot(batch_id)
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let cover = self
             .rollback_scan(&held.batch.batch_id)
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .covered_by
             .ok_or_else(|| fail(ROLLED_BACK_NOT_ESTABLISHED))?;
         let record = ledger::StatusRecord::row_release(&held.batch, &cover)
@@ -215,11 +215,11 @@ impl Server {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let admitted = match self
             .import_journal_while_admitted()
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
         {
             Some(reader) => ledger::row_release_after(reader, &record).unwrap_or(false),
             None => false,
@@ -244,8 +244,13 @@ impl Server {
 
     /// Whether a release of the batch's rows stands, under a shared lock.
     pub(super) fn import_row_release(&self, batch_id: &str) -> Result<bool, String> {
-        let _lock = self.lock_import_admission_shared()?;
-        match self.import_journal_while_admitted()? {
+        let _lock = self
+            .lock_import_admission_shared()
+            .map_err(|code| code.as_str().to_string())?;
+        match self
+            .import_journal_while_admitted()
+            .map_err(|code| code.as_str().to_string())?
+        {
             Some(reader) => {
                 ledger::row_release(reader, batch_id).map_err(|code| code.as_str().to_string())
             }

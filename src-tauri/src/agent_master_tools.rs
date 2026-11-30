@@ -400,7 +400,9 @@ fn verdict_state_code(state: super::master_ledger::MasterVerdictState) -> &'stat
 impl Server {
     /// The masters journal as it stands, read under the shared admission lock.
     fn read_master_journal(&self) -> Result<MasterJournal, String> {
-        let _lock = self.lock_import_admission_shared()?;
+        let _lock = self
+            .lock_import_admission_shared()
+            .map_err(|code| code.as_str().to_string())?;
         read_journal(&self.settings.data_dir).map_err(|error| error.code().to_string())
     }
 

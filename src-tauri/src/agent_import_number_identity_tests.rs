@@ -388,7 +388,7 @@ fn the_identity_is_read_from_the_journal_only_for_an_invoice_batch() {
     );
     assert_eq!(
         server.import_invoice_identity(&invoice),
-        Err("import_admission_busy".to_string())
+        Err(FailureCode::from(ImportFileCode::AdmissionBusy))
     );
     // The refusal's own read: nothing for a bank batch, the busy lock for an
     // invoice batch (not read as "no unsettled batch").
@@ -398,7 +398,7 @@ fn the_identity_is_read_from_the_journal_only_for_an_invoice_batch() {
     );
     assert_eq!(
         server.import_unsettled_invoice_twin_for_refusal(&invoice),
-        Some(Err("import_admission_busy".to_string()))
+        Some(Err(FailureCode::from(ImportFileCode::AdmissionBusy)))
     );
     server
         .append_import_record_while_admitted(&ledger::StatusRecord::dispatch(&earlier))

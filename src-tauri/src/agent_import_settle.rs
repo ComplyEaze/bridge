@@ -243,7 +243,7 @@ impl Server {
         }
         let held = self
             .latest_import_snapshot(batch_id)
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let preview = settle_preview(&line, result);
         let count =
@@ -261,12 +261,12 @@ impl Server {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let record = ledger::StatusRecord::person_settlement(&line);
         let admitted = match self
             .import_journal_while_admitted()
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
         {
             Some(reader) => ledger::person_settlement_after(reader, &record).unwrap_or(false),
             None => false,
@@ -291,8 +291,13 @@ impl Server {
 
     /// Whether the batch's settlement stands, under a shared lock.
     pub(super) fn import_person_settlement(&self, batch_id: &str) -> Result<bool, String> {
-        let _lock = self.lock_import_admission_shared()?;
-        match self.import_journal_while_admitted()? {
+        let _lock = self
+            .lock_import_admission_shared()
+            .map_err(|code| code.as_str().to_string())?;
+        match self
+            .import_journal_while_admitted()
+            .map_err(|code| code.as_str().to_string())?
+        {
             Some(reader) => ledger::person_settlement(reader, batch_id)
                 .map_err(|code| code.as_str().to_string()),
             None => Ok(false),

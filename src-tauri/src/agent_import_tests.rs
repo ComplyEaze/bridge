@@ -468,7 +468,7 @@ fn external_import_ledger_read_refuses_busy_admission_without_waiting() {
     drop(append_admission); // Release even if the assertion fails, so no reader is stranded.
     assert_eq!(
         result.expect("reader must not wait for the lock").err(),
-        Some("import_admission_busy".into())
+        Some(ImportFileCode::AdmissionBusy.into())
     );
     assert!(server.import_ledger().unwrap().is_empty());
     reader.join().expect("reader thread");
@@ -570,7 +570,7 @@ fn concurrent_verifications_publish_one_proof_and_status_under_one_admission() {
     for result in results {
         assert_eq!(
             result.expect("busy writer must return"),
-            Err("import_admission_busy".into())
+            Err(ImportFileCode::AdmissionBusy.into())
         );
     }
     for (index, verdict) in verdicts.into_iter().enumerate() {
@@ -580,7 +580,7 @@ fn concurrent_verifications_publish_one_proof_and_status_under_one_admission() {
         if index == 0 {
             result.unwrap();
         } else {
-            assert_eq!(result, Err("import_verification_conflict_retry".into()));
+            assert_eq!(result, Err(ImportVerifyCode::ConflictRetry.into()));
         }
     }
     let [json_path, md_path] = server.current_proof_paths("batch-proof");
@@ -804,7 +804,7 @@ fn schema_balance_matcher_rendering_and_ledger_append_are_fail_closed() {
     let accepted = results.iter().filter(|result| result.is_ok()).count();
     assert!(accepted >= 1);
     for result in results.into_iter().filter_map(Result::err) {
-        assert_eq!(result, "import_admission_busy");
+        assert_eq!(result, FailureCode::from(ImportFileCode::AdmissionBusy));
     }
     let lines = server.import_ledger().expect("parseable ledger lines");
     assert_eq!(lines.len(), 1 + accepted);

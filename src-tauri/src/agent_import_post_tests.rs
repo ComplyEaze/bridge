@@ -6428,7 +6428,7 @@ fn an_invoice_met_in_the_book_gets_its_own_next_step_and_names_the_unsettled_bat
     name_preexisting_rows(
         &mut unread,
         &["t1".into()],
-        Some(&Err("import_admission_busy".to_string())),
+        Some(&Err(ImportFileCode::AdmissionBusy.into())),
     );
     assert_eq!(
         unread["result"]["error"]["unsettled_batch_unread"],

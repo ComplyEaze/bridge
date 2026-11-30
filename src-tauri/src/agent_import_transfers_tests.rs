@@ -2169,8 +2169,8 @@ fn a_skip_file_that_cannot_be_opened_is_named_import_ledger_unavailable() {
     fs::create_dir(directory.path().join(statement_facts::SKIPS_FILE)).unwrap();
     let server = fx_server(directory.path(), &[]);
     assert_eq!(
-        server.skip_file_while_admitted().err().as_deref(),
-        Some("import_ledger_unavailable")
+        server.skip_file_while_admitted().err(),
+        Some(ImportLedgerCode::Unavailable)
     );
 }
 

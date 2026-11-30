@@ -417,14 +417,18 @@ impl Server {
     /// The batch as the journal holds it now, with the generation of its
     /// latest record, when it stops its company.
     fn stop_held(&self, line: &ImportLedgerLine) -> Result<Option<ledger::BatchSnapshot>, String> {
-        let _lock = self.lock_import_admission_shared()?;
+        let _lock = self
+            .lock_import_admission_shared()
+            .map_err(|code| code.as_str().to_string())?;
         if !self
-            .import_invoice_stops_while_admitted(&line.company_guid)?
+            .import_invoice_stops_while_admitted(&line.company_guid)
+            .map_err(|code| code.as_str().to_string())?
             .contains(&line.batch_id)
         {
             return Ok(None);
         }
         self.import_snapshot_while_admitted(Some(&line.batch_id))
+            .map_err(|code| code.as_str().to_string())
     }
 
     fn stop_outcome(

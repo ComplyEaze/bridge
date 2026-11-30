@@ -1216,6 +1216,7 @@ impl super::super::Server {
             .ok_or_else(|| InvoiceInputCode::DateInvalid.as_str().to_string())?;
         self.import_invoice_number_control(&line.company_guid, (year.0.as_str(), year.1.as_str()))
             .map(Some)
+            .map_err(|code| code.as_str().to_string())
     }
 }
 

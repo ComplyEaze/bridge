@@ -120,7 +120,9 @@ impl ExclusiveAdmission {
     /// [`Self::acquire`], refused by name: none of its refusals has written
     /// anything, so a post's check under the lock answers it as itself.
     pub(super) fn acquire_or_refuse(data_dir: &Path) -> Result<Self, AdmissionLockRefusal> {
-        super::admit_exclusively(data_dir).map(|file| Self { _held: file })
+        super::admit_exclusively(data_dir)
+            .map(|file| Self { _held: file })
+            .map_err(super::tally_admission_refusal)
     }
 
     /// For tests that exercise a write on a directory of their own.

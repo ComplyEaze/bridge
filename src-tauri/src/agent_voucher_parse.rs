@@ -823,7 +823,7 @@ impl super::voucher_window::WindowRow for VoucherRow {
     fn window_guid(&self) -> Option<&str> {
         self.row().window_guid()
     }
-    fn window_master_id(&self) -> Result<Option<u64>, String> {
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode> {
         self.row().window_master_id()
     }
 }

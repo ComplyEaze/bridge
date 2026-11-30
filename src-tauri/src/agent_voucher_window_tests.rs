@@ -719,7 +719,7 @@ fn a_census_that_does_not_describe_what_was_asked_is_refused() {
     let xml = three_vouchers();
     assert_eq!(
         parse_voucher_census(&xml, (day("20260802"), day("20260803")), None),
-        Err("window_not_honoured".to_string())
+        Err(ReadCode::WindowNotHonoured)
     );
     assert_eq!(
         parse_voucher_census(
@@ -730,13 +730,13 @@ fn a_census_that_does_not_describe_what_was_asked_is_refused() {
                 through: 3
             })
         ),
-        Err("window_not_honoured".to_string())
+        Err(ReadCode::WindowNotHonoured)
     );
     let undated = xml.replacen("<DATE TYPE=\"Date\">20260801</DATE>", "", 1);
     assert_ne!(undated, xml);
     assert_eq!(
         parse_voucher_census(&undated, (day("20260801"), day("20260801")), None),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid)
     );
     // A census row without its GUID cannot admit the part it counts.
     let first_guid = parse_voucher_census(&xml, (day("20260801"), day("20260801")), None).unwrap()
@@ -747,7 +747,7 @@ fn a_census_that_does_not_describe_what_was_asked_is_refused() {
     assert_ne!(unidentified, xml);
     assert_eq!(
         parse_voucher_census(&unidentified, (day("20260801"), day("20260801")), None),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid)
     );
 }
 
@@ -2626,7 +2626,7 @@ fn a_census_row_with_alterid_zero_is_refused() {
     assert_ne!(zero, three_vouchers());
     assert_eq!(
         parse_voucher_census(&zero, (day("20260801"), day("20260801")), None),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid)
     );
 }
 
@@ -8981,7 +8981,7 @@ mod ledger_scoped {
             (day, day),
             Some(span(8192, 16384)),
         );
-        assert_eq!(refused.unwrap_err(), "window_not_honoured");
+        assert_eq!(refused.unwrap_err(), ReadCode::WindowNotHonoured);
     }
 
     const DENSE_GUID: &str = "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3";

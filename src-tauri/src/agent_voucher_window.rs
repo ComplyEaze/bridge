@@ -1497,7 +1497,7 @@ pub(super) trait WindowRow {
     fn window_alter_id(&self) -> Option<u64>;
     fn window_guid(&self) -> Option<&str>;
     /// `Err` when a master ID is present but not a number.
-    fn window_master_id(&self) -> Result<Option<u64>, String>;
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode>;
 }
 
 impl WindowRow for Value {
@@ -1510,7 +1510,7 @@ impl WindowRow for Value {
     fn window_guid(&self) -> Option<&str> {
         self["guid"].as_str()
     }
-    fn window_master_id(&self) -> Result<Option<u64>, String> {
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode> {
         master_id_of(match &self["master_id"] {
             Value::String(value) => Some(value.as_str()),
             Value::Number(value) => return Ok(value.as_u64()),
@@ -1520,13 +1520,13 @@ impl WindowRow for Value {
 }
 
 /// A master ID as Tally renders it, padded with a leading space.
-pub(super) fn master_id_of(value: Option<&str>) -> Result<Option<u64>, String> {
+pub(super) fn master_id_of(value: Option<&str>) -> Result<Option<u64>, VoucherReadCode> {
     value
         .map(|value| {
             value
                 .trim()
                 .parse::<u64>()
-                .map_err(|_| VoucherReadCode::MasterIdInvalid.as_str().to_string())
+                .map_err(|_| VoucherReadCode::MasterIdInvalid)
         })
         .transpose()
 }
@@ -3080,7 +3080,7 @@ async fn census_window<R: WindowReader>(
         rows.extend(
             parse_voucher_census(&xml, days, Some(span)).map_err(|code| {
                 let mut refused = unestimated();
-                refused.cause = census_refusal_cause(&code);
+                refused.cause = census_refusal_cause(code.as_str());
                 refused
             })?,
         );
@@ -3327,12 +3327,10 @@ fn admit_part<T: WindowRow>(
 }
 
 /// GUIDs and master IDs must be unique across every part of a window.
-fn admit_union<T: WindowRow>(rows: &[T]) -> Result<(), String> {
+fn admit_union<T: WindowRow>(rows: &[T]) -> Result<(), VoucherReadCode> {
     let mut identities = VoucherSourceIdentities::default();
     for row in rows {
-        identities
-            .admit(row.window_guid(), row.window_master_id()?)
-            .map_err(|code| code.as_str().to_string())?;
+        identities.admit(row.window_guid(), row.window_master_id()?)?;
     }
     Ok(())
 }
@@ -3443,10 +3441,10 @@ pub(super) fn parse_voucher_census(
     xml: &str,
     (first, last): (NaiveDate, NaiveDate),
     span: Option<AlterIdSpan>,
-) -> Result<Vec<CensusRow>, String> {
+) -> Result<Vec<CensusRow>, ReadCode> {
     use quick_xml::events::Event;
-    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
-    let invalid = || ReadCode::ReadProtocolInvalid.as_str().to_string();
+    validate_agent_envelope(xml)?;
+    let invalid = || ReadCode::ReadProtocolInvalid;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut scope = NativeCollectionScope::default();
@@ -3472,12 +3470,11 @@ pub(super) fn parse_voucher_census(
                 // pushed, so only the voucher's own DATE, ALTERID and GUID are
                 // claimed.
                 if scope.row("VOUCHER") && wanted(&name) {
-                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)
-                        .map_err(|code| code.as_str().to_string())?;
+                    claim_agent_scalar(current.as_mut().ok_or_else(invalid)?, &name)?;
                 }
                 scope.start(name.clone());
                 if empty {
-                    scope.end(&name).map_err(|code| code.as_str().to_string())?;
+                    scope.end(&name)?;
                     tag.clear();
                 } else {
                     tag = name;
@@ -3488,11 +3485,7 @@ pub(super) fn parse_voucher_census(
                     .as_mut()
                     .filter(|_| scope.field("VOUCHER") && wanted(&tag))
                 {
-                    append_agent_text(
-                        row,
-                        &tag,
-                        decoded_agent_text(text).map_err(|code| code.as_str().to_string())?,
-                    );
+                    append_agent_text(row, &tag, decoded_agent_text(text)?);
                 }
             }
             Ok(Event::GeneralRef(reference)) => {
@@ -3500,17 +3493,12 @@ pub(super) fn parse_voucher_census(
                     .as_mut()
                     .filter(|_| scope.field("VOUCHER") && wanted(&tag))
                 {
-                    append_agent_text(
-                        row,
-                        &tag,
-                        decoded_agent_reference(reference)
-                            .map_err(|code| code.as_str().to_string())?,
-                    );
+                    append_agent_text(row, &tag, decoded_agent_reference(reference)?);
                 }
             }
             Ok(Event::End(event)) => {
                 let end = event.name().as_ref().to_ascii_uppercase();
-                scope.end(&end).map_err(|code| code.as_str().to_string())?;
+                scope.end(&end)?;
                 if end == "VOUCHER" && scope.collection() {
                     let row = current.take().ok_or_else(invalid)?;
                     let day = row
@@ -3532,7 +3520,7 @@ pub(super) fn parse_voucher_census(
                         .filter(|guid| !guid.is_empty())
                         .ok_or_else(invalid)?;
                     if day < first || day > last || span.is_some_and(|span| !span.holds(alter_id)) {
-                        return Err(ReadCode::WindowNotHonoured.as_str().to_string());
+                        return Err(ReadCode::WindowNotHonoured);
                     }
                     rows.push(CensusRow {
                         day,
@@ -3547,7 +3535,7 @@ pub(super) fn parse_voucher_census(
             _ => {}
         }
     }
-    scope.finish().map_err(|code| code.as_str().to_string())?;
+    scope.finish()?;
     Ok(rows)
 }
 

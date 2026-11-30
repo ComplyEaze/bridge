@@ -125,7 +125,7 @@ mod verification;
 use super::failure_code::{
     CompanyReadCode, FailureCode, ImportAckCode, ImportBuildCode, ImportFileCode, ImportLedgerCode,
     ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportVerificationCode, ImportVerifyCode,
-    ProposalsCode, ReadCode, ToolRequestCode,
+    ProposalsCode, ReadCode, ToolRequestCode, VoucherReadCode,
 };
 use crate::local_files::visible_path::user_visible_path;
 use std::path::{Path, PathBuf};
@@ -1155,7 +1155,7 @@ impl super::WindowRow for ReadVoucher {
     fn window_guid(&self) -> Option<&str> {
         self.guid.as_deref()
     }
-    fn window_master_id(&self) -> Result<Option<u64>, String> {
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode> {
         super::master_id_of(self.master_id.as_deref())
     }
 }

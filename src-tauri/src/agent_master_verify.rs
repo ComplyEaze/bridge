@@ -473,12 +473,12 @@ impl Server {
         call_started: std::time::Instant,
         evidence: &mut Evidence,
         answer: PostedAnswer<'_>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, MasterLedgerCode> {
         let creates = creates_from_batch(&state.batch)?;
         let intent = state
             .intent
             .as_ref()
-            .ok_or_else(|| MasterLedgerCode::IntentMissing.as_str().to_string())?;
+            .ok_or(MasterLedgerCode::IntentMissing)?;
         let counters = answer.counters;
         let pre_image = read_pre_image(
             &self.settings.data_dir,
@@ -539,7 +539,7 @@ impl Server {
         &self,
         state: &BatchState,
         lease_code: &str,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, MasterLedgerCode> {
         let creates = creates_from_batch(&state.batch)?;
         let judgement = Judgement::open(
             super::verdict::OpenVerdict::MastersAfterPostUnconfirmed,

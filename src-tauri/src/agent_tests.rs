@@ -1317,7 +1317,7 @@ async fn pagination_rejects_present_invalid_values_in_helpers_and_row_tools() {
     for value in [json!(-1), json!(1.5), json!("10")] {
         assert_eq!(
             arg_usize(&json!({"limit": value}), "limit", 20),
-            Err("pagination_invalid".to_string())
+            Err(AgentToolCode::PaginationInvalid)
         );
     }
     for key in ["limit", "top"] {
@@ -1325,7 +1325,7 @@ async fn pagination_rejects_present_invalid_values_in_helpers_and_row_tools() {
         args[key] = json!(0);
         assert_eq!(
             arg_positive_usize(&args, key, 20),
-            Err("pagination_invalid".to_string())
+            Err(AgentToolCode::PaginationInvalid)
         );
     }
 
@@ -1512,7 +1512,7 @@ fn voucher_window_is_validated_before_the_ledger_selector() {
     ];
     assert_eq!(
         validate_then_filter_voucher_rows(rows, "20260901", "20260902", Some("AB")),
-        Err("window_not_honoured".to_string())
+        Err(ReadCode::WindowNotHonoured)
     );
 }
 
@@ -1914,7 +1914,7 @@ fn ledger_masters_evidence_changes_when_a_ledger_response_changes() {
 fn ledger_movement_rejects_a_window_before_the_observed_books_from() {
     assert_eq!(
         ensure_movement_window_within_books(&day("20260331"), &day("20260401")),
-        Err("window_precedes_books_from".to_string())
+        Err(AgentToolCode::WindowPrecedesBooksFrom)
     );
     assert_eq!(
         ensure_movement_window_within_books(&day("20260401"), &day("20260401")),
@@ -2425,7 +2425,7 @@ fn empty_voucher_window_corroboration_handles_all_three_control_branches() {
     );
     assert_eq!(
         corroborate_empty_by_days(true, true, None),
-        Err("window_contradicted".to_string())
+        Err(AgentToolCode::WindowContradicted)
     );
     assert_eq!(
         corroborate_empty_by_days(false, false, Some(0)),
@@ -2438,7 +2438,7 @@ fn empty_voucher_window_corroboration_handles_all_three_control_branches() {
     // nothing found and no mark to decide on
     assert_eq!(
         corroborate_empty_by_days(false, false, None),
-        Err("voucher_checkpoint_invalid".to_string())
+        Err(AgentToolCode::VoucherCheckpointInvalid)
     );
     // the rows of a data read are in the window by their own day, ends included
     for (date, inside) in [

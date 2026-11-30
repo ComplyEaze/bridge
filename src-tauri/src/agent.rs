@@ -3757,22 +3757,21 @@ impl Server {
         }
     }
 
-    fn import_enabled(&self) -> Result<(), String> {
-        self.settings.import_enabled.then_some(()).ok_or_else(|| {
-            AgentToolCode::ImportUnverifiedOnLiveTally
-                .as_str()
-                .to_string()
-        })
+    fn import_enabled(&self) -> Result<(), AgentToolCode> {
+        self.settings
+            .import_enabled
+            .then_some(())
+            .ok_or(AgentToolCode::ImportUnverifiedOnLiveTally)
     }
 
-    fn read_evidence(&self, args: &Value) -> Result<ToolOutcome, String> {
+    fn read_evidence(&self, args: &Value) -> Result<ToolOutcome, AgentToolCode> {
         let take = arg_positive_usize(args, "limit", 20)?
             .min(self.settings.max_rows)
             .min(MAX_EVIDENCE_RECORDS);
         let store = self
             .evidence
             .lock()
-            .map_err(|_| AgentToolCode::EvidenceStoreUnavailable.as_str().to_string())?;
+            .map_err(|_| AgentToolCode::EvidenceStoreUnavailable)?;
         let truncated = store.evicted || store.records.len() > take;
         let values = store
             .records
@@ -3827,12 +3826,12 @@ impl Server {
         })
     }
 
-    fn egress_log(&self, args: &Value) -> Result<ToolOutcome, String> {
+    fn egress_log(&self, args: &Value) -> Result<ToolOutcome, failure_code::FailureCode> {
         let take = arg_positive_usize(args, "limit", 20)?
             .min(self.settings.max_rows)
             .min(MAX_EVIDENCE_RECORDS);
         let path = self.settings.data_dir.join("agent-egress.jsonl");
-        let tail = read_egress_tail(&path, take).map_err(|code| code.as_str().to_string())?;
+        let tail = read_egress_tail(&path, take)?;
         let evidence = Evidence {
             request_sha256: sha256_hex(b"egress_log"),
             // The records, and any torn records and unrepaired tail returned beside them.
@@ -3992,10 +3991,10 @@ fn page_is_truncated(total: usize, offset: usize, page_len: usize) -> bool {
 fn ensure_movement_window_within_books(
     from: &bridge_tally_core::TallyDate,
     books_from: &bridge_tally_core::TallyDate,
-) -> Result<(), String> {
+) -> Result<(), AgentToolCode> {
     (from >= books_from)
         .then_some(())
-        .ok_or_else(|| AgentToolCode::WindowPrecedesBooksFrom.as_str().to_string())
+        .ok_or(AgentToolCode::WindowPrecedesBooksFrom)
 }
 
 /// Letters and digits only, lower-cased. It never resolves a name (#1076): it
@@ -4183,11 +4182,9 @@ fn validate_then_filter_voucher_rows(
     from: &str,
     to: &str,
     selected_ledger: Option<&str>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, failure_code::ReadCode> {
     if !window_honoured(&rows, from, to) {
-        return Err(failure_code::ReadCode::WindowNotHonoured
-            .as_str()
-            .to_string());
+        return Err(failure_code::ReadCode::WindowNotHonoured);
     }
     match selected_ledger {
         Some(ledger) => Ok(filter_voucher_rows_for_ledger(rows, ledger)),
@@ -4210,9 +4207,9 @@ fn corroborate_empty_by_days(
     any_in_window: bool,
     any_in_widened: bool,
     company_high_water: Option<u64>,
-) -> Result<(bool, Option<&'static str>), String> {
+) -> Result<(bool, Option<&'static str>), AgentToolCode> {
     if any_in_window {
-        return Err(AgentToolCode::WindowContradicted.as_str().to_string());
+        return Err(AgentToolCode::WindowContradicted);
     }
     if any_in_widened {
         // Boundary-day rows only prove that this wider read returned *some*
@@ -4225,7 +4222,7 @@ fn corroborate_empty_by_days(
     match company_high_water {
         Some(0) => Ok((false, Some("company_has_no_vouchers"))),
         Some(_) => Ok((true, Some("empty_uncorroborated"))),
-        None => Err(AgentToolCode::VoucherCheckpointInvalid.as_str().to_string()),
+        None => Err(AgentToolCode::VoucherCheckpointInvalid),
     }
 }
 
@@ -4344,21 +4341,21 @@ fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| format!("{key}_required"))
 }
-fn arg_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
+fn arg_usize(args: &Value, key: &str, default: usize) -> Result<usize, AgentToolCode> {
     match args.get(key) {
         None => Ok(default),
         Some(Value::Number(value)) => value
             .as_u64()
             .and_then(|value| usize::try_from(value).ok())
-            .ok_or_else(|| AgentToolCode::PaginationInvalid.as_str().to_string()),
-        Some(_) => Err(AgentToolCode::PaginationInvalid.as_str().to_string()),
+            .ok_or(AgentToolCode::PaginationInvalid),
+        Some(_) => Err(AgentToolCode::PaginationInvalid),
     }
 }
-fn arg_positive_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
+fn arg_positive_usize(args: &Value, key: &str, default: usize) -> Result<usize, AgentToolCode> {
     let value = arg_usize(args, key, default)?;
     (value > 0)
         .then_some(value)
-        .ok_or_else(|| AgentToolCode::PaginationInvalid.as_str().to_string())
+        .ok_or(AgentToolCode::PaginationInvalid)
 }
 /// A tool's date argument, parsed once at the boundary: every `-` is dropped, and
 /// the rest must be a valid `YYYYMMDD` date.
@@ -4367,8 +4364,8 @@ fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, failure_
         .map_err(|_| failure_code::ReadCode::InvalidDate)
 }
 
-fn add_decimal(left: &str, right: &str) -> Result<String, String> {
-    sum_decimal(left, right).map_err(|code| code.as_str().to_string())
+fn add_decimal(left: &str, right: &str) -> Result<String, failure_code::ReadCode> {
+    sum_decimal(left, right)
 }
 
 /// The exact sum of two decimal texts, or the declared code of an amount that does not parse or a

@@ -365,17 +365,17 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 
 /// The sum of [`STRING_ERRORS_PINNED`], written out so that a change shows which way the total
 /// moved. It may only be lowered.
-const STRING_ERRORS_TOTAL: usize = 421;
+const STRING_ERRORS_TOTAL: usize = 393;
 
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, whose total may only fall.
 const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
-    ("src/agent.rs", 63),
+    ("src/agent.rs", 43),
     ("src/agent_audit_run.rs", 2),
     ("src/agent_bank_statement.rs", 4),
     ("src/agent_bill_trail.rs", 0),
     ("src/agent_cash_projection.rs", 2),
-    ("src/agent_catalog.rs", 4),
+    ("src/agent_catalog.rs", 6),
     ("src/agent_change_parse.rs", 1),
     ("src/agent_company.rs", 3),
     ("src/agent_company_checkpoint.rs", 12),
@@ -386,7 +386,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_egress.rs", 0),
     ("src/agent_gst_status.rs", 1),
     ("src/agent_gst_uncertain.rs", 1),
-    ("src/agent_import.rs", 17),
+    ("src/agent_import.rs", 11),
     ("src/agent_import_amend.rs", 0),
     ("src/agent_import_approval.rs", 3),
     ("src/agent_import_content_review.rs", 0),
@@ -411,8 +411,8 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_master_ledger.rs", 1),
     ("src/agent_master_tools.rs", 23),
     ("src/agent_master_verify.rs", 6),
-    ("src/agent_movement_math.rs", 1),
-    ("src/agent_outstandings.rs", 3),
+    ("src/agent_movement_math.rs", 0),
+    ("src/agent_outstandings.rs", 0),
     ("src/agent_party_bills.rs", 0),
     ("src/agent_presence.rs", 3),
     ("src/agent_protocol.rs", 13),

@@ -323,7 +323,8 @@ export function acceptedEntries(reports, auditTomlText) {
 // every accepted id once and writes the line.
 //
 // A row's id is held to the characters the file's own parser admits
-// (`ID_LINE`), and a row that fails is dropped. Every id this script writes
+// (`ACCEPTED_ID`, built from the same characters as `ID_LINE`), and a row that
+// fails is dropped. Every id this script writes
 // here came through that parser, so a written row is never dropped; a row
 // edited by hand into the body cannot carry other text into the "no longer
 // accepted" comment. The ids line above is not held to a pattern: a reported

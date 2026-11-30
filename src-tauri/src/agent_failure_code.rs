@@ -1330,6 +1330,13 @@ failure_codes! {
         MarksNameAbsent = "company_marks_name_absent",
         /// A loaded company's row has no GUID.
         MarksGuidAbsent = "company_marks_guid_absent",
+        /// The company's row has no master AlterID (`ALTMSTID`).
+        MasterCheckpointNotObserved = "master_checkpoint_not_observed",
+        /// The company's master AlterID (`ALTMSTID`) is not a whole number.
+        MasterCheckpointInvalid = "master_checkpoint_invalid",
+        /// The company's row has no voucher AlterID (`ALTVCHID`): with the master axis observed,
+        /// a company that has never held a voucher.
+        VoucherCheckpointNotObserved = "voucher_checkpoint_not_observed",
     }
 }
 

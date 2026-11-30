@@ -3,7 +3,6 @@ use super::{
     import_ledger_catalogue_read, native_group_snapshot_read, normalized_date, optional_string,
     parse_company_high_water, party_name, required_string, sha256_hex, sha256_json,
     standard_ledger_catalog_read, Evidence, Server, ToolFailure, ToolOutcome,
-    VOUCHER_CHECKPOINT_NOT_OBSERVED,
 };
 use crate::tally::agent_read_request::AgentReadRequest;
 use crate::tally::approved_import::AdmissionLockRefusal;
@@ -122,10 +121,10 @@ pub(super) use transfers::{check_not_run_section, counts_only_section, trim_sect
 #[path = "agent_import_verification.rs"]
 mod verification;
 use super::failure_code::{
-    CompanyReadCode, FailureCode, ImportAckCode, ImportBuildCode, ImportFileCode, ImportLedgerCode,
-    ImportMastersCode, ImportPayloadCode, ImportPostCode, ImportPublicationCode,
-    ImportVerificationCode, ImportVerifyCode, ProposalsCode, ReadCode, ToolRequestCode,
-    VoucherReadCode,
+    CompanyCheckpointCode, CompanyReadCode, FailureCode, ImportAckCode, ImportBuildCode,
+    ImportFileCode, ImportLedgerCode, ImportMastersCode, ImportPayloadCode, ImportPostCode,
+    ImportPublicationCode, ImportVerificationCode, ImportVerifyCode, ProposalsCode, ReadCode,
+    ToolRequestCode, VoucherReadCode,
 };
 use crate::local_files::visible_path::user_visible_path;
 use std::path::{Path, PathBuf};
@@ -192,8 +191,8 @@ const MAX_TEXT_CHARS: usize = 2_000;
 ///
 /// Kept pure and separate from `pre_import_mark` so the mapping is provable
 /// without a live gateway or a scripted response sequence.
-fn pre_import_mark_refusal(parse_error: &str) -> ImportBuildCode {
-    if parse_error == VOUCHER_CHECKPOINT_NOT_OBSERVED {
+fn pre_import_mark_refusal(parse_error: FailureCode) -> ImportBuildCode {
+    if parse_error == FailureCode::from(CompanyCheckpointCode::VoucherCheckpointNotObserved) {
         ImportBuildCode::EmptyBookFirstImport
     } else {
         ImportBuildCode::MarkUnobserved
@@ -205,8 +204,7 @@ fn pre_import_mark_refusal(parse_error: &str) -> ImportBuildCode {
 /// invoice's masters judges the marks it read as its binding reads began with
 /// this too (#1337).
 fn pre_import_mark_of(xml: &str, guid: &str) -> Result<PreImportMark, ImportBuildCode> {
-    let high_water =
-        parse_company_high_water(xml, guid).map_err(|code| pre_import_mark_refusal(&code))?;
+    let high_water = parse_company_high_water(xml, guid).map_err(pre_import_mark_refusal)?;
     company_high_water_mark(&high_water)
 }
 
@@ -3622,7 +3620,7 @@ impl Server {
             .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         let mark = super::change_parse::company_voucher_mark(&xml, guid).map_err(|code| {
-            ToolFailure::from(pre_import_mark_refusal(&code)).with_prior_evidence(evidence.clone())
+            ToolFailure::from(pre_import_mark_refusal(code)).with_prior_evidence(evidence.clone())
         })?;
         Ok((mark, evidence))
     }

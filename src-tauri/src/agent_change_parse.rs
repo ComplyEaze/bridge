@@ -1,4 +1,5 @@
 //! Change parse for the local MCP adapter.
+use super::failure_code::{AgentToolCode, CompanyCheckpointCode, FailureCode};
 use super::*;
 
 #[path = "agent_company_checkpoint.rs"]
@@ -9,16 +10,31 @@ pub(super) use company_checkpoint::{
     LoadedCompanyMarks,
 };
 
-/// The absent-voucher-axis error, named because `pre_import_mark` matches on it
-/// to separate an empty book from a response it could not read. The guard test
-/// `voucher_axis_absence_matches_its_named_code` pins this to what
-/// `observed_checkpoint` actually formats, so the two cannot drift apart.
-pub(super) const VOUCHER_CHECKPOINT_NOT_OBSERVED: &str = "voucher_checkpoint_not_observed";
+/// Which of a company's two AlterID axes a checkpoint value was read from.
+enum CheckpointAxis {
+    Master,
+    Voucher,
+}
 
-pub(super) fn observed_checkpoint(value: Option<&String>, axis: &str) -> Result<u64, String> {
+/// One axis's checkpoint, or the axis's own refusal: not observed when the value is absent,
+/// invalid when it is not a whole number. `pre_import_mark` matches
+/// `CompanyCheckpointCode::VoucherCheckpointNotObserved` to separate an empty book from a
+/// response it could not read; the guard test `voucher_axis_absence_matches_its_named_code`
+/// pins this function to that variant.
+fn observed_checkpoint(value: Option<&String>, axis: CheckpointAxis) -> Result<u64, FailureCode> {
+    let (not_observed, invalid): (FailureCode, FailureCode) = match axis {
+        CheckpointAxis::Master => (
+            CompanyCheckpointCode::MasterCheckpointNotObserved.into(),
+            CompanyCheckpointCode::MasterCheckpointInvalid.into(),
+        ),
+        CheckpointAxis::Voucher => (
+            CompanyCheckpointCode::VoucherCheckpointNotObserved.into(),
+            AgentToolCode::VoucherCheckpointInvalid.into(),
+        ),
+    };
     value
-        .ok_or_else(|| format!("{axis}_checkpoint_not_observed"))?
+        .ok_or(not_observed)?
         .trim()
         .parse::<u64>()
-        .map_err(|_| format!("{axis}_checkpoint_invalid"))
+        .map_err(|_| invalid)
 }

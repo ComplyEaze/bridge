@@ -365,7 +365,7 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 
 /// The sum of [`STRING_ERRORS_PINNED`], written out so that a change shows which way the total
 /// moved. It may only be lowered.
-const STRING_ERRORS_TOTAL: usize = 271;
+const STRING_ERRORS_TOTAL: usize = 196;
 
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, whose total may only fall.
@@ -404,8 +404,8 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_import_stop.rs", 0),
     ("src/agent_import_transfers.rs", 0),
     ("src/agent_import_verification.rs", 4),
-    ("src/agent_lab.rs", 57),
-    ("src/agent_lab_import.rs", 14),
+    ("src/agent_lab.rs", 0),
+    ("src/agent_lab_import.rs", 0),
     ("src/agent_ledger_candidates.rs", 0),
     ("src/agent_ledgers.rs", 9),
     ("src/agent_master_ledger.rs", 1),
@@ -416,7 +416,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_party_bills.rs", 0),
     ("src/agent_presence.rs", 2),
     ("src/agent_protocol.rs", 14),
-    ("src/agent_read_profiles.rs", 5),
+    ("src/agent_read_profiles.rs", 1),
     ("src/agent_read_validation.rs", 0),
     ("src/agent_responses.rs", 0),
     ("src/agent_stock_by_batch.rs", 0),

@@ -16,7 +16,7 @@
 //! on any Tally release/mode:
 //! every value this tool returns is exploratory, not a qualified claim.
 
-use super::failure_code::{CompanyReadCode, LabToolCode, ReadCode};
+use super::failure_code::{CompanyReadCode, FailureCode, LabToolCode, ReadCode};
 use super::*;
 use bridge_tally_protocol::native_outstandings::NativeLedgerExportPeriod;
 use bridge_tally_protocol::outstandings_shared::DateBoundaryProfile;
@@ -48,10 +48,10 @@ pub(super) fn env_lab_writes_enabled() -> bool {
     )
 }
 
-pub(super) fn require_lab_writes_env() -> Result<(), String> {
+pub(super) fn require_lab_writes_env() -> Result<(), LabToolCode> {
     env_lab_writes_enabled()
         .then_some(())
-        .ok_or_else(|| LabToolCode::WritesDisabled.as_str().to_string())
+        .ok_or(LabToolCode::WritesDisabled)
 }
 
 /// The lab guard configuration: the one company lab tools may touch, and the
@@ -64,9 +64,9 @@ struct LabGuardConfig {
 }
 
 impl LabGuardConfig {
-    fn from_env() -> Result<Self, String> {
-        let target = env::var("BRIDGE_LAB_TARGET_GUID")
-            .map_err(|_| LabToolCode::TargetGuidRequired.as_str().to_string())?;
+    fn from_env() -> Result<Self, LabToolCode> {
+        let target =
+            env::var("BRIDGE_LAB_TARGET_GUID").map_err(|_| LabToolCode::TargetGuidRequired)?;
         // The deny list may be absent: a write is then admitted only while the target is the
         // only company loaded (#972, see `admit_lab_target`).
         let deny_raw = env::var("BRIDGE_LAB_DENY_GUIDS").unwrap_or_default();
@@ -77,9 +77,9 @@ impl LabGuardConfig {
     /// [`Self::from_env`] so tests exercise parsing without mutating the
     /// process-wide `std::env`, which is unsound to do from parallel test
     /// threads.
-    fn from_values(target: &str, deny_raw: &str) -> Result<Self, String> {
+    fn from_values(target: &str, deny_raw: &str) -> Result<Self, LabToolCode> {
         let target_guid = parse_native_company_guid(target.trim())
-            .map_err(|_| LabToolCode::TargetGuidInvalid.as_str().to_string())?
+            .map_err(|_| LabToolCode::TargetGuidInvalid)?
             .as_str()
             .to_owned();
         let mut deny_guids = Vec::new();
@@ -89,7 +89,7 @@ impl LabGuardConfig {
                 continue;
             }
             let guid = parse_native_company_guid(candidate)
-                .map_err(|_| LabToolCode::DenyGuidsInvalid.as_str().to_string())?
+                .map_err(|_| LabToolCode::DenyGuidsInvalid)?
                 .as_str()
                 .to_owned();
             deny_guids.push(guid);
@@ -98,7 +98,7 @@ impl LabGuardConfig {
             .iter()
             .any(|guid| guid.eq_ignore_ascii_case(&target_guid))
         {
-            return Err(LabToolCode::DenyGuidsInvalid.as_str().to_string());
+            return Err(LabToolCode::DenyGuidsInvalid);
         }
         Ok(Self {
             target_guid,
@@ -215,14 +215,12 @@ fn loaded_set_is_exactly_target<'a>(
 // Local evidence persistence -- every lab request/response, with sha256
 // ---------------------------------------------------------------------------
 
-fn lab_evidence_dir(server: &Server) -> Result<PathBuf, String> {
+fn lab_evidence_dir(server: &Server) -> Result<PathBuf, LabToolCode> {
     let dir = server.settings.data_dir.join("lab");
     ensure_private_directory(&dir).map_err(|error| match error {
-        DirectoryAdmissionError::Unavailable => LabToolCode::DirUnavailable.as_str().to_string(),
+        DirectoryAdmissionError::Unavailable => LabToolCode::DirUnavailable,
         #[cfg(unix)]
-        DirectoryAdmissionError::Permissions => {
-            LabToolCode::DirPermissionsFailed.as_str().to_string()
-        }
+        DirectoryAdmissionError::Permissions => LabToolCode::DirPermissionsFailed,
     })?;
     Ok(dir)
 }
@@ -236,7 +234,7 @@ fn persist_lab_exchange(
     tool: &str,
     request_xml: &str,
     response_xml: &str,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let dir = lab_evidence_dir(server)?;
     let request_sha256 = sha256_hex(request_xml.as_bytes());
     let response_sha256 = sha256_hex(response_xml.as_bytes());
@@ -255,7 +253,7 @@ fn persist_lab_exchange(
         "response_sha256": response_sha256,
     });
     append_egress_line(&dir.join("lab-manifest.jsonl"), &record.to_string())
-        .map_err(|code| code.as_str().to_string())
+        .map_err(FailureCode::from)
 }
 
 /// The guards a kept audit read must pass, before the read is made: the
@@ -277,11 +275,11 @@ pub(super) fn admit_audit_read_capture(
 /// `persist_audit_read` takes one, so a read cannot be kept without the guards.
 pub(super) struct CaptureGrant(());
 
-fn capture_target_admitted(config: &LabGuardConfig, company_guid: &str) -> Result<(), String> {
+fn capture_target_admitted(config: &LabGuardConfig, company_guid: &str) -> Result<(), LabToolCode> {
     if company_guid.eq_ignore_ascii_case(&config.target_guid) {
         Ok(())
     } else {
-        Err(LabToolCode::AuditReadNotTarget.as_str().to_string())
+        Err(LabToolCode::AuditReadNotTarget)
     }
 }
 
@@ -299,7 +297,7 @@ pub(super) fn persist_audit_read(
     server: &Server,
     _grant: CaptureGrant,
     stored: &super::audit_read::StoredRead,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let reads = lab_evidence_dir(server)?.join("audit-reads");
     private_dir(&reads)?;
     write_audit_read(&reads, stored)?;
@@ -317,14 +315,14 @@ pub(super) fn persist_audit_read(
         &lab_evidence_dir(server)?.join("lab-manifest.jsonl"),
         &record.to_string(),
     )
-    .map_err(|code| code.as_str().to_string())
+    .map_err(FailureCode::from)
 }
 
 /// The read's own folder under `reads`, made new, then its manifest and parts.
 pub(super) fn write_audit_read(
     reads: &std::path::Path,
     stored: &super::audit_read::StoredRead,
-) -> Result<(), String> {
+) -> Result<(), LabToolCode> {
     // A manifest path is `parts/` and one plain file name: anything else
     // could leave the read's folder. Every name is checked before anything is
     // written.
@@ -337,7 +335,7 @@ pub(super) fn write_audit_read(
                     !name.is_empty() && *name != ".." && *name != "." && !name.contains(['/', '\\'])
                 })
                 .map(|name| (name, bytes))
-                .ok_or_else(|| LabToolCode::EvidenceWriteFailed.as_str().to_string())
+                .ok_or(LabToolCode::EvidenceWriteFailed)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let dir = reads.join(&stored.manifest_sha256);
@@ -350,8 +348,8 @@ pub(super) fn write_audit_read(
         builder.mode(0o700);
     }
     builder.create(&dir).map_err(|error| match error.kind() {
-        std::io::ErrorKind::AlreadyExists => LabToolCode::AuditReadExists.as_str().to_string(),
-        _ => LabToolCode::EvidenceWriteFailed.as_str().to_string(),
+        std::io::ErrorKind::AlreadyExists => LabToolCode::AuditReadExists,
+        _ => LabToolCode::EvidenceWriteFailed,
     })?;
     private_dir(&dir)?;
     private_dir(&dir.join("parts"))?;
@@ -362,19 +360,16 @@ pub(super) fn write_audit_read(
     Ok(())
 }
 
-fn private_dir(dir: &std::path::Path) -> Result<(), String> {
+fn private_dir(dir: &std::path::Path) -> Result<(), LabToolCode> {
     ensure_private_directory(dir).map_err(|error| match error {
-        DirectoryAdmissionError::Unavailable => LabToolCode::DirUnavailable.as_str().to_string(),
+        DirectoryAdmissionError::Unavailable => LabToolCode::DirUnavailable,
         #[cfg(unix)]
-        DirectoryAdmissionError::Permissions => {
-            LabToolCode::DirPermissionsFailed.as_str().to_string()
-        }
+        DirectoryAdmissionError::Permissions => LabToolCode::DirPermissionsFailed,
     })
 }
 
-fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    super::local_file::write_private_file(path, bytes)
-        .map_err(|_| LabToolCode::EvidenceWriteFailed.as_str().to_string())
+fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<(), LabToolCode> {
+    super::local_file::write_private_file(path, bytes).map_err(|_| LabToolCode::EvidenceWriteFailed)
 }
 
 /// A `post_read` that additionally persists the exchange (§ above) before
@@ -459,11 +454,12 @@ pub(super) async fn lab_dated_master_read(
     server: &Server,
     identity: &VerifiedCompanyIdentity,
     tool: &str,
-    render: impl FnOnce(&NativeLedgerExportPeriod) -> Result<ReadRequest, String>,
+    render: impl FnOnce(&NativeLedgerExportPeriod) -> Result<ReadRequest, CompanyReadCode>,
 ) -> Result<(String, Evidence), ToolFailure> {
     let (opening_boundary, mut evidence) = observe_lab_boundary(server).await?;
     let request = book_start_period(opening_boundary, identity.books_from_yyyymmdd())
-        .and_then(|period| render(&period))
+        .map_err(FailureCode::from)
+        .and_then(|period| render(&period).map_err(FailureCode::from))
         .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
     let (xml, read_evidence) = lab_post_read(server, identity, tool, request)
         .await
@@ -505,20 +501,20 @@ async fn observe_lab_boundary(
 fn book_start_period(
     boundary: DateBoundaryProfile,
     books_from_yyyymmdd: &str,
-) -> Result<NativeLedgerExportPeriod, String> {
+) -> Result<NativeLedgerExportPeriod, LabToolCode> {
     let books_from = bridge_tally_core::TallyDate::parse(books_from_yyyymmdd.to_string())
-        .map_err(|_| LabToolCode::MasterPeriodInvalid.as_str().to_string())?;
+        .map_err(|_| LabToolCode::MasterPeriodInvalid)?;
     NativeLedgerExportPeriod::new(boundary, books_from.clone(), books_from)
-        .map_err(|_| LabToolCode::MasterPeriodUnsupported.as_str().to_string())
+        .map_err(|_| LabToolCode::MasterPeriodUnsupported)
 }
 
 pub(super) fn render_lab_master_collection(
     company: &str,
     kind: LabMasterKind,
     period: &NativeLedgerExportPeriod,
-) -> Result<String, String> {
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+) -> Result<String, CompanyReadCode> {
+    let company =
+        ValidatedCompanyName::new(company.to_string()).map_err(|_| CompanyReadCode::NameInvalid)?;
     let object_type = kind.tally_type();
     let name = format!("Bridge Lab {object_type}s");
     let static_variables = company.xml_static_variables(
@@ -603,10 +599,10 @@ impl LabTextBuffer {
 fn parse_lab_master_rows(
     xml: &str,
     row_tag: &str,
-) -> Result<Vec<BTreeMap<String, String>>, String> {
+) -> Result<Vec<BTreeMap<String, String>>, ReadCode> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
+    validate_agent_envelope(xml)?;
     let row_tag = row_tag.to_ascii_uppercase();
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
@@ -627,19 +623,16 @@ fn parse_lab_master_rows(
                 let at_collection = path == ["ENVELOPE", "BODY", "DATA", "COLLECTION"];
                 if at_collection {
                     if tag != row_tag {
-                        return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                        return Err(ReadCode::ReadProtocolInvalid);
                     }
                     attribute_name = None;
                     for attribute in event.attributes() {
-                        let attribute = attribute
-                            .map_err(|_| ReadCode::ReadProtocolInvalid.as_str().to_string())?;
+                        let attribute = attribute.map_err(|_| ReadCode::ReadProtocolInvalid)?;
                         if attribute.key.as_ref().eq_ignore_ascii_case("NAME") {
                             attribute_name = Some(
                                 attribute
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .map_err(|_| {
-                                        ReadCode::ReadProtocolInvalid.as_str().to_string()
-                                    })?
+                                    .map_err(|_| ReadCode::ReadProtocolInvalid)?
                                     .into_owned(),
                             );
                         }
@@ -650,7 +643,7 @@ fn parse_lab_master_rows(
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
+                buffer.push(&decoded_agent_text(text)?);
             }
             // See the identical arm in `agent_lab_import.rs`'s
             // `parse_voucher_readback_nested`: quick_xml delivers an entity
@@ -660,10 +653,7 @@ fn parse_lab_master_rows(
             // that read "Duties & Taxes" back as "Duties  Taxes". Both event
             // kinds feed one buffer, so a value split across them is rejoined.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(
-                    &decoded_agent_reference(reference)
-                        .map_err(|code| code.as_str().to_string())?,
-                );
+                buffer.push(&decoded_agent_reference(reference)?);
             }
             // Tally splits a scalar across CDATA too: the production parser's
             // `scalar_content_preserves_cdata_and_rejects_nested_markup` pins
@@ -703,12 +693,12 @@ fn parse_lab_master_rows(
                     }
                 }
                 if path.pop().as_deref() != Some(end.as_str()) {
-                    return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                    return Err(ReadCode::ReadProtocolInvalid);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
             Ok(_) => {}
-            Err(_) => return Err(ReadCode::ReadProtocolInvalid.as_str().to_string()),
+            Err(_) => return Err(ReadCode::ReadProtocolInvalid),
         }
     }
     Ok(rows)
@@ -795,10 +785,10 @@ const BATCH_PREFIX: [&str; 7] = [
 /// already proven for `ALLLEDGERENTRIES.LIST`/`BILLALLOCATIONS.LIST`
 /// (`agent_voucher_parse.rs`). Rows carry a lower-case `date` field so the
 /// shared `window_honoured` check can be reused unmodified.
-fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
+fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, ReadCode> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
+    validate_agent_envelope(xml)?;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut path: Vec<String> = Vec::new();
@@ -816,7 +806,7 @@ fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
                 // `path` is the parent chain of the element about to open.
                 if path_is(&path, &COLLECTION_PREFIX) {
                     if tag != "VOUCHER" {
-                        return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                        return Err(ReadCode::ReadProtocolInvalid);
                     }
                     voucher = Some(BTreeMap::new());
                     entries.clear();
@@ -830,15 +820,12 @@ fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
+                buffer.push(&decoded_agent_text(text)?);
             }
             // Same entity-reference gap as `parse_lab_master_rows` above; both
             // event kinds feed one buffer so a value split across them rejoins.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(
-                    &decoded_agent_reference(reference)
-                        .map_err(|code| code.as_str().to_string())?,
-                );
+                buffer.push(&decoded_agent_reference(reference)?);
             }
             // Tally splits a scalar across CDATA too: the production parser's
             // `scalar_content_preserves_cdata_and_rejects_nested_markup` pins
@@ -920,12 +907,12 @@ fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
                     }
                 }
                 if path.pop().as_deref() != Some(end.as_str()) {
-                    return Err(ReadCode::ReadProtocolInvalid.as_str().to_string());
+                    return Err(ReadCode::ReadProtocolInvalid);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
             Ok(_) => {}
-            Err(_) => return Err(ReadCode::ReadProtocolInvalid.as_str().to_string()),
+            Err(_) => return Err(ReadCode::ReadProtocolInvalid),
         }
     }
     Ok(rows)
@@ -1222,11 +1209,11 @@ pub(super) enum ProbeTerm {
 }
 
 impl ProbeTerm {
-    fn parse(value: &str) -> Result<Self, String> {
+    fn parse(value: &str) -> Result<Self, LabToolCode> {
         match value {
             "guid" => Ok(Self::Guid),
             "remote_id" => Ok(Self::RemoteId),
-            _ => Err(LabToolCode::ProbeTermInvalid.as_str().to_string()),
+            _ => Err(LabToolCode::ProbeTermInvalid),
         }
     }
 
@@ -1254,12 +1241,12 @@ impl ProbeTerm {
 pub(super) struct ProbeKey(String);
 
 impl ProbeKey {
-    pub(super) fn new(value: &str) -> Result<Self, String> {
+    pub(super) fn new(value: &str) -> Result<Self, LabToolCode> {
         let groups = value.split('-').collect::<Vec<_>>();
         let lengths: &[usize] = match groups.len() {
             5 => &[8, 4, 4, 4, 12],
             6 => &[8, 4, 4, 4, 12, 8],
-            _ => return Err(LabToolCode::ProbeKeyInvalid.as_str().to_string()),
+            _ => return Err(LabToolCode::ProbeKeyInvalid),
         };
         let admitted = groups.iter().zip(lengths).all(|(group, &length)| {
             group.len() == length
@@ -1269,7 +1256,7 @@ impl ProbeKey {
         });
         admitted
             .then(|| Self(value.to_string()))
-            .ok_or_else(|| LabToolCode::ProbeKeyInvalid.as_str().to_string())
+            .ok_or(LabToolCode::ProbeKeyInvalid)
     }
 
     fn as_str(&self) -> &str {
@@ -1286,9 +1273,9 @@ pub(super) fn render_lab_voucher_key_probe(
     day: &bridge_tally_core::TallyDate,
     term: ProbeTerm,
     key: &ProbeKey,
-) -> Result<String, String> {
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+) -> Result<String, CompanyReadCode> {
+    let company =
+        ValidatedCompanyName::new(company.to_string()).map_err(|_| CompanyReadCode::NameInvalid)?;
     let (day, method, key) = (day.as_str(), term.method(), key.as_str());
     let static_variables = company.xml_static_variables(
         "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>",
@@ -1351,12 +1338,12 @@ fn key_probe_result(
 /// The probe reads only `BRIDGE_LAB_TARGET_GUID`'s company: a request shape
 /// not yet observed is sent to the book the lab set aside for it, never to
 /// another company loaded on the lab's port.
-fn probe_target_admitted(config: &LabGuardConfig, company_guid: &str) -> Result<(), String> {
+fn probe_target_admitted(config: &LabGuardConfig, company_guid: &str) -> Result<(), LabToolCode> {
     company_guid
         .trim()
         .eq_ignore_ascii_case(&config.target_guid)
         .then_some(())
-        .ok_or_else(|| LabToolCode::ProbeCompanyNotTarget.as_str().to_string())
+        .ok_or(LabToolCode::ProbeCompanyNotTarget)
 }
 
 /// The vouchers a probe answer lists; the count covers them all.
@@ -1435,7 +1422,7 @@ mod tests {
         ] {
             assert_eq!(
                 capture_target_admitted(&config, other),
-                Err("lab_audit_read_not_target".to_string())
+                Err(LabToolCode::AuditReadNotTarget)
             );
         }
     }
@@ -1505,7 +1492,7 @@ mod tests {
         std::env::remove_var("BRIDGE_LAB_DENY_GUIDS");
         assert_eq!(
             LabGuardConfig::from_env(),
-            Err("lab_target_guid_required".to_string())
+            Err(LabToolCode::TargetGuidRequired)
         );
         // #972: with the target alone, the config reads, with an empty deny list.
         std::env::set_var("BRIDGE_LAB_TARGET_GUID", TARGET_GUID);
@@ -1523,7 +1510,7 @@ mod tests {
         // touched, so this is safe under parallel test threads.
         let result =
             LabGuardConfig::from_values(TARGET_GUID, &format!("{DENY_GUID_1},{TARGET_GUID}"));
-        assert_eq!(result, Err("lab_deny_guids_invalid".to_string()));
+        assert_eq!(result, Err(LabToolCode::DenyGuidsInvalid));
     }
 
     #[test]
@@ -1532,17 +1519,17 @@ mod tests {
         // be exactly the target.
         for absent in ["", " ", ",", " , "] {
             let config = LabGuardConfig::from_values(TARGET_GUID, absent)
-                .unwrap_or_else(|code| panic!("{absent:?}: {code}"));
+                .unwrap_or_else(|code| panic!("{absent:?}: {code:?}"));
             assert!(config.deny_guids.is_empty(), "{absent:?}");
         }
         // A deny list that is given is still parsed strictly.
         assert_eq!(
             LabGuardConfig::from_values(TARGET_GUID, "not-a-guid"),
-            Err("lab_deny_guids_invalid".to_string())
+            Err(LabToolCode::DenyGuidsInvalid)
         );
         assert_eq!(
             LabGuardConfig::from_values("not-a-guid", ""),
-            Err("lab_target_guid_invalid".to_string())
+            Err(LabToolCode::TargetGuidInvalid)
         );
     }
 
@@ -1759,7 +1746,7 @@ mod tests {
 <CMPINFO><UNIT>2</UNIT></CMPINFO></COLLECTION></DATA></BODY></ENVELOPE>";
         assert_eq!(
             parse_lab_master_rows(xml, "Unit"),
-            Err("agent_read_protocol_invalid".to_string())
+            Err(ReadCode::ReadProtocolInvalid)
         );
     }
 
@@ -1800,7 +1787,7 @@ mod tests {
 <CMPINFO><VOUCHER>2</VOUCHER></CMPINFO></COLLECTION></DATA></BODY></ENVELOPE>";
         assert_eq!(
             parse_lab_inventory_vouchers(xml),
-            Err("agent_read_protocol_invalid".to_string())
+            Err(ReadCode::ReadProtocolInvalid)
         );
     }
 
@@ -2288,7 +2275,7 @@ mod tests {
         let education = DateBoundaryProfile::EducationRestricted;
         assert_eq!(
             book_start_period(education, "20240415").unwrap_err(),
-            "lab_master_period_unsupported"
+            LabToolCode::MasterPeriodUnsupported
         );
         assert_eq!(
             book_start_period(education, "20240401")
@@ -2299,7 +2286,7 @@ mod tests {
         );
         assert_eq!(
             book_start_period(education, "2024-04-01").unwrap_err(),
-            "lab_master_period_invalid"
+            LabToolCode::MasterPeriodInvalid
         );
     }
 
@@ -2439,13 +2426,13 @@ ALLLEDGERENTRIES.ISDEEMEDPOSITIVE,ALLLEDGERENTRIES.BILLALLOCATIONS.*,";
         ] {
             assert_eq!(
                 ProbeKey::new(key),
-                Err("lab_probe_key_invalid".to_string()),
+                Err(LabToolCode::ProbeKeyInvalid),
                 "{key:?}"
             );
         }
         assert_eq!(
             ProbeTerm::parse("REMOTEID"),
-            Err("lab_probe_term_invalid".to_string())
+            Err(LabToolCode::ProbeTermInvalid)
         );
     }
 
@@ -2525,7 +2512,7 @@ ALLLEDGERENTRIES.ISDEEMEDPOSITIVE,ALLLEDGERENTRIES.BILLALLOCATIONS.*,";
         );
         assert_eq!(
             probe_target_admitted(&config, DENY_GUID_1),
-            Err("lab_probe_company_not_target".to_string())
+            Err(LabToolCode::ProbeCompanyNotTarget)
         );
     }
 }

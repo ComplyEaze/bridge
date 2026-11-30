@@ -51,7 +51,7 @@
 //!   written as is the one measured exception (bridge#974): see
 //!   [`render_parented_xml`] and [`render_stock_item_xml`].
 
-use super::failure_code::{CompanyReadCode, LabImportCode, LabMastersCode, ReadCode};
+use super::failure_code::{CompanyReadCode, FailureCode, LabImportCode, LabMastersCode, ReadCode};
 use super::*;
 use bridge_tally_core::master_binding::canonical_master_key;
 use bridge_tally_core::master_name_index::{
@@ -417,9 +417,9 @@ pub(in crate::agent) fn render_master_collection_request(
     company: &str,
     kind: MasterKind,
     period: &NativeLedgerExportPeriod,
-) -> Result<String, String> {
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+) -> Result<String, CompanyReadCode> {
+    let company =
+        ValidatedCompanyName::new(company.to_string()).map_err(|_| CompanyReadCode::NameInvalid)?;
     let object_type = kind.tally_type();
     let name = format!("Bridge Lab Write {object_type}s");
     let static_variables = company.xml_static_variables(
@@ -1524,7 +1524,7 @@ async fn import_admitted_masters(
                         evidence = combine_evidence(evidence.clone(), read_evidence);
                         match parse_lab_master_rows(&read_xml, kind.tally_type()) {
                             Ok(rows) => rejected_batch_readback(kind, &chunk_masters, &rows),
-                            Err(code) => (read_after_rejection_failed(&code), Vec::new()),
+                            Err(code) => (read_after_rejection_failed(code.as_str()), Vec::new()),
                         }
                     }
                     Err(failure) => (read_after_rejection_failed(&failure.code), Vec::new()),
@@ -2136,8 +2136,8 @@ fn render_accounting_voucher_xml(
     voucher: &BookVoucher,
     remote_id: Uuid,
     attribution_id: Uuid,
-) -> Result<String, String> {
-    let date = normalized_date(&voucher.date).map_err(|code| code.as_str().to_string())?;
+) -> Result<String, ReadCode> {
+    let date = normalized_date(&voucher.date)?;
     let date = date.as_str();
     let bank = is_bank_shape(&voucher.voucher_type);
     let mut lines: Vec<&BookLedgerLine> = voucher.ledger_lines.iter().collect();
@@ -2174,16 +2174,15 @@ fn render_accounting_voucher_xml(
     ))
 }
 
-fn render_inventory_entry_xml(line: &BookInventoryLine) -> Result<String, String> {
-    let stock_item = line.stock_item.as_deref().ok_or_else(|| {
-        LabImportCode::InventoryStockItemRequired
-            .as_str()
-            .to_string()
-    })?;
+fn render_inventory_entry_xml(line: &BookInventoryLine) -> Result<String, LabImportCode> {
+    let stock_item = line
+        .stock_item
+        .as_deref()
+        .ok_or(LabImportCode::InventoryStockItemRequired)?;
     let amount = line
         .amount
         .as_deref()
-        .ok_or_else(|| LabImportCode::InventoryAmountRequired.as_str().to_string())?;
+        .ok_or(LabImportCode::InventoryAmountRequired)?;
     // §9.12a note 2: a service line carries an amount and no quantity --
     // omit RATE/ACTUALQTY/BILLEDQTY entirely rather than send empties.
     let rate = line
@@ -2256,13 +2255,13 @@ fn render_invoice_voucher_xml(
     voucher: &BookVoucher,
     remote_id: Uuid,
     attribution_id: Uuid,
-) -> Result<String, String> {
-    let date = normalized_date(&voucher.date).map_err(|code| code.as_str().to_string())?;
+) -> Result<String, FailureCode> {
+    let date = normalized_date(&voucher.date)?;
     let date = date.as_str();
     let party = voucher
         .party
         .as_deref()
-        .ok_or_else(|| LabImportCode::InvoicePartyRequired.as_str().to_string())?;
+        .ok_or(LabImportCode::InvoicePartyRequired)?;
     let voucher_number = voucher
         .voucher_number
         .as_deref()
@@ -2291,11 +2290,11 @@ fn render_voucher_message(
     voucher: &BookVoucher,
     remote_id: Uuid,
     attribution_id: Uuid,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     if voucher.is_invoice_mode {
         render_invoice_voucher_xml(voucher, remote_id, attribution_id)
     } else {
-        render_accounting_voucher_xml(voucher, remote_id, attribution_id)
+        render_accounting_voucher_xml(voucher, remote_id, attribution_id).map_err(FailureCode::from)
     }
 }
 
@@ -2303,7 +2302,7 @@ fn render_voucher_batch_xml(
     company: &ValidatedCompanyName,
     vouchers: &[BookVoucher],
     attribution_ids: &[Uuid],
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     let messages = vouchers
         .iter()
         .zip(attribution_ids)
@@ -2331,9 +2330,9 @@ pub(in crate::agent) fn render_voucher_window_request(
     company: &str,
     from: &bridge_tally_core::TallyDate,
     to: &bridge_tally_core::TallyDate,
-) -> Result<String, String> {
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| CompanyReadCode::NameInvalid.as_str().to_string())?;
+) -> Result<String, CompanyReadCode> {
+    let company =
+        ValidatedCompanyName::new(company.to_string()).map_err(|_| CompanyReadCode::NameInvalid)?;
     // A quoted `$$Date:"…"` literal takes only a date: XML escaping cannot
     // protect it, since Tally decodes `&quot;` before evaluating (#861).
     let (from, to) = (from.as_str(), to.as_str());

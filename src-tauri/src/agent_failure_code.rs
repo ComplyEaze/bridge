@@ -641,6 +641,8 @@ failure_codes! {
         LedgerRequired = "ledger_required",
         /// A stored batch's ledgers no longer parse as an admitted batch.
         BatchInvalid = "master_batch_invalid",
+        /// A stored batch holds more ledgers than one request may carry.
+        BatchTooLarge = "master_batch_too_large",
         /// No stored batch has this identifier.
         BatchNotFound = "master_batch_not_found",
         /// A stored batch has no recorded intent to verify against.

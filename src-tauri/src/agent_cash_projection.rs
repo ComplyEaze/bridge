@@ -49,7 +49,7 @@ pub(super) struct CashOutflow {
 pub(super) fn outflows_of(
     vouchers: &[ImportVoucher],
     answered: &[AnsweredCashLedger],
-) -> Result<Vec<CashOutflow>, String> {
+) -> Result<Vec<CashOutflow>, super::super::failure_code::ProposalsCode> {
     let mut outflows = Vec::new();
     for need in answered.iter().filter(|need| need.cash_out) {
         let leg = vouchers
@@ -63,9 +63,7 @@ pub(super) fn outflows_of(
                     .map(|entry| (voucher, entry))
             });
         let Some((voucher, entry)) = leg else {
-            return Err(super::super::failure_code::ProposalsCode::FileInvalid
-                .as_str()
-                .to_string());
+            return Err(super::super::failure_code::ProposalsCode::FileInvalid);
         };
         outflows.push(CashOutflow {
             ledger: need.ledger.clone(),

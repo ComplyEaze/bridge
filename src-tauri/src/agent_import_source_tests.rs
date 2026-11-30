@@ -51,31 +51,31 @@ fn import_source_rejects_repeated_identity_independently_of_tags_or_other_identi
         repeated.guid = repeated.guid.map(|id| id.to_ascii_uppercase());
         assert_eq!(
             ImportReadSource::admit(vec![first.clone(), repeated]),
-            Err("import_verification_identity_invalid".into())
+            Err(ImportVerifyCode::IdentityInvalid.into())
         );
     }
     let mut same_master = rows[1].clone();
     same_master.master_id = Some(format!(" 000{} ", first.master_id.as_deref().unwrap()));
     assert_eq!(
         ImportReadSource::admit(vec![first.clone(), same_master]),
-        Err("import_verification_identity_invalid".into())
+        Err(ImportVerifyCode::IdentityInvalid.into())
     );
     let mut master_only = first.clone();
     master_only.guid = None;
     assert!(ImportReadSource::admit(vec![master_only.clone()]).is_ok());
     assert_eq!(
         ImportReadSource::admit(vec![master_only.clone(), master_only.clone()]),
-        Err("import_verification_identity_invalid".into())
+        Err(ImportVerifyCode::IdentityInvalid.into())
     );
     master_only.master_id = None;
     assert_eq!(
         ImportReadSource::admit(vec![master_only]),
-        Err("import_verification_identity_invalid".into())
+        Err(ImportVerifyCode::IdentityInvalid.into())
     );
     first.master_id = Some("not-an-id".into());
     assert_eq!(
         ImportReadSource::admit(vec![first]),
-        Err("import_verification_master_id_invalid".into())
+        Err(ImportVerificationCode::MasterIdInvalid.into())
     );
 }
 
@@ -91,7 +91,7 @@ fn import_source_admits_only_one_well_formed_bridge_marker_without_batch_scope()
         row.narration = Some(narration.into());
         assert_eq!(
             ImportReadSource::admit(vec![row]),
-            Err("import_verification_tag_ambiguous".into())
+            Err(ImportVerifyCode::TagAmbiguous.into())
         );
     }
     for narration in ["[BRIDGE:]", "[BRIDGE:open", "[BRIDGE:bad id]"] {
@@ -99,7 +99,7 @@ fn import_source_admits_only_one_well_formed_bridge_marker_without_batch_scope()
         row.narration = Some(narration.into());
         assert_eq!(
             ImportReadSource::admit(vec![row]),
-            Err("import_verification_tag_invalid".into())
+            Err(ImportVerifyCode::TagInvalid.into())
         );
     }
     for narration in [
@@ -123,55 +123,59 @@ fn captured_import_sources_reject_failed_exports_duplicate_fields_and_invalid_sc
         (
             "<GUID>61c6de69-1748-461c-ad3f-162cb949df9f-00000001</GUID>",
             "<GUID>71c6de69-1748-461c-ad3f-162cb949df9f-00000001</GUID>",
-            "import_verification_identity_invalid",
+            FailureCode::from(ImportVerifyCode::IdentityInvalid),
         ),
         (
             "<STATUS>1</STATUS>",
             "<STATUS>0</STATUS>",
-            "import_verification_protocol_invalid",
+            FailureCode::from(ImportVerificationCode::ProtocolInvalid),
         ),
         (
             "> 1</ALTERID>",
             ">invalid</ALTERID>",
-            "voucher_alter_id_invalid",
+            FailureCode::from(VoucherReadCode::AlterIdInvalid),
         ),
-        ("> 1</ALTERID>", "></ALTERID>", "voucher_alter_id_invalid"),
+        (
+            "> 1</ALTERID>",
+            "></ALTERID>",
+            FailureCode::from(VoucherReadCode::AlterIdInvalid),
+        ),
         (
             "> 1</MASTERID>",
             ">invalid</MASTERID>",
-            "import_verification_master_id_invalid",
+            FailureCode::from(ImportVerificationCode::MasterIdInvalid),
         ),
         (
             "> 1</MASTERID>",
             "></MASTERID>",
-            "import_verification_master_id_invalid",
+            FailureCode::from(ImportVerificationCode::MasterIdInvalid),
         ),
         (
             "</ALTERID>",
             "</ALTERID><ALTERID>2</ALTERID>",
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
         (
             "</MASTERID>",
             "</MASTERID><MASTERID>2</MASTERID>",
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
         (
             "</AMOUNT>",
             "</AMOUNT><AMOUNT>1</AMOUNT>",
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
         (
             "REMOTEID=\"",
             "REMOTEID=\"duplicate\" REMOTEID=\"",
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
     ] {
         let invalid = captured.replace(needle, replacement);
         assert_ne!(invalid, captured, "fault must reach {needle}");
         assert_eq!(
             parse_import_vouchers(&invalid, CAPTURED_GUID),
-            Err(code.into()),
+            Err(code),
             "{needle}"
         );
     }
@@ -182,7 +186,7 @@ fn captured_import_sources_reject_failed_exports_duplicate_fields_and_invalid_sc
     );
     assert_eq!(
         parse_import_vouchers(&duplicate_guid, CAPTURED_GUID),
-        Err("import_verification_identity_invalid".into())
+        Err(ImportVerifyCode::IdentityInvalid.into())
     );
     let multi_tag = captured.replace(
         rows[0].narration.as_deref().unwrap(),
@@ -190,7 +194,7 @@ fn captured_import_sources_reject_failed_exports_duplicate_fields_and_invalid_sc
     );
     assert_eq!(
         parse_import_vouchers(&multi_tag, CAPTURED_GUID),
-        Err("import_verification_tag_ambiguous".into())
+        Err(ImportVerifyCode::TagAmbiguous.into())
     );
 }
 
@@ -208,7 +212,7 @@ fn captured_import_scalar_content_is_preserved_or_refused_without_silent_loss() 
         let malformed = captured.replace(">-101.01</AMOUNT>", &format!(">{content}</AMOUNT>"));
         assert_eq!(
             parse_import_vouchers(&malformed, CAPTURED_GUID),
-            Err("import_verification_export_invalid".into())
+            Err(ImportVerificationCode::ExportInvalid.into())
         );
     }
     // Scoped to the ENTRY amount by its `TYPE="Amount"` attribute. The captured
@@ -222,7 +226,7 @@ fn captured_import_scalar_content_is_preserved_or_refused_without_silent_loss() 
     assert_ne!(invalid, captured);
     assert_eq!(
         parse_import_vouchers(&invalid, CAPTURED_GUID),
-        Err("import_verification_amount_invalid".into())
+        Err(ImportVerificationCode::AmountInvalid.into())
     );
     let invalid_allocation = captured.replace(
         "<AMOUNT>-101.01</AMOUNT>",
@@ -231,7 +235,7 @@ fn captured_import_scalar_content_is_preserved_or_refused_without_silent_loss() 
     assert_ne!(invalid_allocation, captured);
     assert_eq!(
         parse_import_vouchers(&invalid_allocation, CAPTURED_GUID),
-        Err("bill_allocation_amount_invalid".into())
+        Err(VoucherReadCode::BillAllocationAmountInvalid.into())
     );
     let narration = baseline.rows[0].narration.as_deref().unwrap();
     let literal = captured.replace(narration, "<![CDATA[literal &amp; text]]>");
@@ -244,7 +248,7 @@ fn captured_import_scalar_content_is_preserved_or_refused_without_silent_loss() 
     let multi_tag = captured.replace(narration, "[BRIDGE:current]<![CDATA[ [BRIDGE:other]]]>");
     assert_eq!(
         parse_import_vouchers(&multi_tag, CAPTURED_GUID),
-        Err("import_verification_tag_ambiguous".into())
+        Err(ImportVerifyCode::TagAmbiguous.into())
     );
 }
 
@@ -256,7 +260,7 @@ fn import_readback_refuses_unexpected_collection_rows_through_shared_parser() {
         assert_ne!(mismatched, captured);
         assert_eq!(
             parse_import_vouchers(&mismatched, CAPTURED_GUID),
-            Err("import_verification_export_invalid".into())
+            Err(ImportVerificationCode::ExportInvalid.into())
         );
     }
 }

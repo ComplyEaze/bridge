@@ -22,11 +22,11 @@ fn captured_exports_require_structural_success_before_rows_are_admitted() {
         assert_ne!(faulty, xml);
         assert_eq!(
             validate_agent_envelope(&faulty),
-            Err("agent_read_protocol_invalid".into())
+            Err(ReadCode::ReadProtocolInvalid)
         );
         assert_eq!(
             crate::agent::parse_agent_rows(&faulty, "unused-empty-source-company"),
-            Err("agent_read_protocol_invalid".into())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
     }
     for error in ["<LINEERROR>rejected</LINEERROR>", "<error/>", "<Response/>"] {
@@ -34,7 +34,7 @@ fn captured_exports_require_structural_success_before_rows_are_admitted() {
         assert_ne!(faulty, xml);
         assert_eq!(
             validate_agent_envelope(&faulty),
-            Err("agent_read_protocol_invalid".into())
+            Err(ReadCode::ReadProtocolInvalid)
         );
     }
 }

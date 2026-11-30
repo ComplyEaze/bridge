@@ -805,7 +805,7 @@ impl Server {
         let (marks_xml, closing_evidence, _) = self
             .post_read_observing_boundary(
                 identity,
-                company_high_water_read(identity.display_name()),
+                company_high_water_read(identity.company_name()),
             )
             .await?;
         *evidence = combine_evidence(evidence.clone(), closing_evidence);

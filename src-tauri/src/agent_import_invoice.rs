@@ -12,6 +12,7 @@
 //! (never from a ledger's name: duty heads, reserved groups), the arithmetic,
 //! and the rendering. The reads that fill `LedgerFacts` belong to the build.
 
+use super::super::failure_code::FailureCode;
 use super::super::failure_code::InvoiceInputCode;
 use super::super::failure_code::InvoiceItemLineCode;
 use super::super::failure_code::InvoiceMastersCode;
@@ -680,14 +681,14 @@ impl InvoiceNumber {
 /// this runs only on a caller's payload.
 pub(super) fn refuse_supplied_observed<D: super::PayloadDate>(
     vouchers: &[ImportVoucher<D>],
-) -> Result<(), String> {
+) -> Result<(), InvoiceInputCode> {
     if vouchers.iter().any(|voucher| {
         voucher
             .invoice
             .as_ref()
             .is_some_and(|detail| detail.observed.is_some())
     }) {
-        return Err(InvoiceInputCode::ObservedNotInput.as_str().to_string());
+        return Err(InvoiceInputCode::ObservedNotInput);
     }
     Ok(())
 }
@@ -695,28 +696,28 @@ pub(super) fn refuse_supplied_observed<D: super::PayloadDate>(
 /// An amendment alters a voucher in place: it replaces the entries and drops
 /// their allocations, and the amendment check compares neither an invoice's
 /// party nor its reference nor its bill name. So an invoice is never amended.
-pub(super) fn refuse_invoice_amendment(vouchers: &[ImportVoucher]) -> Result<(), String> {
+pub(super) fn refuse_invoice_amendment(vouchers: &[ImportVoucher]) -> Result<(), InvoiceInputCode> {
     if vouchers
         .iter()
         .any(|voucher| voucher.voucher_type.invoice_class().is_some())
     {
-        return Err(InvoiceInputCode::AmendmentNotSupported.as_str().to_string());
+        return Err(InvoiceInputCode::AmendmentNotSupported);
     }
     Ok(())
 }
 
 /// Structural validation of a Sales invoice, before any read. Everything that
 /// needs a master waits for `classify_sales_invoice`.
-pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), String> {
+pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), InvoiceInputCode> {
     if voucher.voucher_type.invoice_class().is_none() {
         // A non-invoice voucher must not carry invoice detail.
         return match voucher.invoice {
             None => Ok(()),
-            Some(_) => Err(InvoiceInputCode::DetailOnNonInvoice.as_str().to_string()),
+            Some(_) => Err(InvoiceInputCode::DetailOnNonInvoice),
         };
     }
     let Some(detail) = voucher.invoice.as_ref() else {
-        return Err(InvoiceInputCode::DetailRequired.as_str().to_string());
+        return Err(InvoiceInputCode::DetailRequired);
     };
     let plain = |text: &str, max: usize| {
         !text.trim().is_empty()
@@ -727,33 +728,31 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), St
     if !plain(&detail.voucher_type_name, super::MAX_MASTER_NAME_CHARS)
         || super::reads_back_as_other_text(&detail.voucher_type_name)
     {
-        return Err(InvoiceInputCode::VoucherTypeNameInvalid
-            .as_str()
-            .to_string());
+        return Err(InvoiceInputCode::VoucherTypeNameInvalid);
     }
     if !is_state_name(&detail.place_of_supply) {
-        return Err(InvoiceInputCode::PlaceOfSupplyUnknown.as_str().to_string());
+        return Err(InvoiceInputCode::PlaceOfSupplyUnknown);
     }
     // The invoice number is the document number GSTR-1 reports, in the
     // alphabet GST rule 46(b) allows and no other (a space is refused). It
     // goes into a TDL string literal for the duplicate check, so a closed
     // alphabet, not a deny-list.
     let Some(number) = voucher.voucher_number.as_deref() else {
-        return Err(InvoiceInputCode::NumberRequired.as_str().to_string());
+        return Err(InvoiceInputCode::NumberRequired);
     };
     if InvoiceNumber::parse(number).is_none() {
-        return Err(InvoiceInputCode::NumberInvalid.as_str().to_string());
+        return Err(InvoiceInputCode::NumberInvalid);
     }
     // The supplier reference is a purchase notion; a Sales invoice has none.
     if voucher.reference.is_some() {
-        return Err(InvoiceInputCode::ReferenceNotForSales.as_str().to_string());
+        return Err(InvoiceInputCode::ReferenceNotForSales);
     }
     let round_off = detail.round_off_ledger.as_deref();
     if let Some(name) = round_off {
         if !plain(name, super::MAX_MASTER_NAME_CHARS)
             || !voucher.entries.iter().any(|entry| entry.ledger == name)
         {
-            return Err(InvoiceInputCode::RoundOffLedgerInvalid.as_str().to_string());
+            return Err(InvoiceInputCode::RoundOffLedgerInvalid);
         }
     }
     let mut seen = std::collections::BTreeSet::new();
@@ -762,7 +761,7 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), St
         .iter()
         .all(|entry| seen.insert(entry.ledger.as_str()))
     {
-        return Err(InvoiceInputCode::LedgerRepeated.as_str().to_string());
+        return Err(InvoiceInputCode::LedgerRepeated);
     }
     let counted = voucher
         .entries
@@ -772,12 +771,12 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), St
     let credits = counted.filter(|e| e.side == EntrySide::Cr).count();
     // One party debit; the sales legs and one tax leg per head are credits.
     if debits != 1 || credits < 3 {
-        return Err(InvoiceInputCode::EntryShapeInvalid.as_str().to_string());
+        return Err(InvoiceInputCode::EntryShapeInvalid);
     }
     // The approval window holds this many legs and no more (24 lines, 1,600
     // characters); an invoice that would not fit is refused here, before any read.
     if voucher.entries.len() > MAX_INVOICE_ENTRIES {
-        return Err(InvoiceInputCode::TooManyEntries.as_str().to_string());
+        return Err(InvoiceInputCode::TooManyEntries);
     }
     Ok(())
 }
@@ -1164,7 +1163,6 @@ impl super::super::Server {
     pub(super) async fn recheck_sales_invoice(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         saved: &ImportVoucher,
         catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
     ) -> Result<(super::super::Evidence, InvoiceReadPlan), super::super::ToolFailure> {
@@ -1175,22 +1173,20 @@ impl super::super::Server {
             .and_then(|detail| detail.observed.take());
         // Boxed, with the other large futures of this path: the post's own
         // future holds this one twice, and a thread's stack is small (#1337).
-        let (evidence, plan) = match Box::pin(
-            self.admit_sales_invoice_planned(identity, company, &mut fresh, catalogue),
-        )
-        .await
-        {
-            Ok(admitted) => admitted,
-            Err(InvoiceAdmission::Failed(failure)) => return Err(failure),
-            // The refusal's own code is the answer: a number now in use is not
-            // "a master changed", and a rebuild would only be refused again.
-            Err(InvoiceAdmission::Refused(refusals)) => {
-                return Err(match refusals.first() {
-                    Some(first) => super::super::ToolFailure::from(first.code.to_string()),
-                    None => masters_changed(NOT_RECORDED),
-                });
-            }
-        };
+        let (evidence, plan) =
+            match Box::pin(self.admit_sales_invoice_planned(identity, &mut fresh, catalogue)).await
+            {
+                Ok(admitted) => admitted,
+                Err(InvoiceAdmission::Failed(failure)) => return Err(failure),
+                // The refusal's own code is the answer: a number now in use is not
+                // "a master changed", and a rebuild would only be refused again.
+                Err(InvoiceAdmission::Refused(refusals)) => {
+                    return Err(match refusals.first() {
+                        Some(first) => super::super::ToolFailure::from(first.code.to_string()),
+                        None => masters_changed(NOT_RECORDED),
+                    });
+                }
+            };
         let now = fresh
             .invoice
             .as_ref()
@@ -1209,7 +1205,7 @@ impl super::super::Server {
     pub(super) fn queued_invoice_control(
         &self,
         line: &super::ImportLedgerLine,
-    ) -> Result<Option<super::ledger::NumberControl>, String> {
+    ) -> Result<Option<super::ledger::NumberControl>, FailureCode> {
         let Some(voucher) = line
             .vouchers
             .iter()
@@ -1217,8 +1213,8 @@ impl super::super::Server {
         else {
             return Ok(None);
         };
-        let year = financial_year_window(voucher.date.as_str())
-            .ok_or_else(|| InvoiceInputCode::DateInvalid.as_str().to_string())?;
+        let year =
+            financial_year_window(voucher.date.as_str()).ok_or(InvoiceInputCode::DateInvalid)?;
         self.import_invoice_number_control(&line.company_guid, (year.0.as_str(), year.1.as_str()))
             .map(Some)
     }
@@ -1362,8 +1358,7 @@ pub(super) fn admit_queued_invoice(
 /// The refusal for an invoice whose masters moved, naming the first field that
 /// differs as its typed cause.
 fn masters_changed(field: &'static str) -> super::super::ToolFailure {
-    let mut failure =
-        super::super::ToolFailure::from(InvoiceMastersCode::Changed.as_str().to_string());
+    let mut failure = super::super::ToolFailure::from(InvoiceMastersCode::Changed);
     failure.cause = Some(field);
     failure
 }
@@ -2360,7 +2355,8 @@ fn admitted(
 /// (#1331), and the listing's own read refuses a book that gives no master
 /// mark. A voucher mark Tally did not give never admits.
 fn size_gate(marks: &str, company_guid: &str) -> Result<super::PreImportMark, Verdict> {
-    let mark = super::pre_import_mark_of(marks, company_guid).map_err(Verdict::Failed)?;
+    let mark = super::pre_import_mark_of(marks, company_guid)
+        .map_err(|code| Verdict::Failed(code.as_str().to_string()))?;
     // The duplicate number's month reads walk the book's vouchers (a formula
     // decides the rows, so Tally evaluates every voucher) at the build, at
     // both re-reads (a redeemed approval repeats them) and in the endpoint
@@ -2888,11 +2884,10 @@ impl super::super::Server {
     pub(super) async fn admit_sales_invoice(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         voucher: &mut ImportVoucher,
         catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
     ) -> Result<super::super::Evidence, InvoiceAdmission> {
-        Box::pin(self.admit_sales_invoice_planned(identity, company, voucher, catalogue))
+        Box::pin(self.admit_sales_invoice_planned(identity, voucher, catalogue))
             .await
             .map(|(evidence, _)| evidence)
     }
@@ -2902,7 +2897,6 @@ impl super::super::Server {
     pub(super) async fn admit_sales_invoice_planned(
         &self,
         identity: &super::super::VerifiedCompanyIdentity,
-        company: &bridge_tally_protocol::TallyCompany,
         voucher: &mut ImportVoucher,
         catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
     ) -> Result<(super::super::Evidence, InvoiceReadPlan), InvoiceAdmission> {
@@ -2961,7 +2955,7 @@ impl super::super::Server {
                         let (xml, read) = self
                             .post_read(
                                 identity,
-                                super::super::company_high_water_read(&company.name),
+                                super::super::company_high_water_read(identity.company_name()),
                             )
                             .await?;
                         answers.marks = Some(xml);

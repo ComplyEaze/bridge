@@ -3,8 +3,8 @@ use super::failure_code::ReadCode;
 use bridge_tally_protocol::{export_status, TallyExportStatus};
 use quick_xml::events::Event;
 
-pub(super) fn validate_agent_envelope(xml: &str) -> Result<(), String> {
-    let invalid = || ReadCode::ReadProtocolInvalid.as_str().to_string();
+pub(super) fn validate_agent_envelope(xml: &str) -> Result<(), ReadCode> {
+    let invalid = || ReadCode::ReadProtocolInvalid;
     if !matches!(export_status(xml), Ok(TallyExportStatus::Success)) {
         return Err(invalid());
     }

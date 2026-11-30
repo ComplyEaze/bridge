@@ -334,7 +334,8 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
                     } else if !attach_build_egress_failure(&mut response) {
                         return Err(error);
                     }
-                    enforce_jsonrpc_response_byte_cap(&mut response, server.settings.max_bytes)?;
+                    enforce_jsonrpc_response_byte_cap(&mut response, server.settings.max_bytes)
+                        .map_err(|code| code.as_str().to_string())?;
                     serialized_response = serialize_response(&response, server.settings.max_bytes)?;
                 }
             }

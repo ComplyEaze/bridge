@@ -541,6 +541,23 @@ const IMPORT_POST: &[(ImportPostCode, &str)] = &[
         ImportPostCode::VoucherAmountOverflow,
         "voucher_amount_overflow",
     ),
+    (
+        ImportPostCode::WindowNotBounded,
+        "import_post_window_not_bounded",
+    ),
+    (ImportPostCode::BatchChanged, "import_batch_changed"),
+    (
+        ImportPostCode::BatchPredatesBillWiseRecord,
+        "import_batch_predates_bill_wise_record",
+    ),
+    (
+        ImportPostCode::DesktopLedgerLineBreak,
+        "import_desktop_ledger_line_break",
+    ),
+    (
+        ImportPostCode::ReviewOnAccountUnmarked,
+        "import_review_on_account_unmarked",
+    ),
 ];
 
 const AGENT_SETTING: &[(AgentSettingCode, &str)] = &[
@@ -710,6 +727,10 @@ const IMPORT_BUILD: &[(ImportBuildCode, &str)] = &[
         ImportBuildCode::MarkUnobserved,
         "pre_import_mark_unobserved",
     ),
+    (
+        ImportBuildCode::EmptyBookFirstImport,
+        "empty_book_first_import",
+    ),
 ];
 
 /// The import tools' masters refusals.
@@ -823,6 +844,10 @@ const IMPORT_FILE: &[(ImportFileCode, &str)] = &[
     (
         ImportFileCode::JournalWriteFailed,
         "import_ledger_write_failed",
+    ),
+    (
+        ImportFileCode::BatchIdentifierInvalid,
+        "import_batch_identifier_invalid",
     ),
 ];
 
@@ -1086,6 +1111,18 @@ const COMPANY_CHECKPOINT: &[(CompanyCheckpointCode, &str)] = &[
         CompanyCheckpointCode::MarksGuidAbsent,
         "company_marks_guid_absent",
     ),
+    (
+        CompanyCheckpointCode::MasterCheckpointNotObserved,
+        "master_checkpoint_not_observed",
+    ),
+    (
+        CompanyCheckpointCode::MasterCheckpointInvalid,
+        "master_checkpoint_invalid",
+    ),
+    (
+        CompanyCheckpointCode::VoucherCheckpointNotObserved,
+        "voucher_checkpoint_not_observed",
+    ),
 ];
 
 /// The response size refusal.
@@ -1282,6 +1319,10 @@ const BANK_STATEMENT: &[(BankStatementCode, &str)] = &[
 
 const IMPORT_LEDGER: &[(ImportLedgerCode, &str)] = &[
     (ImportLedgerCode::Invalid, "import_ledger_invalid"),
+    (
+        ImportLedgerCode::BindingMismatch,
+        "import_ledger_binding_mismatch",
+    ),
     (
         ImportLedgerCode::BatchDigestAmbiguous,
         "import_batch_digest_ambiguous",
@@ -2025,15 +2066,15 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        77, 4, 2, 1, 1, 4, 25, 6, 3, 20, 3, 7, 4, 5, 10, 5, 14, 21, 2, 21, 8, 11, 19, 13, 4, 17, 9,
-        6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 3, 2, 2, 2,
+        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 10, 5, 14, 21, 2, 26, 8, 11, 19, 14, 4, 17,
+        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        80, 4, 2, 1, 1, 4, 25, 6, 3, 20, 3, 7, 4, 5, 10, 5, 14, 21, 2, 21, 8, 11, 21, 19, 13, 4,
-        17, 9, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 9, 3, 2, 2, 2,
+        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 10, 5, 14, 21, 2, 26, 8, 11, 21, 19, 14, 4,
+        17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2,
     ]
     .iter()
     .sum();
@@ -2048,6 +2089,25 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
         );
         assert!(seen.insert(text), "{text} is declared twice");
     }
+}
+
+/// Two of the post's texts are also written by the Tally layer's own refusals, which the agent
+/// passes on as they are: each is held equal to the variant that declares it.
+#[test]
+fn the_tally_layers_batch_refusals_write_the_post_codes_texts() {
+    use crate::tally::approved_import::{ApprovedImportAdmissionError, UnderLockRefusal};
+    assert_eq!(
+        UnderLockRefusal::BatchChanged.code(),
+        ImportPostCode::BatchChanged.as_str()
+    );
+    assert_eq!(
+        UnderLockRefusal::BatchChanged.to_string(),
+        ImportPostCode::BatchChanged.as_str()
+    );
+    assert_eq!(
+        ApprovedImportAdmissionError::BillWiseNotRecorded.to_string(),
+        ImportPostCode::BatchPredatesBillWiseRecord.as_str()
+    );
 }
 
 /// The read-back's registration differences (#2464), declared new, so each string is pinned as
@@ -2158,17 +2218,10 @@ fn the_census_reuse_code_is_pinned_once_and_is_the_string_a_caller_sees() {
 }
 
 /// [`MasterPostCode`]'s variants beside their strings, as [`GST_UNCERTAIN`] pins its own.
-const MASTER_POST: &[(MasterPostCode, &str)] = &[
-    (
-        MasterPostCode::BatchIdInvalid,
-        "import_batch_identifier_invalid",
-    ),
-    (
-        MasterPostCode::CompanyIdentityMismatch,
-        "company_identity_mismatch",
-    ),
-    (MasterPostCode::BatchChanged, "import_batch_changed"),
-];
+const MASTER_POST: &[(MasterPostCode, &str)] = &[(
+    MasterPostCode::CompanyIdentityMismatch,
+    "company_identity_mismatch",
+)];
 
 /// [`EInvoiceReadbackCode`]'s variants beside their strings, as [`GST_UNCERTAIN`] pins its own.
 const E_INVOICE_READBACK: &[(EInvoiceReadbackCode, &str)] = &[

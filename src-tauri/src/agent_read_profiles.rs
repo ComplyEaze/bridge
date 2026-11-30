@@ -2,7 +2,6 @@
 use super::*;
 use bridge_tally_core::TallyDate;
 use bridge_tally_protocol::ledger_scope::LedgerScopeName;
-use bridge_tally_protocol::xml_read_profiles::compatibility::static_variables_for_unvalidated_company;
 
 /// The FETCH list for reads that RETURN bill allocations.
 ///
@@ -581,12 +580,9 @@ pub(super) fn gst_status_read(
     ReadRequest(render_gst_status_window(company, from, to, type_name))
 }
 
-pub(super) fn render_agent_company_high_water(company: &str) -> String {
-    let static_variables = static_variables_for_unvalidated_company(
-        company,
-        "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>",
-        "",
-    );
+pub(super) fn render_agent_company_high_water(company: &ValidatedCompanyName) -> String {
+    let static_variables =
+        company.xml_static_variables("<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>", "");
     format!(
         "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>Bridge Agent Company High Water</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><COLLECTION NAME=\"Bridge Agent Company High Water\" ISMODIFY=\"No\"><TYPE>Company</TYPE><FETCH>GUID,ALTVCHID,ALTMSTID</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
     )
@@ -629,7 +625,7 @@ pub(super) fn voucher_type_catalogue_read(company: &ValidatedCompanyName) -> Rea
     )
 }
 
-pub(super) fn company_high_water_read(company: &str) -> ReadRequest {
+pub(super) fn company_high_water_read(company: &ValidatedCompanyName) -> ReadRequest {
     ReadRequest(render_agent_company_high_water(company))
 }
 
@@ -909,7 +905,7 @@ mod sealed_read_tests {
         let (from, to) = (tally_date("20260401"), tally_date("20260430"));
         let validated = ValidatedCompanyName::new(company).unwrap();
         let mut reads = vec![
-            company_high_water_read(company),
+            company_high_water_read(&validated),
             standard_ledger_catalog_read(company).unwrap(),
             native_group_snapshot_read(&validated),
             voucher_census_read(&validated, &from, &to, span),

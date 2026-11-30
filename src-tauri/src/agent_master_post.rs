@@ -129,7 +129,7 @@ pub(crate) async fn recheck_shown_stock_item(
 ) -> anyhow::Result<()> {
     let company = prepared.company();
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(company.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(company.company_name()),
     )?;
     let recheck = |reads: StockItemRecheckReads| {
         let (candidate, groups, units, at_binding, at_aim) = reads.into_parts();

@@ -122,7 +122,7 @@ impl LabGuardConfig {
 fn require_lab_read_guards(server: &Server) -> Result<LabGuardConfig, ToolFailure> {
     require_lab_writes_env().map_err(ToolFailure::from)?;
     if server.settings.endpoint.port != 9001 {
-        return Err(LabToolCode::PortNot9001.as_str().to_string().into());
+        return Err(LabToolCode::PortNot9001.into());
     }
     LabGuardConfig::from_env().map_err(ToolFailure::from)
 }
@@ -255,6 +255,7 @@ fn persist_lab_exchange(
         "response_sha256": response_sha256,
     });
     append_egress_line(&dir.join("lab-manifest.jsonl"), &record.to_string())
+        .map_err(|code| code.as_str().to_string())
 }
 
 /// The guards a kept audit read must pass, before the read is made: the
@@ -316,6 +317,7 @@ pub(super) fn persist_audit_read(
         &lab_evidence_dir(server)?.join("lab-manifest.jsonl"),
         &record.to_string(),
     )
+    .map_err(|code| code.as_str().to_string())
 }
 
 /// The read's own folder under `reads`, made new, then its manifest and parts.
@@ -472,12 +474,8 @@ pub(super) async fn lab_dated_master_read(
         .map_err(|failure| failure.with_prior_evidence(evidence.clone()))?;
     evidence = combine_evidence(evidence, closing_evidence);
     if closing_boundary != opening_boundary {
-        return Err(ToolFailure::from(
-            LabToolCode::MasterPeriodBoundaryChanged
-                .as_str()
-                .to_string(),
-        )
-        .with_prior_evidence(evidence));
+        return Err(ToolFailure::from(LabToolCode::MasterPeriodBoundaryChanged)
+            .with_prior_evidence(evidence));
     }
     Ok((xml, evidence))
 }
@@ -497,7 +495,7 @@ async fn observe_lab_boundary(
     let evidence = evidence_from_runtime_read(wire);
     let boundary =
         crate::tally::runtime::observed_opening_boundary(&probe.profile).map_err(|_| {
-            ToolFailure::from(LabToolCode::MasterPeriodUnobserved.as_str().to_string())
+            ToolFailure::from(LabToolCode::MasterPeriodUnobserved)
                 .with_prior_evidence(evidence.clone())
         })?;
     Ok((boundary, evidence))
@@ -608,7 +606,7 @@ fn parse_lab_master_rows(
 ) -> Result<Vec<BTreeMap<String, String>>, String> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml)?;
+    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
     let row_tag = row_tag.to_ascii_uppercase();
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
@@ -652,7 +650,7 @@ fn parse_lab_master_rows(
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text)?);
+                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
             }
             // See the identical arm in `agent_lab_import.rs`'s
             // `parse_voucher_readback_nested`: quick_xml delivers an entity
@@ -662,7 +660,10 @@ fn parse_lab_master_rows(
             // that read "Duties & Taxes" back as "Duties  Taxes". Both event
             // kinds feed one buffer, so a value split across them is rejoined.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(&decoded_agent_reference(reference)?);
+                buffer.push(
+                    &decoded_agent_reference(reference)
+                        .map_err(|code| code.as_str().to_string())?,
+                );
             }
             // Tally splits a scalar across CDATA too: the production parser's
             // `scalar_content_preserves_cdata_and_rejects_nested_markup` pins
@@ -797,7 +798,7 @@ const BATCH_PREFIX: [&str; 7] = [
 fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
-    validate_agent_envelope(xml)?;
+    validate_agent_envelope(xml).map_err(|code| code.as_str().to_string())?;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut path: Vec<String> = Vec::new();
@@ -829,12 +830,15 @@ fn parse_lab_inventory_vouchers(xml: &str) -> Result<Vec<Value>, String> {
                 buffer.open(&tag);
             }
             Ok(quick_xml::events::Event::Text(text)) => {
-                buffer.push(&decoded_agent_text(text)?);
+                buffer.push(&decoded_agent_text(text).map_err(|code| code.as_str().to_string())?);
             }
             // Same entity-reference gap as `parse_lab_master_rows` above; both
             // event kinds feed one buffer so a value split across them rejoins.
             Ok(quick_xml::events::Event::GeneralRef(reference)) => {
-                buffer.push(&decoded_agent_reference(reference)?);
+                buffer.push(
+                    &decoded_agent_reference(reference)
+                        .map_err(|code| code.as_str().to_string())?,
+                );
             }
             // Tally splits a scalar across CDATA too: the production parser's
             // `scalar_content_preserves_cdata_and_rejects_nested_markup` pins
@@ -1132,10 +1136,7 @@ pub(super) async fn lab_read_purchase_identity(
         return Err(super::failure_code::ReadCode::InvalidDateRange.into());
     }
     if !identity_window_fits(&from, &to) {
-        return Err(LabToolCode::IdentityWindowTooWide
-            .as_str()
-            .to_string()
-            .into());
+        return Err(LabToolCode::IdentityWindowTooWide.into());
     }
     require_lab_read_guards(server)?;
     let (company, identity, mut evidence) = server.verified_company(guid).await?;
@@ -1177,7 +1178,7 @@ pub(super) async fn lab_read_purchase_identity(
         });
         match narrow {
             Err(code) => {
-                result["narrow"] = json!({"refused": code});
+                result["narrow"] = json!({"refused": code.as_str()});
             }
             Ok(narrow) => {
                 let differences = purchase_identity_differences(&agent, &narrow);

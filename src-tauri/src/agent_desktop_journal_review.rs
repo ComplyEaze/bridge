@@ -198,10 +198,12 @@ pub(crate) async fn pick_for_review(
     let Some(selected) = selected else {
         return Ok(None);
     };
-    let service =
-        DesktopJournalService::new(config, runtime).map_err(DesktopJournalError::refused)?;
+    let service = DesktopJournalService::new(config, runtime)
+        .map_err(|code| code.as_str().to_string())
+        .map_err(DesktopJournalError::refused)?;
     let review = service
         .review_selected_xml(&selected)
+        .map_err(|code| code.as_str().to_string())
         .map_err(DesktopJournalError::refused)?;
     Ok(Some(review))
 }
@@ -211,6 +213,7 @@ pub(crate) async fn post_reviewed(
     runtime: TallyRuntime,
 ) -> Result<DesktopJournalActionResponse, DesktopJournalError> {
     let service = DesktopJournalService::new(request.config, runtime)
+        .map_err(|code| code.as_str().to_string())
         .map_err(DesktopJournalError::refused)?;
     let operation = service
         .post(&request.batch_id, &request.sha256, &request.company_guid)
@@ -223,6 +226,7 @@ pub(crate) async fn reconcile_reviewed(
     runtime: TallyRuntime,
 ) -> Result<DesktopJournalActionResponse, DesktopJournalError> {
     let service = DesktopJournalService::new(request.config, runtime)
+        .map_err(|code| code.as_str().to_string())
         .map_err(DesktopJournalError::refused)?;
     let operation = service
         .reconcile(&request.batch_id, &request.sha256, &request.company_guid)

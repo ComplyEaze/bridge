@@ -123,7 +123,7 @@ impl Server {
             // type declared Manual is checked against the book before the
             // window is read (bridge#1691).
             let numbering_read = self
-                .read_presence_numbering(&company, &identity, &numbering, &mut accumulated)
+                .read_presence_numbering(&identity, &numbering, &mut accumulated)
                 .await?;
 
             let read = self
@@ -278,7 +278,6 @@ impl Server {
     /// entered.
     async fn read_presence_numbering(
         &self,
-        company: &bridge_tally_protocol::TallyCompany,
         identity: &VerifiedCompanyIdentity,
         numbering: &NumberingDeclaration,
         accumulated: &mut Option<Evidence>,
@@ -294,7 +293,7 @@ impl Server {
         // voucher mark, and presence needs none here (the build path refuses that
         // book on purpose, because it attributes its vouchers by that mark).
         let (marks_xml, mark_evidence) = self
-            .post_read(identity, company_high_water_read(&company.name))
+            .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         accumulate(accumulated, mark_evidence);
         let (_, master_mark) =

@@ -30,7 +30,8 @@ pub(super) const APPROVALS_KEY: &str = "on_account_approvals";
 
 /// The code a saved batch built before this record existed is refused with,
 /// wherever it would be posted.
-pub(super) const BILL_WISE_NOT_RECORDED: &str = "import_batch_predates_bill_wise_record";
+pub(super) const BILL_WISE_NOT_RECORDED: &str =
+    crate::agent::failure_code::ImportPostCode::BatchPredatesBillWiseRecord.as_str();
 
 /// Each named ledger's `ISBILLWISEON`, by exact name, as the ledger catalogue
 /// read said it (#1234: the flag rides the catalogue the build

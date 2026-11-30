@@ -478,24 +478,6 @@ impl ReadOnlyProfile<'_> {
     }
 }
 
-/// Compatibility seam for builders whose company still arrives as `&str` (#2397). It XML-escapes
-/// every dynamic value; no caller-provided XML can be dispatched.
-#[doc(hidden)]
-pub mod compatibility {
-    /// [`super::ValidatedCompanyName::xml_static_variables`] for a builder
-    /// whose company still arrives as `&str` and renders whatever it is given:
-    /// the same writer, without the name's checks. Each caller is one builder
-    /// still to take the validated name (#2397), and this goes when none is
-    /// left.
-    pub fn static_variables_for_unvalidated_company(
-        company: &str,
-        before: &str,
-        after: &str,
-    ) -> String {
-        super::static_variables(company, before, after)
-    }
-}
-
 /// Tally's documented `Company` collection. It returns company identity plus
 /// endpoint-wide product/mode facts from fixed, no-space `$$LicenseInfo`
 /// functions. Those facts are parsed separately so a missing capability field

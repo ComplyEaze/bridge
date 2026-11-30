@@ -15,7 +15,7 @@
 //! Every estimate here is a planning figure, not a bound (§12a.8). The transport
 //! cap stays the final safeguard; this only stops Bridge from *asking* for a
 //! response it already expects to be too large.
-use super::failure_code::{CensusReuseCode, ReadCode, VoucherReadCode};
+use super::failure_code::{CensusReuseCode, FailureCode, ReadCode, VoucherReadCode};
 use super::*;
 use bridge_tally_core::book_presence::WindowRead;
 use bridge_tally_core::{DateSpan, TallyDate};
@@ -1497,7 +1497,7 @@ pub(super) trait WindowRow {
     fn window_alter_id(&self) -> Option<u64>;
     fn window_guid(&self) -> Option<&str>;
     /// `Err` when a master ID is present but not a number.
-    fn window_master_id(&self) -> Result<Option<u64>, String>;
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode>;
 }
 
 impl WindowRow for Value {
@@ -1510,7 +1510,7 @@ impl WindowRow for Value {
     fn window_guid(&self) -> Option<&str> {
         self["guid"].as_str()
     }
-    fn window_master_id(&self) -> Result<Option<u64>, String> {
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode> {
         master_id_of(match &self["master_id"] {
             Value::String(value) => Some(value.as_str()),
             Value::Number(value) => return Ok(value.as_u64()),
@@ -1520,13 +1520,13 @@ impl WindowRow for Value {
 }
 
 /// A master ID as Tally renders it, padded with a leading space.
-pub(super) fn master_id_of(value: Option<&str>) -> Result<Option<u64>, String> {
+pub(super) fn master_id_of(value: Option<&str>) -> Result<Option<u64>, VoucherReadCode> {
     value
         .map(|value| {
             value
                 .trim()
                 .parse::<u64>()
-                .map_err(|_| VoucherReadCode::MasterIdInvalid.as_str().to_string())
+                .map_err(|_| VoucherReadCode::MasterIdInvalid)
         })
         .transpose()
 }
@@ -1999,7 +1999,7 @@ impl<'a> AuditWindowReader<'a> {
     ) -> AuditWindowRead<T>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         let outcome = read_voucher_window_with(
             &self,
@@ -2205,7 +2205,7 @@ impl Server {
     ) -> Result<WindowReadOutcome<T>, ToolFailure>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         self.read_scoped_voucher_window(
             identity,
@@ -2236,7 +2236,7 @@ impl Server {
     ) -> Result<WindowReadOutcome<T>, ToolFailure>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         read_scoped_voucher_window_with(
             &AgentReader(self),
@@ -2289,7 +2289,7 @@ pub(super) async fn read_voucher_window_with<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     read_scoped_voucher_window_with(
         reader,
@@ -2325,7 +2325,7 @@ pub(super) async fn read_scoped_voucher_window_with<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     reader.begin_window();
     if reader.seals_its_reads()
@@ -2411,7 +2411,7 @@ async fn read_voucher_window_timed<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     let first = day_of(from)?;
     let last = day_of(to)?;
@@ -2923,7 +2923,7 @@ async fn read_marks<R: WindowReader>(
     let (xml, read, observed) = reader
         .read(
             identity,
-            company_high_water_read(identity.display_name()),
+            company_high_water_read(identity.company_name()),
             WindowReadKind::Marks,
         )
         .await?;
@@ -3080,7 +3080,7 @@ async fn census_window<R: WindowReader>(
         rows.extend(
             parse_voucher_census(&xml, days, Some(span)).map_err(|code| {
                 let mut refused = unestimated();
-                refused.cause = census_refusal_cause(&code);
+                refused.cause = census_refusal_cause(code.as_str());
                 refused
             })?,
         );
@@ -3327,7 +3327,7 @@ fn admit_part<T: WindowRow>(
 }
 
 /// GUIDs and master IDs must be unique across every part of a window.
-fn admit_union<T: WindowRow>(rows: &[T]) -> Result<(), String> {
+fn admit_union<T: WindowRow>(rows: &[T]) -> Result<(), VoucherReadCode> {
     let mut identities = VoucherSourceIdentities::default();
     for row in rows {
         identities.admit(row.window_guid(), row.window_master_id()?)?;
@@ -3427,6 +3427,7 @@ pub(super) fn split_verification_window(
 pub(super) fn company_marks(xml: &str, company_guid: &str) -> Result<CompanyMarks, String> {
     parse_company_marks_as_answered(xml, company_guid)
         .map(|(vouchers, masters)| CompanyMarks::new(vouchers, masters))
+        .map_err(|code| code.as_str().to_string())
 }
 
 /// Parse a census response into a [`CensusRow`] per voucher.
@@ -3441,10 +3442,10 @@ pub(super) fn parse_voucher_census(
     xml: &str,
     (first, last): (NaiveDate, NaiveDate),
     span: Option<AlterIdSpan>,
-) -> Result<Vec<CensusRow>, String> {
+) -> Result<Vec<CensusRow>, ReadCode> {
     use quick_xml::events::Event;
     validate_agent_envelope(xml)?;
-    let invalid = || ReadCode::ReadProtocolInvalid.as_str().to_string();
+    let invalid = || ReadCode::ReadProtocolInvalid;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut scope = NativeCollectionScope::default();
@@ -3520,7 +3521,7 @@ pub(super) fn parse_voucher_census(
                         .filter(|guid| !guid.is_empty())
                         .ok_or_else(invalid)?;
                     if day < first || day > last || span.is_some_and(|span| !span.holds(alter_id)) {
-                        return Err(ReadCode::WindowNotHonoured.as_str().to_string());
+                        return Err(ReadCode::WindowNotHonoured);
                     }
                     rows.push(CensusRow {
                         day,

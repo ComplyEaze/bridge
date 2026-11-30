@@ -463,7 +463,7 @@ fn built_requests() -> Vec<(String, String)> {
     );
     row(
         "render_agent_company_high_water",
-        Ok(render_agent_company_high_water(COMPANY)),
+        Ok(render_agent_company_high_water(&company)),
     );
 
     let number = InvoiceNumber::parse("INV/26-27/0042").expect("an admitted invoice number");
@@ -531,7 +531,7 @@ fn built_requests() -> Vec<(String, String)> {
     row(
         "render_import_xml",
         Ok(render_import_xml(
-            COMPANY,
+            &company,
             std::slice::from_ref(&voucher),
             &sentinel_batch_id(1),
         )),
@@ -539,7 +539,7 @@ fn built_requests() -> Vec<(String, String)> {
     row(
         "render_native_vouchers_xml",
         Ok(render_native_vouchers_xml(
-            COMPANY,
+            &company,
             std::iter::once((&voucher, remote_id)),
         )),
     );
@@ -554,7 +554,7 @@ fn built_requests() -> Vec<(String, String)> {
             &format!("render_native_vouchers_as/{name}"),
             Ok(render_native_vouchers_as(
                 action,
-                COMPANY,
+                &company,
                 std::iter::once((&voucher, remote_id)),
             )),
         );
@@ -562,7 +562,7 @@ fn built_requests() -> Vec<(String, String)> {
     let remote = RemoteId::parse(&remote_id.to_string()).expect("a minted REMOTEID");
     row(
         "render_native_cancel_xml",
-        render_native_cancel_xml(COMPANY, &voucher, remote)
+        render_native_cancel_xml(&company, &voucher, remote)
             .map_err(|refusal| format!("{refusal:?}")),
     );
     let identity = VerifiedCompanyIdentity::test_fixture(COMPANY, crate::synthetic_guid(1));

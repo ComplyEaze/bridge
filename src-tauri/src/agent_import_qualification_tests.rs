@@ -36,7 +36,7 @@ fn the_published_rules_name_every_qualified_type_and_claim_no_other() {
         master_writes_enabled: false,
         audit_enabled: false,
     });
-    let published = server.voucher_schema().unwrap().payload;
+    let published = server.voucher_schema().payload;
     let prose = format!(
         "{}{}",
         published["result"]["rules"], published["result"]["limits"]
@@ -80,7 +80,7 @@ fn a_voucher_type_outside_the_qualified_list_is_refused() {
         input.vouchers[1].voucher_type = unqualified;
         assert_eq!(
             refuse_unqualified_types(&input.vouchers, &qualified),
-            Err("import_voucher_type_unqualified".to_string())
+            Err(ImportPayloadCode::VoucherTypeUnqualified)
         );
     }
 }
@@ -198,14 +198,14 @@ fn journal_renderer_preserves_create_remote_identity_with_optional_number() {
     for number in [None, Some("CLIENT-42".to_string())] {
         voucher.voucher_number = number.clone();
         let xml = render_import_xml(
-            "Synthetic Book",
+            &crate::synthetic_company_name("Synthetic Book"),
             std::slice::from_ref(&voucher),
             "batch-render",
         );
         assert_eq!(
             xml,
             render_import_xml(
-                "Synthetic Book",
+                &crate::synthetic_company_name("Synthetic Book"),
                 std::slice::from_ref(&voucher),
                 "batch-render"
             )

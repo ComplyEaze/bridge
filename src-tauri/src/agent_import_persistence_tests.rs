@@ -54,7 +54,10 @@ async fn uncertain_build_retains_xml_journal_and_exact_recovery_error() {
     let Persisted::Incomplete(code) = persisted else {
         panic!("not incomplete: {persisted:?}")
     };
-    assert_eq!(code, "import_ledger_rollback_failed");
+    assert_eq!(
+        code,
+        FailureCode::from(ImportFileCode::JournalRollbackFailed)
+    );
     assert_eq!(
         fs::read(imports.join("batch-proof.xml")).unwrap(),
         b"<retained-batch/>"
@@ -66,7 +69,7 @@ async fn uncertain_build_retains_xml_journal_and_exact_recovery_error() {
     assert_eq!(journal["batch_id"], update.batch_id);
     assert_eq!(
         require_settled(&imports),
-        Err("import_publication_recovery_required".into())
+        Err(ImportPublicationCode::BuildRecoveryRequired)
     );
     let server = Server::new(crate::agent::Settings {
         endpoint: bridge_tally_transport::TallyEndpointConfig {
@@ -83,18 +86,18 @@ async fn uncertain_build_retains_xml_journal_and_exact_recovery_error() {
         audit_enabled: false,
     });
     let result = json!({"isError":true,"content":[],"structuredContent":{"result":{
-        "batch_id":update.batch_id,"error":{"code":code}}}});
+        "batch_id":update.batch_id,"error":{"code":code.as_str()}}}});
     assert_eq!(
         server.lock_import_admission().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     assert_eq!(
         server.lock_import_admission_shared().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     for result in [
         result,
-        crate::agent::response_too_large("build_import_xml", &code),
+        crate::agent::response_too_large("build_import_xml", code.as_str()),
     ] {
         let mut wire = Vec::new();
         crate::agent::agent_protocol::finish_response(
@@ -122,9 +125,9 @@ async fn uncertain_build_retains_xml_journal_and_exact_recovery_error() {
 fn confirmed_build_rollback_removes_only_the_uncommitted_batch() {
     let directory = tempfile::tempdir().unwrap();
     let result = persist_build(directory.path(), &line(), b"<uncommitted/>", || {
-        Err("import_file_permissions_failed".into())
+        Err(ImportFileCode::FilePermissionsFailed.into())
     });
-    assert_eq!(result, Err("import_file_permissions_failed".into()));
+    assert_eq!(result, Err(ImportFileCode::FilePermissionsFailed.into()));
     assert!(!directory.path().join("batch-proof.xml").exists());
     assert_eq!(require_settled(directory.path()), Ok(()));
 }
@@ -138,12 +141,12 @@ fn failed_xml_cleanup_retains_its_journal_and_recovery_id() {
         // Keep the real XML bytes, but make remove_file fail portably.
         fs::rename(&path, imports.join(BUILD_TRANSACTION).join("retained.xml")).unwrap();
         fs::create_dir(&path).unwrap();
-        Err("import_ledger_unavailable".into())
+        Err(ImportLedgerCode::Unavailable.into())
     });
     assert_eq!(
         result,
         Ok(Persisted::Incomplete(
-            "import_publication_recovery_required".into()
+            ImportPublicationCode::BuildRecoveryRequired.into()
         ))
     );
     assert_eq!(
@@ -157,7 +160,7 @@ fn failed_xml_cleanup_retains_its_journal_and_recovery_id() {
     assert_eq!(journal["batch_id"], "batch-proof");
     assert_eq!(
         require_settled(imports),
-        Err("import_publication_recovery_required".into())
+        Err(ImportPublicationCode::BuildRecoveryRequired)
     );
 }
 
@@ -173,13 +176,15 @@ fn partial_xml_stage_keeps_a_journal_and_never_exposes_the_importable_name() {
         || panic!("ledger append must not run"),
         |path, bytes| {
             write_private(path, &bytes[..5])?;
-            Err("import_file_write_failed".into())
+            Err(ImportAckCode::ImportFileWriteFailed)
         },
         clear_transaction_folder,
     );
     assert_eq!(
         result,
-        Ok(Persisted::Incomplete("import_file_write_failed".into()))
+        Ok(Persisted::Incomplete(
+            ImportAckCode::ImportFileWriteFailed.into()
+        ))
     );
     assert!(!imports.join("batch-proof.xml").exists());
     assert_eq!(
@@ -193,7 +198,7 @@ fn partial_xml_stage_keeps_a_journal_and_never_exposes_the_importable_name() {
     assert_eq!(journal["batch_id"], "batch-proof");
     assert_eq!(
         require_settled(&imports),
-        Err("import_publication_recovery_required".into())
+        Err(ImportPublicationCode::BuildRecoveryRequired)
     );
 }
 
@@ -219,7 +224,11 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
             "entries":[{"ledger":"Bridge Nested Debtor WR4", "amount":"12.61", "side":"Dr"},
                 {"ledger":"Cash", "amount":"12.61", "side":"Cr"}]}]
     })).unwrap();
-    let xml = render_import_xml("WR2 Unicode Lab", &batch.vouchers, &batch.batch_id);
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &batch.vouchers,
+        &batch.batch_id,
+    );
     assert_eq!(sha256_hex(xml.as_bytes()), batch.sha256);
     for stage_failure in [true, false] {
         let directory = tempfile::tempdir().unwrap();
@@ -239,7 +248,7 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
             |path, bytes| {
                 write_private(path, if stage_failure { &bytes[..5] } else { bytes })?;
                 if stage_failure {
-                    Err("import_file_write_failed".into())
+                    Err(ImportAckCode::ImportFileWriteFailed)
                 } else {
                     Ok(())
                 }
@@ -248,7 +257,9 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
         );
         assert_eq!(
             result,
-            Ok(Persisted::Incomplete("import_file_write_failed".into()))
+            Ok(Persisted::Incomplete(
+                ImportAckCode::ImportFileWriteFailed.into()
+            ))
         );
         let retained: ImportLedgerLine = serde_json::from_slice(
             &fs::read(imports.join(BUILD_TRANSACTION).join("update.json")).unwrap(),
@@ -267,7 +278,7 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
         assert!(!target.is_file());
         assert_eq!(
             require_settled(&imports),
-            Err("import_publication_recovery_required".into())
+            Err(ImportPublicationCode::BuildRecoveryRequired)
         );
         let server = Server::new(crate::agent::Settings {
             endpoint: bridge_tally_transport::TallyEndpointConfig {
@@ -285,7 +296,7 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
         });
         assert_eq!(
             server.lock_import_admission().err(),
-            Some("import_publication_recovery_required".into())
+            Some(ImportPublicationCode::BuildRecoveryRequired.into())
         );
         let Ok(Persisted::Incomplete(code)) = result else {
             panic!("not incomplete: {result:?}")
@@ -297,7 +308,7 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
             json!(1),
             Ok(
                 json!({"isError":true,"content":[],"structuredContent":{"result":{
-                "batch_id":retained.batch_id,"error":{"code":code}}}}),
+                "batch_id":retained.batch_id,"error":{"code":code.as_str()}}}}),
             ),
             None,
             Some(retained.batch_id.clone()),
@@ -306,7 +317,7 @@ async fn staged_build_failures_retain_recorded_batch_identity_through_framing() 
         .await
         .unwrap();
         let framed: Value = serde_json::from_slice(&wire).unwrap();
-        assert_eq!(framed["error"]["message"], code);
+        assert_eq!(framed["error"]["message"], code.as_str());
         assert_eq!(framed["error"]["data"]["batch_id"], retained.batch_id);
         assert!(wire.len() <= 256);
     }
@@ -345,11 +356,11 @@ fn interruption_after_xml_publication_keeps_admission_blocked() {
     });
     assert_eq!(
         server.lock_import_admission().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     assert_eq!(
         server.lock_import_admission_shared().err(),
-        Some("import_publication_recovery_required".into())
+        Some(ImportPublicationCode::BuildRecoveryRequired.into())
     );
     assert!(!directory.path().join("agent-import-ledger.jsonl").exists());
 }
@@ -431,7 +442,7 @@ fn a_committed_build_with_its_record_still_in_the_folder_stays_built_and_blocks(
     );
     assert_eq!(
         require_settled(imports),
-        Err("import_publication_recovery_required".into())
+        Err(ImportPublicationCode::BuildRecoveryRequired)
     );
     assert!(imports
         .join(BUILD_TRANSACTION)
@@ -447,7 +458,7 @@ fn a_rolled_back_build_whose_folder_stays_keeps_its_recovery_id_and_settles_once
         imports,
         &line(),
         b"<uncommitted/>",
-        || Err("import_ledger_unavailable".into()),
+        || Err(ImportLedgerCode::Unavailable.into()),
         write_private,
         |folder| {
             fs::remove_file(folder.join("update.json")).unwrap();
@@ -457,7 +468,7 @@ fn a_rolled_back_build_whose_folder_stays_keeps_its_recovery_id_and_settles_once
     assert_eq!(
         result,
         Ok(Persisted::Incomplete(
-            "import_publication_recovery_required".into()
+            ImportPublicationCode::BuildRecoveryRequired.into()
         ))
     );
     assert!(!imports.join("batch-proof.xml").exists());
@@ -466,9 +477,12 @@ fn a_rolled_back_build_whose_folder_stays_keeps_its_recovery_id_and_settles_once
 
 #[test]
 fn admission_clears_only_an_empty_transaction_folder() {
-    for (name, code) in [
-        (TRANSACTION, "proof_publication_recovery_required"),
-        (BUILD_TRANSACTION, "import_publication_recovery_required"),
+    for (name, typed) in [
+        (TRANSACTION, ImportPublicationCode::ProofRecoveryRequired),
+        (
+            BUILD_TRANSACTION,
+            ImportPublicationCode::BuildRecoveryRequired,
+        ),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let imports = directory.path().join("imports");
@@ -482,16 +496,16 @@ fn admission_clears_only_an_empty_transaction_folder() {
         // Anything in it, even an empty file, keeps the marker and refuses.
         create_transaction(&folder).unwrap();
         fs::write(folder.join("update.json"), b"").unwrap();
-        assert_eq!(require_settled(&imports), Err(code.into()));
+        assert_eq!(require_settled(&imports), Err(typed));
         assert_eq!(
             server.lock_import_admission_shared().err(),
-            Some(code.into())
+            Some(typed.into())
         );
         assert!(folder.join("update.json").is_file());
         // A file of that name is not a folder to clear.
         fs::remove_dir_all(&folder).unwrap();
         fs::write(&folder, b"").unwrap();
-        assert_eq!(require_settled(&imports), Err(code.into()));
+        assert_eq!(require_settled(&imports), Err(typed));
         assert!(folder.is_file());
     }
 }
@@ -506,7 +520,7 @@ fn admission_does_not_clear_a_link_at_a_transaction_name() {
     std::os::unix::fs::symlink(&target, imports.join(BUILD_TRANSACTION)).unwrap();
     assert_eq!(
         require_settled(imports),
-        Err("import_publication_recovery_required".into())
+        Err(ImportPublicationCode::BuildRecoveryRequired)
     );
     assert!(target.is_dir());
 }
@@ -578,7 +592,7 @@ fn assert_kept(before: &BTreeMap<String, (Vec<u8>, u64)>, directory: &Path) {
     }
 }
 
-fn publish(imports: &Path, ledger: &Path, json: &[u8]) -> Result<ledger::ProofName, String> {
+fn publish(imports: &Path, ledger: &Path, json: &[u8]) -> Result<ledger::ProofName, FailureCode> {
     publish_proofs(
         imports,
         &line(),
@@ -659,7 +673,7 @@ fn a_failure_at_any_step_keeps_every_earlier_file_and_blocks_nothing() {
             |_| panic!("the status must not be appended"),
             |step| {
                 if step == fail_at {
-                    Err("injected_publication_failure".into())
+                    Err(ImportFileCode::JournalWriteFailed.into())
                 } else {
                     Ok(())
                 }
@@ -667,7 +681,7 @@ fn a_failure_at_any_step_keeps_every_earlier_file_and_blocks_nothing() {
         );
         assert_eq!(
             result,
-            Err("injected_publication_failure".into()),
+            Err(ImportFileCode::JournalWriteFailed.into()),
             "{fail_at:?}"
         );
         assert_kept(&kept, imports);
@@ -780,10 +794,10 @@ fn a_failed_append_that_was_rolled_back_leaves_the_journal_and_blocks_nothing() 
         &line(),
         b"next JSON",
         b"next Markdown",
-        |_| Err("import_ledger_unavailable".into()),
+        |_| Err(ImportLedgerCode::Unavailable.into()),
         |_| Ok(()),
     );
-    assert_eq!(result, Err("import_ledger_unavailable".into()));
+    assert_eq!(result, Err(ImportLedgerCode::Unavailable.into()));
     assert_eq!(fs::read(&ledger).unwrap(), b"previous status\n");
     assert_eq!(require_settled(imports), Ok(()));
 }
@@ -798,10 +812,13 @@ fn an_append_of_unknown_outcome_keeps_its_marker_and_blocks_import_admission() {
         &line(),
         b"next JSON",
         b"next Markdown",
-        |_| Err("import_ledger_rollback_failed".into()),
+        |_| Err(ImportFileCode::JournalRollbackFailed.into()),
         |_| Ok(()),
     );
-    assert_eq!(result, Err("proof_publication_rollback_failed".into()));
+    assert_eq!(
+        result,
+        Err(ImportPublicationCode::ProofRollbackFailed.into())
+    );
     let record: Value =
         serde_json::from_slice(&fs::read(imports.join(TRANSACTION).join("update.json")).unwrap())
             .unwrap();
@@ -823,11 +840,11 @@ fn an_append_of_unknown_outcome_keeps_its_marker_and_blocks_import_admission() {
     });
     assert_eq!(
         server.lock_import_admission().err(),
-        Some("proof_publication_recovery_required".into())
+        Some(ImportPublicationCode::ProofRecoveryRequired.into())
     );
     assert_eq!(
         server.lock_import_admission_shared().err(),
-        Some("proof_publication_recovery_required".into())
+        Some(ImportPublicationCode::ProofRecoveryRequired.into())
     );
 }
 
@@ -843,10 +860,13 @@ fn an_older_builds_interrupted_publication_still_blocks_and_is_never_touched() {
     .unwrap();
     assert_eq!(
         require_settled(imports),
-        Err("proof_publication_recovery_required".into())
+        Err(ImportPublicationCode::ProofRecoveryRequired)
     );
     let result = publish(imports, &imports.join("ledger.jsonl"), b"next JSON");
-    assert_eq!(result, Err("proof_publication_recovery_required".into()));
+    assert_eq!(
+        result,
+        Err(ImportPublicationCode::ProofRecoveryRequired.into())
+    );
     assert_eq!(
         fs::read(imports.join(TRANSACTION).join("previous.json")).unwrap(),
         b"older proof"
@@ -861,7 +881,7 @@ fn a_proof_name_never_takes_a_file_already_there() {
     let kept = files(directory.path());
     assert_eq!(
         write_new_file(&path, b"proof bytes"),
-        Err("proof_publication_failed".into())
+        Err(ImportPublicationCode::ProofFailed.into())
     );
     assert_kept(&kept, directory.path());
     // The same bytes are the same proof: accepted, and still not rewritten.
@@ -912,9 +932,9 @@ fn ledger_permissions_failure_precedes_all_appends() {
     let path = directory.path().join("ledger.jsonl");
     fs::write(&path, b"previous\n").unwrap();
     let result = append_private_import_ledger(&path, b"next\n", |_| {
-        Err("import_file_permissions_failed".into())
+        Err(ImportFileCode::FilePermissionsFailed)
     });
-    assert_eq!(result, Err("import_file_permissions_failed".into()));
+    assert_eq!(result, Err(ImportFileCode::FilePermissionsFailed.into()));
     assert_eq!(fs::read(&path).unwrap(), b"previous\n");
     append_private_import_ledger(&path, b"next\n", set_private_file).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"previous\nnext\n");
@@ -954,7 +974,7 @@ fn a_journal_created_by_an_append_is_refused_when_its_directory_cannot_be_synced
         set_private_file,
         recording(&calls, injected()),
     );
-    assert_eq!(refused, Err("import_ledger_unavailable".to_string()));
+    assert_eq!(refused, Err(ImportLedgerCode::Unavailable.into()));
     assert_eq!(*calls.borrow(), [directory.path().to_path_buf()]);
     // No half state: the record is cut back out, and the file is empty.
     assert_eq!(fs::read(&path).unwrap(), b"");
@@ -1030,7 +1050,7 @@ fn a_failed_directory_sync_whose_rollback_fails_is_reported_as_such() {
     let mut writer = Writer { bytes: Vec::new() };
     assert_eq!(
         append_import_ledger_bytes(&mut writer, b"x\n"),
-        Err("import_ledger_rollback_failed".to_string())
+        Err(ImportFileCode::JournalRollbackFailed.into())
     );
 }
 
@@ -1073,7 +1093,7 @@ fn a_proof_pair_whose_directory_cannot_be_synced_is_refused_before_any_record_na
         |_| Ok(()),
         (|_: &Path| injected(), clear_transaction_folder),
     );
-    assert_eq!(result, Err("import_file_write_failed".to_string()));
+    assert_eq!(result, Err(ImportAckCode::ImportFileWriteFailed.into()));
     assert!(!appended.get());
     assert!(!imports.join(TRANSACTION).exists());
 }
@@ -1113,7 +1133,7 @@ fn the_real_journal_append_refuses_when_its_directory_cannot_be_synced() {
     let path = directory.path().join("ledger.jsonl");
     assert_eq!(
         append_private_import_ledger(&path, b"first\n", set_private_file),
-        Err("import_ledger_unavailable".to_string())
+        Err(ImportLedgerCode::Unavailable.into())
     );
     assert_eq!(fs::read(&path).unwrap(), b"");
 }
@@ -1135,7 +1155,7 @@ fn the_real_proof_publication_refuses_when_its_directory_cannot_be_synced() {
         },
         |_| Ok(()),
     );
-    assert_eq!(result, Err("import_file_write_failed".to_string()));
+    assert_eq!(result, Err(ImportAckCode::ImportFileWriteFailed.into()));
     assert!(!appended.get());
 }
 
@@ -1163,7 +1183,7 @@ fn a_marker_name_whose_state_cannot_be_read_refuses() {
     fs::write(&imports, b"not a folder").unwrap();
     assert_eq!(
         require_settled(&imports),
-        Err("proof_publication_recovery_required".into())
+        Err(ImportPublicationCode::ProofRecoveryRequired)
     );
 }
 
@@ -1175,7 +1195,7 @@ fn a_link_at_a_marker_name_refuses_even_when_it_leads_nowhere() {
     std::os::unix::fs::symlink(imports.join("gone"), imports.join(TRANSACTION)).unwrap();
     assert_eq!(
         require_settled(imports),
-        Err("proof_publication_recovery_required".into())
+        Err(ImportPublicationCode::ProofRecoveryRequired)
     );
     assert!(fs::symlink_metadata(imports.join(TRANSACTION)).is_ok());
 }
@@ -1227,7 +1247,10 @@ fn a_build_finding_its_marker_already_there_refuses_and_leaves_it() {
         write_private,
         clear_transaction_folder,
     );
-    assert_eq!(result, Err("import_publication_recovery_required".into()));
+    assert_eq!(
+        result,
+        Err(ImportPublicationCode::BuildRecoveryRequired.into())
+    );
     assert_eq!(fs::read(marker.join("update.json")).unwrap(), b"earlier");
     assert!(!imports.join("batch-proof.xml").exists());
 }
@@ -1243,11 +1266,14 @@ fn a_failed_proof_append_whose_marker_stays_reports_the_recovery() {
         &line(),
         b"JSON",
         b"Markdown",
-        |_| Err("import_ledger_append_failed".into()),
+        |_| Err(ImportFileCode::JournalWriteFailed.into()),
         |_| Ok(()),
         (sync_directory, |_: &Path| Err("os error 32".into())),
     );
-    assert_eq!(result, Err("proof_publication_recovery_required".into()));
+    assert_eq!(
+        result,
+        Err(ImportPublicationCode::ProofRecoveryRequired.into())
+    );
     assert!(imports.join(TRANSACTION).join("update.json").is_file());
 }
 
@@ -1258,6 +1284,6 @@ fn a_proof_file_that_cannot_be_created_is_a_write_failure() {
     let directory = tempfile::tempdir().unwrap();
     assert_eq!(
         write_new_file(&directory.path().join("missing").join("proof.json"), b"{}"),
-        Err("import_file_write_failed".into())
+        Err(ImportAckCode::ImportFileWriteFailed.into())
     );
 }

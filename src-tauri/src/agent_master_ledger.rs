@@ -79,6 +79,7 @@
 use super::ledger::{self, MAX_RECORD_BYTES};
 use super::persistence::{self, RecordOnce};
 use super::{append_private_import_ledger, set_private_file, valid_batch_id};
+use crate::agent::failure_code::{FailureCode, ImportFileCode, ImportLedgerCode};
 use crate::agent::{local_file, sha256_hex};
 use crate::tally::approved_import::AdmissionLockRefusal;
 use bridge_tally_core::master_binding::{absence_key, canonical_master_key, MasterNameKeys};
@@ -119,7 +120,9 @@ impl ExclusiveAdmission {
     /// [`Self::acquire`], refused by name: none of its refusals has written
     /// anything, so a post's check under the lock answers it as itself.
     pub(super) fn acquire_or_refuse(data_dir: &Path) -> Result<Self, AdmissionLockRefusal> {
-        super::admit_exclusively(data_dir).map(|file| Self { _held: file })
+        super::admit_exclusively(data_dir)
+            .map(|file| Self { _held: file })
+            .map_err(super::tally_admission_refusal)
     }
 
     /// For tests that exercise a write on a directory of their own.
@@ -1221,10 +1224,10 @@ impl<B: JournalBatch> Journal<B> {
     }
 }
 
-fn read_error(code: String) -> MasterLedgerError {
-    match code.as_str() {
-        "import_ledger_invalid" => MasterLedgerError::Invalid(Invalid::Unterminated),
-        "import_ledger_record_too_large" => MasterLedgerError::RecordTooLarge,
+fn read_error(code: ImportLedgerCode) -> MasterLedgerError {
+    match code {
+        ImportLedgerCode::Invalid => MasterLedgerError::Invalid(Invalid::Unterminated),
+        ImportLedgerCode::RecordTooLarge => MasterLedgerError::RecordTooLarge,
         _ => MasterLedgerError::Unavailable,
     }
 }
@@ -1428,9 +1431,10 @@ fn append_syncing<B: JournalBatch>(
     }
     journal.admit(record)?;
     append_private_import_ledger(&path, encoded.as_bytes(), set_private_file).map_err(|code| {
-        match code.as_str() {
-            "import_ledger_rollback_failed" => MasterLedgerError::RollbackFailed,
-            _ => MasterLedgerError::Unavailable,
+        if code == FailureCode::from(ImportFileCode::JournalRollbackFailed) {
+            MasterLedgerError::RollbackFailed
+        } else {
+            MasterLedgerError::Unavailable
         }
     })?;
     if sync_after {

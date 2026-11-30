@@ -2143,7 +2143,7 @@ fn company_high_water_mark_refuses_voucher_scan_shapes_and_preserves_attribution
 fn only_the_empty_book_parse_failure_is_named_distinctly() {
     // An empty book is the one cause with a next step the caller can take.
     assert_eq!(
-        pre_import_mark_refusal(VOUCHER_CHECKPOINT_NOT_OBSERVED),
+        pre_import_mark_refusal(CompanyCheckpointCode::VoucherCheckpointNotObserved.into()),
         ImportBuildCode::EmptyBookFirstImport
     );
     // Every other cause parse_company_high_water can report must keep the
@@ -2152,17 +2152,18 @@ fn only_the_empty_book_parse_failure_is_named_distinctly() {
     // the response, and the documented remedy — post a first voucher — would
     // then be wrong advice acted on against a book that already has some.
     for cause in [
-        "master_checkpoint_not_observed",
-        "voucher_checkpoint_invalid",
-        "master_checkpoint_invalid",
-        "agent_read_protocol_invalid",
-        "company_high_water_identity_absent",
-        "company_high_water_identity_ambiguous",
+        FailureCode::from(CompanyCheckpointCode::MasterCheckpointNotObserved),
+        crate::agent::failure_code::AgentToolCode::VoucherCheckpointInvalid.into(),
+        CompanyCheckpointCode::MasterCheckpointInvalid.into(),
+        ReadCode::ReadProtocolInvalid.into(),
+        CompanyCheckpointCode::HighWaterIdentityAbsent.into(),
+        CompanyCheckpointCode::HighWaterIdentityAmbiguous.into(),
     ] {
         assert_eq!(
             pre_import_mark_refusal(cause),
             ImportBuildCode::MarkUnobserved,
-            "{cause} must not be reported as an empty book"
+            "{} must not be reported as an empty book",
+            cause.as_str()
         );
     }
 }

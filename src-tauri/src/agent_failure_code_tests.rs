@@ -1098,6 +1098,18 @@ const COMPANY_CHECKPOINT: &[(CompanyCheckpointCode, &str)] = &[
         CompanyCheckpointCode::MarksGuidAbsent,
         "company_marks_guid_absent",
     ),
+    (
+        CompanyCheckpointCode::MasterCheckpointNotObserved,
+        "master_checkpoint_not_observed",
+    ),
+    (
+        CompanyCheckpointCode::MasterCheckpointInvalid,
+        "master_checkpoint_invalid",
+    ),
+    (
+        CompanyCheckpointCode::VoucherCheckpointNotObserved,
+        "voucher_checkpoint_not_observed",
+    ),
 ];
 
 /// The response size refusal.
@@ -2038,14 +2050,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
         77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 22, 8, 11, 19, 14, 4, 17, 10,
-        6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 3, 2, 2, 2,
+        6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
         80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 10, 5, 14, 21, 2, 22, 8, 11, 21, 19, 14, 4, 17,
-        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 4, 1, 9, 3, 2, 2, 2,
+        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2,
     ]
     .iter()
     .sum();

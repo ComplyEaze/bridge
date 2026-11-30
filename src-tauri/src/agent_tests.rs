@@ -2792,7 +2792,7 @@ fn native_cmpinfo_counters_are_not_voucher_or_master_rows() {
         .is_empty());
     assert_eq!(
         parse_company_high_water(&xml, "missing-guid"),
-        Err("company_high_water_identity_absent".to_string())
+        Err(super::failure_code::CompanyCheckpointCode::HighWaterIdentityAbsent.into())
     );
 }
 

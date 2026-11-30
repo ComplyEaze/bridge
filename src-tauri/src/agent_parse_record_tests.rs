@@ -217,15 +217,15 @@ fn census_span(text: &str, (from, to): (&str, &str), (after, through): (u64, u64
 }
 
 fn high_water(text: &str, guid: &str) -> String {
-    coded(parse_company_high_water(text, guid))
+    coded_failure(parse_company_high_water(text, guid))
 }
 
 fn marks(text: &str, guid: &str) -> String {
-    coded(parse_company_marks(text, guid))
+    coded_failure(parse_company_marks(text, guid))
 }
 
 fn all_marks(text: &str) -> String {
-    coded(parse_all_company_marks(text))
+    coded_failure(parse_all_company_marks(text))
 }
 
 /// A company high-water capture: its three parsers, with the company its test reads.
@@ -363,7 +363,7 @@ fn rows() -> Vec<Row> {
     rows.push(row!(
         "company_marks_empty_company_no_voucher_mark_live.utf16le.xml",
         "parse_company_marks_as_answered(HANDIMPORT_LAB)",
-        |_, t| coded(parse_company_marks_as_answered(t, HANDIMPORT_LAB))
+        |_, t| coded_failure(parse_company_marks_as_answered(t, HANDIMPORT_LAB))
     ));
     // Every loaded company's marks (`agent_import_post_location_tests.rs`).
     rows.push(row!(

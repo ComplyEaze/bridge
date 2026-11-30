@@ -538,10 +538,8 @@ impl Server {
             .await
             .map_err(|failure| failure.with_prior_evidence(prior.clone()))?;
         let evidence = combine_evidence(prior, marks_evidence);
-        let (vouchers, _) =
-            parse_company_marks(&marks_xml, identity.company_guid()).map_err(|code| {
-                ToolFailure::from(code.to_string()).with_prior_evidence(evidence.clone())
-            })?;
+        let (vouchers, _) = parse_company_marks(&marks_xml, identity.company_guid())
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
         if vouchers > STATUS_MAX_VOUCHER_MARK {
             return Err(
                 ToolFailure::from(GstStatusCode::BookTooLarge).with_prior_evidence(evidence)

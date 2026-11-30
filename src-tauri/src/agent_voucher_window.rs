@@ -3427,6 +3427,7 @@ pub(super) fn split_verification_window(
 pub(super) fn company_marks(xml: &str, company_guid: &str) -> Result<CompanyMarks, String> {
     parse_company_marks_as_answered(xml, company_guid)
         .map(|(vouchers, masters)| CompanyMarks::new(vouchers, masters))
+        .map_err(|code| code.as_str().to_string())
 }
 
 /// Parse a census response into a [`CensusRow`] per voucher.

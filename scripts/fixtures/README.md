@@ -65,6 +65,16 @@ file `-accepted` was run beside. The real file dropped RUSTSEC-2026-0459 in #257
 `-accepted` with this copy and `-reported` with the real file, whose ten ids are the ones `-reported`
 applied.
 
+When an entry in `.cargo/audit.toml` is added, renewed or removed, two test files read the real file and
+can change with it. `scripts/audit-review-by.test.mjs` reads every `Review-by` date: it fails once one
+has passed, and expects at least four. `scripts/audit-tracking-issue.test.mjs` holds the real file's ids
+equal to the `settings.ignore` of `-reported`, expects a date on every entry, and counts the five
+`RUSTSEC-2025-` ids that share one comment block. It also writes out the review date of that block and of
+the `zbus` block, so a renewal changes those two lines. A changed id list therefore needs a new capture to pair
+with the real file, taken as described above, or the pairing changed as #2573 changed it. A test that
+fails after such an edit is updated to say what the file now holds. It is never loosened to get a green
+run.
+
 ## Integrity digests
 
 Each row is the SHA-256 of the file's committed bytes, which

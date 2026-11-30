@@ -613,6 +613,46 @@ test("a recorded line naming the same entries twice repairs silently, and bad ro
   assert.deepEqual(recordedAccepted(`${MARKER}\nAccepted advisory entries: ${rows}`), [entry("A", "2026-12-09", 1)]);
 });
 
+// The ids of the accepted rows reach the "no longer accepted" comment. Every
+// id the script writes came through the file's parser, so a row whose id is
+// outside that parser's characters was put there by hand, and is dropped.
+test("an accepted row whose id is outside the file's id characters is dropped", () => {
+  const kept = [entry("a.b_c:d-1", null, null), entry("RUSTSEC-2026-0459", "2026-12-09", 2432)];
+  const rows = JSON.stringify([
+    ["RUSTSEC-2026-0459", "2026-12-09", 2432, false],
+    ["a.b_c:d-1", null, null, false],
+    ["@someone", null, null, false],
+    ["[text](https://example.invalid)", null, null, false],
+    ["has`backtick", null, null, false],
+    ["two words", null, null, false],
+    ["yanked:name@1.0.0", null, null, false],
+    ["line\nbreak", null, null, false],
+    ["", null, null, false],
+  ]);
+  const body = `${MARKER}\nTracked advisory ids: []\nAccepted advisory entries: ${rows}`;
+  assert.deepEqual(recordedAccepted(body), kept);
+  // The same two entries are still accepted, so nothing moved and no comment
+  // is planned: the dropped rows are not announced as no longer accepted.
+  const existing = { number: 7, ids: recordedIds(body), accepted: recordedAccepted(body) };
+  assert.equal(planAction([], existing, kept).action, "unchanged");
+  // One of the two leaves the file: only its id is named.
+  const plan = planAction([], existing, [kept[1]]);
+  assert.equal(updateComment(plan), "Scheduled audit update -- no longer accepted: a.b_c:d-1.");
+});
+
+// What the script writes is read back whole: every id in the real file and in
+// the fixture file passes the pattern the rows are held to.
+test("every accepted id the script writes is read back", () => {
+  for (const [report, toml] of [
+    [REPORTED_REPORT, AUDIT_TOML],
+    [ACCEPTED_REPORT, ACCEPTED_TOML],
+  ]) {
+    const accepted = acceptedEntries([report], toml);
+    assert.ok(accepted.length > 0);
+    assert.deepEqual(recordedAccepted(issueBody([], accepted)), accepted);
+  }
+});
+
 // The scheduled job passes the file, and its permissions stay the two it had.
 test("the scheduled workflow passes the audit config and keeps its permissions", () => {
   const workflow = readRoot(".github/workflows/dependency-security-scheduled.yml");

@@ -199,6 +199,111 @@ fn a_type_whose_guid_cannot_go_into_the_read_back_formula_is_refused_at_the_buil
     assert!(resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Sales).is_ok());
 }
 
+/// One success envelope around a collection of `rows`, for the reads that are
+/// tried on an answer smaller than the captured shapes.
+fn collection_xml(rows: &str) -> String {
+    format!(
+        "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA><COLLECTION>{rows}</COLLECTION></DATA></ENVELOPE>"
+    )
+}
+
+#[test]
+fn each_escaped_character_in_a_rows_text_reads_as_that_character() {
+    for (written, read) in [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&apos;", "'"),
+        ("&amp;", "&"),
+    ] {
+        let xml = collection_xml(&format!(
+            "<VOUCHER><NARRATION>A {written} B</NARRATION></VOUCHER>"
+        ));
+        let narration = rows(&xml, "VOUCHER").map(|voucher| {
+            voucher[0]
+                .one("NARRATION")
+                .map(|text| text.map(str::to_string))
+        });
+        assert_eq!(narration, Ok(Ok(Some(format!("A {read} B")))), "{written}");
+    }
+}
+
+#[test]
+fn an_element_inside_a_row_named_like_the_row_is_one_of_its_fields() {
+    let xml = collection_xml("<VOUCHER><VOUCHER>9</VOUCHER><DATE>20260401</DATE></VOUCHER>");
+    let read = rows(&xml, "VOUCHER").unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(
+        read[0].fields,
+        [
+            ("VOUCHER".to_string(), "9".to_string()),
+            ("DATE".to_string(), "20260401".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn an_empty_element_of_another_name_in_the_collection_is_not_a_row() {
+    let xml = collection_xml(
+        "<TALLYMESSAGE/><VOUCHER><VOUCHERNUMBER>9</VOUCHERNUMBER></VOUCHER><VOUCHERTYPE/>",
+    );
+    let read = rows(&xml, "VOUCHER").unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].one("VOUCHERNUMBER"), Ok(Some("9")));
+}
+
+#[test]
+fn a_duplicates_flag_on_some_series_of_a_type_but_not_all_is_unreadable() {
+    let half_guarded = "<VOUCHERTYPE NAME=\"Sales Half\" RESERVEDNAME=\"\"><GUID>4a1f-0d</GUID><PARENT>Sales</PARENT>\
+<VOUCHERNUMBERSERIES.LIST><NAME>A</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD><PREVENTDUPLICATES>Yes</PREVENTDUPLICATES></VOUCHERNUMBERSERIES.LIST>\
+<VOUCHERNUMBERSERIES.LIST><NAME>B</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE>";
+    assert_eq!(
+        parse_voucher_types(&types_xml(half_guarded)),
+        Err("invoice_voucher_type_series_unreadable")
+    );
+}
+
+#[test]
+fn a_chain_through_every_type_to_an_absent_parent_is_a_missing_parent_not_a_cycle() {
+    let series = "<VOUCHERNUMBERSERIES.LIST><NAME>Default</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD><PREVENTDUPLICATES>Yes</PREVENTDUPLICATES></VOUCHERNUMBERSERIES.LIST>";
+    let lone = format!(
+        "<VOUCHERTYPE NAME=\"Lone\" RESERVEDNAME=\"\"><GUID>10-0e</GUID><PARENT>Nowhere</PARENT>{series}</VOUCHERTYPE>"
+    );
+    let pair = format!(
+        "<VOUCHERTYPE NAME=\"First\" RESERVEDNAME=\"\"><GUID>f1-0f</GUID><PARENT>Second</PARENT>{series}</VOUCHERTYPE>\
+<VOUCHERTYPE NAME=\"Second\" RESERVEDNAME=\"\"><GUID>f2-10</GUID><PARENT>Nowhere</PARENT>{series}</VOUCHERTYPE>"
+    );
+    for (answer, name) in [(lone, "Lone"), (pair, "First")] {
+        let types = parse_voucher_types(&collection_xml(&answer)).unwrap();
+        assert_eq!(
+            resolve_voucher_type(&types, name, ReservedVoucherClass::Sales),
+            Err("invoice_voucher_type_parent_missing"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_type_with_no_number_series_is_refused_as_having_none() {
+    let bare = "<VOUCHERTYPE NAME=\"Sales Bare\" RESERVEDNAME=\"\"><GUID>ba4e-11</GUID><PARENT>Sales</PARENT></VOUCHERTYPE>";
+    let types = parse_voucher_types(&types_xml(bare)).unwrap();
+    assert_eq!(
+        resolve_voucher_type(&types, "Sales Bare", ReservedVoucherClass::Sales),
+        Err("invoice_voucher_type_series_missing")
+    );
+}
+
+/// `mark_forbidden_numeric_references` writes a control character's reference
+/// as U+FFFD, `#`, its digits and `;`. Only that marker is dropped from a
+/// value: U+FFFD followed by anything else is the value's own text.
+#[test]
+fn a_replacement_character_not_followed_by_a_whole_marker_stays_in_the_value() {
+    assert_eq!(clean("\u{fffd}#4; Any"), "Any");
+    for kept in ["A\u{fffd}#;B", "A\u{fffd}#4 B", "A\u{fffd}#B"] {
+        assert_eq!(clean(kept), kept);
+    }
+}
+
 fn number(text: &str) -> InvoiceNumber {
     InvoiceNumber::parse(text).expect("an admitted invoice number")
 }

@@ -6357,7 +6357,7 @@ async fn a_journal_that_cannot_be_read_after_the_answer_is_answered_from_what_ta
         assert_eq!(answered["verification"]["attempted"], false);
         assert_eq!(
             answered["verification"]["error"]["code"],
-            "master_journal_unavailable"
+            "master_ledger_unavailable"
         );
         assert_eq!(
             answered["verification"]

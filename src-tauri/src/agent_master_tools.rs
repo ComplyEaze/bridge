@@ -32,7 +32,9 @@
 //! whether the answer is on file. The call that got Tally's answer never says
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
-use super::super::failure_code::{ImportPostCode, MasterLedgerCode};
+use super::super::failure_code::{
+    FailureCode, ImportPostCode, MasterJournalCode, MasterLedgerCode,
+};
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
     append, append_intent, read_journal, remove_pre_image, write_pre_image, BatchState,
@@ -396,18 +398,16 @@ fn verdict_state_code(state: super::master_ledger::MasterVerdictState) -> &'stat
 
 impl Server {
     /// The masters journal as it stands, read under the shared admission lock.
-    fn read_master_journal(&self) -> Result<MasterJournal, String> {
-        let _lock = self
-            .lock_import_admission_shared()
-            .map_err(|code| code.as_str().to_string())?;
-        read_journal(&self.settings.data_dir).map_err(|error| error.code().to_string())
+    fn read_master_journal(&self) -> Result<MasterJournal, FailureCode> {
+        let _lock = self.lock_import_admission_shared()?;
+        read_journal(&self.settings.data_dir).map_err(|error| error.journal_code().into())
     }
 
     /// The journal read of the check that precedes the dialog.
-    fn read_master_journal_for_hold_check(&self) -> Result<MasterJournal, String> {
+    fn read_master_journal_for_hold_check(&self) -> Result<MasterJournal, FailureCode> {
         #[cfg(test)]
         if super::master_ledger::test_fault_fires("hold_check_read_busy") {
-            return Err("import_admission_busy".to_string());
+            return Err(ImportFileCode::AdmissionBusy.into());
         }
         self.read_master_journal()
     }
@@ -417,10 +417,10 @@ impl Server {
     /// journal is an answer too: a refusal under the lock made after that check
     /// read the journal then answers from what it read (#2083), and any other
     /// failure leaves the fields it would fill out.
-    fn read_master_journal_for_failure(&self) -> Result<MasterJournal, String> {
+    fn read_master_journal_for_failure(&self) -> Result<MasterJournal, FailureCode> {
         #[cfg(test)]
         if super::master_ledger::test_fault_fires("failure_read_busy") {
-            return Err("import_admission_busy".to_string());
+            return Err(ImportFileCode::AdmissionBusy.into());
         }
         self.read_master_journal()
     }
@@ -432,23 +432,23 @@ impl Server {
     /// read with no lock. A lockless read of an append in progress fails closed
     /// on a torn last line. Nothing here may fail the call: the caller answers
     /// from what it cannot read.
-    fn read_master_journal_after_answer(&self) -> Result<MasterJournal, String> {
+    fn read_master_journal_after_answer(&self) -> Result<MasterJournal, FailureCode> {
         #[cfg(test)]
         if super::master_ledger::test_fault_fires("answer_read_failed") {
-            return Err("master_journal_unavailable".to_string());
+            return Err(MasterJournalCode::Unavailable.into());
         }
         let shared = self.read_master_journal();
         #[cfg(test)]
         let shared = if super::master_ledger::test_fault_fires("answer_read_busy") {
-            Err("import_admission_busy".to_string())
+            Err(ImportFileCode::AdmissionBusy.into())
         } else if super::master_ledger::test_fault_fires("answer_read_lock_unavailable") {
-            Err("import_admission_lock_unavailable".to_string())
+            Err(ImportFileCode::AdmissionLockUnavailable.into())
         } else {
             shared
         };
         match shared {
             Err(_) => {
-                read_journal(&self.settings.data_dir).map_err(|error| error.code().to_string())
+                read_journal(&self.settings.data_dir).map_err(|error| error.journal_code().into())
             }
             other => other,
         }
@@ -467,7 +467,9 @@ impl Server {
         }
         match self.read_master_journal() {
             Ok(journal) => Ok(journal.state(batch_id).map(|state| state.intent.is_some())),
-            Err(error) if error == "import_admission_busy" => Err(error.into()),
+            Err(error) if error == FailureCode::from(ImportFileCode::AdmissionBusy) => {
+                Err(error.into())
+            }
             Err(_) => Ok(None),
         }
     }
@@ -927,11 +929,11 @@ impl Server {
                             },
                         )
                         .await
-                        .map_err(|code| code.as_str().to_string())
+                        .map_err(FailureCode::from)
                     }
-                    None => Err(MasterLedgerCode::BatchNotFound.as_str().to_string()),
+                    None => Err(MasterLedgerCode::BatchNotFound.into()),
                 },
-                Err(code) => Err(code.clone()),
+                Err(code) => Err(*code),
             };
             let payload = payload.unwrap_or_else(|code| {
                 let mut result = json!({
@@ -941,7 +943,7 @@ impl Server {
                     "answer_recorded": appended.is_ok(),
                     "dispatch": {"state": "dispatched", "resent": false},
                     "counters": counters_json(response.counters.as_ref()),
-                    "verification": {"attempted": false, "error": {"code": code}},
+                    "verification": {"attempted": false, "error": {"code": code.as_str()}},
                     "note": if appended.is_ok() { POSTED_UNVERIFIED_NOTE } else { ANSWER_UNRECORDED_NOTE },
                     "next_step": fallback_next_step(appended.is_ok()),
                 });
@@ -1079,7 +1081,7 @@ impl Server {
             .check_intent_admissible(&current.batch, &aimed.marks)
             .map_err(|error| match journal_refusal(error) {
                 Ok(refusal) => refused(refusal),
-                Err(code) => Other(code),
+                Err(code) => Other(code.as_str().to_string()),
             })?;
         // Spent here, once, under this lock and before the intent: a revoked
         // approval (the call was cancelled) or a second redemption writes no
@@ -1109,7 +1111,7 @@ impl Server {
             },
             // The intent may be in the file: the batch is treated as sent, and
             // the sidecar its digest names is kept.
-            Err(code) => Other(code),
+            Err(code) => Other(code.as_str().to_string()),
         })
     }
 
@@ -1262,7 +1264,9 @@ impl Server {
 /// How the master journal's refusal of a dispatch intent is told apart: `Ok` for
 /// one raised before any byte of the intent was written (nothing is recorded),
 /// `Err` with its code for one after which the intent may be in the file.
-pub(super) fn journal_refusal(error: MasterLedgerError) -> Result<UnderLockRefusal, String> {
+pub(super) fn journal_refusal(
+    error: MasterLedgerError,
+) -> Result<UnderLockRefusal, MasterJournalCode> {
     match error {
         MasterLedgerError::OpenDispatchOverlaps => Ok(UnderLockRefusal::MasterOverlapsOpenDispatch),
         MasterLedgerError::DuplicateDispatch => Ok(UnderLockRefusal::AlreadyAttempted),
@@ -1272,7 +1276,7 @@ pub(super) fn journal_refusal(error: MasterLedgerError) -> Result<UnderLockRefus
         | MasterLedgerError::UseAppendIntent => Ok(UnderLockRefusal::MasterJournalRefused),
         MasterLedgerError::Unavailable
         | MasterLedgerError::RollbackFailed
-        | MasterLedgerError::DirectorySyncFailed => Err(error.code().to_string()),
+        | MasterLedgerError::DirectorySyncFailed => Err(error.journal_code()),
     }
 }
 

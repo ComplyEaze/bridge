@@ -1343,6 +1343,39 @@ const IMPORT_LEDGER: &[(ImportLedgerCode, &str)] = &[
     ),
 ];
 
+const MASTER_JOURNAL: &[(MasterJournalCode, &str)] = &[
+    (MasterJournalCode::Unavailable, "master_ledger_unavailable"),
+    (
+        MasterJournalCode::RecordTooLarge,
+        "master_ledger_record_too_large",
+    ),
+    (
+        MasterJournalCode::SerializationFailed,
+        "master_ledger_serialization_failed",
+    ),
+    (
+        MasterJournalCode::RollbackFailed,
+        "master_ledger_rollback_failed",
+    ),
+    (
+        MasterJournalCode::DuplicateDispatch,
+        "master_ledger_duplicate_dispatch",
+    ),
+    (
+        MasterJournalCode::UseAppendIntent,
+        "master_ledger_use_append_intent",
+    ),
+    (
+        MasterJournalCode::OpenDispatchOverlaps,
+        "master_ledger_open_dispatch_overlaps",
+    ),
+    (
+        MasterJournalCode::DirectorySyncFailed,
+        "master_ledger_directory_sync_failed",
+    ),
+    (MasterJournalCode::Invalid, "master_ledger_invalid"),
+];
+
 const STOCK_ITEM_CREATE: &[(StockItemCreateCode, &str)] = &[
     (
         StockItemCreateCode::ReadUnreadable,
@@ -1747,6 +1780,7 @@ fn pinned() -> Vec<(FailureCode, &'static str)> {
         of(PARTIAL_REASON),
         of(BANK_STATEMENT),
         of(SEARCH),
+        of(MASTER_JOURNAL),
     ]
     .concat();
     #[cfg(feature = "lab-writes")]
@@ -1823,6 +1857,7 @@ fn declared_by_enum() -> Vec<(&'static str, Vec<FailureCode>)> {
         of("PartialReasonCode", PartialReasonCode::ALL),
         of("BankStatementCode", BankStatementCode::ALL),
         of("SearchCode", SearchCode::ALL),
+        of("MasterJournalCode", MasterJournalCode::ALL),
     ];
     #[cfg(feature = "lab-writes")]
     let enums = [
@@ -1882,7 +1917,7 @@ fn every_enum_the_macro_declares_is_walked_by_declared() {
     walked.sort();
     assert_eq!(
         found.len(),
-        60,
+        61,
         "the failure_codes! blocks found in the source"
     );
     assert_eq!(found, walked);
@@ -1956,6 +1991,7 @@ fn every_variant_has_one_pinned_string() {
     assert_eq!(variants(STOCK_AS_OF), StockAsOfCode::ALL);
     assert_eq!(variants(PARTY_DETAIL_READ), PartyDetailReadCode::ALL);
     assert_eq!(variants(PARTIAL_REASON), PartialReasonCode::ALL);
+    assert_eq!(variants(MASTER_JOURNAL), MasterJournalCode::ALL);
     let pinned: Vec<FailureCode> = pinned().into_iter().map(|(code, _)| code).collect();
     assert_eq!(pinned, declared());
 }
@@ -2041,6 +2077,7 @@ fn each_declared_code_is_the_string_its_site_wrote() {
     check_pins(STOCK_AS_OF, StockAsOfCode::as_str);
     check_pins(PARTY_DETAIL_READ, PartyDetailReadCode::as_str);
     check_pins(PARTIAL_REASON, PartialReasonCode::as_str);
+    check_pins(MASTER_JOURNAL, MasterJournalCode::as_str);
 }
 
 /// A tool failure made from a declared code carries exactly that code's pinned string.
@@ -2064,14 +2101,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
         77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 11, 5, 14, 21, 2, 26, 8, 11, 19, 14, 4, 17, 10,
-        6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2,
+        6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
         80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 7, 4, 5, 11, 5, 14, 21, 2, 26, 8, 11, 21, 19, 14, 4, 17,
-        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2,
+        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
@@ -2088,8 +2125,9 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     }
 }
 
-/// Two of the post's texts are also written by the Tally layer's own refusals, which the agent
-/// passes on as they are: each is held equal to the variant that declares it.
+/// Two of the post's texts, and three of the masters journal's, are also written by the Tally
+/// layer's own refusals, which the agent passes on as they are: each is held equal to the variant
+/// that declares it.
 #[test]
 fn the_tally_layers_batch_refusals_write_the_post_codes_texts() {
     use crate::tally::approved_import::{ApprovedImportAdmissionError, UnderLockRefusal};
@@ -2105,6 +2143,23 @@ fn the_tally_layers_batch_refusals_write_the_post_codes_texts() {
         ApprovedImportAdmissionError::BillWiseNotRecorded.to_string(),
         ImportPostCode::BatchPredatesBillWiseRecord.as_str()
     );
+    for (refusal, code) in [
+        (
+            UnderLockRefusal::MasterOverlapsOpenDispatch,
+            MasterJournalCode::OpenDispatchOverlaps,
+        ),
+        (
+            UnderLockRefusal::MasterJournalRefused,
+            MasterJournalCode::Invalid,
+        ),
+        (
+            UnderLockRefusal::MasterJournalUnavailable,
+            MasterJournalCode::Unavailable,
+        ),
+    ] {
+        assert_eq!(refusal.code(), code.as_str());
+        assert_eq!(refusal.to_string(), code.as_str());
+    }
 }
 
 /// The read-back's registration differences (#2464), declared new, so each string is pinned as

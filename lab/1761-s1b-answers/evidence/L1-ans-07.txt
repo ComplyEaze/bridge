@@ -1,0 +1,5 @@
+tool build_import_xml round_trip_s 6.397 call_sent 2026-12-01T11:30:46Z
+isError False
+company guid_is_book True books_from 20250401
+refused reason cash_projection_negative ledger Cash date 20260406 balance -200 from_vouchers None tally_closing None
+exit 0

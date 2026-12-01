@@ -1,0 +1,6 @@
+tool ledger_movement round_trip_s 3.128 call_sent 2026-12-01T11:36:17Z
+isError False
+company guid_is_book True books_from 20250401
+state complete partial_reason None
+movement [Petty Cash] opening 0.00 debit -6000 credit 3000 closing -3000 state complete touching 3
+exit 0

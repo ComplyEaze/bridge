@@ -1,0 +1,8 @@
+tool post_import round_trip_s 18.099 call_sent 2026-12-01T11:34:36Z
+isError False
+company guid_is_book True books_from 20250401
+approval state None dialog_remaining_s None retry_after_s None
+attempt_recorded None dispatch state posted_verified created 2 errors 0
+alter_id_delta before 4 after_seen 6 delta 2
+counts posted_verified 2
+exit 0

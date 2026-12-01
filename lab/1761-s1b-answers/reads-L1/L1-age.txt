@@ -1,0 +1,2 @@
+helper pid 14788 created 2026-12-01T11:32:52.106Z now 2026-12-01T11:33:10.475Z age_s 18
+exit 0

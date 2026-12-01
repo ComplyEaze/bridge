@@ -1,0 +1,3 @@
+== a-s1b-M-marks.xml against a-s1-M-marks.xml: GUID is the book's True, ALTVCHID 1 against 1, ALTMSTID 214 against 214
+  equal
+exit 0

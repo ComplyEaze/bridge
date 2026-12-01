@@ -1,0 +1,5 @@
+read at 2026-12-01T11:33:53.408Z pid 14788
+windows 0
+FOREGROUND handle=724356 pid=11516
+FOCUS name=[] type=ControlType.Pane pid=11516
+exit 0

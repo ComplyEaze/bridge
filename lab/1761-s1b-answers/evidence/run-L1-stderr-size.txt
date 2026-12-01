@@ -1,0 +1,2 @@
+run-L1/server-stderr-20261201T112923Z.log 0
+exit 0

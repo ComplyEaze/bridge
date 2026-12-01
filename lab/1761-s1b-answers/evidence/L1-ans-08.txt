@@ -1,0 +1,14 @@
+tool ledger_masters round_trip_s 0.698 call_sent 2026-12-01T11:31:05Z
+isError False
+company guid_is_book True books_from 20250401
+marks master_alter_id 215 voucher_alter_id 4 reused False
+ledger [BRIDGE Bank A] parent [Bank Accounts] opening -50000.00
+ledger [BRIDGE Bank B] parent [Bank Accounts] opening 0.00
+ledger [BRIDGE Capital] parent [Capital Account] opening 50000.00
+ledger [BRIDGE Contractor A] parent [Sundry Creditors] opening 0.00
+ledger [BRIDGE Suspense] parent [Suspense A/c] opening 0.00
+ledger [BRIDGE Wages] parent [Indirect Expenses] opening 0.00
+ledger [Cash] parent [Cash-in-Hand] opening 0.00
+ledger [Petty Cash] parent [Cash-in-Hand] opening 0.00
+ledger [Profit & Loss A/c] parent [&#4; Primary] opening 0.00
+exit 0

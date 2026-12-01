@@ -1,0 +1,22 @@
+startinfo mode process read at 2026-12-01T11:32:54.675Z pid 14788 host_64bit True
+PROCESS pid=14788
+created=2026-12-01T11:32:52.106Z
+RESULT OK
+params length=2138 maximum=2138 flags=0x6001 normalized=True
+window_flags=0x100 (USESTDHANDLES)
+show_window_flags=0 (SW_HIDE) used_for_first_show=no (USESHOWWINDOW clear)
+starting x=0 y=0 size=0x0 chars=0x0 fill=0x0
+console_handle=0x48 console_flags=0x1 (read after start: the connection the process holds, not the creation flag)
+std_in=0x2C4 std_out=0x2B4 std_err=0x2DC
+image_path=[<lab root>\2569-r\exe-new\mcpb\bin\x86_64-pc-windows-msvc\bridge_mcp.exe]
+command_line=["<lab root>\2569-r\exe-new\mcpb\bin\x86_64-pc-windows-msvc\bridge_mcp.exe" --confirm-journal]
+current_directory=[<lab folder>\]
+window_title=[<lab root>\2569-r\exe-new\mcpb\bin\x86_64-pc-windows-msvc\bridge_mcp.exe] desktop=[WinSta0\Default] shell_info=[] runtime_data_bytes=0
+open_access=query|vm_read parent_pid=9288
+pe_subsystem=3 (WINDOWS_CUI)
+windows 4 (top-level, hidden included)
+WINDOW handle=23463070 class=#32770 title=[ComplyEaze Bridge \u2014 post 2 vouchers?] visible=True iconic=False topmost=True toolwindow=False rect=(549,99,1003,786) owner=31982748 owner_iconic=False owner_visible=False
+WINDOW handle=31982748 class=Static title=[] visible=False iconic=False topmost=True toolwindow=True rect=(0,0,0,0) owner=none
+WINDOW handle=7080684 class=MSCTFIME UI title=[MSCTFIME UI] visible=False iconic=False topmost=True toolwindow=False rect=(0,0,0,0) owner=19204728 owner_iconic=False owner_visible=False
+WINDOW handle=19204728 class=IME title=[Default IME] visible=False iconic=False topmost=True toolwindow=False rect=(0,0,0,0) owner=23463070 owner_iconic=False owner_visible=True
+exit 0

@@ -1,0 +1,2 @@
+wrote run-L1/inbox/16-verify.json.part 155 bytes sha256=610095558996c504d9aa198b5af190b637425402e111832720163b0ad7bd5e33
+exit 0

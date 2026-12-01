@@ -1,0 +1,7 @@
+tool parse_bank_statement_csv round_trip_s 0.166 call_sent 2026-12-01T11:30:12Z
+isError False
+bank csv_bank_a rows 2 vouchers 0 open 2 over_limit 0 suspense 0
+question 2026-03-25 deposit 7200.00 CASH DEPOSIT
+question 2026-03-27 deposit 3000.00 CASH DEPOSIT
+proposals_id_shape True sha256_shape True
+exit 0

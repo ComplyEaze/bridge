@@ -1,0 +1,31 @@
+case rust a_batch_that_marks_nothing_is_shown_whole: right
+case lab 1761-L1 answer text, one voucher: right
+case rust answer text, 200 vouchers, words: right
+case title, 2 vouchers: right
+case narration cut at 40: right
+case sums: right
+case statement R hash: right
+case statement B hash: right
+case arm B text fits the listed form: right
+case arm B voucher lines: right
+case arm B ledger lines: right
+case arm B answer lines: right
+case answers R: right
+case answers B: right
+case listing right: right
+case listing title escaped: right
+case listing wrong caught (iconic=True): right
+case listing wrong caught (text=[&Ja]): right
+case listing wrong caught (one box): right
+case listing wrong caught (title of one voucher): right
+case arm B build as expected: right
+case arm B build wrong caught (total_debit): right
+case arm B build wrong caught (voucher_count): right
+case arm B build wrong caught (refused): right
+case arm B build wrong caught (to): right
+case arm B build wrong caught (lowest balance): right
+case arm B build wrong caught (third lowest): right
+case arm B build wrong caught (order): right
+case watch log HELPER line: right
+selftest wrong 0
+exit 0

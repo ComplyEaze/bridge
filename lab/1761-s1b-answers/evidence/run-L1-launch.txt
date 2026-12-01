@@ -1,0 +1,21 @@
+placed 01-list.json
+placed 02-list_companies.json
+placed 03-marks.json
+placed 05-parse-open-R.json
+placed 06-parse-ans-R.json
+placed 07-build-R.json
+placed 08-marks.json
+placed 09-parse-open-B.json
+placed 10-parse-ans-B.json
+placed 11-build-B.json
+placed 12-marks.json
+placed 13-post-1.json
+watch exit 0
+placed 14-post-2.json
+placed 16-verify.json
+placed 17-vouchers.json
+placed 18-move-cash.json
+placed 19-move-petty.json
+placed 20-marks.json
+stop file placed
+client exit 0

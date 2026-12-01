@@ -1,0 +1,3 @@
+== a-s4r-M-marks.xml: book's GUID True, ALTVCHID 3, ALTMSTID 215, LASTVOUCHERDATE 20260320; expected ALTVCHID 3, ALTMSTID 215
+  as expected
+exit 0

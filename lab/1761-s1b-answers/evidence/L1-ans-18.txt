@@ -1,0 +1,6 @@
+tool ledger_movement round_trip_s 3.098 call_sent 2026-12-01T11:35:58Z
+isError False
+company guid_is_book True books_from 20250401
+state complete partial_reason None
+movement [Cash] opening 0.00 debit -8000 credit 7000 closing -1000 state complete touching 3
+exit 0

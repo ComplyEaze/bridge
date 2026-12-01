@@ -1,0 +1,18 @@
+selftest child pid 5404
+read at 2026-12-01T11:18:51.763Z pid 5404
+BOXES 1
+BOX handle=12192394 title=[ComplyEaze Bridge \u2014 boxtext selftest] iconic=False visible=True rect=(626,353,926,532) children 5
+CHILD class=Button id=6 rect=(661,491,736,514) chars=4 text=[&Yes]
+CHILD class=Button id=7 rect=(744,491,819,514) chars=3 text=[&No]
+CHILD class=Button id=2 rect=(828,491,903,514) chars=6 text=[Cancel]
+CHILD class=Static id=20 rect=(655,407,695,447) chars=0 text=[]
+CHILD class=Static id=65535 rect=(696,407,888,461) chars=73 text=[Line one \u2014 synthetic.\u000a\u000aLine three, cut \u2026 (+2 characters).\u000aLast line \\ end]
+case title: right
+case text: right
+case buttons: right
+case not iconic: right
+case listing line 1: right
+case listing line 2: right
+buttons read 6=&Yes 7=&No 2=Cancel
+selftest child exited code 0
+selftest wrong 0

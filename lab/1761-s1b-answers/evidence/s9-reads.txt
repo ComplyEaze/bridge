@@ -1,0 +1,15 @@
+== a-s9-M-marks.xml: 3724 bytes
+  STATUS '1'
+  COMPANY: GUID is the book's: yes ALTVCHID 1 ALTMSTID 214 BOOKSFROM 20250401 LASTVOUCHERDATE 20250401
+  COMPANY rows: 1
+== a-s9-K-petty.xml: 2994 bytes
+  STATUS '1'
+  LEDGER rows: 0
+== a-s9-L-fy25.xml: 51472 bytes
+  STATUS '1'
+  VOUCHER rows: 1
+    20250401 Journal number 1 MASTERID 1 GUID is the book's: yes NARRATION seed for row 1761-S4 v4 (23 chars)
+== a-s9-L-fy26.xml: 3022 bytes
+  STATUS '1'
+  VOUCHER rows: 0
+exit 0

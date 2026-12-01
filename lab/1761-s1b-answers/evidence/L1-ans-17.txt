@@ -1,0 +1,10 @@
+tool vouchers round_trip_s 1.999 call_sent 2026-12-01T11:35:40Z
+isError False
+company guid_is_book True books_from 20250401
+state complete total 5 reason None
+voucher 20260320 Receipt narration [1761 lab seed] Cash -8000.00 Yes; BRIDGE Capital 8000.00 No
+voucher 20260320 Receipt narration [1761 lab seed] Petty Cash -5000.00 Yes; BRIDGE Capital 5000.00 No
+voucher 20260325 Contra narration [from Cash | CSV 5678 | 25-Mar-2026] BRIDGE Bank A -6000.00 Yes; Cash 6000.00 No
+voucher 20260327 Contra narration [from Petty Cash | CSV 5678 | 27-Mar-2026] BRIDGE Bank A -3000.00 Yes; Petty Cash 3000.00 No
+voucher 20260406 Contra narration [1761 lab seed] Petty Cash -1000.00 Yes; Cash 1000.00 No
+exit 0

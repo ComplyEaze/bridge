@@ -1,0 +1,5 @@
+read at 2026-12-01T11:32:53.365Z pid 14788
+windows 1
+WINDOW handle=23463070 name=[ComplyEaze Bridge — post 2 vouchers?] class=#32770 iconic=False visible=True topmost=True rect=(686,124,1254,983) visual_state=Normal foreground=True
+FOREGROUND handle=23463070 pid=14788
+FOCUS name=[No] type=ControlType.Pane pid=14788

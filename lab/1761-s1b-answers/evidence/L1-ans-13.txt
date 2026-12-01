@@ -1,0 +1,5 @@
+tool post_import round_trip_s 40.1 call_sent 2026-12-01T11:32:42Z
+isError False
+approval state pending dialog_remaining_s 89 retry_after_s 15
+attempt_recorded False dispatch state not_dispatched created None errors None
+exit 0

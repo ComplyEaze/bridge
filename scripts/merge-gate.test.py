@@ -3210,7 +3210,8 @@ class PrivacyLockfileIntegrity(unittest.TestCase):
         return "    resolution: {integrity: sha512-" + self.body() + "==}"
 
     def record(self, path, text):
-        lines, masked = self.privacy.mask_lockfile_payload([{"path": path, "text": text}])
+        lines, masked, golden = self.privacy.mask_path_scoped_payload([{"path": path, "text": text}])
+        self.assertEqual(golden, 0, (path, text))
         return self.privacy.scan("\n".join(lines), HEAD), masked
 
     def assert_clean(self, record):
@@ -3315,6 +3316,166 @@ class PrivacyLockfileIntegrity(unittest.TestCase):
         ]}
         located = self.privacy.explain(document, HEAD)
         self.assertEqual([hit["where"] for hit in located["hits"]], ["docs/notes.md:3"])
+
+
+class PrivacyGoldenDigests(unittest.TestCase):
+    """A tax-audit golden file's `*_sha256_16` digest, 16 lowercase hex with at least one letter, is masked only on an
+    added line of a golden file whose whole text is one such pair. An all-digit value, another length or case, another
+    path, another line shape, and the same pair anywhere the scan has no path (a title, a commit message) are still
+    scanned. Every value is built at run time, because this file is scanned like any other added text."""
+
+    GOLDEN_PATHS = (
+        "src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/synthetic.gst_ledgers_3b.json",
+        "src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/edge.hvr_shared_guid_voucher.high_value_register.json",
+        "docs/tax-audit/spec-packs/tds_interest_201/goldens/edge.example.json",
+    )
+
+    def setUp(self):
+        self.privacy = load_privacy_module()
+        self.mobile = "".join(str(9 - index) for index in range(10))  # a ten-digit run led by a 9
+        self.with_phone = "a" + self.mobile + "bcdef"  # 16: a phone shape inside a digest
+        self.with_run = "d" + run_of(11) + "cab0"  # 16: an eleven-digit run inside a digest
+        self.with_long_run = "dae" + run_of(12) + "e"  # 16: a twelve-digit run inside a digest
+
+    def line(self, value, key="definition_sha256_16", indent="      ", tail=","):
+        return '%s"%s": "%s"%s' % (indent, key, value, tail)
+
+    def record(self, path, text):
+        lines, lockfile, golden = self.privacy.mask_path_scoped_payload([{"path": path, "text": text}])
+        self.assertEqual(lockfile, 0, (path, text))
+        return self.privacy.scan("\n".join(lines), HEAD), golden
+
+    def assert_clean(self, record):
+        self.assertEqual((record["blockers"], record["indeterminate"]), ([], []), record)
+
+    def assert_blocks(self, record):
+        self.assertTrue(any("long digit run" in b or "identifier shape" in b for b in record["blockers"]), record)
+        self.assertEqual(record["indeterminate"], [], record)
+
+    def digests(self):
+        return (self.with_phone, self.with_run, self.with_long_run)
+
+    def test_each_digest_line_blocks_unmasked(self):
+        # The fixtures carry the shape the issue reports, so a pass below is the mask's doing.
+        for value in self.digests():
+            self.assert_blocks(self.privacy.scan(self.line(value), HEAD))
+
+    def test_a_golden_digest_line_is_masked_on_a_golden_path(self):
+        for path in self.GOLDEN_PATHS:
+            for key in ("definition_sha256_16", "title_sha256_16", "limits_sha256_16", "ask_client_sha256_16",
+                        "population_note_sha256_16"):
+                for value in self.digests():
+                    for text in (self.line(value, key), self.line(value, key, tail=""), self.line(value, key, indent="\t")):
+                        record, golden = self.record(path, text)
+                        self.assert_clean(record)
+                        self.assertEqual(golden, 1, (path, text))
+
+    def test_an_all_digit_sixteen_character_value_still_blocks(self):
+        for path in self.GOLDEN_PATHS:
+            for value in (run_of(16), self.mobile + run_of(6)):
+                record, golden = self.record(path, self.line(value))
+                self.assert_blocks(record)
+                self.assertEqual(golden, 0, value)
+
+    def test_a_fifteen_or_seventeen_hex_or_uppercase_value_is_not_masked(self):
+        for path in self.GOLDEN_PATHS:
+            for value in (self.with_phone[:-1], self.with_phone + "0", self.with_run[:-1], self.with_run + "a",
+                          self.with_phone.upper(), self.with_run.upper()):
+                record, golden = self.record(path, self.line(value))
+                self.assert_blocks(record)
+                self.assertEqual(golden, 0, value)
+
+    def test_the_same_line_on_another_path_still_blocks(self):
+        for path in (
+            "docs/notes.md",
+            "src-tauri/crates/bridge-tax-audit/src/canonical.rs",
+            "src-tauri/crates/bridge-tax-audit/tests/fixtures/synthetic.json",  # a fixture, not a golden
+            "src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/sub/x.json",  # nested
+            "src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/x.json.md",
+            "src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/x.toml",
+            "./src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/x.json",
+            "other/src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/x.json",
+            "docs/tax-audit/spec-packs/tds_interest_201/x.json",  # a pack, not its goldens
+            "docs/tax-audit/spec-packs/tds_interest_201/goldens/sub/x.json",
+            "docs/tax-audit/spec-packs/goldens/x.json",
+            "docs/tax-audit/parity-spec-v1.md",
+        ):
+            for value in self.digests():
+                record, golden = self.record(path, self.line(value))
+                self.assert_blocks(record)
+                self.assertEqual(golden, 0, path)
+
+    def test_another_line_shape_on_a_golden_path_still_blocks(self):
+        for value in self.digests():
+            pair = self.line(value, indent="", tail="")
+            for text in (
+                self.line(value, key="definition_sha256"),  # the key lacks the suffix
+                self.line(value, key="definition_sha256_16x"),
+                self.line(value, key="Definition_sha256_16"),
+                self.line(value, tail=", "),  # text after the comma
+                self.line(value, tail="}"),
+                self.line(value, tail=', "note": "x"'),
+                "x" + pair,  # text before the key
+                "{" + pair + "}",
+                pair + ", " + pair,  # a second pair
+                pair.replace('": "', '":"'),
+                pair.replace('": "', '" : "'),
+                pair.replace('"', "'"),
+                "definition_sha256_16: " + value,
+                '"definition_text": "%s",' % value,
+            ):
+                for path in self.GOLDEN_PATHS:
+                    record, golden = self.record(path, text)
+                    self.assert_blocks(record)
+                    self.assertEqual(golden, 0, text)
+
+    def test_the_same_pair_where_the_scan_has_no_path_still_blocks(self):
+        pair = self.line(self.with_phone, indent="", tail="")
+        for text in (
+            self.line(self.with_phone),  # the golden line itself, read without its path
+            "Mask %s in the goldens" % pair,  # a pull request title
+            "Regenerate the goldens\n\nThe digest now reads %s." % pair,  # a commit message
+            "src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/%s.json" % self.with_phone,  # a path
+        ):
+            self.assert_blocks(self.privacy.scan(text, HEAD))
+
+    def test_a_lowercase_pan_of_a_to_f_letters_is_masked_on_a_golden_line_only(self):
+        pan = "abcde" + "1234" + "f" + "0" * 6  # a PAN's shape, lowercase, letters a-f only, padded to 16
+        record, golden = self.record(self.GOLDEN_PATHS[0], self.line(pan))
+        self.assert_clean(record)
+        self.assertEqual(golden, 1)
+        for path, text in ((self.GOLDEN_PATHS[0], '"party": "%s",' % pan), ("docs/notes.md", self.line(pan))):
+            record, golden = self.record(path, text)
+            self.assertTrue(any("identifier shape" in b for b in record["blockers"]), (text, record))
+
+    def test_explain_masks_by_each_line_s_own_path(self):
+        golden = self.GOLDEN_PATHS[0]
+        document = {"sources": [{"label": "pr-title", "text": "Regenerate " + self.line(self.with_run)}], "added": [
+            {"path": golden, "line": 397, "text": self.line(self.with_run)},
+            {"path": golden, "line": 398, "text": self.line(self.with_run, tail=", ")},
+            {"path": "docs/notes.md", "line": 3, "text": self.line(self.with_run)},
+        ]}
+        located = self.privacy.explain(document, HEAD)
+        self.assertEqual([hit["where"] for hit in located["hits"]], ["pr-title:1", golden + ":398", "docs/notes.md:3"])
+
+    def test_the_gate_s_mask_step_reports_the_golden_count_apart_from_the_lockfile_count(self):
+        # The command line the gate runs (merge-gate.sh, the lockfile mask step): `masked` stays the lockfile count the
+        # gate prints, and the golden digests are counted on their own key.
+        lockfile_line = "    resolution: {integrity: sha512-" + "Q" * 86 + "==}"
+        document = {"added": [
+            {"path": self.GOLDEN_PATHS[0], "text": self.line(self.with_run)},
+            {"path": self.GOLDEN_PATHS[2], "text": self.line(self.with_phone)},
+            {"path": "docs/notes.md", "text": self.line(self.with_phone)},
+            {"path": "pnpm-lock.yaml", "text": lockfile_line},
+        ]}
+        result = subprocess.run(
+            ["python3", "-I", "-B", str(PRIVACY_MODULE_PATH), "--mask-lockfile-integrity"],
+            input=json.dumps(document), capture_output=True, text=True, check=True,
+        )
+        output = json.loads(result.stdout)
+        self.assertEqual((output["masked"], output["golden_digests_masked"]), (1, 2), output)
+        self.assertEqual(output["payload"][0], self.line("<digest>"))
+        self.assertEqual(output["payload"][2], self.line(self.with_phone))
 
 
 if __name__ == "__main__":

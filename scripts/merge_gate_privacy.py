@@ -47,6 +47,24 @@ LOCKFILE_INTEGRITY_RE = re.compile(
     r"(?:sha512-[A-Za-z0-9+/]{86}==|sha256-[A-Za-z0-9+/]{43}=)"
     r"(?=[},])"
 )
+# A tax-audit golden file's 16-hex change-detector digests (docs/tax-audit/parity-spec-v1.md §4: `definition_sha256_16`,
+# `title_sha256_16`, `limits_sha256_16`, `ask_client_sha256_16`, `population_note_sha256_16`). A digest's random hex can
+# hold a long digit run or a phone shape that no change in the pull request chose (#1924 and #2666 were blocked by one
+# each). A value is masked only where three things hold: the added line belongs to a golden file, at a path that
+# GOLDEN_DIGEST_PATH_RE matches whole (a JSON file directly under a spec pack's `goldens/` or under the crate's
+# `tests/fixtures/golden/`; any other path, including a nested or prefixed one, is scanned as before); the whole line is
+# one `"<key>_sha256_16": "<value>"` pair as the golden writer prints it, indentation first and at most a trailing comma
+# after (a second pair, any other text, `":"` without its space, or another key on the line leaves it scanned); and the
+# value is exactly 16 of 0-9a-f with at least one letter (an all-digit value, another length or uppercase is still
+# scanned). The scan reads no paths, so this runs on each added line with its own destination, in the gate's mask step
+# and in explain; the same pair in a title, a commit message, a path or any other file is still scanned. Within a masked
+# value the scan is blind to any shape made of digits and the letters a-f, up to 16 characters: a digit run of up to
+# 15, a ten-digit phone shape, or a lowercase PAN whose letters are all a-f.
+GOLDEN_DIGEST_PATH_RE = re.compile(
+    r"docs/tax-audit/spec-packs/[a-z0-9_]+/goldens/[A-Za-z0-9_.-]+\.json"
+    r"|src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/[A-Za-z0-9_.-]+\.json"
+)
+GOLDEN_DIGEST_LINE_RE = re.compile(r'([ \t]*"[a-z][a-z0-9_]*_sha256_16": ")(?=[0-9a-f]{0,15}[a-f])[0-9a-f]{16}(",?)')
 ASCII_ALNUM = frozenset("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 PLACEHOLDER_RE = re.compile(r"^(X+|Z+)\d+(X|Z)?$|^\d{2}(X+|Z+)\d+[0-9A-Z]*$", re.I)
 # Boundaries include ordinary words plus snake/kebab field names and the first
@@ -545,15 +563,35 @@ def mask_lockfile_integrity(path, text):
     return LOCKFILE_INTEGRITY_RE.subn("<digest>", text)
 
 
-def mask_lockfile_payload(added):
-    """The added lines with lockfile integrity values masked, and how many were. `added` is [{"path", "text"}]."""
+def mask_golden_digest(path, text):
+    """Mask the digest of `text` when `path` is a golden file and the whole line is one golden digest pair
+    (GOLDEN_DIGEST_PATH_RE, GOLDEN_DIGEST_LINE_RE); return text and count."""
+    if not GOLDEN_DIGEST_PATH_RE.fullmatch(path):
+        return text, 0
+    match = GOLDEN_DIGEST_LINE_RE.fullmatch(text)
+    if not match:
+        return text, 0
+    return match.group(1) + "<digest>" + match.group(2), 1
+
+
+def mask_added_line(path, text):
+    """One added line with both path-scoped masks applied; return text, lockfile count and golden-digest count."""
+    text, lockfile = mask_lockfile_integrity(path, text)
+    text, golden = mask_golden_digest(path, text)
+    return text, lockfile, golden
+
+
+def mask_path_scoped_payload(added):
+    """The added lines with the path-scoped masks applied, the lockfile integrity values masked and the golden digests
+    masked. `added` is [{"path", "text"}]."""
     lines = []
-    masked = 0
+    lockfile = golden = 0
     for item in added:
-        line, count = mask_lockfile_integrity(item["path"], item["text"])
+        line, lockfile_count, golden_count = mask_added_line(item["path"], item["text"])
         lines.append(line)
-        masked += count
-    return lines, masked
+        lockfile += lockfile_count
+        golden += golden_count
+    return lines, lockfile, golden
 
 
 def scan(text, head, fixture_provenance=None):
@@ -645,7 +683,7 @@ def explain(document, head, fixture_provenance=None):
         for number, line in enumerate(source["text"].split("\n"), 1):
             check(_where(source["label"], number), line)
     for item in document["added"]:
-        check(_where(item["path"], item["line"]), mask_lockfile_integrity(item["path"], item["text"])[0])
+        check(_where(item["path"], item["line"]), mask_added_line(item["path"], item["text"])[0])
     return {"hits": hits, "truncated": truncated}
 
 
@@ -665,8 +703,9 @@ def main(argv=None):
     )
     parser.add_argument(
         "--mask-lockfile-integrity", action="store_true",
-        help="Read {\"added\": [{\"path\", \"text\"}]} on stdin and print {\"payload\": [...], \"masked\": N}: "
-        "the added lines with lockfile integrity values masked.",
+        help="Read {\"added\": [{\"path\", \"text\"}]} on stdin and print {\"payload\": [...], \"masked\": N, "
+        "\"golden_digests_masked\": M}: the added lines with lockfile integrity values (N) and tax-audit golden digests "
+        "(M) masked, each by its own path.",
     )
     parser.add_argument(
         "--redact-public-agent-attribution-messages", action="store_true",
@@ -690,8 +729,8 @@ def main(argv=None):
             isinstance(x, dict) and isinstance(x.get("path"), str) and isinstance(x.get("text"), str) for x in added
         ):
             parser.error("mask input is malformed")
-        lines, masked = mask_lockfile_payload(added)
-        print(json.dumps({"payload": lines, "masked": masked}))
+        lines, masked, golden = mask_path_scoped_payload(added)
+        print(json.dumps({"payload": lines, "masked": masked, "golden_digests_masked": golden}))
         return 0
     if args.redact_public_agent_attribution_messages:
         try:

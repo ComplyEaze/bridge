@@ -47,8 +47,8 @@ use super::super::master_review::{show_stock_item_draft, ShownStockItem};
 use super::*;
 use crate::agent::failure_code::{
     create_render_refusal_code, draft_refusal_code, item_name_refusal_code, not_goods_refusal_code,
-    sibling_refusal_code, stock_item_catalogue_refusal_code, ImportApprovalCode, ImportFileCode,
-    ImportPostCode, MasterLedgerCode, MasterPostCode, StockItemCreateCode,
+    sibling_refusal_code, stock_item_catalogue_refusal_code, FailureCode, ImportApprovalCode,
+    ImportFileCode, ImportPostCode, MasterLedgerCode, MasterPostCode, StockItemCreateCode,
 };
 use crate::tally::agent_read_request::AgentReadRequest;
 use crate::tally::approved_import::ApprovedImport;
@@ -388,7 +388,9 @@ impl Server {
         };
         match self.read_kind_journal_shared(read_stock_item_journal) {
             Ok(journal) => Ok(journal.state(batch_id).map(|state| state.intent.is_some())),
-            Err(error) if error == "import_admission_busy" => Err(error.into()),
+            Err(error) if error == FailureCode::from(ImportFileCode::AdmissionBusy) => {
+                Err(error.into())
+            }
             Err(_) => Ok(None),
         }
     }
@@ -433,14 +435,14 @@ impl Server {
         });
         let answer = Answer::Posted(outcome.as_ref().map(StockItemImportOutcome::of));
         let unrecorded = appended.is_err().then_some(&response);
-        let code = match self.read_kind_journal_after_answer(read_stock_item_journal) {
+        let code: FailureCode = match self.read_kind_journal_after_answer(read_stock_item_journal) {
             Ok(journal) => match journal.state(batch.batch_id()) {
                 Some(state) if state.intent.is_some() => {
                     let verified =
                         self.verify_stock_batch(&journal, state, identity, &answer, unrecorded);
                     return verified.await;
                 }
-                _ => MasterLedgerCode::BatchNotFound.as_str().to_string(),
+                _ => MasterLedgerCode::BatchNotFound.into(),
             },
             Err(code) => code,
         };
@@ -451,7 +453,7 @@ impl Server {
             "answer_recorded": appended.is_ok(),
             "dispatch": {"state": "dispatched", "resent": false},
             "counters": counters_json(counters.as_ref()),
-            "verification": {"attempted": false, "error": {"code": code}},
+            "verification": {"attempted": false, "error": {"code": code.as_str()}},
             "note": POSTED_STOCK_NOTE,
             "next_step": STOCK_NEXT_STEP,
         });
@@ -554,7 +556,7 @@ impl Server {
         let mut answer_recorded = state.response.is_some();
         let read = read_stock_item_journal;
         let verdict =
-            self.append_kind_under_lock(state, verdict, unrecorded, &mut answer_recorded, read);
+            self.append_under_lock(state, verdict, unrecorded, &mut answer_recorded, read);
         let recorded = (verdict, answer_recorded);
         let counters = match (unrecorded, &state.response) {
             (Some(response), _) | (None, Some(response)) => response.counters,

@@ -395,7 +395,7 @@ pub(in crate::agent::agent_import) fn record_stock_item_intent(
     }
     let refused = |error| match journal_refusal(error) {
         Ok(refusal) => Refused(refusal),
-        Err(code) => Other(code),
+        Err(code) => Other(code.as_str().to_string()),
     };
     journal
         .check_intent_admissible(&current.batch, &marks)

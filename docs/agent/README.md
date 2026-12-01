@@ -3430,7 +3430,7 @@ holder settled since the call began: post this batch again), or `journal_unread`
 (a journal read that did not show this batch: call again). The check under the lock
 reads the journal again for its answer. When that read fails (the journal busy because
 another call is writing to it, or unreadable for any other reason), every refusal the
-lock made after reading the journal (all but `master_journal_unavailable`, which could
+lock made after reading the journal (all but `master_ledger_unavailable`, which could
 not read it) is answered from the journal the lock read when it refused. It names the
 holders, or the send on file, as they were at the refusal: a send another call has
 recorded since is not in it, so where it shows no send its message says only that this

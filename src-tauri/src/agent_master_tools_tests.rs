@@ -6132,7 +6132,7 @@ fn a_failed_verdict_append_is_an_error_even_when_the_state_held_the_same_words()
     settle_holder(directory.path(), &batch);
     let before = journal_bytes(directory.path());
     let mut answer_recorded = false;
-    let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded);
+    let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded, read_journal);
     assert_eq!(recorded, Err("master_ledger_invalid".to_string()));
     assert_eq!(journal_bytes(directory.path()), before);
 }
@@ -6372,7 +6372,7 @@ async fn a_journal_that_cannot_be_read_after_the_answer_is_answered_from_what_ta
         assert_eq!(answered["verification"]["attempted"], false);
         assert_eq!(
             answered["verification"]["error"]["code"],
-            "master_journal_unavailable"
+            "master_ledger_unavailable"
         );
         assert_eq!(
             answered["verification"]

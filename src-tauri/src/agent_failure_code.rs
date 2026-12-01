@@ -1518,6 +1518,31 @@ failure_codes! {
     }
 }
 
+failure_codes! {
+    /// The refusals of the masters journal's readers and writers (`agent_master_ledger.rs`).
+    pub(crate) enum MasterJournalCode {
+        /// The journal could not be opened, read, locked or written.
+        Unavailable = "master_ledger_unavailable",
+        /// A journal record exceeds the byte bound.
+        RecordTooLarge = "master_ledger_record_too_large",
+        /// A journal record could not be serialized.
+        SerializationFailed = "master_ledger_serialization_failed",
+        /// An append failed and the journal could not be cut back to its length.
+        RollbackFailed = "master_ledger_rollback_failed",
+        /// A second dispatch intent for a batch that already has one.
+        DuplicateDispatch = "master_ledger_duplicate_dispatch",
+        /// An intent was given to the plain append; it goes through the intent append.
+        UseAppendIntent = "master_ledger_use_append_intent",
+        /// An intent for ledgers an earlier dispatched batch also names, while that batch's
+        /// outcome is open.
+        OpenDispatchOverlaps = "master_ledger_open_dispatch_overlaps",
+        /// The journal file was created and its directory entry could not be made durable.
+        DirectorySyncFailed = "master_ledger_directory_sync_failed",
+        /// A journal record or its place in the journal is invalid.
+        Invalid = "master_ledger_invalid",
+    }
+}
+
 #[cfg(test)]
 #[path = "agent_failure_code_tests.rs"]
 mod tests;

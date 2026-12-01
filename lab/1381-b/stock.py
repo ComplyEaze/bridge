@@ -24,7 +24,9 @@ a-<LABEL>-groups.utf16le.xml, a-<LABEL>-units.utf16le.xml.
       after the one Create: the marks answer at ALTMSTID 211 (210 plus one) and no ALTVCHID; the items answer holds every
       row of a-BEFORE-items.utf16le.xml unchanged (canonical form, matched by GUID) and exactly one row more, named NAME,
       whose GUID begins with the book's GUID and whose BRIDGECOMPANYGUID is the book's; the groups and units answers
-      byte-equal to row 1381-RB's. `CREATE MET` (exit 0), else `STOP-CREATE: <what differs>` (exit 1). Printed, not
+      byte-equal to row 1381-RB's (selftest/a-G1.xml, a-U1.xml) with its one header counter <STOCKITEM>0</STOCKITEM>
+      moved to <STOCKITEM>1</STOCKITEM> (lab 1381-B, RESULTS.md, The added comparison; VERIFIED one sitting); a pin
+      file not as pinned, or without that counter exactly once, is NOT READ with STOP-PIN, exit 2. `CREATE MET` (exit 0), else `STOP-CREATE: <what differs>` (exit 1). Printed, not
       graded: the new row's ALTERID against the new mark (`ALTERID EQUALS THE NEW MARK: yes|no`), its MASTERID, its
       GUID's last block, and each copied field against the sibling's (`FIELD <name>: equal|differs`). With POST (the
       build's post answer, as client.py saved it, or local/run/<tag>-last.txt, which pb.py writes and which names it;
@@ -179,6 +181,29 @@ def item_rows(envelope):
     return found
 
 
+# Lab 1381-B, RESULTS.md, The added comparison; VERIFIED one sitting: after the one Create, the groups and units
+# answers differ from the start in one character, outside their rows: the envelope's CMPINFO counter
+# <STOCKITEM>0</STOCKITEM> became <STOCKITEM>1</STOCKITEM> (row 1381-RB's items answers, a-I1 and a-I2, show the same
+# counter move). So after a Create each must equal its pin with exactly that counter moved, and nothing else.
+COUNTER_BEFORE = "<STOCKITEM>0</STOCKITEM>".encode("utf-16-le")
+COUNTER_AFTER = "<STOCKITEM>1</STOCKITEM>".encode("utf-16-le")
+PIN_FILE = {"groups": "a-G1.xml", "units": "a-U1.xml"}
+
+
+def pinned_after_create(kind):
+    """Row 1381-RB's pinned answer for KIND with its one STOCKITEM header counter moved from 0 to 1."""
+    name = f"selftest/{PIN_FILE[kind]}"
+    try:
+        pin = (ROOT / name).read_bytes()
+    except OSError as error:
+        raise NotRead(f"{name}: {type(error).__name__}: STOP-PIN")
+    if digest(pin) != PIN[kind]:
+        raise NotRead(f"{name} is not row 1381-RB's pinned answer: STOP-PIN")
+    if pin.count(COUNTER_BEFORE) != 1:
+        raise NotRead(f"{name} holds <STOCKITEM>0</STOCKITEM> {pin.count(COUNTER_BEFORE)} times, not once: STOP-PIN")
+    return pin.replace(COUNTER_BEFORE, COUNTER_AFTER)
+
+
 def grade_state(label, kinds, root=ROOT):
     """(lines, problems): marks at BOOK_MARK and each of KINDS byte-equal to its pin."""
     lines, problems = [], []
@@ -250,8 +275,8 @@ def grade_created(label, name, before, post=None, root=ROOT):
             lines.append(f"TIE verification.guid equals the new row's GUID: {'yes' if said == guid else 'no'}")
     for kind in ("groups", "units"):
         raw, _ = read(label, kind, root)
-        equal = digest(raw) == PIN[kind]
-        lines.append(f"{kind}: equal to row 1381-RB's: {'yes' if equal else 'no'}")
+        equal = raw == pinned_after_create(kind)
+        lines.append(f"{kind}: equal to the start with the counter moved (STOCKITEM 0 to 1): {'yes' if equal else 'no'}")
         if not equal:
             problems.append(f"{kind} changed")
     return lines, problems
@@ -324,8 +349,9 @@ def selftest(scratch):
 
     start = {"a-S-marks.utf16le.xml": fx["M1"], "a-S-items.utf16le.xml": fx["I1"],
              "a-S-groups.utf16le.xml": fx["G1"], "a-S-units.utf16le.xml": fx["U1"]}
+    moved = {k: u16(fx[k], "<STOCKITEM>0</STOCKITEM>", "<STOCKITEM>1</STOCKITEM>") for k in ("G1", "U1")}
     after = {"a-Y-marks.utf16le.xml": fx["M2"], "a-Y-items.utf16le.xml": fx["I2"],
-             "a-Y-groups.utf16le.xml": fx["G1"], "a-Y-units.utf16le.xml": fx["U1"]}
+             "a-Y-groups.utf16le.xml": moved["G1"], "a-Y-units.utf16le.xml": moved["U1"]}
     case("the start state, row 1381-RB's M1 I1 G1 U1", ["state", "S"], start, 0, "STATE MET")
     case("the start state, one answer missing", ["state", "S"],
          {k: v for k, v in start.items() if "units" not in k}, 2, "NOT READ: a-S-units")
@@ -373,8 +399,15 @@ def selftest(scratch):
                                                          "<ALTERID TYPE=\"Number\"> 215</ALTERID>")}, 0,
          "ALTERID EQUALS THE NEW MARK: no")
     case("created, a group changed", ["created", "Y", "SC Copied Goods", "S"],
-         {**start, **after, "a-Y-groups.utf16le.xml": u16(fx["G1"], "SC Goods Group", "SC Goods Groop")}, 1,
+         {**start, **after, "a-Y-groups.utf16le.xml": u16(moved["G1"], "SC Goods Group", "SC Goods Groop")}, 1,
          "groups changed")
+    case("created, groups and units with the counter moved (lab 1381-B's Y reads)", ["created", "Y", "SC Copied Goods",
+         "S"], {**start, **after}, 0, "units: equal to the start with the counter moved (STOCKITEM 0 to 1): yes")
+    case("created, the groups counter not moved", ["created", "Y", "SC Copied Goods", "S"],
+         {**start, **after, "a-Y-groups.utf16le.xml": fx["G1"]}, 1, "STOP-CREATE: groups changed")
+    case("created, the units counter at 2", ["created", "Y", "SC Copied Goods", "S"],
+         {**start, **after, "a-Y-units.utf16le.xml": u16(fx["U1"], "<STOCKITEM>0</STOCKITEM>",
+                                                         "<STOCKITEM>2</STOCKITEM>")}, 1, "STOP-CREATE: units changed")
     case("created, the items answer cut", ["created", "Y", "SC Copied Goods", "S"],
          {**start, **after, "a-Y-items.utf16le.xml": fx["I2"][:100]}, 2, "NOT READ: a-Y-items.utf16le.xml")
     guid = BOOK_GUID + "-000000d1"

@@ -3429,6 +3429,39 @@ class PrivacyGoldenDigests(unittest.TestCase):
                     self.assert_blocks(record)
                     self.assertEqual(golden, 0, text)
 
+    def test_a_key_other_than_the_five_spec_keys_still_blocks(self):
+        # A new file under a golden folder could otherwise carry any number under a key of its own choosing.
+        for key in ("phone_sha256_16", "a_sha256_16", "x_sha256_16", "mobile_sha256_16", "definitions_sha256_16",
+                    "xdefinition_sha256_16", "ask_sha256_16", "population_sha256_16", "title_sha256_16_sha256_16"):
+            for value in self.digests() + (self.mobile + "abcdef",):
+                for path in self.GOLDEN_PATHS:
+                    record, golden = self.record(path, self.line(value, key))
+                    self.assert_blocks(record)
+                    self.assertEqual(golden, 0, (key, value))
+
+    def test_a_file_name_outside_the_name_class_is_not_masked(self):
+        for folder in ("src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/",
+                       "docs/tax-audit/spec-packs/tds_interest_201/goldens/"):
+            for name in ("..json", ".json", ".x.json", "-x.json", "_x.json", "a+b.json", "a b.json", "a~b.json",
+                         "a\\b.json", "x.JSON"):
+                record, golden = self.record(folder + name, self.line(self.with_phone))
+                self.assert_blocks(record)
+                self.assertEqual(golden, 0, name)
+
+    def test_a_crlf_line_is_not_masked(self):
+        # A carriage return left on the line fails closed: the pair is scanned.
+        for path in self.GOLDEN_PATHS:
+            for tail in (",\r", "\r"):
+                record, golden = self.record(path, self.line(self.with_phone, tail=tail))
+                self.assert_blocks(record)
+                self.assertEqual(golden, 0, repr(tail))
+
+    def test_indentation_other_than_spaces_and_tabs_is_not_masked(self):
+        for indent in ("\u00a0", "\u3000", "\v", "\f", "  \u2003", "\t\u00a0"):
+            record, golden = self.record(self.GOLDEN_PATHS[0], self.line(self.with_phone, indent=indent))
+            self.assert_blocks(record)
+            self.assertEqual(golden, 0, repr(indent))
+
     def test_the_same_pair_where_the_scan_has_no_path_still_blocks(self):
         pair = self.line(self.with_phone, indent="", tail="")
         for text in (

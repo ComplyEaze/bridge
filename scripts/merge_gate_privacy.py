@@ -47,24 +47,30 @@ LOCKFILE_INTEGRITY_RE = re.compile(
     r"(?:sha512-[A-Za-z0-9+/]{86}==|sha256-[A-Za-z0-9+/]{43}=)"
     r"(?=[},])"
 )
-# A tax-audit golden file's 16-hex change-detector digests (docs/tax-audit/parity-spec-v1.md §4: `definition_sha256_16`,
-# `title_sha256_16`, `limits_sha256_16`, `ask_client_sha256_16`, `population_note_sha256_16`). A digest's random hex can
+# A tax-audit golden file's 16-hex change-detector digests (docs/tax-audit/parity-spec-v1.md §4). A digest's random hex can
 # hold a long digit run or a phone shape that no change in the pull request chose (#1924 and #2666 were blocked by one
 # each). A value is masked only where three things hold: the added line belongs to a golden file, at a path that
-# GOLDEN_DIGEST_PATH_RE matches whole (a JSON file directly under a spec pack's `goldens/` or under the crate's
-# `tests/fixtures/golden/`; any other path, including a nested or prefixed one, is scanned as before); the whole line is
-# one `"<key>_sha256_16": "<value>"` pair as the golden writer prints it, indentation first and at most a trailing comma
-# after (a second pair, any other text, `":"` without its space, or another key on the line leaves it scanned); and the
+# GOLDEN_DIGEST_PATH_RE matches whole (a JSON file, its name starting with a letter or digit, directly under a spec pack's
+# `goldens/` or under the crate's `tests/fixtures/golden/`; any other path, including a nested or prefixed one, is
+# scanned as before); the whole line is one `"<key>": "<value>"` pair as the golden writer prints it, spaces or tabs
+# first and at most a trailing comma after, where the key is exactly one of the five spec keys `definition_sha256_16`,
+# `title_sha256_16`, `limits_sha256_16`, `ask_client_sha256_16` and `population_note_sha256_16` (any other key, a second
+# pair, any other text, a carriage return, `":"` without its space, or other indentation leaves the line scanned); and the
 # value is exactly 16 of 0-9a-f with at least one letter (an all-digit value, another length or uppercase is still
 # scanned). The scan reads no paths, so this runs on each added line with its own destination, in the gate's mask step
 # and in explain; the same pair in a title, a commit message, a path or any other file is still scanned. Within a masked
 # value the scan is blind to any shape made of digits and the letters a-f, up to 16 characters: a digit run of up to
-# 15, a ten-digit phone shape, or a lowercase PAN whose letters are all a-f.
+# 15, a ten-digit phone shape, or a lowercase PAN whose letters are all a-f. That blind spot is accepted, including in a
+# new file a pull request adds under those folders: it can still place up to 16 of those characters in one of the five
+# keys unscanned.
 GOLDEN_DIGEST_PATH_RE = re.compile(
-    r"docs/tax-audit/spec-packs/[a-z0-9_]+/goldens/[A-Za-z0-9_.-]+\.json"
-    r"|src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/[A-Za-z0-9_.-]+\.json"
+    r"docs/tax-audit/spec-packs/[a-z0-9_]+/goldens/[A-Za-z0-9][A-Za-z0-9_.-]*\.json"
+    r"|src-tauri/crates/bridge-tax-audit/tests/fixtures/golden/[A-Za-z0-9][A-Za-z0-9_.-]*\.json"
 )
-GOLDEN_DIGEST_LINE_RE = re.compile(r'([ \t]*"[a-z][a-z0-9_]*_sha256_16": ")(?=[0-9a-f]{0,15}[a-f])[0-9a-f]{16}(",?)')
+GOLDEN_DIGEST_LINE_RE = re.compile(
+    r'([ \t]*"(?:definition|title|limits|ask_client|population_note)_sha256_16": ")'
+    r'(?=[0-9a-f]{0,15}[a-f])[0-9a-f]{16}(",?)'
+)
 ASCII_ALNUM = frozenset("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
 PLACEHOLDER_RE = re.compile(r"^(X+|Z+)\d+(X|Z)?$|^\d{2}(X+|Z+)\d+[0-9A-Z]*$", re.I)
 # Boundaries include ordinary words plus snake/kebab field names and the first

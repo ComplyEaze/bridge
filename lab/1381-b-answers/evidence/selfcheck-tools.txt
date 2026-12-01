@@ -1,0 +1,41 @@
+RIGHT list, the four master tools: exit 0; LIST MET
+RIGHT list, master writes off: exit 1; NOT MET: prepare_ledger_creates listed once; post_ledger_creates listed once; prepare_stock_item listed once; post_stock_item listed once
+RIGHT list, a JSON-RPC error: exit 2; NOT READ: <lab folder>\local\selftest\tools-1\l3.json: no tools list
+RIGHT companies, the book alone: exit 0; COMPANY MET
+RIGHT companies, two: exit 1; NOT MET: exactly one company; its GUID the book's
+RIGHT prepared, as the code answers: exit 0; PREPARED MET
+RIGHT prepared, another name: exit 1; NOT MET: the preview's item line 'Create stock item "SC Bridge B Declined"' once (agent_master_review.rs:304-307)
+RIGHT prepared, Educational mode: exit 1; stop-EDUCATION: the build answered master_writes_need_licensed_mode (agent_master_stock_tools.rs:813-826): Tally is in Educational mode
+RIGHT prepared, the name taken: exit 1; NOT MET: not an error; batch_id bridge-<uuid v4>; next_step PREPARED_STOCK_NEXT_STEP (agent_master_stock_tools.rs:64); the preview's item line 'Create stock item "SC Bridge B Goods"' once (agent_master_review.rs:304-307); the preview's company line names the book's GUID (agent_master_review.rs:293); the preview's last line (agent_master_review.rs:355)
+RIGHT prepared, a transport failure: exit 2; NOT READ: <lab folder>\local\selftest\tools-1\x.json: no tool result (JSON-RPC error none)
+RIGHT prepared, no file: exit 2; NOT READ: <lab folder>\local\selftest\tools-1\none.json: FileNotFoundError
+RIGHT declined: exit 0; DECLINED MET
+RIGHT declined, timed out instead: exit 1; NOT MET: code master_approval_declined (tally/approved_import.rs:1413)
+RIGHT declined, pending instead: exit 1; NOT MET: isError true; code master_approval_declined (tally/approved_import.rs:1413)
+RIGHT verified, as the code answers: exit 0; VERIFIED MET
+RIGHT verified, reconciliation_required: exit 1; NOT MET: state posted_verified (agent_master_stock_tools.rs:583)
+RIGHT verified, verdict not recorded: exit 1; NOT MET: verification.verdict_recorded true
+RIGHT verified, a reason: exit 1; NOT MET: verification.reasons []
+RIGHT verified, created 0: exit 1; NOT MET: counters created 1, every other 0 (agent_master_tools.rs:384-396)
+RIGHT verified, another preview: exit 1; NOT MET: preview equal to the prepare's (:339; the test :529)
+RIGHT verified, another batch: exit 1; NOT MET: batch_id the prepared batch's
+RIGHT verified, Educational mode: exit 1; stop-EDUCATION: the build answered master_writes_need_licensed_mode (agent_master_stock_tools.rs:813-826): Tally is in Educational mode
+RIGHT again, from the journal: exit 0; JOURNAL ANSWER MET
+RIGHT again, a fresh read instead: exit 1; NOT MET: no verification key: answered from the journal, no read (:633-645)
+RIGHT taken: exit 0; TAKEN MET
+RIGHT taken, prepared instead: exit 1; NOT MET: isError true; code master_name_taken (agent_master_stock_tools.rs:800; agent_failure_code.rs:311, 355)
+RIGHT journal, the batch line alone: exit 0; JOURNAL MET
+RIGHT journal, the No batch's line beside it: exit 0; JOURNAL MET
+RIGHT journal, an intent where none may be: exit 1; NOT MET: this batch's records are ['master_batch']
+RIGHT journal, the four: exit 0; JOURNAL MET
+RIGHT journal, the four, another mark: exit 1; NOT MET: the intent's pre_post_master_marks: the book alone, at 209 (agent_master_ledger.rs:309)
+RIGHT journal, the verdict's GUID another: exit 1; NOT MET: the verdict item's GUID equal to the post's verification.guid
+RIGHT journal, a fifth record: exit 1; NOT MET: this batch's records are ['master_batch', 'master_dispatch_intent', 'master_dispatch_response', 'master_verdict']
+RIGHT journal, a line not JSON: exit 2; NOT READ: agent-master-stock-item.jsonl line 1 is not JSON
+RIGHT journal, no file: exit 2; NOT READ: agent-master-stock-item.jsonl in <lab folder>\local\selftest\tools-1\nodata: FileNotFoundError
+RIGHT journal, the four, the post named by pb.py's last file: exit 2; NOT READ: <lab folder>\local\selftest\tools-1\local\run\y1-last.txt: FileNotFoundError: stop-LAST, pb.py named no last answer
+RIGHT journal, the last file naming y1-post-2: exit 0; JOURNAL MET
+RIGHT journal, the last file naming an answer not there: exit 2; NOT READ: <lab folder>\local\selftest\tools-1\local\run\y1-last.txt names y1-post-3.json, which is not in run-b/answers: stop-LAST
+RIGHT journal, the last file naming another tag's answer: exit 2; NOT READ: <lab folder>\local\selftest\tools-1\local\run\y1-last.txt names 'n1-post-1.json', not y1-post-1 to 4: stop-LAST
+39 cases, 39 right
+exit 0

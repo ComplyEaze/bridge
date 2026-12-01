@@ -1,0 +1,4 @@
+17:24:24	marks.utf16le.xml	a-S-marks.utf16le.xml	curl 0	3318 bytes
+17:24:24	items.utf16le.xml	a-S-items.utf16le.xml	curl 0	8270 bytes
+17:24:24	groups.utf16le.xml	a-S-groups.utf16le.xml	curl 0	4170 bytes
+17:24:24	units.utf16le.xml	a-S-units.utf16le.xml	curl 0	4040 bytes

@@ -1,0 +1,34 @@
+RIGHT the start state, row 1381-RB's M1 I1 G1 U1: exit 0; STATE MET
+RIGHT the start state, one answer missing: exit 2; NOT READ: a-S-units.utf16le.xml: FileNotFoundError
+RIGHT the start state, an empty answer: exit 2; NOT READ: a-S-items.utf16le.xml: empty answer
+RIGHT the start state, a cut answer: exit 2; NOT READ: a-S-items.utf16le.xml: does not parse (unclosed token: line 104, column 1)
+RIGHT the start state, mark 211: exit 1; stop-STATE: ALTMSTID '211', not '210'; marks not byte-equal to row 1381-RB's answer
+RIGHT the start state, an ALTVCHID element: exit 1; stop-STATE: an ALTVCHID element ('1'); the book has no voucher; marks not byte-equal to row 1381-RB's answer
+RIGHT the start state, a second company loaded: exit 1; stop-STATE: 2 COMPANY rows, not 1 (a company other than the book is loaded, or none); marks not byte-equal to row 1381-RB's answer
+RIGHT the start state, the items after a Create: exit 1; stop-STATE: items not byte-equal to row 1381-RB's answer
+RIGHT the start state, a status 0 envelope: exit 2; NOT READ: a-S-groups.utf16le.xml: HEADER/STATUS is not 1
+RIGHT unchanged, marks and items as at the start: exit 0; UNCHANGED MET
+RIGHT unchanged, the items after a Create: exit 1; stop-UNCHANGED: items not byte-equal to row 1381-RB's answer
+RIGHT marks 210 at the start: exit 0; MARKS MET
+RIGHT marks 211 after RB's Create: exit 0; MARKS MET
+RIGHT marks 211 asked, 210 read: exit 1; stop-MARKS: ALTMSTID '210', not '211'
+RIGHT created, row 1381-RB's raw Create: exit 0; CREATE MET
+RIGHT created, the ALTERID line: exit 0; CREATE MET
+RIGHT created, another name asked: exit 1; stop-CREATE: the new row is named 'SC Copied Goods', not 'SC Bridge B Goods'
+RIGHT created, the mark not moved: exit 1; stop-CREATE: ALTMSTID '210', not '211'
+RIGHT created, no new row: exit 1; stop-CREATE: 0 new STOCKITEM rows, not 1
+RIGHT created, the sibling changed: exit 1; stop-CREATE: the earlier row 'SC Sibling Goods' changed
+RIGHT created, ALTERID not the new mark (recorded, not graded): exit 0; CREATE MET
+RIGHT created, a group changed: exit 1; stop-CREATE: groups changed
+RIGHT created, groups and units with the counter moved (lab 1381-B's Y reads): exit 0; CREATE MET
+RIGHT created, the groups counter not moved: exit 1; stop-CREATE: groups changed
+RIGHT created, the units counter at 2: exit 1; stop-CREATE: units changed
+RIGHT created, the items answer cut: exit 2; NOT READ: a-Y-items.utf16le.xml: does not parse (unclosed token: line 4, column 2)
+RIGHT created, the post's GUID tied: exit 0; CREATE MET
+RIGHT created, the post's GUID another: exit 0; CREATE MET
+RIGHT created, the post answer unreadable: exit 2; NOT READ: <lab folder>\local\selftest\stock-1\none.json: the post answer's verification.guid (FileNotFoundError)
+RIGHT created, no last file from pb.py: exit 2; NOT READ: <lab folder>\local\selftest\stock-1\lastrow\local\run\y1-last.txt: FileNotFoundError: stop-LAST, pb.py named no last answer
+RIGHT created, the post named by pb.py's last file: exit 0; CREATE MET
+RIGHT created, a last file naming no post 1 to 4: exit 2; NOT READ: <lab folder>\local\selftest\stock-1\lastrow\local\run\y1-last.txt names 'y1-post-5.json', not y1-post-1 to 4: stop-LAST
+32 cases, 32 right
+exit 0

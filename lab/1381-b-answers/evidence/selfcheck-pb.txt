@@ -1,0 +1,24 @@
+RIGHT guard, lab 1381-BX's SY box and its read, Yes: True
+RIGHT guard, the same, No: True
+RIGHT guard, boxstate.ps1 not ended: False
+RIGHT guard, boxstate.ps1 exit 1: False
+RIGHT guard, iconic: False
+RIGHT guard, not topmost: False
+RIGHT guard, R1 rect another: False
+RIGHT guard, two box lines: False
+RIGHT guard, z-order place 1: False
+RIGHT guard, the box off the screen: False
+RIGHT guard, the focus on Yes: False
+RIGHT guard, no Yes button: False
+RIGHT next call, pending: ('again', 15)
+RIGHT next call, approved: ('again', 0)
+RIGHT next call, verified: ('done', 'a final answer')
+RIGHT next call, a refusal: ('done', 'a final answer')
+RIGHT next call, no result: ('done', 'a final answer')
+RIGHT the SY box's first two lines are this helper's answer text: True
+RIGHT boxcheck.py on the SY box, case T: (0, 'Yes')
+RIGHT boxcheck.py on the SY box, case U: (1, None)
+RIGHT boxcheck.py on the SY box, case V: (0, 'No')
+RIGHT boxcheck.py on the SY box, case W: (1, None)
+22 cases, 22 right
+exit 0

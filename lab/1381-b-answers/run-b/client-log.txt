@@ -1,0 +1,12 @@
+2026-12-01T11:56:51Z exe sha256=31b8719d70d1614b99d2fc926cb9b95ff1123eeafdfd599f4ccd38d736a2e240 ok; launch-env.json sha256=2412182db8b24331e7f3fda763e3136d70b45ee2c49c5e5ae6cb01c8a1f067d0; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_AGENT_ENABLE_MASTER_WRITES', 'BRIDGE_AGENT_ENABLE_WRITES', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: True; BRIDGE_AGENT_ENABLE_MASTER_WRITES present: True
+2026-12-01T11:56:51Z launched pid 9260; stderr to server-stderr-20261201T115651Z.log
+2026-12-01T11:56:51Z initialized {'name': 'bridge-tally', 'version': '0.7.0'}
+2026-12-01T11:57:03Z 01-list.json tool=list secs=0.019 isError=None error=None saved_sha256=63ec66ee92ba6dabe811b2dda0909747dcd661e4121333f407a5320fb398461a
+2026-12-01T11:57:17Z 02-list_companies.json tool=list_companies secs=0.073 isError=False error=None saved_sha256=ade81877548d92d1b852434d4ebda1ee44c7a8f1937db1216cc34ac091eb770b
+2026-12-01T11:57:32Z 03-prepare-no.json tool=prepare_stock_item secs=0.737 isError=False error=None saved_sha256=18ace591f9034ed2522949e49f90b0f8d3c4838138800ad0d0d89202db3ecb3e
+2026-12-01T11:58:00Z n1-post-1.json tool=post_stock_item secs=3.000 isError=True error=None saved_sha256=0a9f38dcce1d74e33ca09eb008a12dca2e57f651069162b1226332675b701de2
+2026-12-01T11:58:23Z 05-prepare-yes.json tool=prepare_stock_item secs=0.767 isError=False error=None saved_sha256=7dbe88f5b16b471d0cee8218f6a192f13bb9d28f47bbbd1f931423bb0f23b3eb
+2026-12-01T11:59:03Z y1-post-1.json tool=post_stock_item secs=4.597 isError=False error=None saved_sha256=9cb97a4ef1163c5e1f012b42e51411919904c63e98557397e1e5eca25b45940f
+2026-12-01T11:59:34Z a1-post-1.json tool=post_stock_item secs=0.087 isError=False error=None saved_sha256=7f77c11e641df4143e11aed18e90ba43437bf543f10865c79acd5a97f7b2d9ee
+2026-12-01T12:00:18Z 08-prepare-again.json tool=prepare_stock_item secs=0.738 isError=True error=None saved_sha256=d7a42b55b4c4405605c44fdb3e41284a18f55a4c82c3d0eff624b61bac38dfa8
+2026-12-01T12:00:34Z session ended; server pid 9260 exit code 0

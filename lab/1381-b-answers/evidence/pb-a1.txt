@@ -1,0 +1,23 @@
+2026-12-01T11:59:33Z sent a1-post-1.json
+--- box log a1 (stamped lines only; box.ps1 exit 3)
+2026-12-01T11:59:32.611Z watch start: tally window 0x1ec0900; see within 20 s; answer by 30 s
+2026-12-01T11:59:52.704Z NO BOX seen within 20 s
+2026-12-01T11:59:52.988Z capture a1-nobox.png 1920x1080 243507 B sha256=50e5a1f6759e946d11e4ef7472e9754cf2f790947e4c8df683ff21f5c7850904
+--- last answer (1 call(s)): a1-post-1.json; named in local/run/a1-last.txt
+state 'posted_verified'; journal {"counters": {"altered": 0, "cancelled": 0, "created": 1, "deleted": 0, "errors": 0, "exceptions": 0, "ignored": 0}, "response_recorded": true, "verdict": "posted_verified"}; error code None
+PASS not an error
+PASS batch_id the prepared batch's
+PASS state posted_verified (agent_master_stock_tools.rs:635)
+PASS attempt_recorded true
+PASS dispatch dispatched, resent false
+PASS journal.verdict posted_verified (:641)
+PASS journal.response_recorded true (:639)
+PASS journal.counters created 1, every other 0 (:640)
+PASS no verification key: answered from the journal, no read (:633-645)
+PASS note VERIFIED_NOTE, next_step VERIFIED_STEP (:628)
+JOURNAL ANSWER MET
+PASS box.ps1 exit 3, no box seen (read 3)
+PASS nothing clicked
+PASS tools.py again exit 0 (read 0)
+PB a1 MET: answer none, 1 call(s), last a1-post-1.json
+pb exit 0

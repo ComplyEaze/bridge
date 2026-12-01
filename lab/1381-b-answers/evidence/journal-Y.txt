@@ -1,0 +1,10 @@
+last answer: y1-post-1.json (from y1-last.txt)
+journal: 5 lines in all; this batch's: ['master_batch', 'master_dispatch_intent', 'master_dispatch_response', 'master_verdict']
+intent marks: [(True, 210)] (the book's?, mark); verdict 'posted_verified', 1 item(s)
+PASS this batch's records are ['master_batch', 'master_dispatch_intent', 'master_dispatch_response', 'master_verdict']
+PASS the intent's pre_post_master_marks: the book alone, at 210 (agent_master_ledger.rs:309)
+PASS the verdict posted_verified
+PASS the verdict's one item, reason null
+PASS the verdict item's GUID equal to the post's verification.guid
+JOURNAL MET
+exit 0

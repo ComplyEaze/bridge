@@ -1,0 +1,5 @@
+error code 'master_name_taken'
+PASS isError true
+PASS code master_name_taken (agent_master_stock_tools.rs:800; agent_failure_code.rs:311, 355)
+TAKEN MET
+exit 0

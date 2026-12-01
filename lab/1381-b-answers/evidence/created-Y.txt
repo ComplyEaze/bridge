@@ -1,0 +1,16 @@
+last answer: y1-post-1.json (from y1-last.txt)
+marks: 3318 B sha256=4e9f77ceaba1315dbbe2c340da3bdf30d6a8f9fca36145e24570f7fb53760f81; equal to row 1381-RB's after its raw Create: yes
+items: 13438 B sha256 d28e18e503cf98466859038a2aff5e660f41bb7b113911e65e5bf9ad7932da98; rows before 1, after 2
+new row: NAME 'SC Bridge B Goods'; GUID last block '000000d1'; MASTERID '209'; ALTERID '211'
+ALTERID EQUALS THE NEW MARK: yes (ALTERID '211', ALTMSTID now 211 if the marks line above is met)
+FIELD PARENT: equal (1 in the new row, 1 in the sibling)
+FIELD BASEUNITS: equal (1 in the new row, 1 in the sibling)
+FIELD GSTAPPLICABLE: equal (1 in the new row, 1 in the sibling)
+FIELD GSTTYPEOFSUPPLY: equal (1 in the new row, 1 in the sibling)
+FIELD GSTDETAILS.LIST: equal (1 in the new row, 1 in the sibling)
+FIELD HSNDETAILS.LIST: equal (1 in the new row, 1 in the sibling)
+TIE verification.guid equals the new row's GUID: yes
+groups: equal to the start with the counter moved (STOCKITEM 0 to 1): yes
+units: equal to the start with the counter moved (STOCKITEM 0 to 1): yes
+CREATE MET
+exit 0

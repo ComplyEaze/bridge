@@ -1,0 +1,7 @@
+placed 01-list.json
+placed 02-list_companies.json
+placed 03-prepare-no.json
+placed 05-prepare-yes.json
+placed 08-prepare-again.json
+stop file placed
+client exit 0

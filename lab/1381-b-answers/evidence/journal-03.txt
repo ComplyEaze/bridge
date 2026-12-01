@@ -1,0 +1,4 @@
+journal: 1 lines in all; this batch's: ['master_batch']
+PASS this batch's records are ['master_batch']
+JOURNAL MET
+exit 0

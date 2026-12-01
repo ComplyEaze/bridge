@@ -16,7 +16,8 @@
 # named by a READ_FAILED or BOXTEXT_FAILED line. Exit 2 is never "no box".
 # -Mode selftest starts a second PowerShell of this script in -Mode showbox, which shows one message box with
 # known text by MessageBoxTimeoutW and lets it close itself after 20 s (nothing answers it); the parent reads it
-# as above and compares title, text and buttons. Exit 0 every case right, 1 a case wrong, 2 failed.
+# as above and compares title, text, buttons and the listing's first two lines. Exit 0 every case right, 1 a
+# case wrong, 2 failed.
 param([string]$Mode = 'read', [int]$ProcId = 0, [string]$Out = '', [string]$TextOut = '')
 $ErrorActionPreference = 'Stop'
 trap {
@@ -113,7 +114,8 @@ function Sha([string]$path) { return (Get-FileHash -LiteralPath $path -Algorithm
 function Read-Boxes([int]$id) {
   [BoxText]::Failure = $null
   $boxes = [BoxText]::Boxes([uint32]$id)
-  $lines = @('read at ' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + ' pid ' + $id, 'BOXES ' + $boxes.Count)
+  # Each element is in parentheses: in PowerShell the comma binds before +, so without them the two lines join into one.
+  $lines = @(('read at ' + [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') + ' pid ' + $id), ('BOXES ' + $boxes.Count))
   $text = $null
   $statics = 0
   foreach ($b in $boxes) {
@@ -200,7 +202,9 @@ if ($Mode -eq 'selftest') {
       @('title', ($b.Title -ceq $selftestTitle)),
       @('text', ($read[2] -ceq $selftestText)),
       @('buttons', ($buttons -ceq '6=&Yes 7=&No 2=Cancel')),
-      @('not iconic', (-not $b.Iconic)))
+      @('not iconic', (-not $b.Iconic)),
+      @('listing line 1', ([string]$read[0][0] -cmatch '^read at \S+ pid [0-9]+$')),
+      @('listing line 2', ([string]$read[0][1] -ceq 'BOXES 1')))
     foreach ($case in $cases) {
       $word = 'WRONG'
       if ($case[1]) { $word = 'right' } else { $wrong += 1 }

@@ -1,0 +1,10 @@
+# Row 1381-B: the one build this row runs. The only file that names the build.
+# Every <TO FILL> is filled by the run coordinator in one commit before the push, from the CI run and its artifact; then
+# SHA256.txt is regenerated. Until then build.py check exits 1 and no step after step 0's first part runs. Nothing else
+# in the row carries these values: build.py reads them here, and every line that needs one reads it through build.py.
+BUILD COMMIT: <TO FILL: the commit the CI run built, 40 hex>
+CODE COMMIT: 1b08e9577bd6da391d9cda10bef1d4bc668cb645
+CI RUN: <TO FILL: the CI run id>
+ARCHIVE SHA256: <TO FILL: sha256 of the artifact zip>
+EXE SHA256: <TO FILL: sha256 of bridge_mcp.exe>
+EXE PATH: <TO FILL: C:/bridge-lab/1381-b/exe/.../bridge_mcp.exe>

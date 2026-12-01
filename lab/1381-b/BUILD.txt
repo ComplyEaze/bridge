@@ -1,10 +1,16 @@
-# Row 1381-B: the one build this row runs. The only file that names the build.
-# Every <TO FILL> is filled by the run coordinator in one commit before the push, from the CI run and its artifact; then
-# SHA256.txt is regenerated. Until then build.py check exits 1 and no step after step 0's first part runs. Nothing else
-# in the row carries these values: build.py reads them here, and every line that needs one reads it through build.py.
-BUILD COMMIT: <TO FILL: the commit the CI run built, 40 hex>
-CODE COMMIT: 1b08e9577bd6da391d9cda10bef1d4bc668cb645
-CI RUN: <TO FILL: the CI run id>
-ARCHIVE SHA256: <TO FILL: sha256 of the artifact zip>
-EXE SHA256: <TO FILL: sha256 of bridge_mcp.exe>
-EXE PATH: <TO FILL: C:/bridge-lab/1381-b/exe/.../bridge_mcp.exe>
+# Row 1381-B: the one build this row runs. The only file that names the build; build.py reads every value here.
+# Filled by command from the run coordinator's build record (CI run on BUILD COMMIT, the Windows bundle
+# unsigned-bundle-smoke-windows-latest), in row 1381-BX's fields. Which digest each is:
+#   ZIP DIGEST   sha256 of the artifact zip GitHub serves (ARTIFACT BYTES is its size);
+#   MCPB SHA256  sha256 of bridge-tally.mcpb inside that zip (mcpb-smoke.json's archive_sha256 names this file, not the zip);
+#   EXE SHA256   sha256 of bin/x86_64-pc-windows-msvc/bridge_mcp.exe inside the .mcpb (mcpb-smoke.json's binary_sha256).
+# GitHub keeps the artifact for a limited time from its run (this one to 2026-12-08T09:07Z); after that a new run and a
+# new fill are needed.
+BUILD COMMIT: 1b08e9577bd6da391d9cda10bef1d4bc668cb645
+CI RUN: 46611861080
+ARTIFACT ID: 15469411673
+ARTIFACT BYTES: 61869746
+ZIP DIGEST: d654d9d2cf4d2cbb6c3a56e49f73e538fee5f7facbd80be8129a7c746ae83f98
+MCPB SHA256: 6ffccf318ff7ad1b6cf7239486fd9f27bec58a72860c78fe895e5c04a61272cf
+EXE SHA256: 31b8719d70d1614b99d2fc926cb9b95ff1123eeafdfd599f4ccd38d736a2e240
+EXE PATH: C:/bridge-lab/1381-b/exe/bridge_mcp.exe

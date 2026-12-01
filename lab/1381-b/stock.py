@@ -27,7 +27,8 @@ a-<LABEL>-groups.utf16le.xml, a-<LABEL>-units.utf16le.xml.
       byte-equal to row 1381-RB's. `CREATE MET` (exit 0), else `STOP-CREATE: <what differs>` (exit 1). Printed, not
       graded: the new row's ALTERID against the new mark (`ALTERID EQUALS THE NEW MARK: yes|no`), its MASTERID, its
       GUID's last block, and each copied field against the sibling's (`FIELD <name>: equal|differs`). With POST (the
-      build's post answer, as client.py saved it): `TIE verification.guid equals the new row's GUID: yes|no`, also
+      build's post answer, as client.py saved it, or local/run/<tag>-last.txt, which pb.py writes and which names it;
+      a missing or wrong last file is NOT READ, exit 2): `TIE verification.guid equals the new row's GUID: yes|no`, also
       printed and not graded here (tools.py grades the build's own answer).
   stock.py --selftest SCRATCH
       the reader and the four graders on row 1381-RB's answers in selftest/, and on one-edit copies written to SCRATCH
@@ -64,6 +65,27 @@ FORBIDDEN = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f]|&#(?:0*(?:[0-8]|1[124-9]|2
 
 class NotRead(Exception):
     pass
+
+
+def last_answer(arg):
+    """POST given as local/run/<tag>-last.txt, which pb.py writes: the answer it names, run-b/answers/<tag>-post-<k>.json
+    (k 1 to 4), beside that local/ folder. A missing file, another name or an absent answer is NotRead (exit 2): a STOP,
+    never a guess among the four. Any other argument is returned as given."""
+    p = pathlib.Path(arg)
+    m = re.fullmatch(r"([a-z][a-z0-9]{0,7})-last\.txt", p.name)
+    if not m:
+        return arg
+    try:
+        name = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise NotRead(f"{arg}: {type(error).__name__}: STOP-LAST, pb.py named no last answer")
+    if not re.fullmatch(rf"{m.group(1)}-post-[1-4]\.json", name):
+        raise NotRead(f"{arg} names {name[:40]!r}, not {m.group(1)}-post-1 to 4: STOP-LAST")
+    answer = p.resolve().parent.parent.parent / "run-b" / "answers" / name
+    if not answer.is_file():
+        raise NotRead(f"{arg} names {name}, which is not in run-b/answers: STOP-LAST")
+    print(f"last answer: {name} (from {p.name})")
+    return str(answer)
 
 
 def tree(raw):
@@ -219,6 +241,7 @@ def grade_created(label, name, before, post=None, root=ROOT):
             lines.append(f"FIELD {field}: {'equal' if mine == theirs else 'differs'} "
                          f"({len(mine)} in the new row, {'?' if theirs is None else len(theirs)} in the sibling)")
         if post is not None:
+            post = last_answer(post)
             try:
                 answer = json.loads(pathlib.Path(post).read_text(encoding="utf-8"))
                 said = answer["response"]["result"]["structuredContent"]["result"]["verification"]["guid"]
@@ -366,6 +389,19 @@ def selftest(scratch):
          {**start, **after}, 0, "TIE verification.guid equals the new row's GUID: no")
     case("created, the post answer unreadable", ["created", "Y", "SC Copied Goods", "S", str(case_dir / "none.json")],
          {**start, **after}, 2, "NOT READ")
+    post["response"]["result"]["structuredContent"]["result"]["verification"]["guid"] = guid
+    (case_dir / "lastrow" / "local" / "run").mkdir(parents=True)
+    (case_dir / "lastrow" / "run-b" / "answers").mkdir(parents=True)
+    (case_dir / "lastrow" / "run-b" / "answers" / "y1-post-2.json").write_text(json.dumps(post), encoding="utf-8")
+    last = case_dir / "lastrow" / "local" / "run" / "y1-last.txt"
+    case("created, no last file from pb.py", ["created", "Y", "SC Copied Goods", "S", str(last)], {**start, **after}, 2,
+         "STOP-LAST")
+    last.write_text("y1-post-2.json", encoding="utf-8")
+    case("created, the post named by pb.py's last file", ["created", "Y", "SC Copied Goods", "S", str(last)],
+         {**start, **after}, 0, "TIE verification.guid equals the new row's GUID: yes")
+    last.write_text("y1-post-5.json", encoding="utf-8")
+    case("created, a last file naming no post 1 to 4", ["created", "Y", "SC Copied Goods", "S", str(last)],
+         {**start, **after}, 2, "STOP-LAST")
     print(f"{total} cases, {right} right")
     return 0 if right == total else 1
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Grade row 1381-B's Bridge answers (as client.py saves them) and the build's stock journal, against the code.
 
-Row 1381-B, new. Not product code. Python 3.10, standard library only. Reads only, and writes only the one call file
-`postcall` names (whole, then renamed in); the self-test writes only in its SCRATCH. Prints no preview text, company
+Row 1381-B, new. Not product code. Python 3.10, standard library only. Reads only; the self-test writes only in its
+SCRATCH. Prints no preview text, company
 number or company name: a preview holds the company number (src-tauri/src/agent_master_review.rs:294-301), so the
 answers and the data folder stay on the lab PC and only these lines go to evidence.
 
@@ -33,7 +33,6 @@ Every EXPECT here is code at 1b08e957 (the stack's top head), file:line under sr
                 [{company_guid, altmstid}] (agent_master_ledger.rs:280-283, 309); the verdict's state and items
                 [{name, guid, reason}] (agent_master_ledger.rs:440-456; the test :537-539).
 
-  tools.py show ANSWER                     the answer's tool, isError, error code and round trip; exit 0
   tools.py list ANSWER                     LIST MET when the four master tools are listed
   tools.py companies ANSWER                COMPANY MET when one company is listed, with the book's GUID
   tools.py prepared ANSWER NAME            PREPARED MET
@@ -46,9 +45,8 @@ Every EXPECT here is code at 1b08e957 (the stack's top head), file:line under sr
                                            the batch's records in DATA's stock journal: N=1 the batch line alone;
                                            N=4 the four, the intent's marks [{book, MARK}], the verdict
                                            posted_verified with one item, reason null, its GUID equal to POST's
-                                           verification.guid. JOURNAL MET
-  tools.py postcall PREPARED INBOX NAME    writes {"tool": "post_stock_item", "arguments": {"batch_id": ...}} as
-                                           INBOX/NAME (whole, then renamed in); refuses a name already there
+                                           verification.guid (POST may be local/run/<tag>-last.txt,
+                                           which pb.py writes). JOURNAL MET
   tools.py --selftest SCRATCH
 
 Each grader prints one PASS or FAIL line per check and then its MET line (exit 0), or NOT MET with the failed checks
@@ -59,7 +57,6 @@ never a refusal and never "nothing found".
 
 import hashlib
 import json
-import os
 import pathlib
 import re
 import sys
@@ -84,6 +81,27 @@ VERIFIED_STEP = "Nothing more is needed for this stock item. Do not post this ba
 
 class NotRead(Exception):
     pass
+
+
+def last_answer(arg):
+    """POST given as local/run/<tag>-last.txt, which pb.py writes: the answer it names, run-b/answers/<tag>-post-<k>.json
+    (k 1 to 4), beside that local/ folder. A missing file, another name or an absent answer is NotRead (exit 2): a STOP,
+    never a guess among the four. Any other argument is returned as given."""
+    p = pathlib.Path(arg)
+    m = re.fullmatch(r"([a-z][a-z0-9]{0,7})-last\.txt", p.name)
+    if not m:
+        return arg
+    try:
+        name = p.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise NotRead(f"{arg}: {type(error).__name__}: STOP-LAST, pb.py named no last answer")
+    if not re.fullmatch(rf"{m.group(1)}-post-[1-4]\.json", name):
+        raise NotRead(f"{arg} names {name[:40]!r}, not {m.group(1)}-post-1 to 4: STOP-LAST")
+    answer = p.resolve().parent.parent.parent / "run-b" / "answers" / name
+    if not answer.is_file():
+        raise NotRead(f"{arg} names {name}, which is not in run-b/answers: STOP-LAST")
+    print(f"last answer: {name} (from {p.name})")
+    return str(answer)
 
 
 def load(path):
@@ -142,22 +160,6 @@ def prepared_of(path):
     if is_error or not isinstance(batch, str) or not BATCH_ID.fullmatch(batch) or not isinstance(preview, str):
         raise NotRead(f"{path}: not a prepared stock item (isError {is_error}, error {error_code(inner)!r})")
     return batch, preview, (answer.get("arguments") or {}).get("company_guid")
-
-
-def cmd_show(path):
-    answer = load(path)
-    content, is_error = envelope(answer, path)
-    inner = content.get("result") if isinstance(content.get("result"), dict) else {}
-    print(f"tool {answer.get('tool')}; isError {is_error}; error code {error_code(inner)!r}; round trip "
-          f"{answer.get('round_trip_seconds')} s; sent {answer.get('call_sent_utc')}")
-    keys = sorted(inner) if isinstance(inner, dict) else []
-    print(f"result keys {keys}")
-    approval = inner.get("approval") if isinstance(inner.get("approval"), dict) else None
-    if approval:
-        print(f"approval {json.dumps({k: approval.get(k) for k in ('state', 'dialog_remaining_s', 'retry_after_s', 'expires_in_s')})}")
-    if "state" in inner:
-        print(f"state {inner.get('state')!r}; dispatch {json.dumps(inner.get('dispatch'))}")
-    return 0
 
 
 def cmd_list(path):
@@ -325,24 +327,10 @@ def cmd_stockjournal(data, prepared, count, post=None, mark=None):
     return checks_out(checks, "JOURNAL MET")
 
 
-def cmd_postcall(prepared, inbox, name):
-    batch, _, _ = prepared_of(prepared)
-    target = pathlib.Path(inbox) / name
-    if target.exists() or (target.parent.parent / "answers" / name).exists():
-        print(f"REFUSED: {name} exists in the inbox or the answers; a call is placed once")
-        return 1
-    tmp = target.parent.parent / f"{name}.tmp"
-    with open(tmp, "x", encoding="utf-8", newline="\n") as f:
-        json.dump({"tool": "post_stock_item", "arguments": {"batch_id": batch}}, f)
-    os.replace(tmp, target)
-    print(f"placed {name}: post_stock_item, the prepared batch's id, sha256 {hashlib.sha256(target.read_bytes()).hexdigest()}")
-    return 0
-
-
 def run(argv):
     try:
-        if len(argv) == 2 and argv[0] in ("show", "list", "companies", "declined", "taken"):
-            return {"show": cmd_show, "list": cmd_list, "companies": cmd_companies, "declined": cmd_declined,
+        if len(argv) == 2 and argv[0] in ("list", "companies", "declined", "taken"):
+            return {"list": cmd_list, "companies": cmd_companies, "declined": cmd_declined,
                     "taken": cmd_taken}[argv[0]](argv[1])
         if len(argv) == 3 and argv[0] == "prepared":
             return cmd_prepared(argv[1], argv[2])
@@ -351,9 +339,7 @@ def run(argv):
         if len(argv) == 4 and argv[0] == "stockjournal" and argv[3] == "1":
             return cmd_stockjournal(argv[1], argv[2], 1)
         if len(argv) == 6 and argv[0] == "stockjournal" and argv[3] == "4" and argv[5].isdigit():
-            return cmd_stockjournal(argv[1], argv[2], 4, argv[4], argv[5])
-        if len(argv) == 4 and argv[0] == "postcall":
-            return cmd_postcall(argv[1], argv[2], argv[3])
+            return cmd_stockjournal(argv[1], argv[2], 4, last_answer(argv[4]), argv[5])
     except NotRead as error:
         print(f"NOT READ: {error}")
         return 2
@@ -482,13 +468,18 @@ def selftest(scratch):
     (d / "data" / JOURNAL).write_text("not json\n", encoding="utf-8")
     case("journal, a line not JSON", ["stockjournal", str(d / "data"), prep, "1"], 2, "NOT READ")
     case("journal, no file", ["stockjournal", str(d / "nodata"), prep, "1"], 2, "NOT READ")
-    case("postcall, placed", ["postcall", prep, str(d / "run" / "inbox"), "y1-post-1.json"], 0, "placed y1-post-1.json")
-    placed = json.loads((d / "run" / "inbox" / "y1-post-1.json").read_text(encoding="utf-8"))
-    total += 1
-    right += placed == {"tool": "post_stock_item", "arguments": {"batch_id": batch}}
-    print(f"{'RIGHT' if placed == {'tool': 'post_stock_item', 'arguments': {'batch_id': batch}} else 'WRONG'} "
-          "postcall, the call file holds the tool and the batch id alone")
-    case("postcall, the name again", ["postcall", prep, str(d / "run" / "inbox"), "y1-post-1.json"], 1, "REFUSED")
+    (d / "local" / "run").mkdir(parents=True)
+    (d / "run-b" / "answers").mkdir(parents=True)
+    (d / "run-b" / "answers" / "y1-post-2.json").write_text((d / "p.json").read_text(encoding="utf-8"), encoding="utf-8")
+    last = d / "local" / "run" / "y1-last.txt"
+    journal([other] + lines)
+    case("journal, the four, the post named by pb.py's last file", ["stockjournal", str(d / "data"), prep, "4", str(last), "210"], 2, "STOP-LAST")
+    last.write_text("y1-post-2.json", encoding="utf-8")
+    case("journal, the last file naming y1-post-2", ["stockjournal", str(d / "data"), prep, "4", str(last), "210"], 0, "JOURNAL MET")
+    last.write_text("y1-post-3.json", encoding="utf-8")
+    case("journal, the last file naming an answer not there", ["stockjournal", str(d / "data"), prep, "4", str(last), "210"], 2, "STOP-LAST")
+    last.write_text("n1-post-1.json", encoding="utf-8")
+    case("journal, the last file naming another tag's answer", ["stockjournal", str(d / "data"), prep, "4", str(last), "210"], 2, "STOP-LAST")
     print(f"{total} cases, {right} right")
     return 0 if right == total else 1
 

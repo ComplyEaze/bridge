@@ -24,11 +24,13 @@
 #      Only then does it start boxcheck.py (row 1381-BX's, byte-equal), which writes the answer when the box's title,
 #      class, three buttons and whole text are as above; otherwise no answer file is written and nothing is pressed.
 #   4. Writes post_stock_item {batch_id} into run-b/inbox (whole, then renamed in) and waits for its answer, at most
-#      ANSWER_WITHIN s (STOP-NO-ANSWER past that: no further call; nothing is ended). The approval answers are
+#      ANSWER_WITHIN s for one call and never past SITTING_WITHIN s from its start (STOP-NO-ANSWER past either: no
+#      further call; nothing is ended). The approval answers are
 #      post_import's (agent_import_post.rs:458-494, approval_outcome): approval.state pending with attempt_recorded false
 #      calls again after retry_after_s while dialog_remaining_s lasts (RETRY_AFTER 15 s, agent_import_approval.rs:112);
 #      approved calls again at once; at most four calls. `none` places one call only.
-#   5. Waits for box.ps1 (bounded) and the guard, prints box.ps1's stamped lines (never a child's text or the company
+#   5. Writes the last answer's name (<tag>-post-<k>.json, k 1 to 4) to local/run/<tag>-last.txt, which stock.py
+#      created and tools.py stockjournal read so that no line picks among four names. Waits for box.ps1 (bounded) and the guard, prints box.ps1's stamped lines (never a child's text or the company
 #      number line), the guard's and the check's lines, and tools.py's grade of the last answer: Yes `verified`, No
 #      `declined`, none `again`.
 # Usage: python -I -X utf8 pb.py <tag> <Yes|No|none> <prepare answer name in run-b/answers>
@@ -45,7 +47,16 @@ BOX, LRUN = LOCAL / 'box', LOCAL / 'run'
 HELPERS = ('box.ps1', 'boxstate.ps1', 'boxcheck.py', 'tools.py')
 ANSWER = ('Press Y (or click Yes) to create this stock item in Tally. Press N (or click No) to cancel. Nothing\n'
           'is created until you answer.')
-ANSWER_WITHIN = 900  # seconds for one call's answer; the call's own budget is 40 s (agent_import_approval.rs:50-51)
+# The bounds. A call answers within its 40 s budget (CALL_BUDGET, agent_import_approval.rs:50-51), or, for the call
+# that sends, after the Create and its read-back; the box closes at the build's 120 s (tally/approved_import.rs:804).
+# At most four calls with retry_after_s 15 between (agent_import_approval.rs:112): 4 x 40 + 3 x 15 = 205 s of call
+# budget, plus up to 120 s for the sending call's Tally send and read-back, plus the 2 s start: about 330 s. One
+# call's answer is waited for at most ANSWER_WITHIN; the whole helper ends by SITTING_WITHIN plus box.ps1's bounded
+# wait (at most 180 s from its own start, inside the same span) and the guard's join, below the sheet's 120 reads
+# about 5 s apart (about 600 s).
+ANSWER_WITHIN = 160
+SITTING_WITHIN = 420
+GUARD_JOIN = 60
 BOXSTATE_WITHIN = 30
 GRADE = {'Yes': 'verified', 'No': 'declined', 'none': 'again'}
 
@@ -97,7 +108,9 @@ def guard_checks(blog, r1, rc, ans):
             (f'the box rect {rect} inside the screen {screen}', inside(rect, screen)),
             (f'the {ans} button rect {br} inside the box', inside(br, rect)),
             ('the box nearest the top of the z-order (place 0), so the click lands on it',
-             scr is not None and scr.group(7) == '0')], (seen.group(1) if seen else None)
+             scr is not None and scr.group(7) == '0'),
+            ('the keyboard focus on No, the default button (boxstate.ps1\'s FOCUS line; lab 1381-BX SY-R1)',
+             re.search(r'^FOCUS name=\[No\] ', r1, re.M) is not None)], (seen.group(1) if seen else None)
 
 
 def next_call(r):
@@ -134,7 +147,7 @@ def run_sitting(tag, ans, prepare):
     except tools.NotRead as e:
         fail(f'the prepare answer: {e}')
     used = [BOX / f'{tag}{x}' for x in ('-box.txt', '.answer', '.answer.tmp', '-check.out', '-R1.txt', '-guard.txt', '-ps.out')]
-    used += [LRUN / f'{tag}-in.txt'] + [RUN / d / f'{tag}-post-{k}.json' for d in ('inbox', 'answers') for k in range(1, 5)]
+    used += [LRUN / f'{tag}-in.txt', LRUN / f'{tag}-last.txt'] + [RUN / d / f'{tag}-post-{k}.json' for d in ('inbox', 'answers') for k in range(1, 5)]
     for p in used:
         if p.exists():
             fail(f'{p.relative_to(ROOT)} exists; a name is used once')
@@ -184,6 +197,8 @@ def run_sitting(tag, ans, prepare):
     if ans != 'none':
         th.start()
 
+    started = time.monotonic()
+
     def send(k):
         name = f'{tag}-post-{k}.json'
         tmp = RUN / f'{name}.tmp'
@@ -191,13 +206,14 @@ def run_sitting(tag, ans, prepare):
             json.dump({'tool': 'post_stock_item', 'arguments': {'batch_id': batch}}, f)
         os.replace(tmp, RUN / 'inbox' / name)
         print(f'{utc()} sent {name}', flush=True)
-        out, end = RUN / 'answers' / name, time.monotonic() + ANSWER_WITHIN
+        out, end = RUN / 'answers' / name, min(time.monotonic() + ANSWER_WITHIN, started + SITTING_WITHIN)
         while time.monotonic() < end:
             if out.exists():
                 try: return out, result(out)
                 except ValueError: pass  # not yet written whole
             time.sleep(0.25)
-        print(f'{utc()} STOP-NO-ANSWER: no answer to {name} in {ANSWER_WITHIN} s; no further call is placed, nothing is ended', flush=True)
+        print(f'{utc()} STOP-NO-ANSWER: no answer to {name} within its bound ({ANSWER_WITHIN} s, the helper\'s '
+              f'{SITTING_WITHIN} s); no further call is placed, nothing is ended; do not place the stop file', flush=True)
         return None, {}
 
     k, deadline = 1, None
@@ -210,14 +226,17 @@ def run_sitting(tag, ans, prepare):
             print(f'{utc()} approved, not yet sent (expires_in_s {a.get("expires_in_s")}); calling again now', flush=True)
         else:
             if deadline is None: deadline = time.monotonic() + (a.get('dialog_remaining_s') or 0)
-            if time.monotonic() + wait > deadline:
+            if time.monotonic() + wait > deadline or time.monotonic() + wait > started + SITTING_WITHIN:
                 print(f'{utc()} pending, but dialog_remaining_s would run out before retry_after_s: no further call', flush=True); break
             print(f'{utc()} pending: retry_after_s {wait}, dialog_remaining_s {a.get("dialog_remaining_s")}; calling again', flush=True)
             time.sleep(wait)
         k += 1; last, r = send(k)
     try: brc = box.wait(timeout=int(see) + int(by) + 30)
     except subprocess.TimeoutExpired: brc = None
-    th.join(timeout=500) if ans != 'none' else None
+    th.join(timeout=GUARD_JOIN) if ans != 'none' else None
+    if last:
+        with open(LRUN / f'{tag}-last.txt', 'x', encoding='utf-8', newline='\n') as f:
+            f.write(last.name)
     with open(BOX / f'{tag}-guard.txt', 'x', encoding='utf-8', newline='\n') as f:
         f.write('\n'.join(guard['lines']) + '\n')
     try: blog = (BOX / f'{tag}-box.txt').read_bytes().decode('utf-8-sig', 'replace')
@@ -230,7 +249,8 @@ def run_sitting(tag, ans, prepare):
         print('--- guard'); print('\n'.join(guard['lines']))
         try: print(f'--- check (exit {guard["check"]})\n' + (BOX / f'{tag}-check.out').read_text(encoding='utf-8').strip())
         except OSError: print(f'--- check (exit {guard["check"]}): no check output')
-    print(f'--- last answer ({k} call(s)): {last.name if last else "(none)"}')
+    print(f'--- last answer ({k} call(s)): {last.name if last else "(none)"}; '
+          + (f'named in local/run/{tag}-last.txt' if last else f'local/run/{tag}-last.txt not written'))
     graded = io.StringIO()
     if last:
         with contextlib.redirect_stdout(graded):
@@ -284,6 +304,7 @@ def selftest(scratch):
     case('guard, the box off the screen', allpass(guard_checks(blog.replace('rect 686,152,1252,954', 'rect 686,152,1252,1954')
                                                                .replace('rect=(686,152,1252,954)', 'rect=(686,152,1252,1954)'),
                                                                r1.replace('rect=(686,152,1252,954)', 'rect=(686,152,1252,1954)'), 0, 'Yes')), False)
+    case('guard, the focus on Yes', allpass(guard_checks(blog, r1.replace('FOCUS name=[No]', 'FOCUS name=[Yes]'), 0, 'Yes')), False)
     case('guard, no Yes button', allpass(guard_checks(blog.replace('text: &Yes', 'text: &Ja'), r1, 0, 'Yes')), False)
     case('next call, pending', next_call({'attempt_recorded': False, 'approval': {'state': 'pending', 'retry_after_s': 15}}), ('again', 15))
     case('next call, approved', next_call({'attempt_recorded': False, 'approval': {'state': 'approved'}}), ('again', 0))

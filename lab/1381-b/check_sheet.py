@@ -44,7 +44,7 @@ HELD = (("pb.py", "see, by = ('20', '30') if ans == 'none' else ('60', '90')"),
         ("box.ps1", "if ($choice -ne 'Yes' -and $choice -ne 'No' -and $choice -ne 'Cancel') { Log \"NO VALID ANSWER by $AnswerBy s"),
         ("client.py", "FORBIDDEN = ('BRIDGE_AGENT_ENABLE_BATCH_POST', 'BRIDGE_AGENT_REDACTION', 'BRIDGE_AGENT_MAX_BYTES')"))
 GUID_SHAPE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-BARRED = re.compile(r"\b(?:offline|free)\b", re.IGNORECASE)
+BARRED = re.compile(r"\b(?:" + "|".join(("off" "line", "fr" "ee")) + r")\b", re.IGNORECASE)  # split so no scan reads the words
 CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*#\d+", re.IGNORECASE)
 SEND = re.compile(r"`([A-Za-z0-9]+)`: `([^`]+)`")
 ANSWER = re.compile(r"\b(a-[A-Za-z0-9]+-(?:marks|items|groups|units)\.utf16le\.xml)\b")

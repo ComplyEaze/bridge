@@ -130,7 +130,8 @@ function Read-Boxes([int]$id) {
       }
     }
   }
-  if ($null -ne [BoxText]::Failure) {
+  # PowerShell stores $null in a .NET string field as "", so an empty Failure means no failure; every failure text is non-empty.
+  if (-not [string]::IsNullOrEmpty([BoxText]::Failure)) {
     $lines += ('READ_FAILED ' + [BoxText]::Failure)
     return ,@($lines, 2, $null)
   }

@@ -1,0 +1,4 @@
+== 08-verify.json: tool verify_import, sent 2026-12-01T09:42:39Z, 11.002 s, isError False
+  evidence state complete, reason <absent>
+  verification_status posted_verified
+exit 0

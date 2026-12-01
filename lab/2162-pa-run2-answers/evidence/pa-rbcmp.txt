@@ -1,0 +1,28 @@
+POST pa1-post-1.json: verification_status 'posted_verified'; voucher status 'posted_verified'
+  PASS dispatch.state posted_verified
+  PASS dispatch.counters.created 1
+  PASS alter_id_delta.delta 1
+  PASS post_location.target_voucher_step.step 1
+  PASS post_span_binding.state bound
+  PASS one voucher in the answer
+  the build's own read (inferred from code, partial): ISINVOICE 'Yes'; ISCANCELLED 'No'; ISOPTIONAL 'No'; ISPOSTDATED 'No'; VCHGSTSTATUSISINCLUDED 'Yes'; VCHGSTSTATUSISUNCERTAIN 'No'; VCHGSTSTATUSISEXCLUDED 'No'; ISGSTOVERRIDDEN 'No'
+a-R5-rb.xml: 94748 bytes, sha256=57ad15fffa0c15f2a09428eec1f6a0779b6984cca622f466659d17de3328c581
+  ROWS 1
+  DATE '20260801'; VOUCHERNUMBER 'BP/26-27/0074'; VOUCHERTYPENAME 'BRIDGE Sales'; ALTERID '69'; ISINVOICE 'Yes'; ISCANCELLED 'No'; ISOPTIONAL 'No'; ISPOSTDATED 'No'; VCHGSTSTATUSISINCLUDED 'Yes'; VCHGSTSTATUSISUNCERTAIN 'No'; VCHGSTSTATUSISEXCLUDED 'No'; ISGSTOVERRIDDEN 'No'
+  GUID present: yes
+  the build's rules on this answer, status part: no difference
+  tie: GUID equal to the post's voucher: yes; ALTERID equal to the post's 69: yes; VOUCHERNUMBER equal to the post's 'BP/26-27/0074': yes
+  status equal to the build's own read: yes
+a-R60-rb.xml: 94748 bytes, sha256=57ad15fffa0c15f2a09428eec1f6a0779b6984cca622f466659d17de3328c581
+  ROWS 1
+  DATE '20260801'; VOUCHERNUMBER 'BP/26-27/0074'; VOUCHERTYPENAME 'BRIDGE Sales'; ALTERID '69'; ISINVOICE 'Yes'; ISCANCELLED 'No'; ISOPTIONAL 'No'; ISPOSTDATED 'No'; VCHGSTSTATUSISINCLUDED 'Yes'; VCHGSTSTATUSISUNCERTAIN 'No'; VCHGSTSTATUSISEXCLUDED 'No'; ISGSTOVERRIDDEN 'No'
+  GUID present: yes
+  the build's rules on this answer, status part: no difference
+  tie: GUID equal to the post's voucher: yes; ALTERID equal to the post's 69: yes; VOUCHERNUMBER equal to the post's 'BP/26-27/0074': yes
+  status equal to the build's own read: yes
+BYTES a-R5-rb.xml and a-R60-rb.xml: equal
+STRUCTURAL DIFF added 0, removed 0, text changed 0
+  no structural difference
+STATUS FIELDS, ALTERID and GUID of the two reads: equal
+ITEM 2 EQUAL
+exit 0

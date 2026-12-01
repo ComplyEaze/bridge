@@ -1,0 +1,6 @@
+book GUID read: 36 characters
+record: 1 journal lines read; the batch's voucher recorded once (or identically)
+type GUID: the book's GUID followed by -000000ce: yes; number BP/26-27/0074; date 20260801
+window 20260401 to 20270331; company 'BRIDGE PILOT LAB'
+rb.xml: 2332 bytes, sha256=5a72bf7d4243238b4e7b81ccee66edaa79cad950caee414865791e6cd3cb9547
+exit 0

@@ -1,0 +1,11 @@
+2026-12-01T09:38:55Z exe sha256=9096eeedab9180d19c80b62ebe6c50917ddf7c9e9302a8e026f1b6b6679cc9cc ok; launch-env.json sha256 b5f91562f8067c2a15877a6fa24875af62cbb54ee5e3931d9fb14fdfa05302e8; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_AGENT_ENABLE_WRITES', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: True
+2026-12-01T09:38:55Z launched pid 10024; stderr to server-stderr-20261201T093855Z.log
+2026-12-01T09:38:55Z initialized {'name': 'bridge-tally', 'version': '0.7.0'}
+2026-12-01T09:39:05Z 01-list.json tool=list secs=0.012 isError=None error=None saved_sha256=c5841941991a3d5850db560bc065e8a04a5add8ddf9a16f85a64f078231d6f1b
+2026-12-01T09:39:17Z 02-list_companies.json tool=list_companies secs=0.085 isError=False error=None saved_sha256=a628da237d0ef745c624a513dcf01a08429f8f9a2a84f6c31f96dca81d99cc76
+2026-12-01T09:39:34Z 03-marks.json tool=ledger_masters secs=0.699 isError=False error=None saved_sha256=4fd78fac7fbc8032085fca378ed8f07583c84a7619f0962da8d2b04f712c3b14
+2026-12-01T09:40:01Z 05-build-0074-0801.json tool=build_import_xml secs=14.927 isError=False error=None saved_sha256=3d8f464b27c3a6799e2c3bc0bf71e71bf6f46bf5deb10053968d5e3b3c48a606
+2026-12-01T09:41:16Z pa1-post-1.json tool=post_import secs=43.821 isError=False error=None saved_sha256=aaf62b43f20b70e4d852c2d3e2b96105182616dcb17a243cab646d0d78a00b6a
+2026-12-01T09:42:50Z 08-verify.json tool=verify_import secs=11.002 isError=False error=None saved_sha256=b7f2293363598c020092c740daceb022fb9421b729d30907b040655177510640
+2026-12-01T09:43:03Z 07-marks.json tool=ledger_masters secs=0.904 isError=False error=None saved_sha256=29a0393cca8fdc8870380d10ee48bc33916aa3c61a39d64369aaa08d818f2a36
+2026-12-01T09:43:13Z session ended; server pid 10024 exit code 0

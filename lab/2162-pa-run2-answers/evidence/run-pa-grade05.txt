@@ -1,0 +1,7 @@
+== 05-build-0074-0801.json: sent 2026-12-01T09:39:46Z, isError False
+  state <absent> reason <absent>
+  refusals: <absent>
+  voucher_count 1 batch_id bridge-88dc891d-9b8f-4a98-b8c4-7399277fd24f sha256 b667dfb091b2e8991ad6a97426f69c464fef2153391311c2fa0bdfc9879b28af
+  evidence state complete bytes 1983638 request 73e152f0d2a4fb891155e5b55ab14f0f5016a7812bde033b235be07d1a4243dd response 8f0b09377327e22f37c6b33faf82d2dcc7f8c64f14b4540e2957bc9dd6e3bd63
+VERDICT admitted voucher_count 1, no refusal
+exit 0

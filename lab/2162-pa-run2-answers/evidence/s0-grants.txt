@@ -1,0 +1,8 @@
+list_granted_applications, 2026-12-01 about 09:30Z, no Bridge process running, no box open (typed by the operator from the tool's answer; paths outside <lab root> written as <path>)
+1. TallyPrime: <path>, tier full
+2. Bridge: <path>, tier full
+3. Bridge_mcp: c:\<lab root name>\2569-r\exe-new\mcpb\bin\x86_64-pc-windows-msvc\bridge_mcp.exe, tier full
+4. Bridge_mcp: c:\<lab root name>\2569-r\exe-old\mcpb\bin\x86_64-pc-windows-msvc\bridge_mcp.exe, tier full
+grant flags: clipboardRead false, clipboardWrite false, systemKeyCombos false
+<lab root>/2162-rc/exe-6f541ae4/bin/x86_64-pc-windows-msvc/bridge_mcp.exe: not on the list.
+request_access: not asked (GO D-3: a new grant is the owner's own act; the row goes on without it).

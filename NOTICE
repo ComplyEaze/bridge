@@ -121,9 +121,9 @@ Microsoft C runtime (Windows MCP server)
 The Windows MCP server in the Bridge MCP bundle (MCPB), bridge_mcp.exe in that
 bundle only, contains object code of the Microsoft C runtime (the Visual C++
 runtime libraries and the Universal C Runtime), linked in statically. That code
-is Microsoft's, is licensed under Microsoft's terms, and is not covered by
-Bridge's Apache-2.0 licence. No rights in it are granted beyond running it as
-part of Bridge. Microsoft's notices in it are not altered.
+is Microsoft's and is licensed under Microsoft's terms. It is not covered by
+Bridge's Apache-2.0 licence, which grants no rights in it. It is provided only
+as part of that binary.
 
 -------------------------------------------------------------------------------
 Website (site/)

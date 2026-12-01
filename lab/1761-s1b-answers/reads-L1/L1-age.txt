@@ -1,0 +1,2 @@
+helper pid 12144 created 2026-12-01T10:21:58.836Z now 2026-12-01T10:22:14.077Z age_s 15
+exit 0

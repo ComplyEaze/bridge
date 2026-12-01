@@ -1,0 +1,12 @@
+tool list round_trip_s 0.008 call_sent 2026-12-01T10:18:18Z
+tools 37
+tool list_companies present True
+tool ledger_masters present True
+tool trial_balance present True
+tool parse_bank_statement_csv present True
+tool build_import_xml present True
+tool post_import present True
+tool verify_import present True
+tool vouchers present True
+tool ledger_movement present True
+exit 0

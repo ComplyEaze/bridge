@@ -1,0 +1,5 @@
+tool parse_bank_statement_csv round_trip_s 0.185 call_sent 2026-12-01T10:20:38Z
+isError False
+bank csv_bank_a rows 2 vouchers 2 open 0 over_limit 0 suspense 0
+proposals_id_shape True sha256_shape True
+exit 0

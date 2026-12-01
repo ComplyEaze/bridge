@@ -1,0 +1,7 @@
+2026-12-01T10:21:35.034Z watch start server pid 6640 wait 90 s
+2026-12-01T10:21:59.288Z HELPER pid 12144 created 2026-12-01T10:21:58.836Z polls 63 children 1 helpers 1 cmdline ["<lab root>\2569-r\exe-new\mcpb\bin\x86_64-pc-windows-msvc\bridge_mcp.exe" --confirm-journal]
+2026-12-01T10:22:00.431Z L1-R1-1.txt windows 1 box_lines 1 lag_s 1.2 iconic=False visible=True
+2026-12-01T10:22:00.434Z R1 graded L1-R1-1.txt
+2026-12-01T10:22:01.218Z Q2h startinfo exit 0 file L1-Q2h.txt
+2026-12-01T10:22:02.103Z L1-R1b.txt windows 1 box_lines 1 lag_s 2.9 iconic=False visible=True
+2026-12-01T10:22:02.104Z FIRST READS DONE helper pid 12144

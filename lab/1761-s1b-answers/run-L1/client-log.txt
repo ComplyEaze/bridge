@@ -1,0 +1,16 @@
+2026-12-01T10:18:07Z exe sha256=1e3dd5402178d6ae5576d7c410cc54247e2faf0864d291f6b56cbdc91ff76b59 ok; launch-env.json sha256 b1b8a4f6375cbf16a2746102cd7550a8b031ec2addffe756aff904bdef6b0f7a; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_AGENT_ENABLE_WRITES', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: True
+2026-12-01T10:18:07Z launched pid 6640; stderr to server-stderr-20261201T101807Z.log
+2026-12-01T10:18:07Z initialized {'name': 'bridge-tally', 'version': '0.7.0'}
+2026-12-01T10:18:18Z 01-list.json tool=list secs=0.008 isError=None error=None saved_sha256=f6cd097169a546cefa488d715729255aed6589a718674216d43f0ddf3827c06e
+2026-12-01T10:18:32Z 02-list_companies.json tool=list_companies secs=0.067 isError=False error=None saved_sha256=b6786080ff8740d89ad9212c4f373d38c9ff1b59ccfdab07e6843360a60a87eb
+2026-12-01T10:18:47Z 03-marks.json tool=ledger_masters secs=0.708 isError=False error=None saved_sha256=9008c5d3a21cbb2b1c3a9e9210b9feacc736184248d1a75dafbd8f49ff590a01
+2026-12-01T10:19:06Z 05-parse-open-R.json tool=parse_bank_statement_csv secs=0.146 isError=False error=None saved_sha256=a8c72b5513d68fe74524f0d78c6197a53207515524fd57e3eab50eb5d088e5cb
+2026-12-01T10:19:21Z 06-parse-ans-R.json tool=parse_bank_statement_csv secs=0.150 isError=False error=None saved_sha256=c2373b95fbc81caf1163b683b7f74ec03f65e74d58db00e5ed1ebdd01dd78fbe
+2026-12-01T10:19:48Z 07-build-R.json tool=build_import_xml secs=6.587 isError=False error=None saved_sha256=376429127400bfe03d383578c8e8af175a44b66a75cb7116d023933fb7a30122
+2026-12-01T10:20:04Z 08-marks.json tool=ledger_masters secs=0.713 isError=False error=None saved_sha256=145d6e2ce4612c9926091b4e24d36f12bcb87eb0bd0a549c3b320d4477a2413f
+2026-12-01T10:20:21Z 09-parse-open-B.json tool=parse_bank_statement_csv secs=0.115 isError=False error=None saved_sha256=50aa97130dca2ceb874b31662502d01a366b54d44901ba89e99cdd52b2fe77ac
+2026-12-01T10:20:38Z 10-parse-ans-B.json tool=parse_bank_statement_csv secs=0.185 isError=False error=None saved_sha256=278a2140f6d828bef9a8e432980fce33628c5c8996a4b2388a4044d6974067b7
+2026-12-01T10:21:04Z 11-build-B.json tool=build_import_xml secs=9.222 isError=False error=None saved_sha256=fc86ed802db179619b2be29d7012f5390577100c1fc631c81c69c38f9eecc4b0
+2026-12-01T10:21:16Z 12-marks.json tool=ledger_masters secs=0.707 isError=False error=None saved_sha256=a9eb877023d626330d73726cec206016c8e15951e35f113edf29801455c44b46
+2026-12-01T10:22:29Z 13-post-1.json tool=post_import secs=40.051 isError=False error=None saved_sha256=55d0a6ed6e3a71c5d19e084d2ea8d614107296bda742755d2c32aca63604a337
+2026-12-01T10:24:26Z session ended; server pid 6640 exit code 0

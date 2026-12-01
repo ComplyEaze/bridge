@@ -1,0 +1,7 @@
+company_number values go first in tool answers, by a JSON parser. The company number would be X at equal length in Tally's raw answers (reads/), so sizes stand. Other replacements in text files and file names, with counts:
+<company number>: 1
+<lab folder>: 13
+<lab root>: 7
+label: \1 balance=\2: 2
+label: \1=: 9
+stop: 1

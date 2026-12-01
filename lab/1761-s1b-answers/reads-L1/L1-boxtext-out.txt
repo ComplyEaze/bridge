@@ -1,0 +1,9 @@
+read at 2026-12-01T10:22:08.901Z pid 12144 BOXES 1
+BOX handle=33164560 title=[ComplyEaze Bridge \u2014 post 2 vouchers?] iconic=False visible=True rect=(549,99,1003,786) children 5
+CHILD class=Button id=6 rect=(722,742,802,768) chars=4 text=[&Yes]
+CHILD class=Button id=7 rect=(810,742,890,768) chars=3 text=[&No]
+CHILD class=Button id=2 rect=(898,742,978,768) chars=6 text=[Cancel]
+CHILD class=Static id=20 rect=(578,156,610,188) chars=0 text=[]
+CHILD class=Static id=65535 rect=(618,156,964,705) chars=1367 text=[Press Y (or click Yes) to post these 2 vouchers into Tally. Press N (or click No) to cancel. Nothing\u000ais posted until you answer.\u000a\u000aCreate 2 vouche... (1367 chars)]
+TEXT L1-box-text.txt chars 1367 sha256 c71b76ad1307716ad0652e06fe79195599995dd8a4b39a2a517e7f7634e1cbef
+exit 0

@@ -1,0 +1,2 @@
+wrote stmt-B.csv 473 bytes sha256=6e776f865a188302dcc38228b0361ceb03cb9e3f9b2504f7b7e0ae7892603fb8
+exit 0

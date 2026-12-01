@@ -1,0 +1,11 @@
+== a-after-L-fy25.xml: 148618 bytes
+  STATUS '1'
+  VOUCHER rows: 3
+    20250401 Journal number 1 MASTERID 1 GUID is the book's: yes NARRATION seed for row 1761-S4 v4 (23 chars)
+    20260320 Receipt number 1 MASTERID 2 GUID is the book's: yes NARRATION 1761 lab seed (13 chars)
+    20260320 Receipt number 2 MASTERID 3 GUID is the book's: yes NARRATION 1761 lab seed (13 chars)
+== a-after-L-fy26.xml: 51598 bytes
+  STATUS '1'
+  VOUCHER rows: 1
+    20260406 Contra number 1 MASTERID 4 GUID is the book's: yes NARRATION 1761 lab seed (13 chars)
+exit 0

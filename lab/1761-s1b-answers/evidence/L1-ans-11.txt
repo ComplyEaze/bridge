@@ -1,0 +1,8 @@
+tool build_import_xml round_trip_s 9.222 call_sent 2026-12-01T10:20:55Z
+isError False
+company guid_is_book True books_from 20250401
+batch_id_shape True voucher_count 2 total_debit 9000 total_credit 9000
+cash_projection from 20260325 to 20270331
+lowest Cash 20260406 balance=1000
+lowest Petty Cash 20260327 balance=2000
+exit 0

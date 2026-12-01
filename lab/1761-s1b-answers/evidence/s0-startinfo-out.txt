@@ -1,0 +1,2 @@
+wrote <lab folder>\evidence\s0-startinfo-selftest.txt lines 28 exit 0
+exit 0

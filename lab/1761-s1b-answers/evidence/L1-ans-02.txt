@@ -1,0 +1,5 @@
+tool list_companies round_trip_s 0.067 call_sent 2026-12-01T10:18:32Z
+isError False
+companies 1
+company name [BRIDGE CASHPAY LAB] guid_is_book True identity verified_tuple
+exit 0

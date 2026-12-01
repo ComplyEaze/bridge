@@ -1,0 +1,2 @@
+wrote run-L1/inbox/11-build-B.json.part 253 bytes sha256=16c6fa0c640ebf16587986eb99c10b7cecd8d3a41b4e2498cc1834952ea6bf3f
+exit 0

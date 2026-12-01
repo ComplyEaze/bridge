@@ -1,0 +1,4 @@
+OK: 34 pre-sitting file references exist; generated names are declared; SHA256.txt matches all 33 other files; 1 sitting outputs skipped by name (evidence/, backups/, local/, run-*/, data-*/, reads-*/, top-level a-*, log-*, stmt-*, restore-plan.txt, kept-local.txt)
+OK: arms R, B each in the table, Steps and Decides, each with its open parse call; launch L1 with its launch file; 40 compared answers each sent; 12 placed inputs each with its manifest hash; no GUID-shaped text
+OK: every helper is ASCII; the new Python helpers name their encoding
+exit 0

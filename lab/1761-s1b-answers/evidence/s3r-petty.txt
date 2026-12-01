@@ -1,0 +1,5 @@
+== a-s3r-K-petty.xml: 33990 bytes
+  STATUS '1'
+  LEDGER rows: 1
+   NAME Petty Cash (10 chars) PARENT Cash-in-Hand
+exit 0

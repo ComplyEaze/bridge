@@ -340,7 +340,9 @@ pub(super) fn write_audit_read(
         .collect::<Result<Vec<_>, _>>()?;
     let dir = reads.join(&stored.manifest_sha256);
     // Not recursive, so a folder that already exists is refused; owner-only
-    // from creation, as `ensure_private_directory` then checks.
+    // from creation, as `ensure_private_directory` then checks. Only the unix
+    // block below changes the builder, so elsewhere the `mut` is unused.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {

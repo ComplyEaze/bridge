@@ -91,7 +91,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/agent_ledger_candidates.rs", 3),
     ("src/agent_ledgers.rs", 1),
     ("src/agent_master_ledger.rs", 0),
-    ("src/agent_master_tools.rs", 15),
+    ("src/agent_master_tools.rs", 10),
     ("src/agent_master_verify.rs", 7),
     ("src/agent_masters.rs", 2),
     ("src/agent_movement.rs", 1),
@@ -365,7 +365,7 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 
 /// The sum of [`STRING_ERRORS_PINNED`], written out so that a change shows which way the total
 /// moved. It may only be lowered.
-const STRING_ERRORS_TOTAL: usize = 197;
+const STRING_ERRORS_TOTAL: usize = 188;
 
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, whose total may only fall.
@@ -409,7 +409,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_ledger_candidates.rs", 0),
     ("src/agent_ledgers.rs", 9),
     ("src/agent_master_ledger.rs", 1),
-    ("src/agent_master_tools.rs", 23),
+    ("src/agent_master_tools.rs", 14),
     ("src/agent_master_verify.rs", 3),
     ("src/agent_movement_math.rs", 0),
     ("src/agent_outstandings.rs", 0),

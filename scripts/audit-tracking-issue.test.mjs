@@ -356,7 +356,10 @@ const AUDIT_TOML = readRoot(".cargo/audit.toml");
 const ACCEPTED_TOML = readRoot("scripts/fixtures/cargo-audit-config-0459-accepted.toml");
 const ACCEPTED_REPORT = JSON.parse(readRoot("scripts/fixtures/cargo-audit-report-0459-accepted.json"));
 const REPORTED_REPORT = JSON.parse(readRoot("scripts/fixtures/cargo-audit-report-0459-reported.json"));
+// Captured beside the real file once its five unic entries were removed: the report the real file pairs with.
+const UNIC_RETIRED_REPORT = JSON.parse(readRoot("scripts/fixtures/cargo-audit-report-unic-retired.json"));
 const ACCEPTED_ID = "RUSTSEC-2026-0459";
+const UNIC_IDS = ["RUSTSEC-2025-0075", "RUSTSEC-2025-0080", "RUSTSEC-2025-0081", "RUSTSEC-2025-0098", "RUSTSEC-2025-0100"];
 
 const entry = (id, review_by, issue, shared = false) => ({ id, review_by, issue, shared });
 
@@ -403,16 +406,14 @@ test("every entry in the real file carries its date, and agrees with the report 
   const entries = entriesFromAuditToml(AUDIT_TOML);
   assert.deepEqual(
     entries.map((e) => e.id),
-    acceptedFromReport(REPORTED_REPORT),
+    acceptedFromReport(UNIC_RETIRED_REPORT),
   );
   for (const e of entries) assert.match(e.review_by ?? "", /^\d{4}-\d{2}-\d{2}$/, e.id);
   assert.ok(!entries.some((e) => e.id === ACCEPTED_ID), "the real file no longer accepts RUSTSEC-2026-0459");
-  // Five ids under one comment block share its date.
-  const unic = entries.filter((e) => e.id.startsWith("RUSTSEC-2025-"));
-  assert.equal(unic.length, 5);
-  assert.ok(unic.every((e) => e.review_by === "2026-12-15"));
-  assert.deepEqual(unic.map((e) => e.shared), [false, true, true, true, true]);
-  assert.deepEqual(acceptedEntries([REPORTED_REPORT], AUDIT_TOML), entries);
+  // The five unic ids left the file, and the report captured without them names none: they ignored nothing.
+  assert.ok(!entries.some((e) => UNIC_IDS.includes(e.id)), "the real file no longer accepts the unic ids");
+  assert.ok(!findingsFromReport(UNIC_RETIRED_REPORT).some((finding) => UNIC_IDS.includes(finding.id)));
+  assert.deepEqual(acceptedEntries([UNIC_RETIRED_REPORT], AUDIT_TOML), entries);
 });
 
 test("in the file the accepted report was captured beside, the accepted vulnerability names its issue", () => {
@@ -423,6 +424,11 @@ test("in the file the accepted report was captured beside, the accepted vulnerab
   );
   for (const e of entries) assert.match(e.review_by ?? "", /^\d{4}-\d{2}-\d{2}$/, e.id);
   assert.deepEqual(entries.find((e) => e.id === ACCEPTED_ID), entry(ACCEPTED_ID, "2026-12-09", 2432));
+  // Five ids under one comment block share its date.
+  const unic = entries.filter((e) => UNIC_IDS.includes(e.id));
+  assert.deepEqual(unic.map((e) => e.id), UNIC_IDS);
+  assert.ok(unic.every((e) => e.review_by === "2026-12-15"));
+  assert.deepEqual(unic.map((e) => e.shared), [false, true, true, true, true]);
   assert.deepEqual(acceptedEntries([ACCEPTED_REPORT], ACCEPTED_TOML), entries);
 });
 
@@ -432,10 +438,11 @@ test("the file and the report disagreeing fails the run, whichever side has the 
     () => acceptedEntries([REPORTED_REPORT], ACCEPTED_TOML),
     /disagree \(only in the file: RUSTSEC-2026-0459; only in the report: none\)/,
   );
-  // In the report, not the file: the real file, which dropped that entry, against the eleven-id report.
+  // In the report, not the file: the real file, which dropped that entry and the five unic ones, against the
+  // eleven-id report.
   assert.throws(
     () => acceptedEntries([ACCEPTED_REPORT], AUDIT_TOML),
-    /disagree \(only in the file: none; only in the report: RUSTSEC-2026-0459\)/,
+    /disagree \(only in the file: none; only in the report: RUSTSEC-2025-0075, RUSTSEC-2025-0080, RUSTSEC-2025-0081, RUSTSEC-2025-0098, RUSTSEC-2025-0100, RUSTSEC-2026-0459\)/,
   );
   // The same, from the eleven-id file with that entry cut out.
   const start = ACCEPTED_TOML.indexOf("  # --- RUSTSEC-2026-0459 --");
@@ -554,7 +561,7 @@ test("ids sharing one comment block share its date, and two reports must each ag
   assert.equal(zbus.length, 3);
   assert.ok(zbus.every((e) => e.review_by === "2027-04-18" && e.issue === null));
   assert.deepEqual(zbus.map((e) => e.shared), [false, true, true]);
-  assert.deepEqual(acceptedEntries([REPORTED_REPORT, REPORTED_REPORT], AUDIT_TOML), entries);
+  assert.deepEqual(acceptedEntries([UNIC_RETIRED_REPORT, UNIC_RETIRED_REPORT], AUDIT_TOML), entries);
   const accepted = entriesFromAuditToml(ACCEPTED_TOML);
   assert.deepEqual(acceptedEntries([ACCEPTED_REPORT, ACCEPTED_REPORT], ACCEPTED_TOML), accepted);
   assert.throws(() => acceptedEntries([ACCEPTED_REPORT, REPORTED_REPORT], ACCEPTED_TOML), /only in the file: RUSTSEC-2026-0459/);
@@ -565,9 +572,11 @@ test("ids sharing one comment block share its date, and two reports must each ag
 
 // A severity floor, a target filter or a dropped informational kind can narrow
 // what cargo-audit reports while the accepted ids stay the same, so each is
-// refused by name. Both captured reports hold the baseline, in any order.
+// refused by name. Every captured report holds the baseline, in any order.
 test("a report whose other settings differ from the captured baseline is refused, naming the setting", () => {
-  for (const report of [ACCEPTED_REPORT, REPORTED_REPORT]) assert.doesNotThrow(() => requireBaselineSettings(report));
+  for (const report of [ACCEPTED_REPORT, REPORTED_REPORT, UNIC_RETIRED_REPORT]) {
+    assert.doesNotThrow(() => requireBaselineSettings(report));
+  }
   const reordered = { ...ACCEPTED_REPORT.settings, informational_warnings: ["unsound", "notice", "unmaintained"] };
   assert.doesNotThrow(() => requireBaselineSettings({ settings: reordered }));
   const { severity, ...noSeverity } = ACCEPTED_REPORT.settings;
@@ -611,6 +620,46 @@ test("a recorded line naming the same entries twice repairs silently, and bad ro
     ["F", "2026-12-09", 1],
   ]);
   assert.deepEqual(recordedAccepted(`${MARKER}\nAccepted advisory entries: ${rows}`), [entry("A", "2026-12-09", 1)]);
+});
+
+// The ids of the accepted rows reach the "no longer accepted" comment. Every
+// id the script writes came through the file's parser, so a row whose id is
+// outside that parser's characters was put there by hand, and is dropped.
+test("an accepted row whose id is outside the file's id characters is dropped", () => {
+  const kept = [entry("a.b_c:d-1", null, null), entry("RUSTSEC-2026-0459", "2026-12-09", 2432)];
+  const rows = JSON.stringify([
+    ["RUSTSEC-2026-0459", "2026-12-09", 2432, false],
+    ["a.b_c:d-1", null, null, false],
+    ["@someone", null, null, false],
+    ["[text](https://example.invalid)", null, null, false],
+    ["has`backtick", null, null, false],
+    ["two words", null, null, false],
+    ["yanked:name@1.0.0", null, null, false],
+    ["line\nbreak", null, null, false],
+    ["", null, null, false],
+  ]);
+  const body = `${MARKER}\nTracked advisory ids: []\nAccepted advisory entries: ${rows}`;
+  assert.deepEqual(recordedAccepted(body), kept);
+  // The same two entries are still accepted, so nothing moved and no comment
+  // is planned: the dropped rows are not announced as no longer accepted.
+  const existing = { number: 7, ids: recordedIds(body), accepted: recordedAccepted(body) };
+  assert.equal(planAction([], existing, kept).action, "unchanged");
+  // One of the two leaves the file: only its id is named.
+  const plan = planAction([], existing, [kept[1]]);
+  assert.equal(updateComment(plan), "Scheduled audit update -- no longer accepted: a.b_c:d-1.");
+});
+
+// What the script writes is read back whole: every id in the real file and in
+// the fixture file passes the pattern the rows are held to.
+test("every accepted id the script writes is read back", () => {
+  for (const [report, toml] of [
+    [UNIC_RETIRED_REPORT, AUDIT_TOML],
+    [ACCEPTED_REPORT, ACCEPTED_TOML],
+  ]) {
+    const accepted = acceptedEntries([report], toml);
+    assert.ok(accepted.length > 0);
+    assert.deepEqual(recordedAccepted(issueBody([], accepted)), accepted);
+  }
 });
 
 // The scheduled job passes the file, and its permissions stay the two it had.

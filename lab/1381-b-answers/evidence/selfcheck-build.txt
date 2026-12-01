@@ -1,0 +1,19 @@
+a filled BUILD.txt checks: expected exit 0, got 0 OK
+a field still <TO FILL> stops the row: expected exit 1, got 1 OK
+a field out of its shape is a failed read: expected exit 2, got 2 OK
+another build commit is a failed read: expected exit 2, got 2 OK
+an artifact id out of its shape is a failed read: expected exit 2, got 2 OK
+an exe path outside the row is a failed read: expected exit 2, got 2 OK
+a field twice is a failed read: expected exit 2, got 2 OK
+exe before the exe is there is a failed read: expected exit 2, got 2 OK
+a zip whose digest differs stops: expected exit 1, got 1 OK
+a zip of another size stops: expected exit 1, got 1 OK
+an .mcpb whose hash differs stops: expected exit 1, got 1 OK
+an exe whose hash differs stops: expected exit 1, got 1 OK
+no zip is a failed read: expected exit 2, got 2 OK
+the right artifact verifies and writes the exe: expected exit 0, got 0 OK
+a second verify never overwrites the exe: expected exit 1, got 1 OK
+the exe then checks: expected exit 0, got 0 OK
+one byte more on the exe stops: expected exit 1, got 1 OK
+17 cases, 17 right
+exit 0

@@ -1,0 +1,2 @@
+16:24:26	marks.utf16le.xml	a-stop-marks.utf16le.xml	curl 0	3318 bytes
+16:24:26	items.utf16le.xml	a-stop-items.utf16le.xml	curl 0	13438 bytes

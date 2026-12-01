@@ -1,0 +1,5 @@
+zip 61869746 bytes sha256 d654d9d2cf4d2cbb6c3a56e49f73e538fee5f7facbd80be8129a7c746ae83f98
+mcpb 17087764 bytes sha256=6ffccf318ff7ad1b6cf7239486fd9f27bec58a72860c78fe895e5c04a61272cf; json archive_sha256=6ffccf318ff7ad1b6cf7239486fd9f27bec58a72860c78fe895e5c04a61272cf binary_sha256=31b8719d70d1614b99d2fc926cb9b95ff1123eeafdfd599f4ccd38d736a2e240
+exe 37121024 bytes sha256=31b8719d70d1614b99d2fc926cb9b95ff1123eeafdfd599f4ccd38d736a2e240
+VERIFIED: the zip, the .mcpb's exe and the json equal BUILD.txt; the exe written to EXE PATH and hashed there
+exit 0

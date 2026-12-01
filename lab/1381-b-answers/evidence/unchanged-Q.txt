@@ -1,0 +1,4 @@
+marks: 3318 B sha256 ed6554bcc9af34d808d6ee4df477803a8f22266c036aa9dd246abc909e4027e1; equal to row 1381-RB's: yes; 1 COMPANY rows
+items: 8270 B sha256=92508c8e43b9ad14e75551219291b70d5f9db326ae0299b602dc4c128de683a4; equal to row 1381-RB's: yes; 1 STOCKITEM rows
+UNCHANGED MET
+exit 0

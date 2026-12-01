@@ -1,0 +1,6 @@
+companies: 1
+PASS not an error
+PASS exactly one company
+PASS its GUID the book's
+COMPANY MET
+exit 0

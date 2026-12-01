@@ -1,0 +1,69 @@
+2026-12-01T10:53:07Z expected box text written: 32 lines, 1461 bytes
+2026-12-01T10:53:09Z sent y1-post-1.json
+--- box log y1 (stamped lines only; box.ps1 exit 0)
+2026-12-01T10:53:08.542Z watch start: tally window 0x1ec0900; see within 60 s; answer by 90 s
+2026-12-01T10:53:10.780Z BOX SEEN 0x26d0960 pid 15568 title 'ComplyEaze Bridge — create one stock item?' class #32770
+2026-12-01T10:53:10.821Z rect 686,152,1252,954 (screen 1920x1080); exstyle 0x10108 topmost 1; z-order place box 0 tally 3 (lower = nearer the top); above tally True
+2026-12-01T10:53:10.864Z foreground 0x26d0960 pid 15568 bridge_mcp title 42 chars sha256=29621a975da5df9c6cc1bd8b94c75105f1689d2135411faa401d1ea7035b7785
+2026-12-01T10:53:11.118Z capture y1-open.png 1920x1080 429484 B sha256=7550ac7dd4880c63f037698324ea6ac4c60245d0c8b28e8635416e8956c81f83
+2026-12-01T10:53:11.121Z WAITING for <lab folder>\local\box\y1.answer
+2026-12-01T10:53:12.711Z before click: foreground 0x26d0960 pid 15568 bridge_mcp title 42 chars sha256=29621a975da5df9c6cc1bd8b94c75105f1689d2135411faa401d1ea7035b7785
+2026-12-01T10:53:12.730Z CLICKED Yes at 951,914 (physical) 2026-12-01T10:53:12.721Z; seen-to-click 1.9 s
+2026-12-01T10:53:13.554Z after click: box visible False; foreground 0xb0d84 pid 11516 <desktop client> title 6 chars sha256=0615570f9ea136946c5dc08a250010320707646f57f72cedab1dfb73d95eade6
+--- guard
+2026-12-01T10:53:12Z R1 boxstate.ps1 on pid 15568: exit 0
+PASS box.ps1 logged the box's pid, its rect line and exactly one Yes button
+PASS boxstate.ps1 ended within 30 s
+PASS boxstate exit 0
+PASS exactly one box line (read 1)
+PASS iconic=False
+PASS visible=True
+PASS topmost=True
+PASS boxstate.ps1's rect (686, 152, 1252, 954) equals box.ps1's (686, 152, 1252, 954)
+PASS the box rect (686, 152, 1252, 954) inside the screen (0, 0, 1920, 1080)
+PASS the Yes button rect (901, 898, 1001, 931) inside the box
+PASS the box nearest the top of the z-order (place 0), so the click lands on it
+PASS the keyboard focus on No, the default button (boxstate.ps1's FOCUS line; lab 1381-BX SY-R1)
+2026-12-01T10:53:12Z GUARD PASSED: boxcheck.py started
+2026-12-01T10:53:12Z boxcheck.py exit 0
+--- check (exit 0)
+2026-12-01T10:53:12.499Z check of y1, mode stock, answer Yes (log read whole after 1 read(s); 1461 bytes of text fed; line breaks read as CR LF: 0)
+PASS box seen
+PASS title exactly 'ComplyEaze Bridge — create one stock item?'
+PASS class #32770
+PASS the input: a nonce line, the count 1, a text
+PASS exactly three buttons, Yes, No and Cancel (found ['Yes', 'No', 'Cancel'])
+PASS exactly one text child, beginning with the answer text (found 1)
+PASS the text is the input line for line: 32 lines read, 32 fed
+PASS the box rectangle was logged
+PASS the text child lies inside the box
+PASS every button lies inside the box, below the text
+ALL PASS
+2026-12-01T10:53:12.500Z answer file written: Yes
+--- last answer (1 call(s)): y1-post-1.json; named in local/run/y1-last.txt
+state 'posted_verified'; error code None; reasons []; read_back {"state": "read"}; counters {"altered": 0, "cancelled": 0, "created": 1, "deleted": 0, "errors": 0, "exceptions": 0, "ignored": 0}; verification.guid last block '000000d1'
+PASS not an error
+PASS batch_id the prepared batch's
+PASS state posted_verified (agent_master_stock_tools.rs:583)
+PASS answer_recorded true
+PASS attempt_recorded true
+PASS dispatch dispatched, resent false
+PASS verification.moment after_post (:563, :602)
+PASS verification.settled true
+PASS verification.reasons []
+PASS verification.read_back.state read (:543, 564)
+PASS verification.verdict_recorded true
+PASS verification.verdict_written true
+PASS verification.guid begins with the book's GUID
+PASS counters created 1, every other 0 (agent_master_tools.rs:384-396)
+PASS next_step VERIFIED_STEP (:74-75)
+PASS note VERIFIED_NOTE (:73)
+PASS preview equal to the prepare's (:339; the test :529)
+VERIFIED MET
+PASS box.ps1 exit 0
+PASS box.ps1 clicked Yes once (clicked ['Yes'])
+PASS the guard passed
+PASS boxcheck.py exit 0
+PASS tools.py verified exit 0 (read 0)
+PB y1 MET: answer Yes, 1 call(s), last y1-post-1.json
+pb exit 0

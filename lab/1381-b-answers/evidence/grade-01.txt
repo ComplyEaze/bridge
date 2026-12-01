@@ -1,0 +1,7 @@
+tools: 41
+PASS prepare_ledger_creates listed once
+PASS post_ledger_creates listed once
+PASS prepare_stock_item listed once
+PASS post_stock_item listed once
+LIST MET
+exit 0

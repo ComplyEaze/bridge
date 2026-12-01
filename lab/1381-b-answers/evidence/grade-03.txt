@@ -1,0 +1,9 @@
+preview: 29 lines, 1334 bytes, sha256 e224a0e1df428305d5f49b9a4de137ccf5e20447a808c0efd573792bcbc5c407; error code None
+PASS not an error
+PASS batch_id bridge-<uuid v4>
+PASS next_step PREPARED_STOCK_NEXT_STEP (agent_master_stock_tools.rs:64)
+PASS the preview's item line 'Create stock item "SC Bridge B Declined"' once (agent_master_review.rs:304-307)
+PASS the preview's company line names the book's GUID (agent_master_review.rs:293)
+PASS the preview's last line (agent_master_review.rs:355)
+PREPARED MET
+exit 0

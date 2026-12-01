@@ -1,0 +1,4 @@
+OK: SHA256.txt matches every one of 32 sheet files; every file RUN-SHEET.md names exists
+OK: arms N, Y each in the table, Steps and Decides; the 6 start lines once each; the 5 held lines once each; launch LB with its six settings
+OK: no GUID-shaped text, no barred word and no closing keyword before an issue number in RUN-SHEET.md
+exit 0

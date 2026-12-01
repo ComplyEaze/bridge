@@ -13,7 +13,7 @@ pub(super) struct LedgerMovementRow {
 pub(super) fn ledger_movement_row(
     row: LedgerMovementRow,
     redaction: Redaction,
-) -> Result<(Value, bool), String> {
+) -> Result<(Value, bool), failure_code::ReadCode> {
     let LedgerMovementRow {
         name,
         parent,

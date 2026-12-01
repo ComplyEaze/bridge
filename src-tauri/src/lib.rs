@@ -17,6 +17,16 @@ pub(crate) fn synthetic_batch_id(n: u16) -> &'static str {
     Box::leak(format!("bridge-{}", synthetic_guid(n)).into_boxed_str())
 }
 
+/// A test's company name, as the request builders take it. It panics on a name the validator
+/// refuses, so a test cannot render a request no production path could.
+#[cfg(test)]
+pub(crate) fn synthetic_company_name(
+    name: &str,
+) -> bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName {
+    bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new(name)
+        .expect("a company name a request can carry")
+}
+
 pub(crate) mod agent;
 pub(crate) mod client_group_label_migration;
 pub(crate) mod client_groups;
@@ -116,6 +126,7 @@ pub fn run_journal_confirmation_child_from_args(
         Some("--confirm-release") => agent::run_release_confirmation,
         Some("--confirm-settle") => agent::run_settle_confirmation,
         Some("--confirm-row-release") => agent::run_release_rows_confirmation,
+        Some("--confirm-stock-item") => agent::run_stock_item_confirmation,
         _ => return None,
     };
     if args.next().is_some() {
@@ -536,3 +547,9 @@ mod client_preference_mount_tests;
 
 #[cfg(test)]
 mod hand_entry_texts_tests;
+
+#[cfg(test)]
+mod company_variable_writer_tests;
+
+#[cfg(test)]
+mod failure_code_sites_tests;

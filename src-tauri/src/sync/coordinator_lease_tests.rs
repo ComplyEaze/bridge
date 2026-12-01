@@ -69,8 +69,8 @@ async fn snapshot_worker_holds_posting_lease_until_cancellation_settles() {
         .expect("worker did not begin its probe")
         .unwrap();
     assert_eq!(
-        acquire_endpoint_dispatch_lease(&config).err().as_deref(),
-        Some("import_admission_busy")
+        acquire_endpoint_dispatch_lease(&config).err(),
+        Some(LockSetError::Busy)
     );
     assert!(coordinator.cancel(&plan.run_id).unwrap());
     timeout(Duration::from_secs(10), async {

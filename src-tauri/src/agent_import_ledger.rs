@@ -1,5 +1,6 @@
 //! Legacy full batch records plus compact, hash-bound verification status updates.
 use super::*;
+use crate::agent::failure_code::ImportLedgerCode;
 use std::io::BufRead;
 
 // The MCP frame is at most 5,000,000 bytes. This also leaves room for worst-case
@@ -54,7 +55,7 @@ impl TryFrom<String> for ProofName {
     type Error = String;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        let invalid = || "import_ledger_invalid".to_string();
+        let invalid = || ImportLedgerCode::Invalid.as_str().to_string();
         let (stamp, sha256) = text.split_once('.').ok_or_else(invalid)?;
         let digits = |range: std::ops::Range<usize>| {
             stamp
@@ -150,6 +151,12 @@ enum StatusKind {
 
 /// The status a stop release record carries. It is not a batch status.
 const STOP_RELEASE_STATUS: &str = "stop_released";
+
+/// The batch status a dispatch intent records: the post started.
+const DISPATCH_STARTED_STATUS: &str = "dispatch_started";
+
+/// The batch status a dispatch response records: Tally's answer arrived.
+const RESPONSE_RECEIVED_STATUS: &str = "response_received";
 
 /// The status a content review record carries. It is not a batch status.
 const CONTENT_REVIEW_STATUS: &str = "content_reviewed";
@@ -326,7 +333,7 @@ impl StatusRecord {
             record_type: StatusKind::DispatchIntent,
             batch_id: batch.batch_id.clone(),
             batch_sha256: batch.sha256.clone(),
-            status: "dispatch_started".into(),
+            status: DISPATCH_STARTED_STATUS.into(),
             response: None,
             native_request_sha256: Some(request_sha256),
             native_remote_id: Some(remote_id.hyphenated().to_string()),
@@ -570,7 +577,7 @@ impl StatusRecord {
             record_type: StatusKind::DispatchResponse,
             batch_id: batch.batch_id.clone(),
             batch_sha256: batch.sha256.clone(),
-            status: "response_received".into(),
+            status: RESPONSE_RECEIVED_STATUS.into(),
             response: Some(response),
             native_request_sha256: None,
             native_remote_id: None,
@@ -658,7 +665,7 @@ enum Record {
 pub(super) fn read_snapshot(
     reader: impl BufRead,
     batch_id: Option<&str>,
-) -> Result<Option<BatchSnapshot>, String> {
+) -> Result<Option<BatchSnapshot>, ImportLedgerCode> {
     let mut selected: Option<BatchSnapshot> = None;
     scan_records(reader, |record, generation| match record {
         Record::Batch(batch) if batch_id == Some(batch.batch_id.as_str()) => {
@@ -721,7 +728,7 @@ pub(super) fn read_snapshot(
 pub(super) fn read_lineage(
     reader: impl BufRead,
     identity_batch_id: &str,
-) -> Result<Vec<BatchSnapshot>, String> {
+) -> Result<Vec<BatchSnapshot>, ImportLedgerCode> {
     let mut builds: Vec<BatchSnapshot> = Vec::new();
     let mut latest: BTreeMap<String, usize> = BTreeMap::new();
     scan_records(reader, |record, generation| match record {
@@ -785,7 +792,7 @@ pub(super) fn read_lineage(
 pub(super) fn find_batch_id_by_sha256(
     reader: impl BufRead,
     wanted_sha256: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ImportLedgerCode> {
     let mut batch_id = None;
     scan_records(reader, |record, _| {
         if let Record::Batch(batch) = record {
@@ -803,7 +810,7 @@ pub(super) fn find_batch_id_by_sha256(
         }
     })?;
     match batch_id.as_deref() {
-        Some("") => Err("import_batch_digest_ambiguous".into()),
+        Some("") => Err(ImportLedgerCode::BatchDigestAmbiguous),
         Some(id) => Ok(Some(id.to_string())),
         None => Ok(None),
     }
@@ -822,7 +829,7 @@ fn is_canonical_remote_id(remote_id: &str) -> bool {
 pub(super) fn remote_ids_recorded(
     reader: impl BufRead,
     remote_ids: &[Uuid],
-) -> Result<bool, String> {
+) -> Result<bool, ImportLedgerCode> {
     let wanted = remote_ids
         .iter()
         .map(|remote_id| remote_id.hyphenated().to_string())
@@ -894,7 +901,7 @@ pub(super) struct Settlement {
 
 /// Validate the whole journal and count its batches by settlement (#local-data).
 #[cfg(test)]
-pub(super) fn settlement(reader: impl BufRead) -> Result<Settlement, String> {
+pub(super) fn settlement(reader: impl BufRead) -> Result<Settlement, ImportLedgerCode> {
     settlement_at(reader, &std::cell::Cell::new(0))
 }
 
@@ -902,7 +909,7 @@ pub(super) fn settlement(reader: impl BufRead) -> Result<Settlement, String> {
 pub(super) fn settlement_at(
     reader: impl BufRead,
     line: &std::cell::Cell<usize>,
-) -> Result<Settlement, String> {
+) -> Result<Settlement, ImportLedgerCode> {
     #[derive(Default)]
     struct Progress {
         dispatched: bool,
@@ -1068,7 +1075,7 @@ fn row_shape(voucher: &ImportVoucher) -> RowShape {
 pub(super) fn rows_already_posted(
     reader: impl BufRead,
     batch: &ImportLedgerLine,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ImportLedgerCode> {
     vouchers_already_posted(
         reader,
         &batch.company_guid,
@@ -1086,7 +1093,7 @@ enum InvoiceFigures {
 }
 
 fn invoice_figures(voucher: &ImportVoucher) -> InvoiceFigures {
-    if !voucher.voucher_type.is_invoice() {
+    if voucher.voucher_type.invoice_class().is_none() {
         return InvoiceFigures::NotInvoice;
     }
     InvoiceFigures::Of((
@@ -1111,7 +1118,7 @@ fn invoice_figures(voucher: &ImportVoucher) -> InvoiceFigures {
 pub(super) fn unsettled_invoice_twin(
     reader: impl BufRead,
     batch: &ImportLedgerLine,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ImportLedgerCode> {
     let mut wanted = Vec::new();
     for figures in batch.vouchers.iter().map(invoice_figures) {
         match figures {
@@ -1177,11 +1184,14 @@ pub(super) fn unsettled_invoice_twin(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum NumberControl {
     /// The newest invoice of a batch whose LATEST status is `posted_verified`,
-    /// preferring one dated inside `year`: its batch, its number and its date.
+    /// preferring one dated inside `year`: its batch, its number and its date,
+    /// and the GUID its post bound it to when the journal records exactly one
+    /// bound voucher for the batch (only a diagnostic, #2162 item 13).
     Known {
         batch_id: String,
         number: String,
         date: String,
+        guid: Option<String>,
     },
     /// No invoice of this company stands as sent: none was sent, or every one
     /// sent was released by a person.
@@ -1203,13 +1213,15 @@ pub(super) fn invoice_number_control(
     reader: impl BufRead,
     company_guid: &str,
     (from, to): (&str, &str),
-) -> Result<NumberControl, String> {
+) -> Result<NumberControl, ImportLedgerCode> {
     // batch id -> (journal order, the batch's invoices as (date, number))
     let mut invoices: BTreeMap<String, (usize, Vec<(String, String)>)> = BTreeMap::new();
     let mut sent = BTreeSet::new();
     let mut verified = BTreeSet::new();
     // Batches a person released, while the release stands.
     let mut released = BTreeSet::new();
+    // batch id -> the GUID its latest post-span verdict bound, when it bound one.
+    let mut bound: BTreeMap<String, String> = BTreeMap::new();
     let mut order = 0usize;
     scan_records(reader, |record, _| match record {
         Record::Batch(batch) => {
@@ -1219,7 +1231,7 @@ pub(super) fn invoice_number_control(
                     batch
                         .vouchers
                         .iter()
-                        .filter(|voucher| voucher.voucher_type.is_invoice())
+                        .filter(|voucher| voucher.voucher_type.invoice_class().is_some())
                         .filter_map(|voucher| {
                             let date = voucher.date.as_str().to_string();
                             Some((date, voucher.voucher_number.clone()?))
@@ -1245,6 +1257,12 @@ pub(super) fn invoice_number_control(
             }
             if matches!(update.record_type, StatusKind::StopRelease) {
                 released.insert(update.batch_id.clone());
+            }
+            // A batch has at most one post-span verdict, binding every voucher
+            // of it (`admit_post_span_verdict`), so one bound voucher is the
+            // batch's only invoice and no later record rebinds it.
+            if let Some([one]) = update.bindings.as_deref() {
+                bound.insert(update.batch_id.clone(), one.guid.clone());
             }
             if update.sets_status() {
                 if update.status == "posted_verified" {
@@ -1275,6 +1293,7 @@ pub(super) fn invoice_number_control(
             batch_id: batch_id.to_string(),
             number: number.clone(),
             date: date.clone(),
+            guid: bound.get(batch_id).cloned(),
         },
         None if invoices
             .keys()
@@ -1303,7 +1322,7 @@ pub(super) fn invoice_number_control(
 pub(super) fn invoice_stops(
     reader: impl BufRead,
     company_guid: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, ImportLedgerCode> {
     let mut holds_invoice: BTreeSet<String> = BTreeSet::new();
     let mut sent = BTreeSet::new();
     let mut verified = BTreeSet::new();
@@ -1314,7 +1333,7 @@ pub(super) fn invoice_stops(
                 && batch
                     .vouchers
                     .iter()
-                    .any(|voucher| voucher.voucher_type.is_invoice())
+                    .any(|voucher| voucher.voucher_type.invoice_class().is_some())
             {
                 holds_invoice.insert(batch.batch_id.clone());
             } else {
@@ -1359,7 +1378,7 @@ pub(super) fn vouchers_already_posted(
     company_guid: &str,
     own_batch_id: Option<&str>,
     vouchers: &[ImportVoucher],
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ImportLedgerCode> {
     let mut wanted: BTreeMap<&str, Vec<RowShape>> = BTreeMap::new();
     for voucher in vouchers {
         wanted
@@ -1420,7 +1439,7 @@ pub(super) fn rows_held_as_vouchers(
     company_guid: &str,
     own_lineage: Option<&str>,
     rows: &BTreeSet<String>,
-) -> Result<Option<(String, BTreeSet<String>)>, String> {
+) -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> {
     // each batch's latest full record decides what it holds
     let mut held: BTreeMap<String, (bool, BTreeSet<String>)> = BTreeMap::new();
     let mut sent_or_found = BTreeSet::new();
@@ -1490,10 +1509,15 @@ pub(super) fn transfer_facts(
             Record::Status(_) => {}
         }
     })
-    .map_err(|code| TransferFactsError::JournalUnreadable { code })?;
+    .map_err(|code| TransferFactsError::JournalUnreadable {
+        code: code.as_str().to_string(),
+    })?;
     let covered = rollbacks.covered();
-    let mut skip_records = statement_facts::read_skip_records(skips_file)
-        .map_err(|code| TransferFactsError::SkipFileUnreadable { code })?;
+    let mut skip_records = statement_facts::read_skip_records(skips_file).map_err(|code| {
+        TransferFactsError::SkipFileUnreadable {
+            code: code.as_str().to_string(),
+        }
+    })?;
     match candidate {
         Some(Candidate::Build(line)) => events.push(JournalEvent::Build(line)),
         Some(Candidate::SkipOnly(record)) => skip_records.push(*record),
@@ -1505,7 +1529,7 @@ pub(super) fn transfer_facts(
 fn scan_records(
     reader: impl BufRead,
     visit: impl FnMut(Record, VerificationGeneration),
-) -> Result<(), String> {
+) -> Result<(), ImportLedgerCode> {
     scan_records_at(reader, &std::cell::Cell::new(0), visit)
 }
 
@@ -1516,7 +1540,7 @@ fn scan_records_at(
     mut reader: impl BufRead,
     line_read: &std::cell::Cell<usize>,
     mut visit: impl FnMut(Record, VerificationGeneration),
-) -> Result<(), String> {
+) -> Result<(), ImportLedgerCode> {
     // Compact records must be checked even for unrelated batches. Retain only
     // the latest hash per distinct ID, not every historical voucher payload.
     // Memory therefore still grows with distinct IDs, not with status history.
@@ -1554,32 +1578,30 @@ fn scan_records_at(
     let mut ordinal = 0_usize;
     line_read.set(1);
     while read_record(&mut reader, &mut line)? {
-        let text =
-            std::str::from_utf8(&line).map_err(|_| "import_ledger_unavailable".to_string())?;
-        let value: Value =
-            serde_json::from_str(text).map_err(|_| "import_ledger_invalid".to_string())?;
+        let text = std::str::from_utf8(&line).map_err(|_| ImportLedgerCode::Unavailable)?;
+        let value: Value = serde_json::from_str(text).map_err(|_| ImportLedgerCode::Invalid)?;
         let record = if value.get("record_type").is_some() {
             let update: StatusRecord =
-                serde_json::from_value(value).map_err(|_| "import_ledger_invalid".to_string())?;
+                serde_json::from_value(value).map_err(|_| ImportLedgerCode::Invalid)?;
             let Some((batch_sha256, voucher_count)) = latest.get(&update.batch_id) else {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             };
             if *batch_sha256 != update.batch_sha256 {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             if let Some(hash) = &update.native_request_sha256 {
                 if !matches!(update.record_type, StatusKind::DispatchIntent)
                     || hash.len() != 64
                     || !hash.bytes().all(|byte| byte.is_ascii_hexdigit())
                 {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             }
             // A recorded REMOTEID belongs only to a native dispatch intent,
             // beside its request hash, and must be a canonical UUID.
             if let Some(remote_id) = &update.native_remote_id {
                 if update.native_request_sha256.is_none() || !is_canonical_remote_id(remote_id) {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             }
             // A batch's REMOTEIDs follow the same rule, and are distinct, one
@@ -1596,7 +1618,7 @@ fn scan_records_at(
                         .iter()
                         .all(|remote_id| is_canonical_remote_id(remote_id))
                 {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             }
             if matches!(update.record_type, StatusKind::DispatchIntent)
@@ -1607,14 +1629,14 @@ fn scan_records_at(
                     )
                     .is_some()
             {
-                return Err("import_ledger_duplicate_dispatch".into());
+                return Err(ImportLedgerCode::DuplicateDispatch);
             }
             // A pre-POST mark belongs only to a native dispatch intent.
             if update.pre_post_voucher_mark.is_some()
                 && !(matches!(update.record_type, StatusKind::DispatchIntent)
                     && update.native_request_sha256.is_some())
             {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             if update.pre_post_voucher_mark.is_some() {
                 marked.insert(update.batch_id.clone());
@@ -1635,10 +1657,10 @@ fn scan_records_at(
                     || update.bindings.is_some()
                     || update.binding_refusal.is_some()
                 {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             } else if update.release_seen.is_some() {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             // A content review follows a native dispatch intent that recorded
             // a pre-POST mark, is made only while the batch is not verified and
@@ -1670,10 +1692,10 @@ fn scan_records_at(
                     || update.binding_refusal.is_some()
                     || !reviewed.insert(update.batch_id.clone())
                 {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             } else if update.reviewed_binding.is_some() {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             // A person settlement follows a native dispatch intent that
             // recorded a pre-POST mark and an answer that reported none of the
@@ -1689,7 +1711,7 @@ fn scan_records_at(
                     || update.status != PERSON_SETTLEMENT_STATUS
                     || !settled.insert(update.batch_id.clone()))
             {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             // A rollback-seen record follows a native dispatch intent that
             // recorded a pre-POST mark, names a count of records it had read no
@@ -1714,10 +1736,10 @@ fn scan_records_at(
                     || update.bindings.is_some()
                     || update.binding_refusal.is_some()
                 {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             } else if update.mark_read.is_some() || update.records_before_read.is_some() {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             // A row release follows a native dispatch intent that recorded a
             // pre-POST mark, names the cover it rests on and the batch's
@@ -1734,16 +1756,16 @@ fn scan_records_at(
                     || update.release_cover.is_none()
                     || !released.insert(update.batch_id.clone())
                 {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             } else if update.release_cover.is_some() {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             // A saved proof belongs only to a verification status record.
             if update.proof.is_some()
                 && !matches!(update.record_type, StatusKind::VerificationStatus)
             {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             if matches!(update.record_type, StatusKind::PostSpanVerdict) {
                 admit_post_span_verdict(
@@ -1766,13 +1788,13 @@ fn scan_records_at(
                     bound.insert(update.batch_id.clone());
                 }
             } else if update.bindings.is_some() || update.binding_refusal.is_some() {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             if matches!(update.record_type, StatusKind::DispatchResponse) {
                 let request_hash = dispatched
                     .get(&update.batch_id)
-                    .ok_or("import_ledger_invalid")?;
-                let response = update.response.as_ref().ok_or("import_ledger_invalid")?;
+                    .ok_or(ImportLedgerCode::Invalid)?;
+                let response = update.response.as_ref().ok_or(ImportLedgerCode::Invalid)?;
                 if let Some(outcome) = &response.outcome {
                     responded.insert(update.batch_id.clone());
                     reviewed.remove(&update.batch_id);
@@ -1789,10 +1811,10 @@ fn scan_records_at(
                     .as_ref()
                     .is_some_and(|hash| hash != &response.request_sha256)
                 {
-                    return Err("import_ledger_invalid".into());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             } else if update.response.is_some() {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             if update.sets_status() {
                 if update.status == "posted_verified" {
@@ -1805,12 +1827,11 @@ fn scan_records_at(
             }
             Record::Status(Box::new(update))
         } else {
-            let batch = ImportLedgerLine::from_journal(value)
-                .map_err(|refusal| refusal.code().to_string())?;
+            let batch = ImportLedgerLine::from_journal(value).map_err(|refusal| refusal.code())?;
             if dispatched.contains_key(&batch.batch_id)
                 && latest.get(&batch.batch_id).map(|(sha256, _)| sha256) != Some(&batch.sha256)
             {
-                return Err("import_ledger_invalid".into());
+                return Err(ImportLedgerCode::Invalid);
             }
             latest.insert(
                 batch.batch_id.clone(),
@@ -1834,9 +1855,7 @@ fn scan_records_at(
             Record::Batch(Box::new(batch))
         };
         visit(record, VerificationGeneration(ordinal));
-        ordinal = ordinal
-            .checked_add(1)
-            .ok_or_else(|| "import_ledger_invalid".to_string())?;
+        ordinal = ordinal.checked_add(1).ok_or(ImportLedgerCode::Invalid)?;
         line_read.set(ordinal.saturating_add(1));
     }
     Ok(())
@@ -1888,7 +1907,7 @@ impl ContentReviews {
 pub(super) fn content_review(
     reader: impl BufRead,
     batch_id: &str,
-) -> Result<Option<ReviewedBinding>, String> {
+) -> Result<Option<ReviewedBinding>, ImportLedgerCode> {
     let mut reviews = ContentReviews::default();
     let mut rollbacks = RollbackFacts::empty();
     scan_records(reader, |record, VerificationGeneration(at)| {
@@ -1907,9 +1926,9 @@ pub(super) fn content_review(
 pub(super) fn content_review_after(
     reader: impl BufRead,
     record: &StatusRecord,
-) -> Result<Option<ReviewedBinding>, String> {
+) -> Result<Option<ReviewedBinding>, ImportLedgerCode> {
     let mut appended =
-        serde_json::to_vec(record).map_err(|_| "import_ledger_serialization_failed".to_string())?;
+        serde_json::to_vec(record).map_err(|_| ImportLedgerCode::SerializationFailed)?;
     appended.push(b'\n');
     content_review(
         reader.chain(std::io::Cursor::new(appended)),
@@ -1958,7 +1977,10 @@ impl PersonSettlements {
 
 /// Whether a person settlement of `batch_id` stands now, the whole journal
 /// admitted on the way (#1709).
-pub(super) fn person_settlement(reader: impl BufRead, batch_id: &str) -> Result<bool, String> {
+pub(super) fn person_settlement(
+    reader: impl BufRead,
+    batch_id: &str,
+) -> Result<bool, ImportLedgerCode> {
     let mut settlements = PersonSettlements::default();
     let mut rollbacks = RollbackFacts::empty();
     scan_records(reader, |record, VerificationGeneration(at)| {
@@ -1977,9 +1999,9 @@ pub(super) fn person_settlement(reader: impl BufRead, batch_id: &str) -> Result<
 pub(super) fn person_settlement_after(
     reader: impl BufRead,
     record: &StatusRecord,
-) -> Result<bool, String> {
+) -> Result<bool, ImportLedgerCode> {
     let mut appended =
-        serde_json::to_vec(record).map_err(|_| "import_ledger_serialization_failed".to_string())?;
+        serde_json::to_vec(record).map_err(|_| ImportLedgerCode::SerializationFailed)?;
     appended.push(b'\n');
     person_settlement(
         reader.chain(std::io::Cursor::new(appended)),
@@ -1989,7 +2011,7 @@ pub(super) fn person_settlement_after(
 
 /// Whether a row release of `batch_id` stands, the whole journal admitted on
 /// the way (#1038). A release is never voided.
-pub(super) fn row_release(reader: impl BufRead, batch_id: &str) -> Result<bool, String> {
+pub(super) fn row_release(reader: impl BufRead, batch_id: &str) -> Result<bool, ImportLedgerCode> {
     let mut released = false;
     scan_records(reader, |record, _| {
         if let Record::Status(update) = &record {
@@ -2011,12 +2033,12 @@ pub(super) fn row_release(reader: impl BufRead, batch_id: &str) -> Result<bool, 
 pub(super) fn row_release_after(
     reader: impl BufRead,
     record: &StatusRecord,
-) -> Result<bool, String> {
+) -> Result<bool, ImportLedgerCode> {
     if !matches!(record.record_type, StatusKind::RowRelease) {
         return Ok(false);
     }
     let mut appended =
-        serde_json::to_vec(record).map_err(|_| "import_ledger_serialization_failed".to_string())?;
+        serde_json::to_vec(record).map_err(|_| ImportLedgerCode::SerializationFailed)?;
     appended.push(b'\n');
     let reader = reader.chain(std::io::Cursor::new(appended));
     let mut rollbacks = RollbackFacts::empty();
@@ -2130,7 +2152,10 @@ pub(super) fn landed_count(outcome: &bridge_tally_protocol::TallyImportOutcome) 
 /// proved there is above the mark the record read. Only facts journaled before
 /// that read count, so a post whose answer or binding came later is judged on
 /// its pre-POST mark alone, which a mark read after it cannot fall below.
-pub(super) fn rollback_cover(reader: impl BufRead, batch_id: &str) -> Result<RollbackScan, String> {
+pub(super) fn rollback_cover(
+    reader: impl BufRead,
+    batch_id: &str,
+) -> Result<RollbackScan, ImportLedgerCode> {
     let facts = RollbackFacts::scan(reader)?;
     Ok(RollbackScan {
         records: facts.records as u64,
@@ -2149,7 +2174,7 @@ pub(super) fn rollback_record_extends(
     seen_by: &str,
     mark_read: u64,
     records_before_read: u64,
-) -> Result<bool, String> {
+) -> Result<bool, ImportLedgerCode> {
     let facts = RollbackFacts::scan(reader)?;
     let extends = facts
         .newly_covered(seen_by, mark_read, records_before_read)
@@ -2169,7 +2194,7 @@ pub(super) fn first_newly_covered(
     poster: &str,
     mark_read: u64,
     records_before_read: u64,
-) -> Result<Option<String>, String> {
+) -> Result<Option<String>, ImportLedgerCode> {
     let facts = RollbackFacts::scan(reader)?;
     let first = facts
         .newly_covered(poster, mark_read, records_before_read)
@@ -2184,7 +2209,9 @@ pub(super) fn first_newly_covered(
 /// each is verified again. Empty when the last record is another kind. One
 /// record, not every record its batch names: a record written for a post's
 /// reading names a batch it covers, and that batch may write its own later.
-pub(super) fn covered_by_last_record(reader: impl BufRead) -> Result<Vec<String>, String> {
+pub(super) fn covered_by_last_record(
+    reader: impl BufRead,
+) -> Result<Vec<String>, ImportLedgerCode> {
     let facts = RollbackFacts::scan(reader)?;
     let Some(record) = facts
         .seen
@@ -2245,7 +2272,7 @@ impl RollbackFacts {
         }
     }
 
-    fn scan(reader: impl BufRead) -> Result<Self, String> {
+    fn scan(reader: impl BufRead) -> Result<Self, ImportLedgerCode> {
         let mut facts = Self::empty();
         scan_records(reader, |record, VerificationGeneration(at)| {
             facts.feed(&record, at);
@@ -2382,7 +2409,7 @@ impl RollbackFacts {
 pub(super) fn guids_bound_elsewhere(
     reader: impl BufRead,
     own_batch_id: &str,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<BTreeSet<String>, ImportLedgerCode> {
     let mut bound = Vec::new();
     let mut released = BTreeSet::new();
     scan_records(reader, |record, _| {
@@ -2420,8 +2447,7 @@ fn admit_post_span_verdict(
     batch_txn_ids: Option<&BTreeSet<String>>,
     responded: bool,
     with_verdict: &mut BTreeSet<String>,
-) -> Result<(), String> {
-    let invalid = || "import_ledger_invalid".to_string();
+) -> Result<(), ImportLedgerCode> {
     if update.status != POST_SPAN_VERDICT_STATUS
         || !responded
         || update.native_request_sha256.is_some()
@@ -2429,11 +2455,11 @@ fn admit_post_span_verdict(
         || update.native_remote_ids.is_some()
         || !with_verdict.insert(update.batch_id.clone())
     {
-        return Err(invalid());
+        return Err(ImportLedgerCode::Invalid);
     }
     match (&update.bindings, &update.binding_refusal) {
         (Some(bindings), None) => {
-            let batch_txn_ids = batch_txn_ids.ok_or_else(invalid)?;
+            let batch_txn_ids = batch_txn_ids.ok_or(ImportLedgerCode::Invalid)?;
             let named = bindings
                 .iter()
                 .map(|bound| bound.bridge_txn_id.as_str())
@@ -2442,7 +2468,7 @@ fn admit_post_span_verdict(
                 || named.len() != bindings.len()
                 || !named.iter().all(|txn_id| batch_txn_ids.contains(*txn_id))
             {
-                return Err(invalid());
+                return Err(ImportLedgerCode::Invalid);
             }
             let mut guids = BTreeSet::new();
             let mut master_ids = BTreeSet::new();
@@ -2453,7 +2479,7 @@ fn admit_post_span_verdict(
                         byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) || byte == b'-'
                     });
                 if !canonical || !guids.insert(&bound.guid) || !master_ids.insert(bound.master_id) {
-                    return Err(invalid());
+                    return Err(ImportLedgerCode::Invalid);
                 }
             }
             Ok(())
@@ -2466,30 +2492,33 @@ fn admit_post_span_verdict(
         {
             Ok(())
         }
-        _ => Err(invalid()),
+        _ => Err(ImportLedgerCode::Invalid),
     }
 }
 
 /// Shared with the master journal, which bounds its records the same way.
-pub(super) fn read_record(reader: &mut impl BufRead, line: &mut Vec<u8>) -> Result<bool, String> {
+pub(super) fn read_record(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+) -> Result<bool, ImportLedgerCode> {
     line.clear();
     loop {
         let available = reader
             .fill_buf()
-            .map_err(|_| "import_ledger_unavailable".to_string())?;
+            .map_err(|_| ImportLedgerCode::Unavailable)?;
         if available.is_empty() {
             return if line.is_empty() {
                 Ok(false)
             } else {
                 // Even a complete JSON value needs its record delimiter;
                 // otherwise the next append would concatenate two objects.
-                Err("import_ledger_invalid".into())
+                Err(ImportLedgerCode::Invalid)
             };
         }
         let newline = available.iter().position(|byte| *byte == b'\n');
         let length = newline.map_or(available.len(), |index| index + 1);
         if length > MAX_RECORD_BYTES.saturating_sub(line.len()) {
-            return Err("import_ledger_record_too_large".into());
+            return Err(ImportLedgerCode::RecordTooLarge);
         }
         line.extend_from_slice(&available[..length]);
         reader.consume(length);
@@ -2500,12 +2529,12 @@ pub(super) fn read_record(reader: &mut impl BufRead, line: &mut Vec<u8>) -> Resu
 }
 
 #[cfg(test)]
-pub(super) fn parse_snapshots(text: &str) -> Result<Vec<BatchSnapshot>, String> {
+pub(super) fn parse_snapshots(text: &str) -> Result<Vec<BatchSnapshot>, ImportLedgerCode> {
     read_history(std::io::Cursor::new(text.as_bytes()))
 }
 
 #[cfg(test)]
-pub(super) fn read_history(reader: impl BufRead) -> Result<Vec<BatchSnapshot>, String> {
+pub(super) fn read_history(reader: impl BufRead) -> Result<Vec<BatchSnapshot>, ImportLedgerCode> {
     let mut batches: Vec<BatchSnapshot> = Vec::new();
     let mut latest: BTreeMap<String, usize> = BTreeMap::new();
     scan_records(reader, |record, generation| match record {

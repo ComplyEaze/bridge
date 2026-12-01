@@ -1,4 +1,5 @@
 //! Voucher parse for the local MCP adapter.
+use super::failure_code::{FailureCode, ReadCode, VoucherReadCode};
 use super::*;
 
 #[path = "agent_voucher_bank_allocations.rs"]
@@ -122,30 +123,51 @@ impl NativeCollectionScope {
         }
         self.path.push(name);
     }
-    pub(super) fn end(&mut self, name: &str) -> Result<(), String> {
+    pub(super) fn end(&mut self, name: &str) -> Result<(), ReadCode> {
         if self.path.pop().as_deref() != Some(name) {
-            return Err("agent_read_protocol_invalid".to_string());
+            return Err(ReadCode::ReadProtocolInvalid);
         }
         Ok(())
     }
-    pub(super) fn finish(&self) -> Result<(), String> {
+    pub(super) fn finish(&self) -> Result<(), ReadCode> {
         if self.collection_seen && !self.repeated_collection && self.path.is_empty() {
             Ok(())
         } else {
-            Err("agent_read_protocol_invalid".to_string())
+            Err(ReadCode::ReadProtocolInvalid)
         }
     }
 }
 
-pub(super) fn parse_agent_rows(xml: &str, company_guid: &str) -> Result<Vec<Value>, String> {
+pub(super) fn parse_agent_rows(xml: &str, company_guid: &str) -> Result<Vec<Value>, FailureCode> {
     parse_agent_rows_with_accounting_state(xml, false, company_guid)
 }
 
 pub(super) fn parse_agent_changed_rows(
     xml: &str,
     company_guid: &str,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, FailureCode> {
     parse_agent_rows_with_accounting_state(xml, true, company_guid)
+}
+
+/// [`parse_agent_changed_rows`] under [`CompositePolicy::NameLedger`]: an entry
+/// whose amount is a currency composite carries `"currency_composite": true`
+/// and its amount as Tally sent it, which no caller may sum. Only
+/// `ledger_movement`'s first-day read of a several-currency book parses this
+/// way (#683).
+pub(super) fn parse_agent_changed_rows_naming_composite_ledgers(
+    xml: &str,
+    company_guid: &str,
+) -> Result<Vec<Value>, FailureCode> {
+    refused_composites(parse_voucher_rows(
+        xml,
+        true,
+        false,
+        company_guid,
+        CompositePolicy::NameLedger,
+        GstDetailsShown::Withheld,
+        (NamedVoucherFields::NOT_ASKED, StockLines::NotAsked),
+    )?)
+    .map_err(FailureCode::from)
 }
 
 /// Changed rows plus `effective_date`, which only import verification reads.
@@ -153,7 +175,7 @@ pub(super) fn parse_agent_changed_rows(
 pub(super) fn parse_import_verification_rows(
     xml: &str,
     company_guid: &str,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, FailureCode> {
     refused_composites(parse_voucher_rows(
         xml,
         true,
@@ -163,13 +185,14 @@ pub(super) fn parse_import_verification_rows(
         GstDetailsShown::Withheld,
         (NamedVoucherFields::NOT_ASKED, StockLines::NotAsked),
     )?)
+    .map_err(FailureCode::from)
 }
 
 pub(super) fn parse_agent_rows_with_accounting_state(
     xml: &str,
     require_change_identity: bool,
     company_guid: &str,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, FailureCode> {
     refused_composites(parse_voucher_rows(
         xml,
         require_change_identity,
@@ -179,6 +202,7 @@ pub(super) fn parse_agent_rows_with_accounting_state(
         GstDetailsShown::Withheld,
         (NamedVoucherFields::NOT_ASKED, StockLines::NotAsked),
     )?)
+    .map_err(FailureCode::from)
 }
 
 /// [`parse_agent_rows`], reading each entry's GST details (#2027) only when `gst` asks for them,
@@ -189,7 +213,7 @@ pub(super) fn parse_agent_rows_reading_gst(
     gst: GstDetailsShown,
     named: NamedVoucherFields,
     stock: StockLines,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, FailureCode> {
     refused_composites(parse_voucher_rows(
         xml,
         false,
@@ -199,6 +223,7 @@ pub(super) fn parse_agent_rows_reading_gst(
         gst,
         (named, stock),
     )?)
+    .map_err(FailureCode::from)
 }
 
 /// The `vouchers` rows (#674): a voucher whose amount Tally stored as a
@@ -210,7 +235,7 @@ pub(super) fn parse_agent_rows_reading_gst(
 pub(super) fn parse_agent_rows_withholding(
     xml: &str,
     company_guid: &str,
-) -> Result<Vec<VoucherRow>, String> {
+) -> Result<Vec<VoucherRow>, FailureCode> {
     parse_agent_rows_withholding_reading_gst(
         xml,
         company_guid,
@@ -228,7 +253,7 @@ pub(super) fn parse_agent_rows_withholding_reading_gst(
     gst: GstDetailsShown,
     named: NamedVoucherFields,
     stock: StockLines,
-) -> Result<Vec<VoucherRow>, String> {
+) -> Result<Vec<VoucherRow>, FailureCode> {
     Ok(parse_voucher_rows(
         xml,
         false,
@@ -260,18 +285,26 @@ enum VoucherDetail<'row> {
 
 impl<'row> VoucherDetail<'row> {
     fn of(row: &'row BTreeMap<String, String>, element: &str) -> Self {
-        match row.get(element).map(|value| value.trim()) {
+        match Self::of_untrimmed(row, element) {
+            Self::Present(value) => Self::Present(value.trim()),
+            Self::Absent => Self::Absent,
+            Self::NotReported => Self::NotReported,
+        }
+    }
+
+    /// The element's text as Tally returned it, spaces around it kept; all spaces is still absent.
+    fn of_untrimmed(row: &'row BTreeMap<String, String>, element: &str) -> Self {
+        match row.get(element) {
             None => Self::NotReported,
-            Some("") => Self::Absent,
+            Some(value) if value.trim().is_empty() => Self::Absent,
             Some(value) => Self::Present(value),
         }
     }
 
     /// A present value of an element Tally types as a date must be one, or the read is refused.
-    fn require_date(&self, refusal: &str) -> Result<(), String> {
+    fn require_date(&self, refusal: VoucherReadCode) -> Result<(), VoucherReadCode> {
         if let Self::Present(date) = self {
-            bridge_tally_core::TallyDate::parse((*date).to_string())
-                .map_err(|_| refusal.to_string())?;
+            bridge_tally_core::TallyDate::parse(date.trim().to_string()).map_err(|_| refusal)?;
         }
         Ok(())
     }
@@ -298,6 +331,10 @@ fn row_says_details(row: &BTreeMap<String, String>, details: &[&VoucherDetail]) 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EInvoiceFields {
     Asked,
+    /// Asked by an invoice's read after its post (#2162 item 9), which compares each value as
+    /// Tally returned it: a space around a value is a difference there. The request is the one
+    /// `Asked` sends.
+    AskedAsReturned,
     NotAsked,
 }
 
@@ -310,15 +347,22 @@ impl EInvoiceFields {
         })
     }
 
+    /// Whether the fetch list names the three e-invoice words.
+    pub(super) const fn asked(self) -> bool {
+        !matches!(self, Self::NotAsked)
+    }
+
     /// An invoice's details, or a voucher's if it carries any (protocol reference §8.2j).
-    fn details(self, row: &BTreeMap<String, String>) -> Result<Option<Value>, String> {
-        if self == Self::NotAsked {
-            return Ok(None);
-        }
-        let irn = VoucherDetail::of(row, "IRN");
-        let ack_no = VoucherDetail::of(row, "IRNACKNO");
-        let ack_date = VoucherDetail::of(row, "IRNACKDATE");
-        ack_date.require_date("voucher_irn_ack_date_invalid")?;
+    fn details(self, row: &BTreeMap<String, String>) -> Result<Option<Value>, VoucherReadCode> {
+        let detail = match self {
+            Self::NotAsked => return Ok(None),
+            Self::Asked => VoucherDetail::of,
+            Self::AskedAsReturned => VoucherDetail::of_untrimmed,
+        };
+        let irn = detail(row, "IRN");
+        let ack_no = detail(row, "IRNACKNO");
+        let ack_date = detail(row, "IRNACKDATE");
+        ack_date.require_date(VoucherReadCode::IrnAckDateInvalid)?;
         if !row_says_details(row, &[&irn, &ack_no, &ack_date]) {
             return Ok(None);
         }
@@ -410,7 +454,7 @@ impl VoucherGstFields {
     }
 
     /// An invoice's details, or a voucher's if it carries any (protocol reference §8.2k).
-    fn details(self, row: &BTreeMap<String, String>) -> Result<Option<Value>, String> {
+    fn details(self, row: &BTreeMap<String, String>) -> Result<Option<Value>, VoucherReadCode> {
         if self == Self::NotAsked {
             return Ok(None);
         }
@@ -420,7 +464,7 @@ impl VoucherGstFields {
         let note_reason = VoucherDetail::of(row, "GSTNATUREOFRETURN");
         let party_note_number = VoucherDetail::of(row, "VATPARTYTRANSRETURNNUMBER");
         let party_note_date = VoucherDetail::of(row, "VATPARTYTRANSRETURNDATE");
-        party_note_date.require_date("voucher_party_note_date_invalid")?;
+        party_note_date.require_date(VoucherReadCode::PartyNoteDateInvalid)?;
         let details = [
             &place_of_supply,
             &party_state,
@@ -449,7 +493,7 @@ impl VoucherGstFields {
         self,
         row: &BTreeMap<String, String>,
         delivery_notes: Option<Vec<Value>>,
-    ) -> Result<Option<Value>, String> {
+    ) -> Result<Option<Value>, VoucherReadCode> {
         if self == Self::NotAsked {
             return Ok(None);
         }
@@ -460,7 +504,7 @@ impl VoucherGstFields {
         let lading_no = VoucherDetail::of(row, "BILLOFLADINGNO");
         let lading_date = VoucherDetail::of(row, "BILLOFLADINGDATE");
         let vehicle_no = VoucherDetail::of(row, "BASICSHIPVESSELNO");
-        lading_date.require_date("voucher_lading_date_invalid")?;
+        lading_date.require_date(VoucherReadCode::LadingDateInvalid)?;
         let details = [
             &doc_no,
             &dispatched_through,
@@ -518,13 +562,13 @@ impl DeliveryNoteCollector {
 
     /// A child of an entry is one of the two measured, read once, as a voucher field is. Any other
     /// refuses the read, so a note under an unmeasured element is never said to be no note.
-    fn start_field(&mut self, tag: &str) -> Result<(), String> {
+    fn start_field(&mut self, tag: &str) -> Result<(), VoucherReadCode> {
         match self.entry.as_mut() {
             Some(entry) if DELIVERY_NOTE_FIELDS.contains(&tag) && !entry.contains_key(tag) => {
                 entry.insert(tag.to_string(), String::new());
                 Ok(())
             }
-            _ => Err("voucher_delivery_note_invalid".to_string()),
+            _ => Err(VoucherReadCode::DeliveryNoteInvalid),
         }
     }
 
@@ -535,14 +579,14 @@ impl DeliveryNoteCollector {
     }
 
     /// Only an entry with no children is the empty one; any other is a note, each half stated.
-    fn end_entry(&mut self) -> Result<(), String> {
+    fn end_entry(&mut self) -> Result<(), VoucherReadCode> {
         let entry = self.entry.take().unwrap_or_default();
         if entry.is_empty() {
             return Ok(());
         }
         let number = VoucherDetail::of(&entry, DELIVERY_NOTE_FIELDS[0]);
         let date = VoucherDetail::of(&entry, DELIVERY_NOTE_FIELDS[1]);
-        date.require_date("voucher_delivery_note_date_invalid")?;
+        date.require_date(VoucherReadCode::DeliveryNoteDateInvalid)?;
         self.notes
             .get_or_insert_with(Vec::new)
             .push(json!({"number": number.to_json(), "date": date.to_json()}));
@@ -569,10 +613,23 @@ impl NamedVoucherFields {
         gst: VoucherGstFields::NotAsked,
     };
 
+    /// The e-invoice words alone: a `vouchers` call with `include_e_invoice` only (#1378), and the
+    /// request of an invoice's e-invoice read after its post (#2162 item 9).
+    pub(super) const E_INVOICE_ONLY: Self = Self {
+        e_invoice: EInvoiceFields::Asked,
+        gst: VoucherGstFields::NotAsked,
+    };
+
+    /// How the answer to an invoice's e-invoice read after its post is parsed: the same words,
+    /// each value kept as Tally returned it.
+    pub(super) const E_INVOICE_AS_RETURNED: Self = Self {
+        e_invoice: EInvoiceFields::AskedAsReturned,
+        gst: VoucherGstFields::NotAsked,
+    };
+
     /// Whether the list names anything: a const `self != Self::NOT_ASKED`.
     pub(super) const fn names_any(self) -> bool {
-        matches!(self.e_invoice, EInvoiceFields::Asked)
-            || matches!(self.gst, VoucherGstFields::Asked)
+        self.e_invoice.asked() || matches!(self.gst, VoucherGstFields::Asked)
     }
 }
 
@@ -583,12 +640,30 @@ enum CompositePolicy {
     Refuse,
     /// A Tally composite withholds its voucher; anything else still fails.
     Withhold,
+    /// `ledger_movement` on a several-currency book at its first day (#683): a
+    /// composite entry is kept with no figure and marked, so its ledger is set
+    /// aside by name. The movement's window answers each bill allocation
+    /// amount-only, as its fetch names no allocation field (§8.2n), and an
+    /// amount-only allocation is a placeholder, skipped under every policy. One
+    /// with a `BILLTYPE` and a composite amount, which that window has not been
+    /// seen to send, still fails it. Anything else still fails.
+    NameLedger,
 }
 
 impl CompositePolicy {
     fn withholds(self, amount: &str) -> bool {
-        self == Self::Withhold && is_balance_composite(amount) && composite_signs_agree(amount)
+        self == Self::Withhold && is_currency_composite(amount)
     }
+
+    fn names_ledger(self, amount: &str) -> bool {
+        self == Self::NameLedger && is_currency_composite(amount)
+    }
+}
+
+/// A composite as a voucher amount carries it: the shared classifier, with one
+/// sign on both amounts.
+fn is_currency_composite(amount: &str) -> bool {
+    is_balance_composite(amount) && composite_signs_agree(amount)
 }
 
 /// A voucher with an amount Tally stored as a composite, read with the base amount as `amount`
@@ -661,11 +736,11 @@ fn composite_signs_agree(composite: &str) -> bool {
 
 /// Under [`CompositePolicy::Refuse`] no row is ever withheld: a composite has
 /// already failed the parse with its amount code.
-fn refused_composites(rows: Vec<(Value, bool)>) -> Result<Vec<Value>, String> {
+fn refused_composites(rows: Vec<(Value, bool)>) -> Result<Vec<Value>, ReadCode> {
     rows.into_iter()
         .map(|(row, withheld)| {
             if withheld {
-                Err("agent_read_protocol_invalid".to_string())
+                Err(ReadCode::ReadProtocolInvalid)
             } else {
                 Ok(row)
             }
@@ -704,7 +779,8 @@ impl std::fmt::Debug for WithheldVoucher {
 }
 
 /// Why a voucher is withheld; the only cause so far.
-pub(super) const WITHHELD_FOREIGN_CURRENCY: &str = "foreign_currency_amount_unparsed";
+pub(super) const WITHHELD_FOREIGN_CURRENCY: &str =
+    VoucherReadCode::ForeignCurrencyAmountUnparsed.as_str();
 
 /// Marks a row in [`WithheldVoucher::filter_view`]; the parser never emits it.
 pub(super) const WITHHELD_MARKER: &str = "withheld_cause";
@@ -747,7 +823,7 @@ impl super::voucher_window::WindowRow for VoucherRow {
     fn window_guid(&self) -> Option<&str> {
         self.row().window_guid()
     }
-    fn window_master_id(&self) -> Result<Option<u64>, String> {
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode> {
         self.row().window_master_id()
     }
 }
@@ -778,7 +854,8 @@ impl VoucherRow {
         }
     }
 
-    fn row(&self) -> &Value {
+    /// The row as read, or a withheld one as its [`WithheldVoucher::filter_view`], with no amount.
+    pub(super) fn row(&self) -> &Value {
         match self {
             Self::Read(row) => row,
             Self::Withheld(withheld) => &withheld.view,
@@ -794,7 +871,7 @@ fn parse_voucher_rows(
     composites: CompositePolicy,
     gst_details: GstDetailsShown,
     (named, stock): (NamedVoucherFields, StockLines),
-) -> Result<Vec<(Value, bool)>, String> {
+) -> Result<Vec<(Value, bool)>, FailureCode> {
     // An entry's GST details are read only for a call that shows them (#2027): a read that does
     // not ask holds, sizes and returns exactly the rows it did before.
     let read_gst = gst_details == GstDetailsShown::Shown;
@@ -830,20 +907,19 @@ fn parse_voucher_rows(
             Ok(quick_xml::events::Event::Start(event)) => {
                 let tag = event.name().as_ref().to_ascii_uppercase();
                 if scope.voucher_scalar() || (scope.collection() && tag != "VOUCHER") {
-                    return Err("agent_read_protocol_invalid".into());
+                    return Err(ReadCode::ReadProtocolInvalid.into());
                 }
                 if tag == "VOUCHER" && scope.collection() {
                     let mut row = BTreeMap::new();
                     for attribute in event.attributes() {
-                        let attribute =
-                            attribute.map_err(|_| "agent_read_protocol_invalid".to_string())?;
+                        let attribute = attribute.map_err(|_| ReadCode::ReadProtocolInvalid)?;
                         if attribute.key.as_ref().eq_ignore_ascii_case("REMOTEID") {
                             claim_agent_scalar(&mut row, "REMOTEID")?;
                             row.insert(
                                 "REMOTEID".into(),
                                 attribute
                                     .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                    .map_err(|_| "agent_read_protocol_invalid".to_string())?
+                                    .map_err(|_| ReadCode::ReadProtocolInvalid)?
                                     .into_owned(),
                             );
                         }
@@ -887,7 +963,7 @@ fn parse_voucher_rows(
                 )?;
                 scope.start(tag.clone());
                 if scope.repeated_collection {
-                    return Err("agent_read_protocol_invalid".into());
+                    return Err(ReadCode::ReadProtocolInvalid.into());
                 }
                 current_tag = tag;
             }
@@ -1059,12 +1135,12 @@ fn parse_voucher_rows(
                             let amount = allocation_row
                                 .get("AMOUNT")
                                 .filter(|value| !value.trim().is_empty())
-                                .ok_or_else(|| "bill_allocation_field_missing".to_string())?;
+                                .ok_or(VoucherReadCode::BillAllocationFieldMissing)?;
                             if bridge_tally_core::ExactDecimal::parse(amount.clone()).is_err() {
                                 if composites.withholds(amount) {
                                     withheld = true;
                                 } else {
-                                    return Err("bill_allocation_amount_invalid".to_string());
+                                    return Err(VoucherReadCode::BillAllocationAmountInvalid.into());
                                 }
                             }
                             let name = allocation_row
@@ -1081,13 +1157,11 @@ fn parse_voucher_rows(
                                 // -- is trying to tell us about. Refuse it as
                                 // `bill_reference_forbidden`.
                                 if name.is_some() {
-                                    return Err("bill_reference_forbidden".to_string());
+                                    return Err(VoucherReadCode::BillReferenceForbidden.into());
                                 }
                                 json!({"kind": "on_account"})
                             } else {
-                                let name = name.ok_or_else(|| {
-                                    "bill_allocation_field_missing".to_string()
-                                })?;
+                                let name = name.ok_or(VoucherReadCode::BillAllocationFieldMissing)?;
                                 json!({"kind": "named", "name": name})
                             };
                             let mut parsed_allocation = json!({
@@ -1107,7 +1181,7 @@ fn parse_voucher_rows(
                                 .filter(|value| !value.is_empty())
                             {
                                 bridge_tally_core::TallyDate::parse(bill_date.to_string())
-                                    .map_err(|_| "bill_allocation_date_invalid".to_string())?;
+                                    .map_err(|_| VoucherReadCode::BillAllocationDateInvalid)?;
                                 parsed_allocation["bill_date"] = json!(bill_date);
                             }
                             if let Some(period) = allocation_row
@@ -1123,12 +1197,12 @@ fn parse_voucher_rows(
                         ) {
                             // A named bill with no type is partially populated, not a
                             // placeholder. Guessing the type would invent an allocation.
-                            return Err("bill_allocation_field_missing".to_string());
+                            return Err(VoucherReadCode::BillAllocationFieldMissing.into());
                         }
                     }
                 } else if scope.child("VOUCHER", "ALLLEDGERENTRIES.LIST") {
                     if allocation.is_some() {
-                        return Err("agent_read_protocol_invalid".to_string());
+                        return Err(ReadCode::ReadProtocolInvalid.into());
                     }
                     // A Stock Journal moves inventory and has no accounting effect, so
                     // Tally returns an ALLLEDGERENTRIES.LIST with no children at all.
@@ -1144,11 +1218,12 @@ fn parse_voucher_rows(
                         let ledger = entry_row
                             .get("LEDGERNAME")
                             .filter(|value| !value.trim().is_empty())
-                            .ok_or_else(|| "agent_read_protocol_invalid".to_string())?;
+                            .ok_or(ReadCode::ReadProtocolInvalid)?;
                         let amount = entry_row
                             .get("AMOUNT")
                             .filter(|value| !value.trim().is_empty())
-                            .ok_or_else(|| "agent_read_protocol_invalid".to_string())?;
+                            .ok_or(ReadCode::ReadProtocolInvalid)?;
+                        let mut entry_composite = false;
                         let parsed_amount =
                             match bridge_tally_core::ExactDecimal::parse(amount.clone()) {
                                 Ok(parsed) => Some(parsed),
@@ -1156,12 +1231,17 @@ fn parse_voucher_rows(
                                     withheld = true;
                                     None
                                 }
-                                Err(_) => return Err("voucher_amount_invalid".to_string()),
+                                Err(_) if composites.names_ledger(amount) => {
+                                    entry_composite = true;
+                                    None
+                                }
+                                Err(_) => return Err(ReadCode::VoucherAmountInvalid.into()),
                             };
+
                         let polarity = entry_row
                             .get("ISDEEMEDPOSITIVE")
                             .filter(|value| !value.trim().is_empty())
-                            .ok_or_else(|| "agent_read_protocol_invalid".to_string())?;
+                            .ok_or(ReadCode::ReadProtocolInvalid)?;
                         let is_deemed_positive = required_tally_bool(Some(polarity))?;
                         // AMOUNT carries the sign; ISDEEMEDPOSITIVE records the column the
                         // entry was made in, and the two legitimately disagree. A rounding
@@ -1227,6 +1307,9 @@ fn parse_voucher_rows(
                         }) {
                             parsed_entry["polarity_disagrees_with_amount"] = Value::Bool(true);
                         }
+                        if entry_composite {
+                            parsed_entry["currency_composite"] = Value::Bool(true);
+                        }
                         entries.push(parsed_entry);
                     }
                 } else if scope.row("VOUCHER") {
@@ -1235,11 +1318,10 @@ fn parse_voucher_rows(
                             row.get(*field).is_none_or(|value| value.trim().is_empty())
                         }) {
                             return Err(if require_change_identity {
-                                "change_row_core_field_invalid"
+                                VoucherReadCode::ChangeRowCoreFieldInvalid.into()
                             } else {
-                                "agent_read_protocol_invalid"
-                            }
-                            .to_string());
+                                ReadCode::ReadProtocolInvalid.into()
+                            });
                         }
                         if !row.get("GUID").is_some_and(|guid| {
                             bridge_tally_protocol::master_guid_belongs_to_company(
@@ -1247,13 +1329,13 @@ fn parse_voucher_rows(
                                 company_guid,
                             )
                         }) {
-                            return Err("voucher_company_identity_invalid".to_string());
+                            return Err(VoucherReadCode::CompanyIdentityInvalid.into());
                         }
                         bridge_tally_core::TallyDate::parse(row["DATE"].clone())
-                            .map_err(|_| "voucher_date_invalid".to_string())?;
+                            .map_err(|_| VoucherReadCode::DateInvalid)?;
                         let master_id = parse_optional_tally_u64(
                             row.get("MASTERID").map(String::as_str),
-                            "voucher_master_id_invalid",
+                            VoucherReadCode::MasterIdInvalid.into(),
                         )?;
                         identities.admit(row.get("GUID").map(String::as_str), master_id)?;
                         // Emitted as the parsed number's text, never Tally's
@@ -1307,7 +1389,7 @@ fn parse_voucher_rows(
                                 .filter(|value| !value.is_empty())
                             {
                                 bridge_tally_core::TallyDate::parse(effective.to_string())
-                                    .map_err(|_| "voucher_effective_date_invalid".to_string())?;
+                                    .map_err(|_| VoucherReadCode::EffectiveDateInvalid)?;
                                 parsed["effective_date"] = json!(effective);
                             }
                         }
@@ -1334,7 +1416,7 @@ fn parse_voucher_rows(
                             parsed["post_dated"] = Value::Bool(match post_dated {
                                 "Yes" => true,
                                 "No" => false,
-                                _ => return Err("voucher_post_dated_invalid".to_string()),
+                                _ => return Err(VoucherReadCode::PostDatedInvalid.into()),
                             });
                         }
                         // REFERENCE is TYPE="String", the same shape NARRATION uses, but
@@ -1363,7 +1445,7 @@ fn parse_voucher_rows(
                             .filter(|value| !value.is_empty())
                         {
                             bridge_tally_core::TallyDate::parse(reference_date.to_string())
-                                .map_err(|_| "voucher_reference_date_invalid".to_string())?;
+                                .map_err(|_| VoucherReadCode::ReferenceDateInvalid)?;
                             parsed["reference_date"] = json!(reference_date);
                         }
                         // ISINVOICE follows ISPOSTDATED's optional-boolean idiom exactly:
@@ -1384,7 +1466,7 @@ fn parse_voucher_rows(
                             parsed["is_invoice"] = Value::Bool(match is_invoice {
                                 "Yes" => true,
                                 "No" => false,
-                                _ => return Err("voucher_is_invoice_invalid".to_string()),
+                                _ => return Err(VoucherReadCode::IsInvoiceInvalid.into()),
                             });
                         }
                         // PARTYGSTIN is TYPE="String", handled like REFERENCE above: an
@@ -1418,10 +1500,10 @@ fn parse_voucher_rows(
             Ok(quick_xml::events::Event::Empty(event)) => {
                 let name = event.name().as_ref().to_ascii_uppercase();
                 if scope.voucher_scalar() {
-                    return Err("agent_read_protocol_invalid".into());
+                    return Err(ReadCode::ReadProtocolInvalid.into());
                 }
                 if scope.collection() {
-                    return Err("agent_read_protocol_invalid".to_string());
+                    return Err(ReadCode::ReadProtocolInvalid.into());
                 }
                 if read_notes {
                     start_delivery_note_element(&scope, &name, &mut notes)?;
@@ -1444,7 +1526,7 @@ fn parse_voucher_rows(
                 }
                 scope.start(name.clone());
                 if scope.repeated_collection {
-                    return Err("agent_read_protocol_invalid".into());
+                    return Err(ReadCode::ReadProtocolInvalid.into());
                 }
                 if let Some(tail) = scope.entry_tail() {
                     cost.end(tail);
@@ -1461,7 +1543,7 @@ fn parse_voucher_rows(
                 scope.end(&name)?;
             }
             Ok(quick_xml::events::Event::Eof) => break,
-            Err(_) => return Err("agent_read_protocol_invalid".to_string()),
+            Err(_) => return Err(ReadCode::ReadProtocolInvalid.into()),
             _ => {}
         }
     }
@@ -1510,9 +1592,9 @@ fn start_delivery_note_element(
     scope: &NativeCollectionScope,
     tag: &str,
     notes: &mut DeliveryNoteCollector,
-) -> Result<(), String> {
+) -> Result<(), VoucherReadCode> {
     if scope.delivery_note_field() {
-        Err("voucher_delivery_note_invalid".to_string())
+        Err(VoucherReadCode::DeliveryNoteInvalid)
     } else if scope.row("VOUCHER") && tag == DELIVERY_NOTE_LIST {
         notes.start_entry();
         Ok(())
@@ -1529,7 +1611,7 @@ fn claim_voucher_scalar(
     current: Option<&mut BTreeMap<String, String>>,
     entry: Option<&mut BTreeMap<String, String>>,
     allocation: Option<&mut BTreeMap<String, String>>,
-) -> Result<(), String> {
+) -> Result<(), ReadCode> {
     let row = if scope.row("VOUCHER")
         && (is_voucher_scalar(field) || is_voucher_type_class_scalar(field))
     {
@@ -1559,25 +1641,27 @@ pub(super) fn mark_agent_xml(xml: &str) -> std::borrow::Cow<'_, str> {
     bridge_tally_protocol::mark_forbidden_numeric_references(xml)
 }
 
-pub(super) fn decoded_agent_text(text: quick_xml::events::BytesText<'_>) -> Result<String, String> {
+pub(super) fn decoded_agent_text(
+    text: quick_xml::events::BytesText<'_>,
+) -> Result<String, ReadCode> {
     quick_xml::escape::unescape(&text)
         .map(|value| value.into_owned())
-        .map_err(|_| "agent_read_protocol_invalid".to_string())
+        .map_err(|_| ReadCode::ReadProtocolInvalid)
 }
 
 pub(super) fn decoded_agent_reference(
     reference: quick_xml::events::BytesRef<'_>,
-) -> Result<String, String> {
+) -> Result<String, ReadCode> {
     quick_xml::escape::unescape(&format!("&{};", &*reference))
         .map(|value| value.into_owned())
-        .map_err(|_| "agent_read_protocol_invalid".to_string())
+        .map_err(|_| ReadCode::ReadProtocolInvalid)
 }
 
-pub(super) fn required_tally_bool(value: Option<&String>) -> Result<bool, String> {
+pub(super) fn required_tally_bool(value: Option<&String>) -> Result<bool, VoucherReadCode> {
     match value.map(String::as_str).map(str::trim) {
         Some("Yes") => Ok(true),
         Some("No") => Ok(false),
-        _ => Err("voucher_accounting_state_not_observed".to_string()),
+        _ => Err(VoucherReadCode::AccountingStateNotObserved),
     }
 }
 

@@ -446,6 +446,6 @@ fn the_cash_ledger_outflows_are_the_cash_out_answers_alone() {
     // A voucher that does not hold the leg its answer promised.
     assert_eq!(
         outflows_of(&vouchers, &[answered("withdrawal", true)]),
-        Err("proposals_file_invalid".to_string())
+        Err(crate::agent::failure_code::ProposalsCode::FileInvalid)
     );
 }

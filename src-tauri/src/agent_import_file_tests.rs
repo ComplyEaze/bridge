@@ -83,35 +83,35 @@ fn assert_alias_refused(symbolic: bool) {
             "agent-import-ledger.jsonl" => {
                 assert_eq!(
                     server.append_import_record_while_admitted(&json!({})),
-                    Err("import_ledger_unavailable".into())
+                    Err(ImportLedgerCode::Unavailable.into())
                 );
                 assert_eq!(
                     server.import_snapshot_while_admitted(None).err(),
-                    Some("import_ledger_unavailable".into())
+                    Some(ImportLedgerCode::Unavailable)
                 );
             }
             "agent-import-admission.lock" => {
                 assert_eq!(
                     server.lock_import_admission().err(),
-                    Some("import_admission_lock_unavailable".into())
+                    Some(ImportFileCode::AdmissionLockUnavailable.into())
                 );
                 assert_eq!(
                     server.lock_import_admission_shared().err(),
-                    Some("import_admission_lock_unavailable".into())
+                    Some(ImportFileCode::AdmissionLockUnavailable.into())
                 );
             }
             "staged.xml" => assert_eq!(
                 write_private(&path, b"replacement"),
-                Err("import_file_write_failed".into())
+                Err(ImportAckCode::ImportFileWriteFailed)
             ),
             _ => {
                 assert_eq!(
                     super::super::egress::append_egress_line(&path, "{}"),
-                    Err("egress_record_write_failed".into())
+                    Err(super::super::failure_code::EgressCode::RecordWriteFailed)
                 );
                 assert_eq!(
                     super::super::egress::read_egress_tail(&path, 1).err(),
-                    Some("egress_log_unreadable".into())
+                    Some(super::super::failure_code::EgressCode::LogUnreadable)
                 );
             }
         }
@@ -138,6 +138,25 @@ fn absent_artifact_target_is_not_created_through_an_alias() {
     for writable in [false, true] {
         assert!(super::super::local_file::open_local_file(&link, writable).is_err());
         assert!(!target.exists());
+    }
+}
+
+#[test]
+fn each_lock_refusal_answers_the_code_the_tally_layer_names() {
+    let refusals = [LockRefusal::Busy, LockRefusal::Unavailable]
+        .into_iter()
+        .chain(
+            ImportPublicationCode::ALL
+                .iter()
+                .copied()
+                .map(LockRefusal::Unsettled),
+        );
+    for refusal in refusals {
+        assert_eq!(
+            lock_refusal_code(refusal).as_str(),
+            tally_admission_refusal(refusal).code(),
+            "{refusal:?}"
+        );
     }
 }
 

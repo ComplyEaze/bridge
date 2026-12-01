@@ -192,25 +192,25 @@ fn every_cap_layer_refuses_a_page_whose_first_rows_cannot_fit() {
     structured["result"]["open_bills"][0]["padding"] = json!("x".repeat(2000));
     assert_eq!(
         enforce_response_byte_cap(structured.clone(), 500).unwrap_err(),
-        "agent_response_too_large"
+        AgentResponseCode::TooLarge
     );
     let mcp = json!({"content":[{"type":"text","text":""}], "isError":false,"structuredContent":structured});
     assert_eq!(
         enforce_mcp_result_byte_cap(&mut mcp.clone(), 500, "outstandings", 6).unwrap_err(),
-        "agent_response_too_large"
+        AgentResponseCode::TooLarge
     );
     let mut framed = json!({"jsonrpc":"2.0","id":1,"result":mcp});
     set_mcp_content_json(&mut framed["result"]);
     assert_eq!(
         enforce_jsonrpc_response_byte_cap(&mut framed, 500).unwrap_err(),
-        "agent_response_too_large"
+        AgentResponseCode::TooLarge
     );
     for axis in ["items", "ledgers"] {
         let mut page = json!({"result":{"offset":7}});
         page["result"][axis] = json!([{"padding":"x".repeat(2000)}]);
         assert_eq!(
             enforce_response_byte_cap(page, 500).unwrap_err(),
-            "agent_response_too_large"
+            AgentResponseCode::TooLarge
         );
     }
 }
@@ -237,20 +237,20 @@ fn nonpageable_results_refuse_byte_trimming_without_inventing_continuations() {
         assert!(complete["result"].get("next_offset").is_none());
         assert_eq!(
             enforce_response_byte_cap(structured.clone(), 500).unwrap_err(),
-            "agent_response_too_large",
+            AgentResponseCode::TooLarge,
             "{tool}"
         );
         let mut mcp = json!({"content":[{"type":"text","text":""}], "isError":false, "structuredContent":structured});
         assert_eq!(
             enforce_mcp_result_byte_cap(&mut mcp, 500, tool, 5).unwrap_err(),
-            "agent_response_too_large",
+            AgentResponseCode::TooLarge,
             "{tool}"
         );
         assert_eq!(mcp["structuredContent"], structured);
         let mut framed = json!({"jsonrpc":"2.0","id":1,"result":mcp});
         assert_eq!(
             enforce_jsonrpc_response_byte_cap(&mut framed, 500).unwrap_err(),
-            "agent_response_too_large",
+            AgentResponseCode::TooLarge,
             "{tool}"
         );
         assert_eq!(framed["result"]["structuredContent"], structured);
@@ -423,7 +423,7 @@ fn line_error_text_is_cut_before_a_result_is_refused() {
     let mut still_too_large = post_result_with_line_errors(4);
     assert_eq!(
         enforce_jsonrpc_response_byte_cap(&mut still_too_large, 200).unwrap_err(),
-        "agent_response_too_large"
+        AgentResponseCode::TooLarge
     );
 }
 
@@ -711,7 +711,7 @@ fn a_section_that_already_fits_or_is_not_computed_is_left_alone() {
         "transfers": {"state": "not_established", "next_steps": {}}}});
     assert_eq!(
         fit_response(&mut note, "", 500, |value| len_of(value)),
-        Err("agent_response_too_large".to_string())
+        Err(AgentResponseCode::TooLarge)
     );
     // and a page cut around it leaves it as it was
     let items: Vec<Value> = (0..50).map(|id| json!({"id": id})).collect();
@@ -946,12 +946,12 @@ fn a_result_with_no_computed_section_takes_the_old_path() {
         let mut one = page(1);
         assert_eq!(
             fit_response(&mut one, "", 20, |value| len_of(value)),
-            Err("agent_response_too_large".to_string())
+            Err(AgentResponseCode::TooLarge)
         );
         let mut none = page(0);
         assert_eq!(
             fit_response(&mut none, "", 20, |value| len_of(value)),
-            Err("agent_response_too_large".to_string())
+            Err(AgentResponseCode::TooLarge)
         );
     }
 }
@@ -986,7 +986,7 @@ fn a_result_with_no_page_that_fits_only_without_its_section_is_answered_without_
     too_big["result"]["transfers"] = transfers_section(40);
     assert_eq!(
         fit_response(&mut too_big, "", 100, |value| len_of(value)),
-        Err("agent_response_too_large".to_string())
+        Err(AgentResponseCode::TooLarge)
     );
 }
 
@@ -1053,7 +1053,7 @@ fn a_result_with_no_page_drops_its_section_in_the_mcp_and_jsonrpc_envelopes_too(
     let mut too_big = mcp(with_section(transfers_section(40)));
     assert_eq!(
         enforce_mcp_result_byte_cap(&mut too_big, 100, "build_import_xml", 0),
-        Err("agent_response_too_large".to_string())
+        Err(AgentResponseCode::TooLarge)
     );
 }
 
@@ -1104,6 +1104,6 @@ fn a_newest_first_list_is_trimmed_to_its_newest_and_counts_what_every_stage_cut(
     unnamed["result"].as_object_mut().unwrap().remove("order");
     assert_eq!(
         enforce_response_byte_cap(unnamed, size / 4).unwrap_err(),
-        "agent_response_too_large"
+        AgentResponseCode::TooLarge
     );
 }

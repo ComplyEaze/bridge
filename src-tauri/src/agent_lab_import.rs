@@ -51,8 +51,12 @@
 //!   written as is the one measured exception (bridge#974): see
 //!   [`render_parented_xml`] and [`render_stock_item_xml`].
 
+use super::failure_code::{CompanyReadCode, FailureCode, LabImportCode, LabMastersCode, ReadCode};
 use super::*;
 use bridge_tally_core::master_binding::canonical_master_key;
+use bridge_tally_core::master_name_index::{
+    IndexedMaster, MasterKind as IndexKind, MasterNameIndex, MasterNameIndexError,
+};
 use bridge_tally_core::ExactDecimal;
 use bridge_tally_protocol::import_envelope::{render_import_envelope, ImportReport};
 use bridge_tally_protocol::is_tally_reserved_root;
@@ -293,9 +297,9 @@ fn parse_book_value<T: for<'de> Deserialize<'de>>(
         .and_then(Value::as_str)
         .ok_or_else(|| ToolFailure::from(format!("{inline_key}_or_book_path_required")))?;
     let text = fs::read_to_string(path)
-        .map_err(|_| ToolFailure::from("book_path_unreadable".to_string()))?;
+        .map_err(|_| ToolFailure::from(LabImportCode::BookPathUnreadable))?;
     let whole: Value = serde_json::from_str(&text)
-        .map_err(|_| ToolFailure::from("book_path_invalid_json".to_string()))?;
+        .map_err(|_| ToolFailure::from(LabImportCode::BookPathInvalidJson))?;
     let section = whole.get(section_key).cloned().unwrap_or(whole);
     serde_json::from_value(section).map_err(|_| ToolFailure::from(format!("{inline_key}_invalid")))
 }
@@ -413,16 +417,21 @@ pub(in crate::agent) fn render_master_collection_request(
     company: &str,
     kind: MasterKind,
     period: &NativeLedgerExportPeriod,
-) -> Result<String, String> {
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| "company_name_invalid".to_string())?;
+) -> Result<String, CompanyReadCode> {
+    let company =
+        ValidatedCompanyName::new(company.to_string()).map_err(|_| CompanyReadCode::NameInvalid)?;
     let object_type = kind.tally_type();
     let name = format!("Bridge Lab Write {object_type}s");
+    let static_variables = company.xml_static_variables(
+        "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>",
+        &format!(
+            r#"<SVFROMDATE TYPE="Date">{}</SVFROMDATE><SVTODATE TYPE="Date">{}</SVTODATE>"#,
+            period.from().as_str(),
+            period.to().as_str(),
+        ),
+    );
     Ok(format!(
-        r#"<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{name}</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>{}</SVCURRENTCOMPANY><SVFROMDATE TYPE="Date">{}</SVFROMDATE><SVTODATE TYPE="Date">{}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE><COLLECTION NAME="{name}" ISMODIFY="No"><TYPE>{object_type}</TYPE><FETCH>{}</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"#,
-        xml_escape(company.as_str()),
-        period.from().as_str(),
-        period.to().as_str(),
+        r#"<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{name}</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><COLLECTION NAME="{name}" ISMODIFY="No"><TYPE>{object_type}</TYPE><FETCH>{}</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"#,
         kind.readback_fetch_fields()
     ))
 }
@@ -434,6 +443,83 @@ fn find_readback_row<'a>(
     let key = canonical_master_key(name);
     rows.iter()
         .find(|row| canonical_master_key(row.get("NAME").map(String::as_str).unwrap_or("")) == key)
+}
+
+/// What the pre-check found for one requested name among the rows read for
+/// its kind.
+#[derive(Debug)]
+enum TargetRow<'a> {
+    /// No row shares any of the name index's keys with the name.
+    Absent,
+    /// The first row whose name has the requested name's canonical key; every
+    /// row that shares a key with the name has that canonical key too.
+    Same(&'a BTreeMap<String, String>),
+    /// A row whose name has another canonical key shares one of the index's
+    /// keys with the requested name, so Tally may take the Create as an
+    /// alteration of that row (§9.4; a removed space, §9.4d; a comma, lab row
+    /// 2480-SK on #2480). Holds the row's name. The call is refused with
+    /// [`LabMastersRefusal::NameSharesKey`].
+    SharesKey(String),
+    /// The requested name is blank, so it names no master to look for.
+    Blank,
+}
+
+/// Indexes the rows read for one kind on the keys master's own name index
+/// matches (`MasterNameIndex::collisions`). Each row's `NAME` is its one name,
+/// as these reads fetch no alias, and its position in `rows` is its identity,
+/// so the check does not depend on which fields a kind's rows carry. Fails
+/// closed on a row with no `NAME` or a blank one.
+fn index_target_rows(
+    rows: &[BTreeMap<String, String>],
+    kind: MasterKind,
+) -> Result<MasterNameIndex, MasterNameIndexError> {
+    let index_kind = match kind {
+        MasterKind::Ledger => IndexKind::Ledger,
+        _ => IndexKind::Group,
+    };
+    MasterNameIndex::new(
+        rows.iter()
+            .enumerate()
+            .map(|(position, row)| IndexedMaster {
+                kind: index_kind,
+                guid: position.to_string(),
+                alter_id: 0,
+                names: vec![row.get("NAME").cloned().unwrap_or_default()],
+            })
+            .collect(),
+    )
+}
+
+/// Finds the row of `rows` a requested name would reach, on every key of
+/// `index` (built from `rows` by [`index_target_rows`]), not on the canonical
+/// key alone.
+fn find_target_row<'a>(
+    rows: &'a [BTreeMap<String, String>],
+    index: &MasterNameIndex,
+    name: &str,
+) -> TargetRow<'a> {
+    // `collisions` refuses only a blank candidate.
+    let Ok(collisions) = index.collisions(name) else {
+        return TargetRow::Blank;
+    };
+    let key = canonical_master_key(name);
+    if let Some(other) = collisions
+        .iter()
+        .find(|collision| canonical_master_key(&collision.name) != key)
+    {
+        return TargetRow::SharesKey(other.name.clone());
+    }
+    match collisions.first() {
+        None => TargetRow::Absent,
+        Some(first) => TargetRow::Same(
+            first
+                .guid
+                .parse::<usize>()
+                .ok()
+                .and_then(|position| rows.get(position))
+                .expect("the index holds the positions of these rows"),
+        ),
+    }
 }
 
 /// The raw control character behind Tally's `&#4;`, as a book value may
@@ -782,7 +868,7 @@ fn render_stock_item_xml(s: &BookStockItem) -> String {
 }
 
 fn render_master_batch_xml(
-    company: &str,
+    company: &ValidatedCompanyName,
     kind: MasterKind,
     masters: &BookMasters,
 ) -> Result<String, LabMastersRefusal> {
@@ -1050,13 +1136,27 @@ enum LabMastersRefusal {
     /// refused for a godown and a stock item (bridge#974), and no root form
     /// has been measured for a Group, so none is sent.
     RootParentUnmeasured { groups: Vec<String> },
+    /// The requested names that share a key of master's name index with a
+    /// target master of their kind whose name has another canonical key (see
+    /// [`TargetRow::SharesKey`]), found by the pre-check's reads, each with
+    /// that master's name (#2499).
+    NameSharesKey { names: Vec<SharedKeyName> },
+}
+
+/// A requested name and the target master's name it shares a key with.
+#[derive(Debug, PartialEq, Eq)]
+struct SharedKeyName {
+    kind: MasterKind,
+    requested: String,
+    existing: String,
 }
 
 impl LabMastersRefusal {
-    fn code(&self) -> &'static str {
+    fn code(&self) -> LabMastersCode {
         match self {
-            Self::OpeningBillsUnsupported { .. } => "lab_opening_bills_unsupported",
-            Self::RootParentUnmeasured { .. } => "lab_root_parent_unmeasured",
+            Self::OpeningBillsUnsupported { .. } => LabMastersCode::OpeningBillsUnsupported,
+            Self::RootParentUnmeasured { .. } => LabMastersCode::RootParentUnmeasured,
+            Self::NameSharesKey { .. } => LabMastersCode::NameSharesKey,
         }
     }
 
@@ -1071,6 +1171,17 @@ impl LabMastersRefusal {
             Self::RootParentUnmeasured { groups } => groups
                 .iter()
                 .map(|name| format!("Group:{name}:root_parent"))
+                .collect(),
+            Self::NameSharesKey { names } => names
+                .iter()
+                .map(|shared| {
+                    format!(
+                        "{}:{}:shares_a_key_with:{}",
+                        shared.kind.tally_type(),
+                        shared.requested,
+                        shared.existing
+                    )
+                })
                 .collect(),
         }
     }
@@ -1129,16 +1240,30 @@ pub(in crate::agent) async fn lab_import_masters(
     // Before the first request: a refused book costs Tally nothing.
     if let Err(refusal) = refuse_unsendable_masters(&masters) {
         persist_lab_precheck_collisions(server, &refusal.logged_entries());
-        return Err(ToolFailure::from(refusal.code().to_string()));
+        return Err(ToolFailure::from(refusal.code()));
     }
     let guid = required_string(args, "company_guid")?;
 
-    let (_company, identity, mut evidence) = admit_lab_target(server).await?;
+    let (_company, identity, evidence) = admit_lab_target(server).await?;
     if !identity_matches_requested_guid(&identity, guid) {
-        return Err(ToolFailure::from("lab_target_company_mismatch".to_string())
-            .with_prior_evidence(evidence));
+        return Err(
+            ToolFailure::from(LabImportCode::TargetCompanyMismatch).with_prior_evidence(evidence)
+        );
     }
+    import_admitted_masters(server, masters, guid, identity, evidence).await
+}
 
+/// `lab_import_masters` after the lab guards have admitted the target: the
+/// pre-check's reads, then the writes. Every write batch admits the target
+/// again (`admit_lab_target`), so only the pre-check's reads run on this
+/// admission alone.
+async fn import_admitted_masters(
+    server: &Server,
+    masters: BookMasters,
+    guid: &str,
+    identity: VerifiedCompanyIdentity,
+    mut evidence: Evidence,
+) -> Result<ToolOutcome, ToolFailure> {
     // ---- Create-overwrite pre-check (§9.4): refuse before any write if the
     // target already carries a same-name master under ANY kind requested --
     // except a Tally *default* (ledger `Cash`/`Profit & Loss A/c`, or any
@@ -1150,6 +1275,7 @@ pub(in crate::agent) async fn lab_import_masters(
     // its only differences from the book are in writable fields (parent
     // matches) -- see `reconcile_ledger_alters` below.
     let mut collisions: Vec<String> = Vec::new();
+    let mut shared_keys: Vec<SharedKeyName> = Vec::new();
     let mut default_ledger_alters: Vec<(BookLedger, BTreeMap<String, String>)> = Vec::new();
     // Ordinary (non-default) pre-existing ledgers whose PARENT matches the
     // book but some other writable field does not -- reconciled via the same
@@ -1181,6 +1307,9 @@ pub(in crate::agent) async fn lab_import_masters(
         evidence = combine_evidence(evidence.clone(), read_evidence);
         let rows = parse_lab_master_rows(&xml, kind.tally_type())
             .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
+        let index = index_target_rows(&rows, kind).map_err(|_| {
+            ToolFailure::from(ReadCode::ReadProtocolInvalid).with_prior_evidence(evidence.clone())
+        })?;
         for name in &requested {
             if kind == MasterKind::Group && book_names_reserved_root(name) {
                 // A requested Group named as Tally's own reserved-primary
@@ -1194,8 +1323,24 @@ pub(in crate::agent) async fn lab_import_masters(
                 collisions.push(format!("{}:{name}:reserved_root", kind.tally_type()));
                 continue;
             }
-            let Some(existing) = find_readback_row(&rows, name) else {
-                continue;
+            let existing = match find_target_row(&rows, &index, name) {
+                TargetRow::Absent => continue,
+                TargetRow::Same(existing) => existing,
+                TargetRow::SharesKey(existing) => {
+                    // Tally may resolve the Create to `existing` and alter it
+                    // with no error (see `TargetRow::SharesKey`), so refuse
+                    // before any write.
+                    shared_keys.push(SharedKeyName {
+                        kind,
+                        requested: name.clone(),
+                        existing,
+                    });
+                    continue;
+                }
+                TargetRow::Blank => {
+                    collisions.push(format!("{}:{name}:blank_name", kind.tally_type()));
+                    continue;
+                }
             };
             match kind {
                 MasterKind::Ledger => {
@@ -1271,10 +1416,17 @@ pub(in crate::agent) async fn lab_import_masters(
             collisions.push(format!("{}:{name}", kind.tally_type()));
         }
     }
+    if !shared_keys.is_empty() {
+        let refusal = LabMastersRefusal::NameSharesKey { names: shared_keys };
+        collisions.extend(refusal.logged_entries());
+        persist_lab_precheck_collisions(server, &collisions);
+        return Err(ToolFailure::from(refusal.code()).with_prior_evidence(evidence));
+    }
     if !collisions.is_empty() {
         persist_lab_precheck_collisions(server, &collisions);
-        return Err(ToolFailure::from("lab_master_already_exists".to_string())
-            .with_prior_evidence(evidence));
+        return Err(
+            ToolFailure::from(LabImportCode::MasterAlreadyExists).with_prior_evidence(evidence)
+        );
     }
 
     // Masters actually sent as Create: every requested master minus the
@@ -1335,13 +1487,13 @@ pub(in crate::agent) async fn lab_import_masters(
 
             let chunk_masters = chunked_masters(&creatable, kind, chunk_start, MAX_MASTER_BATCH);
             let chunk_len = kind.count(&chunk_masters);
-            let xml = render_master_batch_xml(identity.display_name(), kind, &chunk_masters)
-                .map_err(|refusal| ToolFailure::from(refusal.code().to_string()))?;
+            let xml = render_master_batch_xml(identity.company_name(), kind, &chunk_masters)
+                .map_err(|refusal| ToolFailure::from(refusal.code()))?;
             let (response, post_evidence) =
                 post_lab_batch(server, &identity, "lab_import_masters.write", xml).await?;
             evidence = combine_evidence(evidence.clone(), post_evidence);
             let outcome = bridge_tally_protocol::parse_import_outcome(&response)
-                .map_err(|_| ToolFailure::from("lab_import_response_invalid".to_string()))?;
+                .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
             let counters = outcome.counters();
 
             if tally_rejected(counters) {
@@ -1372,7 +1524,7 @@ pub(in crate::agent) async fn lab_import_masters(
                         evidence = combine_evidence(evidence.clone(), read_evidence);
                         match parse_lab_master_rows(&read_xml, kind.tally_type()) {
                             Ok(rows) => rejected_batch_readback(kind, &chunk_masters, &rows),
-                            Err(code) => (read_after_rejection_failed(&code), Vec::new()),
+                            Err(code) => (read_after_rejection_failed(code.as_str()), Vec::new()),
                         }
                     }
                     Err(failure) => (read_after_rejection_failed(&failure.code), Vec::new()),
@@ -1443,12 +1595,12 @@ pub(in crate::agent) async fn lab_import_masters(
             .map(|(ledger, fields)| render_ledger_alter_xml(&ledger.name, fields))
             .collect();
         let xml =
-            render_import_envelope(identity.display_name(), ImportReport::AllMasters, &messages);
+            render_import_envelope(identity.company_name(), ImportReport::AllMasters, &messages);
         let (response, post_evidence) =
             post_lab_batch(server, &identity, "lab_import_masters.write.reconcile", xml).await?;
         evidence = combine_evidence(evidence.clone(), post_evidence);
         let outcome = bridge_tally_protocol::parse_import_outcome(&response)
-            .map_err(|_| ToolFailure::from("lab_import_response_invalid".to_string()))?;
+            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
         let counters = outcome.counters();
         counts.insert("LedgerReconcileAlter".to_string(), json!(to_alter.len()));
         if tally_rejected(counters) {
@@ -1984,7 +2136,7 @@ fn render_accounting_voucher_xml(
     voucher: &BookVoucher,
     remote_id: Uuid,
     attribution_id: Uuid,
-) -> Result<String, String> {
+) -> Result<String, ReadCode> {
     let date = normalized_date(&voucher.date)?;
     let date = date.as_str();
     let bank = is_bank_shape(&voucher.voucher_type);
@@ -2022,15 +2174,15 @@ fn render_accounting_voucher_xml(
     ))
 }
 
-fn render_inventory_entry_xml(line: &BookInventoryLine) -> Result<String, String> {
+fn render_inventory_entry_xml(line: &BookInventoryLine) -> Result<String, LabImportCode> {
     let stock_item = line
         .stock_item
         .as_deref()
-        .ok_or_else(|| "lab_inventory_stock_item_required".to_string())?;
+        .ok_or(LabImportCode::InventoryStockItemRequired)?;
     let amount = line
         .amount
         .as_deref()
-        .ok_or_else(|| "lab_inventory_amount_required".to_string())?;
+        .ok_or(LabImportCode::InventoryAmountRequired)?;
     // §9.12a note 2: a service line carries an amount and no quantity --
     // omit RATE/ACTUALQTY/BILLEDQTY entirely rather than send empties.
     let rate = line
@@ -2103,13 +2255,13 @@ fn render_invoice_voucher_xml(
     voucher: &BookVoucher,
     remote_id: Uuid,
     attribution_id: Uuid,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     let date = normalized_date(&voucher.date)?;
     let date = date.as_str();
     let party = voucher
         .party
         .as_deref()
-        .ok_or_else(|| "lab_invoice_party_required".to_string())?;
+        .ok_or(LabImportCode::InvoicePartyRequired)?;
     let voucher_number = voucher
         .voucher_number
         .as_deref()
@@ -2138,19 +2290,19 @@ fn render_voucher_message(
     voucher: &BookVoucher,
     remote_id: Uuid,
     attribution_id: Uuid,
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     if voucher.is_invoice_mode {
         render_invoice_voucher_xml(voucher, remote_id, attribution_id)
     } else {
-        render_accounting_voucher_xml(voucher, remote_id, attribution_id)
+        render_accounting_voucher_xml(voucher, remote_id, attribution_id).map_err(FailureCode::from)
     }
 }
 
 fn render_voucher_batch_xml(
-    company: &str,
+    company: &ValidatedCompanyName,
     vouchers: &[BookVoucher],
     attribution_ids: &[Uuid],
-) -> Result<String, String> {
+) -> Result<String, FailureCode> {
     let messages = vouchers
         .iter()
         .zip(attribution_ids)
@@ -2178,15 +2330,21 @@ pub(in crate::agent) fn render_voucher_window_request(
     company: &str,
     from: &bridge_tally_core::TallyDate,
     to: &bridge_tally_core::TallyDate,
-) -> Result<String, String> {
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| "company_name_invalid".to_string())?;
+) -> Result<String, CompanyReadCode> {
+    let company =
+        ValidatedCompanyName::new(company.to_string()).map_err(|_| CompanyReadCode::NameInvalid)?;
     // A quoted `$$Date:"…"` literal takes only a date: XML escaping cannot
     // protect it, since Tally decodes `&quot;` before evaluating (#861).
     let (from, to) = (from.as_str(), to.as_str());
+    let static_variables = company.xml_static_variables(
+        "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>",
+        &format!(
+            "<SVFROMDATE TYPE=\"Date\">{from}</SVFROMDATE><SVTODATE TYPE=\"Date\">{to}</SVTODATE>"
+        ),
+    );
     Ok(format!(
-        "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>Bridge Lab Voucher Readback</ID></HEADER><BODY><DESC><STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>{}</SVCURRENTCOMPANY><SVFROMDATE TYPE=\"Date\">{from}</SVFROMDATE><SVTODATE TYPE=\"Date\">{to}</SVTODATE></STATICVARIABLES><TDL><TDLMESSAGE><SYSTEM TYPE=\"Formulae\" NAME=\"BridgeLabWindow\">$Date &gt;= $$Date:\"{from}\" AND $Date &lt;= $$Date:\"{to}\"</SYSTEM><COLLECTION NAME=\"Bridge Lab Voucher Readback\" ISMODIFY=\"No\"><TYPE>Voucher</TYPE><FETCH>{}</FETCH><FILTERS>BridgeLabWindow</FILTERS></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
-        xml_escape(company.as_str()), ACCOUNTING_VOUCHER_FETCH
+        "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>Bridge Lab Voucher Readback</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><SYSTEM TYPE=\"Formulae\" NAME=\"BridgeLabWindow\">$Date &gt;= $$Date:\"{from}\" AND $Date &lt;= $$Date:\"{to}\"</SYSTEM><COLLECTION NAME=\"Bridge Lab Voucher Readback\" ISMODIFY=\"No\"><TYPE>Voucher</TYPE><FETCH>{}</FETCH><FILTERS>BridgeLabWindow</FILTERS></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
+        ACCOUNTING_VOUCHER_FETCH
     ))
 }
 
@@ -2204,7 +2362,7 @@ struct ObservedVoucher {
 /// approach `parse_lab_inventory_vouchers` (agent_lab.rs) already established
 /// for `ALLINVENTORYENTRIES.LIST` -- generalised here to the ledger-entry
 /// list every non-invoice write in this document uses.
-fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, String> {
+fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, ReadCode> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
     validate_agent_envelope(xml)?;
@@ -2236,7 +2394,7 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                 let tag = event.name().as_ref().to_ascii_uppercase();
                 if path.len() == 4 && path == ["ENVELOPE", "BODY", "DATA", "COLLECTION"] {
                     if tag != "VOUCHER" {
-                        return Err("agent_read_protocol_invalid".to_string());
+                        return Err(ReadCode::ReadProtocolInvalid);
                     }
                     voucher = Some(BTreeMap::new());
                     entries.clear();
@@ -2309,12 +2467,12 @@ fn parse_voucher_readback_nested(xml: &str) -> Result<Vec<ObservedVoucher>, Stri
                     }
                 }
                 if path.pop().as_deref() != Some(end.as_str()) {
-                    return Err("agent_read_protocol_invalid".to_string());
+                    return Err(ReadCode::ReadProtocolInvalid);
                 }
             }
             Ok(quick_xml::events::Event::Eof) => break,
             Ok(_) => {}
-            Err(_) => return Err("agent_read_protocol_invalid".to_string()),
+            Err(_) => return Err(ReadCode::ReadProtocolInvalid),
         }
     }
     Ok(rows)
@@ -2578,8 +2736,9 @@ pub(in crate::agent) async fn lab_import_vouchers(
 
     let (_company, identity, mut evidence) = admit_lab_target(server).await?;
     if !identity_matches_requested_guid(&identity, guid) {
-        return Err(ToolFailure::from("lab_target_company_mismatch".to_string())
-            .with_prior_evidence(evidence));
+        return Err(
+            ToolFailure::from(LabImportCode::TargetCompanyMismatch).with_prior_evidence(evidence)
+        );
     }
 
     let mut batch_reports = Vec::new();
@@ -2598,8 +2757,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
         let window_date = |voucher: Option<&BookVoucher>| {
             bridge_tally_core::TallyDate::parse(voucher.map(|v| v.date.clone()).unwrap_or_default())
                 .map_err(|_| {
-                    ToolFailure::from("invalid_date".to_string())
-                        .with_prior_evidence(evidence.clone())
+                    ToolFailure::from(ReadCode::InvalidDate).with_prior_evidence(evidence.clone())
                 })
         };
         let from = window_date(batch.first())?;
@@ -2648,7 +2806,7 @@ pub(in crate::agent) async fn lab_import_vouchers(
                 "mismatch_details": mismatch_details,
             }));
             return Err(
-                ToolFailure::from("lab_batch_partially_verified_uncertain".to_string())
+                ToolFailure::from(LabImportCode::BatchPartiallyVerifiedUncertain)
                     .with_prior_evidence(evidence),
             );
         }
@@ -2660,13 +2818,13 @@ pub(in crate::agent) async fn lab_import_vouchers(
             .iter()
             .map(|v| lab_marker_id(&v.source_guid))
             .collect();
-        let xml = render_voucher_batch_xml(identity.display_name(), batch, &attribution_ids)
+        let xml = render_voucher_batch_xml(identity.company_name(), batch, &attribution_ids)
             .map_err(ToolFailure::from)?;
         let (response, post_evidence) =
             post_lab_batch(server, &identity, "lab_import_vouchers.write", xml).await?;
         evidence = combine_evidence(evidence.clone(), post_evidence);
         let outcome = bridge_tally_protocol::parse_import_outcome(&response)
-            .map_err(|_| ToolFailure::from("lab_import_response_invalid".to_string()))?;
+            .map_err(|_| ToolFailure::from(LabImportCode::ResponseInvalid))?;
         let counters = outcome.counters();
 
         if tally_rejected(counters) {

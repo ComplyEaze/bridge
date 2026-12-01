@@ -3,6 +3,9 @@
 //! append whose outcome is unknown, keeps its transaction folder and blocks
 //! admission until its state is reconciled. An empty folder records no unknown
 //! outcome: admission clears it (`require_settled`, #2269).
+use super::super::failure_code::{
+    FailureCode, ImportAckCode, ImportFileCode, ImportLedgerCode, ImportPublicationCode,
+};
 use super::*;
 
 const TRANSACTION: &str = ".proof-publication";
@@ -26,10 +29,13 @@ fn create_transaction(path: &Path) -> std::io::Result<()> {
 /// the journal is synced whole or the append is rolled back and the XML removed,
 /// and before it exists nothing is published. `remove_dir` removes only an empty
 /// folder, so a marker still holding anything keeps refusing (#2269).
-pub(super) fn require_settled(imports: &Path) -> Result<(), String> {
+pub(super) fn require_settled(imports: &Path) -> Result<(), ImportPublicationCode> {
     for (name, error_code) in [
-        (TRANSACTION, "proof_publication_recovery_required"),
-        (BUILD_TRANSACTION, "import_publication_recovery_required"),
+        (TRANSACTION, ImportPublicationCode::ProofRecoveryRequired),
+        (
+            BUILD_TRANSACTION,
+            ImportPublicationCode::BuildRecoveryRequired,
+        ),
     ] {
         let path = imports.join(name);
         match fs::symlink_metadata(&path) {
@@ -42,10 +48,10 @@ pub(super) fn require_settled(imports: &Path) -> Result<(), String> {
                     if error.kind() != std::io::ErrorKind::DirectoryNotEmpty {
                         eprintln!("{name} not cleared: {}", os_cause(&error));
                     }
-                    return Err(error_code.into());
+                    return Err(error_code);
                 }
             },
-            _ => return Err(error_code.into()),
+            _ => return Err(error_code),
         }
     }
     Ok(())
@@ -90,15 +96,15 @@ pub(super) enum Persisted {
     /// folder is still there, which does not undo the build.
     Built { folder_left: Option<String> },
     /// Not known published: the caller returns the batch's recovery ID.
-    Incomplete(String),
+    Incomplete(FailureCode),
 }
 
 pub(super) fn persist_build(
     imports: &Path,
     line: &ImportLedgerLine,
     xml: &[u8],
-    append_status: impl FnOnce() -> Result<(), String>,
-) -> Result<Persisted, String> {
+    append_status: impl FnOnce() -> Result<(), FailureCode>,
+) -> Result<Persisted, FailureCode> {
     persist_build_with_stage(
         imports,
         line,
@@ -113,34 +119,34 @@ fn persist_build_with_stage(
     imports: &Path,
     line: &ImportLedgerLine,
     xml: &[u8],
-    append_status: impl FnOnce() -> Result<(), String>,
-    stage_xml: impl FnOnce(&Path, &[u8]) -> Result<(), String>,
+    append_status: impl FnOnce() -> Result<(), FailureCode>,
+    stage_xml: impl FnOnce(&Path, &[u8]) -> Result<(), ImportAckCode>,
     clear: impl FnOnce(&Path) -> Result<(), String>,
-) -> Result<Persisted, String> {
+) -> Result<Persisted, FailureCode> {
     let path = imports.join(format!("{}.xml", line.batch_id));
     let transaction = imports.join(BUILD_TRANSACTION);
-    create_transaction(&transaction)
-        .map_err(|_| "import_publication_recovery_required".to_string())?;
-    let publication = (|| {
+    create_transaction(&transaction).map_err(|_| ImportPublicationCode::BuildRecoveryRequired)?;
+    let publication = (|| -> Result<(), FailureCode> {
         write_private(
             &transaction.join("update.json"),
-            &serde_json::to_vec_pretty(line)
-                .map_err(|_| "import_ledger_serialization_failed".to_string())?,
+            &serde_json::to_vec_pretty(line).map_err(|_| ImportLedgerCode::SerializationFailed)?,
         )?;
         // Every partial write and process interruption now leaves an admission
         // marker. Expose the importable name only after the staged XML is synced.
         let staged_xml = transaction.join("batch.xml");
         stage_xml(&staged_xml, xml)?;
-        fs::rename(&staged_xml, &path).map_err(|_| "import_file_write_failed".to_string())
+        fs::rename(&staged_xml, &path).map_err(|_| ImportAckCode::ImportFileWriteFailed.into())
     })();
     if let Err(error) = publication {
         // Once our marker exists, the caller must return this batch's recovery
         // ID even if no complete XML or journal record could be published.
         return Ok(Persisted::Incomplete(error));
     }
-    let recovery = || Persisted::Incomplete("import_publication_recovery_required".into());
+    let recovery = || Persisted::Incomplete(ImportPublicationCode::BuildRecoveryRequired.into());
     match append_status() {
-        Err(error) if error == "import_ledger_rollback_failed" => Ok(Persisted::Incomplete(error)),
+        Err(error) if error == FailureCode::from(ImportFileCode::JournalRollbackFailed) => {
+            Ok(Persisted::Incomplete(error))
+        }
         Err(error) => {
             if fs::remove_file(&path).is_err() {
                 return Ok(recovery());
@@ -178,9 +184,9 @@ pub(super) fn publish_proofs(
     update: &ImportLedgerLine,
     json: &[u8],
     markdown: &[u8],
-    append_status: impl FnOnce(&ledger::StatusRecord) -> Result<(), String>,
-    before: impl FnMut(PublicationStep) -> Result<(), String>,
-) -> Result<ledger::ProofName, String> {
+    append_status: impl FnOnce(&ledger::StatusRecord) -> Result<(), FailureCode>,
+    before: impl FnMut(PublicationStep) -> Result<(), FailureCode>,
+) -> Result<ledger::ProofName, FailureCode> {
     publish_proofs_syncing(
         imports,
         update,
@@ -199,13 +205,13 @@ fn publish_proofs_syncing(
     update: &ImportLedgerLine,
     json: &[u8],
     markdown: &[u8],
-    append_status: impl FnOnce(&ledger::StatusRecord) -> Result<(), String>,
-    mut before: impl FnMut(PublicationStep) -> Result<(), String>,
+    append_status: impl FnOnce(&ledger::StatusRecord) -> Result<(), FailureCode>,
+    mut before: impl FnMut(PublicationStep) -> Result<(), FailureCode>,
     (sync, clear): (
         impl FnOnce(&Path) -> std::io::Result<()>,
         impl FnOnce(&Path) -> Result<(), String>,
     ),
-) -> Result<ledger::ProofName, String> {
+) -> Result<ledger::ProofName, FailureCode> {
     let name = ledger::ProofName::of(json, Utc::now());
     before(PublicationStep::WriteJson)?;
     write_new_file(&imports.join(name.json_file(&update.batch_id)), json)?;
@@ -216,18 +222,17 @@ fn publish_proofs_syncing(
     )?;
     // The status record appended next names this pair: it must not be durable
     // before the pair is. A failure refuses, leaving files no record names.
-    sync(imports).map_err(|_| "import_file_write_failed".to_string())?;
+    sync(imports).map_err(|_| ImportAckCode::ImportFileWriteFailed)?;
     let record = ledger::StatusRecord::verified(update, name.clone());
     before(PublicationStep::MarkAppend)?;
     let transaction = imports.join(TRANSACTION);
-    create_transaction(&transaction)
-        .map_err(|_| "proof_publication_recovery_required".to_string())?;
-    let appended = (|| {
+    create_transaction(&transaction).map_err(|_| ImportPublicationCode::ProofRecoveryRequired)?;
+    let appended = (|| -> Result<(), FailureCode> {
         // Enough context for a person to reconcile after process death.
         write_private(
             &transaction.join("update.json"),
             &serde_json::to_vec_pretty(&record)
-                .map_err(|_| "proof_serialization_failed".to_string())?,
+                .map_err(|_| ImportAckCode::ProofSerializationFailed)?,
         )?;
         before(PublicationStep::AppendStatus)?;
         append_status(&record)
@@ -235,11 +240,11 @@ fn publish_proofs_syncing(
     match appended {
         // The journal may hold part of the record: keep the marker, which
         // blocks every later append until a person has looked.
-        Err(error) if error == "import_ledger_rollback_failed" => {
-            Err("proof_publication_rollback_failed".into())
+        Err(error) if error == FailureCode::from(ImportFileCode::JournalRollbackFailed) => {
+            Err(ImportPublicationCode::ProofRollbackFailed.into())
         }
         Err(error) => {
-            clear(&transaction).map_err(|_| "proof_publication_recovery_required".to_string())?;
+            clear(&transaction).map_err(|_| ImportPublicationCode::ProofRecoveryRequired)?;
             Err(error)
         }
         // The record is whole and names this pair: a folder that stays does
@@ -254,17 +259,17 @@ fn publish_proofs_syncing(
 /// Write `bytes` to a name nothing holds yet, synced. A file of the same
 /// bytes already there is the same proof saved twice in one millisecond and
 /// is accepted as it is; any other file there is never touched.
-fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+fn write_new_file(path: &Path, bytes: &[u8]) -> Result<(), FailureCode> {
     match crate::local_files::file::create_new_local_file(path) {
         Ok(mut file) => file
             .write_all(bytes)
             .and_then(|()| file.sync_data())
-            .map_err(|_| "import_file_write_failed".to_string()),
+            .map_err(|_| ImportAckCode::ImportFileWriteFailed.into()),
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => match fs::read(path) {
             Ok(existing) if existing == bytes => Ok(()),
-            _ => Err("proof_publication_failed".into()),
+            _ => Err(ImportPublicationCode::ProofFailed.into()),
         },
-        Err(_) => Err("import_file_write_failed".into()),
+        Err(_) => Err(ImportAckCode::ImportFileWriteFailed.into()),
     }
 }
 

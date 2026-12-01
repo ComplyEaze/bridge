@@ -318,13 +318,13 @@ fn a_row_resolves_only_from_every_class_element_and_fails_closed_on_a_gap() {
         .collect::<Vec<_>>();
     assert_eq!(
         resolve_row_voucher_type(&as_map(&gap), COMPANY),
-        Err("voucher_type_class_missing".to_string())
+        Err(VoucherTypeClassCode::ClassMissing)
     );
     let mut foreign = full.clone();
     foreign[0].1 = "0f000000-0000-0000-0000-000000000000-0000002e".to_string();
     assert_eq!(
         resolve_row_voucher_type(&as_map(&foreign), COMPANY),
-        Err("voucher_type_unresolved".to_string())
+        Err(VoucherTypeClassCode::Unresolved)
     );
     let mut two = full.clone();
     two.iter_mut()
@@ -333,16 +333,16 @@ fn a_row_resolves_only_from_every_class_element_and_fails_closed_on_a_gap() {
         .1 = "Yes".to_string();
     assert_eq!(
         resolve_row_voucher_type(&as_map(&two), COMPANY),
-        Err("voucher_type_class_contradictory".to_string())
+        Err(VoucherTypeClassCode::ClassContradictory)
     );
     assert_eq!(
         resolve_row_voucher_type(&as_map(&purchase_row("Sales")), COMPANY),
-        Err("voucher_type_class_contradictory".to_string()),
+        Err(VoucherTypeClassCode::ClassContradictory),
         "the type's own reserved name disagrees with the class function"
     );
     assert_eq!(
         resolve_row_voucher_type(&as_map(&purchase_row("Memorandum")), COMPANY),
-        Err("voucher_type_class_contradictory".to_string()),
+        Err(VoucherTypeClassCode::ClassContradictory),
         "a reserved type outside the measured classes answering Yes is unmeasured"
     );
     for answer in ["", "Maybe"] {
@@ -354,7 +354,7 @@ fn a_row_resolves_only_from_every_class_element_and_fails_closed_on_a_gap() {
             .1 = answer.to_string();
         assert_eq!(
             resolve_row_voucher_type(&as_map(&invalid), COMPANY),
-            Err("voucher_type_class_invalid".to_string()),
+            Err(VoucherTypeClassCode::ClassInvalid),
             "{answer:?} is not a No"
         );
     }
@@ -402,12 +402,18 @@ fn the_selectors_are_exclusive_and_the_schema_offers_only_measured_classes() {
         &tally_date("20250701"),
         &tally_date("20250731"),
     );
-    let plain = VoucherReadShape::EntryWildcard
-        .render(company, from, to, None)
-        .unwrap();
-    let classed = VoucherReadShape::ClassEntryWildcard
-        .render(company, from, to, None)
-        .unwrap();
+    let plain = VoucherReadShape::EntryWildcard.render(
+        &ValidatedCompanyName::new(company).unwrap(),
+        from,
+        to,
+        None,
+    );
+    let classed = VoucherReadShape::ClassEntryWildcard.render(
+        &ValidatedCompanyName::new(company).unwrap(),
+        from,
+        to,
+        None,
+    );
     assert_eq!(
         classed.replacen(&voucher_type_class_computes(), "", 1),
         plain
@@ -488,14 +494,12 @@ fn captured_window() -> String {
 #[test]
 fn the_live_capture_classes_a_renamed_type_and_its_child_from_the_request_sent() {
     // The fixture answers exactly the request this read sends.
-    let request = VoucherReadShape::ClassEntryWildcard
-        .render(
-            "BRIDGE READS LAB",
-            &tally_date("20250701"),
-            &tally_date("20250731"),
-            None,
-        )
-        .unwrap();
+    let request = VoucherReadShape::ClassEntryWildcard.render(
+        &ValidatedCompanyName::new("BRIDGE READS LAB").unwrap(),
+        &tally_date("20250701"),
+        &tally_date("20250731"),
+        None,
+    );
     // The capture predates the word REFERENCEDATE in the field list: the request carries the word and is
     // the captured one once that word is removed.
     assert!(request.contains("PARTYGSTIN,REFERENCEDATE</FETCH>"));
@@ -735,14 +739,12 @@ mod through_the_tool {
         assert_ne!(response["isError"], true, "{response}");
         // The class request itself went to Tally, as the transport encodes
         // it: a UTF-16LE body behind a byte-order mark.
-        let class_request = VoucherReadShape::ClassEntryWildcard
-            .render(
-                "BRIDGE READS LAB",
-                &tally_date("20250701"),
-                &tally_date("20250731"),
-                None,
-            )
-            .unwrap();
+        let class_request = VoucherReadShape::ClassEntryWildcard.render(
+            &ValidatedCompanyName::new("BRIDGE READS LAB").unwrap(),
+            &tally_date("20250701"),
+            &tally_date("20250731"),
+            None,
+        );
         let wire = [0xFF_u8, 0xFE]
             .into_iter()
             .chain(class_request.encode_utf16().flat_map(u16::to_le_bytes))

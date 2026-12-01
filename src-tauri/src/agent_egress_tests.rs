@@ -19,7 +19,7 @@ fn failed_partial_write_and_sync_restore_the_original_receipts() {
             Err(std::io::Error::other("injected append or sync failure"))
         });
         file.unlock().unwrap();
-        assert_eq!(result, Err("egress_record_write_failed".into()));
+        assert_eq!(result, Err(EgressCode::RecordWriteFailed));
         assert_eq!(fs::read(&path).unwrap(), original);
         append_egress_line(&path, r#"{"tool":"next"}"#).unwrap();
         let rows = read_egress_tail(&path, 2).unwrap();
@@ -44,7 +44,7 @@ fn failed_rollback_is_distinct_and_the_next_append_repairs_the_torn_tail() {
             .write_all(b"{\"partial")?;
         Err(std::io::Error::other("injected write failure"))
     });
-    assert_eq!(result, Err("egress_record_rollback_failed".into()));
+    assert_eq!(result, Err(EgressCode::RecordRollbackFailed));
     let damaged = fs::read(&path).unwrap();
     let before = read_egress_tail(&path, 20).unwrap();
     assert_eq!(before.records, ["{}"]);
@@ -74,7 +74,7 @@ fn receipt_size_limit_preserves_the_file_and_admitted_tail_is_readable() {
     let oversized = "x".repeat(MAX_EGRESS_TAIL_BYTES - 1);
     assert_eq!(
         append_egress_line(&path, &oversized),
-        Err("egress_record_too_large".into())
+        Err(EgressCode::RecordTooLarge)
     );
     assert_eq!(fs::read(&path).unwrap(), b"{}\n");
     let admitted = format!("{{\"x\":\"{}\"}}", "x".repeat(MAX_EGRESS_TAIL_BYTES - 10));
@@ -281,7 +281,7 @@ async fn egress_log_reports_a_torn_tail_and_rejects_malformed_receipts_in_band()
         fs::write(&path, &damaged).unwrap();
         assert_eq!(
             read_egress_tail(&path, 20).unwrap_err(),
-            "egress_log_incomplete"
+            EgressCode::LogIncomplete
         );
         let response = server.call_tool("egress_log", json!({"limit":20})).await;
         assert_eq!(response["isError"], true);
@@ -625,18 +625,18 @@ fn a_complete_malformed_line_is_refused_and_never_vouched_for() {
     fs::write(&path, &damaged).unwrap();
     assert_eq!(
         read_egress_tail(&path, 20).unwrap_err(),
-        "egress_log_incomplete"
+        EgressCode::LogIncomplete
     );
     assert_eq!(
         append_egress_line(&path, r#"{"b":2}"#),
-        Err("egress_log_incomplete".into())
+        Err(EgressCode::LogIncomplete)
     );
     assert_eq!(fs::read(&path).unwrap(), damaged);
     let middle = b"{\"a\":1}\nnot json\n{\"b\":2}\n".to_vec();
     fs::write(&path, &middle).unwrap();
     assert_eq!(
         read_egress_tail(&path, 20).unwrap_err(),
-        "egress_log_incomplete"
+        EgressCode::LogIncomplete
     );
 }
 
@@ -660,7 +660,7 @@ fn a_marker_that_does_not_match_its_bytes_is_refused() {
         fs::write(&path, &forged).unwrap();
         assert_eq!(
             read_egress_tail(&path, 20).unwrap_err(),
-            "egress_log_incomplete",
+            EgressCode::LogIncomplete,
             "{forged}"
         );
     }
@@ -726,7 +726,7 @@ fn only_a_single_line_json_object_is_appended() {
     for line in ["[1]", "1", "{\"a\":1}\n{\"b\":2}", "\"text\""] {
         assert_eq!(
             append_egress_line(&path, line),
-            Err("egress_record_write_failed".into()),
+            Err(EgressCode::RecordWriteFailed),
             "{line}"
         );
     }
@@ -743,7 +743,7 @@ fn a_torn_tail_longer_than_a_record_is_refused_not_repaired() {
     fs::write(&path, &bytes).unwrap();
     assert_eq!(
         append_egress_line(&path, r#"{"b":2}"#),
-        Err("egress_log_incomplete".into())
+        Err(EgressCode::LogIncomplete)
     );
     assert_eq!(fs::read(&path).unwrap(), bytes);
 }
@@ -772,7 +772,7 @@ fn a_run_at_the_bound_is_repaired_and_one_byte_more_is_refused() {
             assert_eq!(tail.torn[0].offset, 8);
             assert_eq!(tail.torn[0].bytes, MAX_TORN_BYTES as u64);
         } else {
-            assert_eq!(appended, Err("egress_log_incomplete".into()));
+            assert_eq!(appended, Err(EgressCode::LogIncomplete));
             assert_eq!(fs::read(&path).unwrap(), bytes);
         }
     }
@@ -787,7 +787,7 @@ fn a_json_line_that_is_not_an_object_is_refused_mid_file() {
         fs::write(&path, format!("{{\"a\":1}}\n{line}\n{{\"b\":2}}\n")).unwrap();
         assert_eq!(
             read_egress_tail(&path, 20).unwrap_err(),
-            "egress_log_incomplete",
+            EgressCode::LogIncomplete,
             "{line}"
         );
     }

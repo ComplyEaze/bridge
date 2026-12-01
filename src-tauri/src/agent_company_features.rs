@@ -1,4 +1,5 @@
 //! Thin MCP presentation of the shared company features read (#1231).
+use super::failure_code::PartialReasonCode;
 use super::*;
 use bridge_tally_protocol::native_company_features::{
     NativeCompanyFeatures, NativeCurrencySymbol, NativeSetting,
@@ -61,7 +62,11 @@ impl Server {
             "observed"
         } else {
             evidence.state = "partial";
-            evidence.reason_code = Some("company_features_setting_not_reported".to_string());
+            evidence.reason_code = Some(
+                PartialReasonCode::CompanyFeaturesSettingNotReported
+                    .as_str()
+                    .to_string(),
+            );
             "partial"
         };
         let mut payload = json!({

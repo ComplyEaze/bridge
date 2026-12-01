@@ -18,11 +18,13 @@
 //! this read; only a cancelled call is refused, since no one is there to
 //! answer the dialog.
 //!
-//! The check under the lock before the record compares the batch's sha256 and
-//! the stop, not the verification's generation: a read that changes while the
-//! dialog is open makes only the dialog's words stale. The stop lives in this
-//! data folder's journal; another install posting into the same company is not
-//! stopped by it.
+//! The check under the lock before the record compares the batch's latest
+//! record, its sha256 and the stop. Any record of the batch while the dialog
+//! is open refuses the release, a verification that leaves the stop standing
+//! included: a stop that lifted and came back is another stop than the one
+//! shown. The stop lives in this data folder's journal; another install
+//! posting into the same company is not stopped by it.
+use super::super::failure_code::{ImportAckCode, StopAckCode};
 use super::*;
 use crate::tally::approved_import::{ReviewAcknowledged, ReviewKind, VoucherCount};
 
@@ -71,7 +73,7 @@ impl Seen {
         let invoices = line
             .vouchers
             .iter()
-            .filter(|voucher| voucher.voucher_type.is_invoice())
+            .filter(|voucher| voucher.voucher_type.invoice_class().is_some())
             .collect::<Vec<_>>();
         let [invoice] = invoices.as_slice() else {
             return missing();
@@ -111,10 +113,15 @@ impl Seen {
                 Self::Found(why("found in Tally, optional"))
             }
             // After an answer that was not clean the verification drops the
-            // edit example, by the next step it writes; so do these words.
+            // edit example, by the next step it writes; so do these words. A
+            // post that landed in part adds a count after that step, so the
+            // step is read by its start.
             ("sent_not_attributed", _)
-                if row["next_step"]
-                    == super::verification::SENT_NOT_ATTRIBUTED_AFTER_UNCLEAN_ANSWER_NEXT_STEP =>
+                if row["next_step"].as_str().is_some_and(|step| {
+                    step.starts_with(
+                        super::verification::SENT_NOT_ATTRIBUTED_AFTER_UNCLEAN_ANSWER_NEXT_STEP,
+                    )
+                }) =>
             {
                 Self::NotEstablished(why(
                     "not established: no voucher matching this invoice was found, and one may be in the book",
@@ -279,7 +286,7 @@ pub(super) fn release_preview(line: &ImportLedgerLine, seen: &Seen) -> String {
     let invoices = line
         .vouchers
         .iter()
-        .filter(|voucher| voucher.voucher_type.is_invoice())
+        .filter(|voucher| voucher.voucher_type.invoice_class().is_some())
         .map(|voucher| {
             format!(
                 "  {} dated {}",
@@ -316,11 +323,11 @@ impl Server {
             ..
         } = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| "import_batch_not_found".to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         // Refused before any read or dialog: nothing of this batch was sent,
         // or it holds no invoice, so it stops nothing.
         if !dispatched || !holds_an_invoice(&line) {
-            return Err("ack_stop_batch_not_sent".to_string().into());
+            return Err(StopAckCode::BatchNotSent.into());
         }
         // The company the caller names is the batch's own: a mismatch is the
         // caller's to correct, never a way onto the path taken for a read that
@@ -329,7 +336,7 @@ impl Server {
             .company_guid
             .eq_ignore_ascii_case(required_string(args, "company_guid")?)
         {
-            return Err("import_batch_company_mismatch".to_string().into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         self.require_stop(&line)?;
 
@@ -363,7 +370,7 @@ impl Server {
             return Ok(self.stop_outcome(&line, "not_held", None, evidence));
         };
         let preview = release_preview(&held.batch, &seen);
-        let count = VoucherCount::new(1).ok_or_else(|| "ack_stop_batch_not_sent".to_string())?;
+        let count = VoucherCount::new(1).ok_or(StopAckCode::BatchNotSent)?;
         let _acknowledged = ReviewAcknowledged::confirm(ReviewKind::StopRelease, count, &preview)
             .await
             .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
@@ -375,7 +382,7 @@ impl Server {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))?
-            .ok_or_else(|| "import_batch_not_found".to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         if current.generation != held.generation
             || current.batch.sha256 != line.sha256
             || !self
@@ -383,8 +390,7 @@ impl Server {
                 .contains(&line.batch_id)
         {
             return Err(
-                ToolFailure::from("ack_stop_changed_while_reviewing".to_string())
-                    .with_prior_evidence(evidence),
+                ToolFailure::from(StopAckCode::ChangedWhileReviewing).with_prior_evidence(evidence)
             );
         }
         self.append_import_record_while_admitted(&ledger::StatusRecord::stop_release(
@@ -395,8 +401,7 @@ impl Server {
             .import_invoice_stops_while_admitted(&line.company_guid)?
             .contains(&line.batch_id)
         {
-            return Err(ToolFailure::from("ack_stop_not_recorded".to_string())
-                .with_prior_evidence(evidence));
+            return Err(ToolFailure::from(StopAckCode::NotRecorded).with_prior_evidence(evidence));
         }
         Ok(self.stop_outcome(&line, "stop_released", Some(&seen), evidence))
     }
@@ -406,12 +411,15 @@ impl Server {
     fn require_stop(&self, line: &ImportLedgerLine) -> Result<(), ToolFailure> {
         self.stop_held(line)?
             .map(|_| ())
-            .ok_or_else(|| "ack_stop_not_held".to_string().into())
+            .ok_or_else(|| StopAckCode::NotHeld.into())
     }
 
     /// The batch as the journal holds it now, with the generation of its
     /// latest record, when it stops its company.
-    fn stop_held(&self, line: &ImportLedgerLine) -> Result<Option<ledger::BatchSnapshot>, String> {
+    fn stop_held(
+        &self,
+        line: &ImportLedgerLine,
+    ) -> Result<Option<ledger::BatchSnapshot>, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         if !self
             .import_invoice_stops_while_admitted(&line.company_guid)?
@@ -420,6 +428,7 @@ impl Server {
             return Ok(None);
         }
         self.import_snapshot_while_admitted(Some(&line.batch_id))
+            .map_err(FailureCode::from)
     }
 
     fn stop_outcome(

@@ -6,6 +6,7 @@
 use super::*;
 use crate::tally::standard_ledger_catalog::parse_standard_ledger_catalog_response;
 use bridge_tally_protocol::native_outstandings::parse_native_group_snapshot;
+use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use bridge_tally_protocol::PartyLedgerMasterFieldObservation;
 use serde_json::Value;
 
@@ -91,7 +92,7 @@ fn placed<'a>(placements: &'a Placements, ledger: &str) -> &'a Placement {
         .get(ledger)
         .unwrap_or_else(|| panic!("no placement for {ledger}"))
         .as_ref()
-        .unwrap_or_else(|gap| panic!("{ledger} has a gap: {gap}"))
+        .unwrap_or_else(|gap| panic!("{ledger} has a gap: {gap:?}"))
 }
 
 #[test]
@@ -99,7 +100,9 @@ fn the_captured_requests_are_what_the_read_code_renders() {
     // The captured bytes are the requests as sent: the same text the read code renders now.
     let catalogue = crate::agent::read_profiles::standard_ledger_catalog_read(COMPANY).unwrap();
     assert_eq!(utf16(CATALOGUE_REQUEST), catalogue.as_str());
-    let groups = crate::agent::read_profiles::native_group_snapshot_read(COMPANY);
+    let groups = crate::agent::read_profiles::native_group_snapshot_read(
+        &ValidatedCompanyName::new(COMPANY).unwrap(),
+    );
     assert_eq!(utf16(GROUPS_REQUEST), groups.as_str());
 }
 
@@ -254,7 +257,7 @@ fn a_chain_that_cannot_be_walked_is_a_typed_gap_not_a_guess() {
     // Derived: a group missing from the snapshot.
     let mut missing = groups();
     missing.retain(|group| group.name != "Sundry Debtors");
-    assert_eq!(gap(missing), "group_absent");
+    assert_eq!(gap(missing), PlacementGap::Walk(AncestryGap::GroupAbsent));
     // Derived: a group name that occurs twice.
     let mut repeated = groups();
     let copy = repeated
@@ -263,7 +266,10 @@ fn a_chain_that_cannot_be_walked_is_a_typed_gap_not_a_guess() {
         .unwrap()
         .clone();
     repeated.push(copy);
-    assert_eq!(gap(repeated), "group_name_repeated");
+    assert_eq!(
+        gap(repeated),
+        PlacementGap::Walk(AncestryGap::GroupNameRepeated)
+    );
     // Derived: a group whose reserved name was never captured.
     let mut unnamed = groups();
     for group in unnamed
@@ -272,7 +278,10 @@ fn a_chain_that_cannot_be_walked_is_a_typed_gap_not_a_guess() {
     {
         group.reserved_name = None;
     }
-    assert_eq!(gap(unnamed), "reserved_name_missing");
+    assert_eq!(
+        gap(unnamed),
+        PlacementGap::Walk(AncestryGap::ReservedNameMissing)
+    );
     // Derived: two groups that are each other's parent.
     let mut looped = groups();
     for group in looped.iter_mut() {
@@ -281,17 +290,17 @@ fn a_chain_that_cannot_be_walked_is_a_typed_gap_not_a_guess() {
                 PartyLedgerMasterFieldObservation::Returned("Trade Debtors - Local".to_string());
         }
     }
-    assert_eq!(gap(looped), "cycle");
+    assert_eq!(gap(looped), PlacementGap::Walk(AncestryGap::Cycle));
     // A ledger the catalogue gave no parent for.
     let none = Placements::build([("Orphan", None::<&str>)], groups());
     assert_eq!(
         *none.get("Orphan").unwrap().as_ref().unwrap_err(),
-        "no_parent"
+        PlacementGap::Walk(AncestryGap::NoParent)
     );
     let blank = Placements::build([("Blank", Some("  "))], groups());
     assert_eq!(
         *blank.get("Blank").unwrap().as_ref().unwrap_err(),
-        "no_parent"
+        PlacementGap::Walk(AncestryGap::NoParent)
     );
 }
 
@@ -389,9 +398,18 @@ fn a_parent_is_matched_exactly_not_trimmed_into_a_real_group() {
             .as_ref()
             .unwrap_err()
     };
-    assert_eq!(gap("Sundry Debtors "), "group_absent");
-    assert_eq!(gap(" Sundry Debtors"), "group_absent");
-    assert_eq!(gap("sundry debtors"), "group_absent");
+    assert_eq!(
+        gap("Sundry Debtors "),
+        PlacementGap::Walk(AncestryGap::GroupAbsent)
+    );
+    assert_eq!(
+        gap(" Sundry Debtors"),
+        PlacementGap::Walk(AncestryGap::GroupAbsent)
+    );
+    assert_eq!(
+        gap("sundry debtors"),
+        PlacementGap::Walk(AncestryGap::GroupAbsent)
+    );
     assert!(
         Placements::build([("Ledger", Some("Sundry Debtors"))], groups())
             .get("Ledger")
@@ -414,7 +432,7 @@ fn a_chain_whose_top_group_has_no_parent_is_not_taken_for_one_under_the_root() {
     let placements = Placements::build([("Cash", Some("Cash-in-Hand"))], derived);
     assert_eq!(
         *placements.get("Cash").unwrap().as_ref().unwrap_err(),
-        "top_group_not_under_root"
+        PlacementGap::TopGroupNotUnderRoot
     );
     let mut blank = groups();
     for group in blank
@@ -426,48 +444,33 @@ fn a_chain_whose_top_group_has_no_parent_is_not_taken_for_one_under_the_root() {
     let placements = Placements::build([("Cash", Some("Cash-in-Hand"))], blank);
     assert_eq!(
         *placements.get("Cash").unwrap().as_ref().unwrap_err(),
-        "top_group_not_under_root"
+        PlacementGap::TopGroupNotUnderRoot
     );
 }
 
 #[test]
-fn each_walk_gap_has_its_own_code() {
+fn each_gap_has_its_own_code() {
     for (gap, code) in [
-        (AncestryGap::NoParent, "no_parent"),
-        (AncestryGap::ReachedRoot, "reached_root"),
-        (AncestryGap::GroupAbsent, "group_absent"),
-        (AncestryGap::GroupNameRepeated, "group_name_repeated"),
-        (AncestryGap::ReservedNameMissing, "reserved_name_missing"),
-        (AncestryGap::Cycle, "cycle"),
-        (AncestryGap::Exhausted, "exhausted"),
+        (PlacementGap::Walk(AncestryGap::NoParent), "no_parent"),
+        (PlacementGap::Walk(AncestryGap::ReachedRoot), "reached_root"),
+        (PlacementGap::Walk(AncestryGap::GroupAbsent), "group_absent"),
+        (
+            PlacementGap::Walk(AncestryGap::GroupNameRepeated),
+            "group_name_repeated",
+        ),
+        (
+            PlacementGap::Walk(AncestryGap::ReservedNameMissing),
+            "reserved_name_missing",
+        ),
+        (PlacementGap::Walk(AncestryGap::Cycle), "cycle"),
+        (PlacementGap::Walk(AncestryGap::Exhausted), "exhausted"),
+        (
+            PlacementGap::TopGroupNotUnderRoot,
+            "top_group_not_under_root",
+        ),
     ] {
-        assert_eq!(gap_code(gap), code);
+        assert_eq!(gap.code(), code);
     }
-}
-
-#[test]
-fn every_code_a_refusal_can_carry_survives_the_trip_through_text() {
-    // A refusal's cause travels as text and comes back through `static_gap_code`; a code missing
-    // from that list would read as `unknown`.
-    for gap in [
-        AncestryGap::NoParent,
-        AncestryGap::ReachedRoot,
-        AncestryGap::GroupAbsent,
-        AncestryGap::GroupNameRepeated,
-        AncestryGap::ReservedNameMissing,
-        AncestryGap::Cycle,
-        AncestryGap::Exhausted,
-    ] {
-        assert_eq!(static_gap_code(gap_code(gap)), gap_code(gap));
-    }
-    for code in [
-        "top_group_not_under_root",
-        "ledger_not_in_catalogue",
-        "no_placements",
-    ] {
-        assert_eq!(static_gap_code(code), code);
-    }
-    assert_eq!(static_gap_code("not_a_code"), "unknown");
 }
 
 #[test]

@@ -166,17 +166,46 @@ def build_cmd(arm, parse_path, out):
     write_call(out, "build_import_xml", {"company_guid": BOOK, "proposals_id": pid, "proposals_sha256": sha})
 
 
+# Arm B's admitted build exactly as RUN-SHEET.md part 6 EXPECTs it: no state (a refusal carries one), two vouchers,
+# the totals, the window and each ledger's lowest day-end in the build's order. Checked before any post or verify
+# call is written, so the post never rests on a person reading the graded lines.
+ARM_B_BUILT = {"voucher_count": 2, "total_debit": "9000", "total_credit": "9000"}
+ARM_B_PROJECTION = {"from": "20260325", "to": "20270331", "lowest_day_end_after_deposits": [
+    {"ledger": "Cash", "date": "20260406", "balance": "1000"},
+    {"ledger": "Petty Cash", "date": "20260327", "balance": "2000"}]}
+
+
+def built_differs(inner):
+    if "state" in inner:
+        return "the build carries a state (%s): not an admitted build" % inner.get("state")
+    batch = inner.get("batch_id")
+    if not isinstance(batch, str) or not BATCH.fullmatch(batch):
+        return "batch_id missing or not bridge-<uuid>"
+    for key, want in ARM_B_BUILT.items():
+        if inner.get(key) != want:
+            return "%s is %r, not %r" % (key, inner.get(key), want)
+    cp = inner.get("cash_projection")
+    if not isinstance(cp, dict):
+        return "no cash_projection object"
+    for key, want in ARM_B_PROJECTION.items():
+        got = cp.get(key)
+        if isinstance(want, list) and isinstance(got, list):
+            got = [{k: low.get(k) for k in ("ledger", "date", "balance")} if isinstance(low, dict) else low
+                   for low in got]
+        if got != want:
+            return "cash_projection %s is %r, not %r" % (key, got, want)
+    return None
+
+
 def built_batch(build_path):
     body = load(build_path)
     if (body.get("arguments") or {}).get("company_guid") != BOOK:
         stop("not a build answer for the pinned book")
     sc, inner = result_of(body, "build_import_xml")
-    batch = inner.get("batch_id")
-    if not isinstance(batch, str) or not BATCH.fullmatch(batch):
-        stop("batch_id missing or not bridge-<uuid>")
-    if inner.get("voucher_count") != 2:
-        stop("voucher_count is not 2")
-    return sc, inner, batch
+    differs = built_differs(inner)
+    if differs:
+        stop("arm B's build is not the one the sheet expects: " + differs)
+    return sc, inner, inner["batch_id"]
 
 
 def post_cmd(build_path, out):
@@ -189,7 +218,7 @@ def verify_cmd(build_path, out):
     write_call(out, "verify_import", {"company_guid": BOOK, "batch_id": batch})
 
 
-# ---- The approval text, ported from the code at master 2ad8f78c (cited in RUN-SHEET.md) ----
+# ---- The approval text, ported from the code at 8c3fb9f2, the build's commit (the same text at master 2ad8f78c) ----
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -697,6 +726,24 @@ def selftest():
     case("listing wrong caught (title of one voucher)", not all(r for _, r in listing_cases(good, 1)))
     log = ("2026-11-25T10:00:00.100Z watch start server pid 7 wait 90 s\n"
            "2026-11-25T10:00:03.200Z HELPER pid 4242 created 2026-11-25T10:00:02.950Z parent 7\n")
+    built = {"batch_id": "bridge-00000000-0000-4000-8000-000000000001", "voucher_count": 2, "total_debit": "9000",
+             "total_credit": "9000", "cash_projection": {"from": "20260325", "to": "20270331", "claim": "x",
+             "lowest_day_end_after_deposits": [{"ledger": "Cash", "date": "20260406", "balance": "1000"},
+                                               {"ledger": "Petty Cash", "date": "20260327", "balance": "2000"}]}}
+    case("arm B build as expected", built_differs(built) is None)
+    lows = built["cash_projection"]["lowest_day_end_after_deposits"]
+    for why, changed in (
+            ("total_debit", dict(built, total_debit="9000.01")),
+            ("voucher_count", dict(built, voucher_count=3)),
+            ("refused", dict(built, state="refused")),
+            ("to", dict(built, cash_projection=dict(built["cash_projection"], to="20260331"))),
+            ("lowest balance", dict(built, cash_projection=dict(built["cash_projection"], lowest_day_end_after_deposits=[
+                lows[0], dict(lows[1], balance="1999")]))),
+            ("third lowest", dict(built, cash_projection=dict(built["cash_projection"],
+                                                              lowest_day_end_after_deposits=lows + [lows[0]]))),
+            ("order", dict(built, cash_projection=dict(built["cash_projection"],
+                                                       lowest_day_end_after_deposits=lows[::-1])))):
+        case("arm B build wrong caught (%s)" % why, built_differs(changed) is not None)
     pid, created = helper_created(log)
     case("watch log HELPER line", pid == 4242 and created.isoformat() == "2026-11-25T10:00:02.950000+00:00")
     print("selftest wrong %d" % wrong)

@@ -516,7 +516,7 @@ impl Server {
         let mut answer_recorded = state.response.is_some();
         let read = read_stock_item_journal;
         let verdict =
-            self.append_kind_under_lock(state, verdict, unrecorded, &mut answer_recorded, read);
+            self.append_under_lock(state, verdict, unrecorded, &mut answer_recorded, read);
         let recorded = (verdict, answer_recorded);
         let counters = match (unrecorded, &state.response) {
             (Some(response), _) | (None, Some(response)) => response.counters,

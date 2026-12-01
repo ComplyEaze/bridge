@@ -573,28 +573,23 @@ impl Server {
     ) -> Recording {
         let verdict = MasterVerdict::judged(&state.batch, judgement);
         let mut answer_recorded = state.response.is_some();
-        let verdict = self.append_under_lock(state, verdict, unrecorded, &mut answer_recorded);
+        let verdict = self.append_under_lock(
+            state,
+            verdict,
+            unrecorded,
+            &mut answer_recorded,
+            read_journal,
+        );
         Recording {
             verdict,
             answer_recorded,
         }
     }
 
-    /// The appends of [`Self::record_master_verdict`]. `answer_recorded` ends as
-    /// what the journal read under the lock holds, once the answer is appended.
-    pub(super) fn append_under_lock(
-        &self,
-        state: &BatchState,
-        verdict: MasterVerdict,
-        unrecorded: Option<&MasterDispatchResponse>,
-        answer_recorded: &mut bool,
-    ) -> Result<bool, String> {
-        self.append_kind_under_lock(state, verdict, unrecorded, answer_recorded, read_journal)
-    }
-
-    /// [`Self::append_under_lock`] for the journal of any kind, which `read`
-    /// reads.
-    pub(super) fn append_kind_under_lock<B: JournalBatch>(
+    /// The appends of [`Self::record_master_verdict`], to the journal of any
+    /// kind, which `read` reads. `answer_recorded` ends as what the journal
+    /// read under the lock holds, once the answer is appended.
+    pub(super) fn append_under_lock<B: JournalBatch>(
         &self,
         state: &JournalBatchState<B>,
         verdict: MasterVerdict,

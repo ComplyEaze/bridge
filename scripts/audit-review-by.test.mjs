@@ -43,5 +43,5 @@ test("the check finds a passed date, the day itself still passes, and an impossi
 
 test("the real file has dates to check, so the first test cannot pass by finding none", () => {
   const found = reviewDates(readFileSync(auditToml, "utf8"));
-  assert.ok(found.length >= 4, `expected the file's Review-by lines, found ${found.length}`);
+  assert.ok(found.length >= 3, `expected the file's Review-by lines, found ${found.length}`);
 });

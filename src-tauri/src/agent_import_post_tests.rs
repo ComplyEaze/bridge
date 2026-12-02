@@ -7229,3 +7229,226 @@ async fn a_draining_marks_readback_is_retried_only_with_room_for_its_drain() {
     assert!(draining(&result));
     assert_eq!(reads, [None], "no retry");
 }
+
+/// A dialog is given what is left of its call's budget, and never less than
+/// the least wait: a call that has used its whole budget still gives its
+/// dialog that least wait, so the dialog is up before the call returns.
+#[test]
+fn a_dialog_is_given_what_is_left_of_the_call_and_never_less_than_the_least_wait() {
+    let fresh = call_budget(std::time::Instant::now());
+    assert!(
+        fresh >= approval::MIN_DIALOG_WAIT && fresh <= approval::CALL_BUDGET,
+        "{fresh:?}"
+    );
+    let spent = std::time::Instant::now()
+        .checked_sub(approval::CALL_BUDGET)
+        .unwrap_or_else(std::time::Instant::now);
+    assert_eq!(call_budget(spent), approval::MIN_DIALOG_WAIT);
+}
+
+/// The read under the lease must still find the batch under the call's
+/// company: a batch the journal records for another company is no
+/// observation, even on this endpoint and with the snapshot the call holds
+/// naming the call's company.
+#[test]
+fn an_attempt_is_not_observed_for_a_batch_the_journal_holds_for_another_company() {
+    let directory = tempfile::tempdir().unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (mut line, mut endpoint) = batch();
+    endpoint.port = listener.local_addr().unwrap().port();
+    line.endpoint_origin = Some(super::super::super::canonical_loopback_origin(&endpoint).unwrap());
+    let server = Server::new(crate::agent::Settings {
+        endpoint,
+        data_dir: directory.path().to_path_buf(),
+        max_rows: 10,
+        max_bytes: 200_000,
+        redaction: crate::agent::Redaction::None,
+        import_enabled: true,
+        posting: crate::agent::Posting::On,
+        master_writes_enabled: false,
+        audit_enabled: false,
+    });
+    server.append_import_ledger_while_admitted(&line).unwrap();
+    let snapshot = server
+        .latest_import_snapshot(&line.batch_id)
+        .unwrap()
+        .unwrap();
+    // The control: the journal's own company is observed as not attempted.
+    assert_eq!(
+        server.post_failure_attempt_observation(
+            &line.batch_id,
+            &line.company_guid,
+            Some(&snapshot),
+            None,
+        ),
+        Some(false)
+    );
+    let other = sentinel_uuid(99).to_string();
+    let mut held = snapshot;
+    held.batch.company_guid.clone_from(&other);
+    assert_eq!(
+        server.post_failure_attempt_observation(&line.batch_id, &other, Some(&held), None),
+        None
+    );
+}
+
+/// The batch limit is the bound itself: at a limit of two, a batch of two is
+/// admitted, and a batch of three is too large, not refused as a batch.
+#[test]
+fn at_a_limit_of_two_a_batch_of_two_is_admitted_and_one_of_three_is_too_large() {
+    let (_, endpoint) = batch();
+    let two = batch_of_two();
+    assert!(admit_saved_voucher_integrity(&two, &endpoint, PostScope::Vouchers, 2).is_ok());
+    let mut three = two.clone();
+    let mut extra = three.vouchers[0].clone();
+    extra.bridge_txn_id = "journal-extra-2".into();
+    three.txn_ids.push(extra.bridge_txn_id.clone());
+    three.vouchers.push(extra);
+    assert_eq!(
+        admit_saved_voucher_integrity(&three, &endpoint, PostScope::Vouchers, 2).err(),
+        Some(FailureCode::from(ImportPostCode::BatchTooLarge))
+    );
+}
+
+/// A multi-currency refusal that names every master it saw counts no more:
+/// with two masters, and with as many as it names, the list ends at the last.
+#[test]
+fn a_multi_currency_refusal_naming_every_master_counts_no_more() {
+    for count in [2, REFUSAL_CURRENCIES_NAMED] {
+        let currencies = (1..=count).map(|n| format!("C{n}")).collect::<Vec<_>>();
+        let mut payload = json!({"result":{"attempt_recorded":false,
+            "error":{"code":"import_multi_currency_unsupported","message":"generic"}}});
+        name_refused_currencies(&mut payload, &currencies);
+        assert_eq!(
+            payload["result"]["error"]["message"],
+            format!(
+                "This company has more than one currency defined ({}); ComplyEaze Bridge does not \
+                 post into multi-currency books yet. Nothing was posted.",
+                currencies.join(", ")
+            )
+        );
+    }
+}
+
+/// Minting ids that only ever repeat is refused rather than looped on: with
+/// every minted id the same, a batch of two is refused as a reused REMOTEID,
+/// within moments.
+#[test]
+fn minting_ids_that_only_repeat_is_refused_rather_than_looped_on() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let minted = SCRIPTED_REMOTE_ID.sync_scope(Uuid::new_v4(), || {
+            RemoteIds::mint(2).map(|ids| ids.as_slice().len())
+        });
+        let _ = sender.send(minted);
+    });
+    assert_eq!(
+        receiver.recv_timeout(std::time::Duration::from_secs(10)),
+        Ok(Err(ImportPostCode::RemoteIdReused))
+    );
+}
+
+/// A listed voucher's value is the sum of its debits, as its line says: a
+/// voucher whose credits differ (which no build saves) is listed with the same
+/// value as the balanced one.
+#[test]
+fn a_listed_voucher_is_valued_by_its_debits() {
+    let (line, _) = batch();
+    let mut uneven = line.clone();
+    uneven.vouchers[0].entries[1].amount = ImportAmount::parse("10.00").unwrap();
+    let listed = |line: &ImportLedgerLine| listed_voucher_lines(line).unwrap().unwrap();
+    assert!(listed(&line)[2].contains("  12.5  "), "{:?}", listed(&line));
+    assert_eq!(listed(&uneven), listed(&line));
+}
+
+/// A refusal of any other code names no batch that a standing invoice stop
+/// holds: only `invoice_company_stopped` is answered with the stopping batch.
+/// Here a Journal of a company stopped by a sent, unverified Sales invoice is
+/// refused for its endpoint.
+#[tokio::test]
+async fn a_refusal_of_another_code_names_no_stopping_batch() {
+    let directory = tempfile::tempdir().unwrap();
+    let server = records_server(directory.path());
+    let (line, _) = batch();
+    let mut sales: ImportLedgerLine = serde_json::from_value(json!({
+        "batch_id":sentinel_batch_id(7), "identity_scheme":"batch_v1",
+        "company_guid":line.company_guid, "endpoint_origin":line.endpoint_origin,
+        "company":line.company,
+        "txn_ids":["t1"],"date_from":"20260907","date_to":"20260907",
+        "sha256":"a".repeat(64),"built_at":"2026-08-01T00:00:00Z","status":"built",
+        "on_account_approved":[],
+        "pre_import_mark":{"kind":"company_high_water","value":8,"master_value":7},
+        "vouchers":[{"bridge_txn_id":"t1","date":"20260907","voucher_type":"Sales",
+            "voucher_number":"BP/26-27/0010",
+            "invoice":{"voucher_type_name":"Sales Manual","place_of_supply":"Rajasthan"},
+            "narration":null,"reference":null,
+            "entries":[{"ledger":"Customer","amount":"118.00","side":"Dr"},
+                {"ledger":"Sales","amount":"118.00","side":"Cr"}]}]
+    }))
+    .unwrap();
+    sales.txn_ids = vec!["t1".into()];
+    server.append_import_ledger(&sales).unwrap();
+    let native = native_post_request(&sales, RemoteIds::from_ids(vec![Uuid::new_v4()])).unwrap();
+    {
+        let _lock = server.lock_import_admission().unwrap();
+        server
+            .append_import_record_while_admitted(&ledger::StatusRecord::dispatch_for(
+                &sales,
+                &native,
+                Some(8),
+            ))
+            .unwrap();
+        server
+            .append_import_record_while_admitted(&ledger::StatusRecord::response(
+                &sales,
+                ledger::DispatchResponse {
+                    request_sha256: native.request_sha256.clone(),
+                    ..dispatch_response("success", 1, 0)
+                },
+            ))
+            .unwrap();
+    }
+    assert_eq!(
+        server.import_invoice_stop(&line.company_guid),
+        Ok(Some(sales.batch_id.clone()))
+    );
+    server.append_import_ledger(&line).unwrap();
+    let args = json!({"company_guid":line.company_guid,"batch_id":line.batch_id});
+    let outcome = server.post_import(&args).await.unwrap();
+    let error = &outcome.payload["result"]["error"];
+    assert_eq!(error["code"], "import_post_endpoint_mismatch", "{error}");
+    assert!(error.get("blocking_batch_id").is_none(), "{error}");
+}
+
+/// An invoice's approval text at the character cap is shown, and one character
+/// over it is refused: a six-leg invoice whose customer and sales ledgers carry
+/// long names makes 24 lines and 1,600 characters, none over 100; one more
+/// character in a sales ledger's name is too large.
+#[test]
+fn an_invoice_text_at_the_character_cap_is_shown_and_one_over_is_refused() {
+    // `n` characters more on a name: a space and `n - 1` letters.
+    let pad = |n: usize| format!(" {}", "x".repeat(n - 1));
+    let invoice = |other: usize| {
+        invoice_batch(json!([
+            {"ledger":format!("Walk-in Customers{}", pad(69)),"amount":"1050.00","side":"Dr"},
+            {"ledger":format!("Sales - Consulting Services (SAC 998311){}", pad(45)),"amount":"500.00","side":"Cr"},
+            {"ledger":format!("Sales - Training Services (SAC 999293){}", pad(45)),"amount":"300.00","side":"Cr"},
+            {"ledger":format!("Sales - Other Services (SAC 999799){}", pad(other)),"amount":"200.00","side":"Cr"},
+            {"ledger":"Output CGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"},
+            {"ledger":"Output SGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"}
+        ]))
+    };
+    let (line, endpoint) = invoice(35);
+    let text = review_preview_for(&line, &endpoint, PostScope::Vouchers).unwrap();
+    assert_eq!(
+        (text.lines().count(), text.chars().count()),
+        (24, 1_600),
+        "{text}"
+    );
+    assert!(text.lines().all(|l| l.chars().count() <= 100), "{text}");
+    let (line, endpoint) = invoice(36);
+    assert_eq!(
+        review_preview_for(&line, &endpoint, PostScope::Vouchers).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
+    );
+}

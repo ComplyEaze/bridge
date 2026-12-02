@@ -853,8 +853,8 @@
           "label": "Receipt B2 on 2025-06-11"
         }
       ],
-      "title_sha256_16": "738a2315bf2ad1dd",
-      "title_text": "Bank receipt at or over the CA-set vouching threshold on 2025-06-11",
+      "title_sha256_16": "daee274490678274",
+      "title_text": "Received into the bank at or over the CA-set vouching threshold on 2025-06-11",
       "limits_sha256_16": "6796c9644e50c60e",
       "limits_text": [
         "Bank mode is not a s.269ST test (that section is cash-only); this row is the CA-set vouching-list threshold only, not a statutory limb.",

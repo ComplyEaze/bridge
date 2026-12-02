@@ -14576,6 +14576,14 @@
   "to": "let definition = if false {"
  },
  {
+  "id": "L772-11",
+  "by": "author",
+  "what": "#772: a named bank row at or over the threshold is titled \"Bank receipt\" or \"Bank payment\" again",
+  "file": "src/high_value_register.rs",
+  "from": "(format!(\"{lead} at or over the CA-set vouching threshold on {day}\"),",
+  "to": "(format!(\"Bank {dir} at or over the CA-set vouching threshold on {day}\"),"
+ },
+ {
   "id": "C16-01",
   "by": "author",
   "what": "an overdraft is not money",

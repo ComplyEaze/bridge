@@ -1,5 +1,5 @@
 //! Shared scalar admission for native voucher readers.
-use super::super::failure_code::ReadCode;
+use super::super::failure_code::{FailureCode, ReadCode, VoucherReadCode};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(in crate::agent) fn is_voucher_scalar(field: &str) -> bool {
@@ -55,9 +55,9 @@ pub(in crate::agent) fn is_voucher_bill_allocation_scalar(field: &str) -> bool {
 pub(in crate::agent) fn claim_agent_scalar(
     row: &mut BTreeMap<String, String>,
     field: &str,
-) -> Result<(), String> {
+) -> Result<(), ReadCode> {
     if row.insert(field.into(), String::new()).is_some() {
-        return Err(ReadCode::ReadProtocolInvalid.as_str().into());
+        return Err(ReadCode::ReadProtocolInvalid);
     }
     Ok(())
 }
@@ -96,21 +96,21 @@ pub(in crate::agent) fn tally_entry_polarity_agrees(
 
 pub(in crate::agent) fn parse_optional_tally_alter_id(
     value: Option<&str>,
-) -> Result<Option<u64>, String> {
-    parse_optional_tally_u64(value, "voucher_alter_id_invalid")
+) -> Result<Option<u64>, FailureCode> {
+    parse_optional_tally_u64(value, VoucherReadCode::AlterIdInvalid.into())
 }
 
 pub(in crate::agent) fn parse_optional_tally_u64(
     value: Option<&str>,
-    error_code: &'static str,
-) -> Result<Option<u64>, String> {
+    error_code: FailureCode,
+) -> Result<Option<u64>, FailureCode> {
     value
         .map(|value| {
             let value = value.trim();
             if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-                return Err(error_code.into());
+                return Err(error_code);
             }
-            value.parse::<u64>().map_err(|_| error_code.to_string())
+            value.parse::<u64>().map_err(|_| error_code)
         })
         .transpose()
 }
@@ -128,15 +128,15 @@ impl VoucherSourceIdentities {
         &mut self,
         guid: Option<&str>,
         master_id: Option<u64>,
-    ) -> Result<(), String> {
+    ) -> Result<(), VoucherReadCode> {
         if let Some(guid) = guid {
             let guid = guid.trim().to_ascii_lowercase();
             if guid.is_empty() || !self.guids.insert(guid) {
-                return Err("voucher_source_identity_invalid".into());
+                return Err(VoucherReadCode::SourceIdentityInvalid);
             }
         }
         if master_id.is_some_and(|id| !self.master_ids.insert(id)) {
-            return Err("voucher_source_identity_invalid".into());
+            return Err(VoucherReadCode::SourceIdentityInvalid);
         }
         Ok(())
     }

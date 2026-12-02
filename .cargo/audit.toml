@@ -85,30 +85,6 @@ ignore = [
   # Review-by: 2027-03-15 (6 months) -- same trigger as RUSTSEC-2024-0429.
   "RUSTSEC-2024-0370",
 
-  # --- unic-* crates, all unmaintained (RUSTSEC-2025-0075/0080/0081/0098/0100) --
-  # unic-char-range, unic-common, unic-char-property, unic-ucd-version and
-  # unic-ucd-ident form one dependency chain:
-  #   unic-ucd-ident <- urlpattern <- tauri-utils <- tauri
-  # Unlike glib, this one IS reachable on every shipped target -- confirmed
-  # with `cargo tree --locked -i unic-ucd-ident --target aarch64-apple-darwin`
-  # and `--target x86_64-pc-windows-msvc`, both showing the tauri-utils path.
-  # `tauri-utils` uses `urlpattern` for its own IPC/navigation URL-pattern
-  # matching; we do not call any `unic-*` API directly and have no
-  # `unic-*` dependency of our own. All five advisories are "unmaintained",
-  # not a known vulnerability -- this is an upstream Tauri dependency-freshness
-  # problem, not something patchable from this repository short of vendoring
-  # or pinning an alternate `urlpattern`/`tauri-utils`, either of which is a
-  # bigger change than accepting the warning.
-  # Review-by: 2026-12-15 (90 days) -- shorter than the Linux-only entries
-  # above because this chain IS in the shipped binaries; re-check whether a
-  # `tauri`/`tauri-utils` upgrade has replaced `urlpattern`'s `unic-ucd-ident`
-  # dependency (its changelog is the fastest way to check) before renewing.
-  "RUSTSEC-2025-0075",
-  "RUSTSEC-2025-0080",
-  "RUSTSEC-2025-0081",
-  "RUSTSEC-2025-0098",
-  "RUSTSEC-2025-0100",
-
   # --- zbus family, all unmaintained (RUSTSEC-2026-0370 zvariant 5.14.0, ---
   # --- RUSTSEC-2026-0371 zbus_names 4.3.4, RUSTSEC-2026-0372 zvariant_derive 5.14.0) ---
   # Published 2026-10-16: the standalone crates were merged into `zbus` 6.0.0,

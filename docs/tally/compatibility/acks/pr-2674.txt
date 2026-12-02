@@ -1,0 +1,11 @@
+src-tauri/src/agent_import.rs
+src-tauri/src/agent_import_verification.rs
+src-tauri/src/agent_movement.rs
+src-tauri/src/agent_read_validation.rs
+src-tauri/src/agent_tests.rs
+src-tauri/src/agent_voucher_parse.rs
+src-tauri/src/agent_voucher_parse_tests.rs
+src-tauri/src/agent_voucher_scalars.rs
+src-tauri/src/agent_voucher_type_class.rs
+src-tauri/src/agent_voucher_window.rs
+reviewer: lamemustafa

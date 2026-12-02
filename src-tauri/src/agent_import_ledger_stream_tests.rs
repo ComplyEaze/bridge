@@ -118,20 +118,20 @@ fn streaming_admission_checks_corruption_after_target_and_unrelated_status_bindi
         for wanted in [None, Some("target"), Some("missing")] {
             assert_eq!(
                 read_snapshot(Cursor::new(&bytes), wanted).err(),
-                Some("import_ledger_invalid".into())
+                Some(ImportLedgerCode::Invalid)
             );
         }
     }
     let invalid_utf8 = [prefix.clone(), vec![0xff, b'\n']].concat();
     assert_eq!(
         read_snapshot(Cursor::new(invalid_utf8), Some("target")).err(),
-        Some("import_ledger_unavailable".into())
+        Some(ImportLedgerCode::Unavailable)
     );
     // A complete JSON object is still an incomplete JSONL append without LF.
     let final_record = serde_json::to_vec(&target).unwrap();
     assert_eq!(
         read_snapshot(Cursor::new(final_record), Some("target")).err(),
-        Some("import_ledger_invalid".into())
+        Some(ImportLedgerCode::Invalid)
     );
     assert!(read_snapshot(Cursor::new(Vec::<u8>::new()), None)
         .unwrap()
@@ -147,7 +147,7 @@ fn oversized_record_stops_at_the_line_bound_without_reading_the_remaining_stream
     let mut line = Vec::new();
     assert_eq!(
         read_record(&mut reader, &mut line).err(),
-        Some("import_ledger_record_too_large".into())
+        Some(ImportLedgerCode::RecordTooLarge)
     );
     assert_eq!(line.len(), MAX_RECORD_BYTES);
     assert!(line.capacity() <= MAX_RECORD_BYTES);
@@ -172,10 +172,8 @@ fn dispatch_admission_survives_verification_and_legacy_full_records() {
     assert_eq!(snapshot.batch.status, "verification_incomplete");
     bytes.extend(record(&StatusRecord::dispatch(&initial)));
     assert_eq!(
-        read_snapshot(Cursor::new(bytes), Some("dispatch-test"))
-            .err()
-            .as_deref(),
-        Some("import_ledger_duplicate_dispatch")
+        read_snapshot(Cursor::new(bytes), Some("dispatch-test")).err(),
+        Some(ImportLedgerCode::DuplicateDispatch)
     );
 }
 
@@ -188,8 +186,8 @@ fn dispatched_batch_cannot_change_its_commitment() {
     changed.sha256 = "b".repeat(64);
     bytes.extend(record(&changed));
     assert_eq!(
-        read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-        Some("import_ledger_invalid")
+        read_snapshot(Cursor::new(bytes), None).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -216,7 +214,7 @@ fn native_dispatch_response_must_match_its_durable_wire_commitment() {
         if admitted {
             assert!(result.unwrap().unwrap().dispatched);
         } else {
-            assert_eq!(result.err().as_deref(), Some("import_ledger_invalid"));
+            assert_eq!(result.err(), Some(ImportLedgerCode::Invalid));
         }
     }
     for invalid in ["", "not-a-hash"] {
@@ -227,8 +225,8 @@ fn native_dispatch_response_must_match_its_durable_wire_commitment() {
             Uuid::new_v4(),
         )));
         assert_eq!(
-            read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-            Some("import_ledger_invalid")
+            read_snapshot(Cursor::new(bytes), None).err(),
+            Some(ImportLedgerCode::Invalid)
         );
     }
     let mut misplaced = serde_json::to_value(StatusRecord::from(&initial)).unwrap();
@@ -236,8 +234,8 @@ fn native_dispatch_response_must_match_its_durable_wire_commitment() {
     let mut bytes = record(&initial);
     bytes.extend(record(&misplaced));
     assert_eq!(
-        read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-        Some("import_ledger_invalid")
+        read_snapshot(Cursor::new(bytes), None).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -299,8 +297,8 @@ fn a_native_dispatch_intent_keeps_its_remoteid_and_nothing_else_may_carry_one() 
         bytes.extend(serde_json::to_vec(&changed).unwrap());
         bytes.push(b'\n');
         assert_eq!(
-            read_snapshot(Cursor::new(bytes), None).err().as_deref(),
-            Some("import_ledger_invalid"),
+            read_snapshot(Cursor::new(bytes), None).err(),
+            Some(ImportLedgerCode::Invalid),
             "{changed}"
         );
     }
@@ -416,10 +414,8 @@ fn a_batch_intent_records_distinct_remoteids_that_the_journal_finds() {
             changed[field] = value;
         }
         assert_eq!(
-            read_snapshot(Cursor::new(journal(&changed)), None)
-                .err()
-                .as_deref(),
-            Some("import_ledger_invalid"),
+            read_snapshot(Cursor::new(journal(&changed)), None).err(),
+            Some(ImportLedgerCode::Invalid),
             "{changed}"
         );
     }
@@ -428,10 +424,8 @@ fn a_batch_intent_records_distinct_remoteids_that_the_journal_finds() {
     status["native_request_sha256"] = json!("c".repeat(64));
     status["native_remote_ids"] = intent["native_remote_ids"].clone();
     assert_eq!(
-        read_snapshot(Cursor::new(journal(&status)), None)
-            .err()
-            .as_deref(),
-        Some("import_ledger_invalid")
+        read_snapshot(Cursor::new(journal(&status)), None).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -531,10 +525,8 @@ fn settlement_counts_sent_and_unsettled_batches() {
         }
     );
     assert_eq!(
-        settlement(Cursor::new(b"not json\n".to_vec()))
-            .err()
-            .as_deref(),
-        Some("import_ledger_invalid")
+        settlement(Cursor::new(b"not json\n".to_vec())).err(),
+        Some(ImportLedgerCode::Invalid)
     );
 }
 
@@ -775,7 +767,7 @@ fn a_line_whose_amount_is_not_an_import_amount_refuses_the_whole_journal() {
     let after = plain("after", "t2", BANK_TO_B);
     let candidate = plain("new", "t1", BANK_TO_B);
     let invoice = invoice_batch("second", 'b', ("INV/2", "Sales Manual"), SALE);
-    let refused = Some("import_ledger_invalid".to_string());
+    let refused = Some(ImportLedgerCode::Invalid);
     // The refusal says what to do, and not to edit or delete the file (#1872).
     let step = crate::agent::refusal_remediation("import_ledger_invalid").expect("a next step");
     assert!(step.contains("local data report"), "{step}");
@@ -1136,7 +1128,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
             record(&first),
             released(&first, ReleaseSeen::NotEstablished)
         ]),
-        Err("import_ledger_invalid".to_string())
+        Err(ImportLedgerCode::Invalid)
     );
     // Another batch's sha.
     let other = invoice_batch("first", 'b', ("INV/1", "Sales Manual"), SALE);
@@ -1146,7 +1138,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
             sent(&first),
             released(&other, ReleaseSeen::NotEstablished)
         ]),
-        Err("import_ledger_invalid".to_string())
+        Err(ImportLedgerCode::Invalid)
     );
     // A release with no recorded `release_seen`, one with a value this build
     // does not know, and the field on a record that is not a release.
@@ -1165,7 +1157,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
     for refused in [bare, unknown, stray] {
         assert_eq!(
             read(vec![record(&first), sent(&first), record(&refused)]),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{refused}"
         );
     }
@@ -1193,7 +1185,7 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
         if admitted {
             assert_eq!(outcome, Ok(Vec::<String>::new()));
         } else {
-            assert_eq!(outcome, Err("import_ledger_invalid".to_string()));
+            assert_eq!(outcome, Err(ImportLedgerCode::Invalid));
         }
     }
     // A release sets no status: the batch is still not verified. Each value
@@ -1887,7 +1879,10 @@ fn verified(line: &ImportLedgerLine) -> Vec<u8> {
 }
 
 /// The review that stands for `batch_id`, or the journal's refusal.
-fn review_of(journal: &[Vec<u8>], batch_id: &str) -> Result<Option<ReviewedBinding>, String> {
+fn review_of(
+    journal: &[Vec<u8>],
+    batch_id: &str,
+) -> Result<Option<ReviewedBinding>, ImportLedgerCode> {
     content_review(Cursor::new(journal.concat()), batch_id)
 }
 
@@ -1937,7 +1932,7 @@ fn a_content_review_is_admitted_only_on_a_content_only_state() {
     let refused_invalid = |journal: Vec<Vec<u8>>, why: &str| {
         assert_eq!(
             review_of(&journal, "p1"),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{why}"
         );
     };
@@ -2026,7 +2021,7 @@ fn a_record_kind_or_state_the_build_does_not_know_refuses_the_whole_journal() {
         let journal = vec![record(&p1), intent(&p1, Some(4)), record(&changed)];
         assert_eq!(
             review_of(&journal, "p1"),
-            Err("import_ledger_invalid".to_string()),
+            Err(ImportLedgerCode::Invalid),
             "{field}"
         );
         assert!(
@@ -2220,7 +2215,7 @@ fn bound_as(line: &ImportLedgerLine) -> Vec<u8> {
 }
 
 /// Whether a settlement of `batch_id` stands, or the journal's refusal.
-fn settlement_of(journal: &[Vec<u8>], batch_id: &str) -> Result<bool, String> {
+fn settlement_of(journal: &[Vec<u8>], batch_id: &str) -> Result<bool, ImportLedgerCode> {
     person_settlement(Cursor::new(journal.concat()), batch_id)
 }
 
@@ -2233,7 +2228,7 @@ fn a_person_settlement_is_admitted_only_after_an_answer_that_created_none() {
     let p1 = placed("p1", "BRIDGE CONCUR LAB", Some(PLACE_ENDPOINT));
     let not_created = vec![record(&p1), intent(&p1, Some(4)), rejected(&p1)];
     let with = |base: &[Vec<u8>], more: &[Vec<u8>]| [base, more].concat();
-    let invalid = Err("import_ledger_invalid".to_string());
+    let invalid = Err(ImportLedgerCode::Invalid);
 
     let admitted = with(&not_created, &[settled(&p1)]);
     assert_eq!(settlement_of(&admitted, "p1"), Ok(true));
@@ -2328,7 +2323,7 @@ fn a_person_settlement_kind_the_build_does_not_know_refuses_the_whole_journal() 
     ];
     assert_eq!(
         settlement_of(&journal, "p1"),
-        Err("import_ledger_invalid".to_string())
+        Err(ImportLedgerCode::Invalid)
     );
     assert!(settlement(Cursor::new(journal.concat())).is_err());
 }
@@ -2485,7 +2480,7 @@ fn release_on(journal: &[Vec<u8>], line: &ImportLedgerLine) -> StatusRecord {
     StatusRecord::row_release(line, &cover).unwrap()
 }
 
-fn release_after(journal: &[Vec<u8>], release: &StatusRecord) -> Result<bool, String> {
+fn release_after(journal: &[Vec<u8>], release: &StatusRecord) -> Result<bool, ImportLedgerCode> {
     row_release_after(Cursor::new(journal.concat()), release)
 }
 
@@ -2748,4 +2743,317 @@ fn a_released_batch_s_bound_guids_may_be_bound_again() {
         bound_as(&p2),
     ]);
     assert_eq!(elsewhere(&both), guid);
+}
+
+/// Whether the whole journal is admitted, or the code it is refused with.
+fn admission(journal: &[Vec<u8>]) -> Result<(), ImportLedgerCode> {
+    read_history(Cursor::new(journal.concat())).map(|_| ())
+}
+
+/// A digest names a batch only while one batch holds it: two batches saved
+/// under one digest are ambiguous, however often either is saved again, and
+/// one batch saved twice under it is that batch.
+#[test]
+fn a_digest_two_batches_hold_is_ambiguous_and_one_batch_saved_twice_is_not() {
+    let find = |journal: &[Vec<u8>]| {
+        find_batch_id_by_sha256(Cursor::new(journal.concat()), &"a".repeat(64))
+    };
+    let one = batch("one", "n");
+    let two = batch("two", "n");
+    assert_eq!(one.sha256, two.sha256);
+    assert_eq!(
+        find(&[record(&one), record(&one)]),
+        Ok(Some("one".to_string()))
+    );
+    assert_eq!(
+        find(&[record(&one), record(&two)]),
+        Err(ImportLedgerCode::BatchDigestAmbiguous)
+    );
+    assert_eq!(
+        find(&[record(&one), record(&two), record(&one)]),
+        Err(ImportLedgerCode::BatchDigestAmbiguous)
+    );
+}
+
+/// A journal written before compact status records holds a verified status
+/// on the full batch record itself: a sent invoice whose full record was saved
+/// again as `posted_verified` reads verified, so it is no unsettled twin and
+/// stops nothing.
+#[test]
+fn a_sent_invoice_whose_full_record_reads_posted_verified_is_settled() {
+    let first = invoice_batch("first", 'a', ("INV/1", "Sales Manual"), SALE);
+    let second = invoice_batch("second", 'b', ("INV/2", "Sales Manual"), SALE);
+    let mut posted = first.clone();
+    posted.status = "posted_verified".into();
+    let twin = |journal: Vec<Vec<u8>>| {
+        unsettled_invoice_twin(Cursor::new(journal.concat()), &second).unwrap()
+    };
+    // Sent only: the twin and the stop stand.
+    assert_eq!(
+        twin(vec![record(&first), sent(&first), record(&second)]),
+        Some("first".to_string())
+    );
+    assert_eq!(stops(vec![record(&first), sent(&first)]), ["first"]);
+    // Its full record saved again as verified after the send: neither stands.
+    assert_eq!(
+        twin(vec![
+            record(&first),
+            sent(&first),
+            record(&posted),
+            record(&second)
+        ]),
+        None
+    );
+    assert!(stops(vec![record(&first), sent(&first), record(&posted)]).is_empty());
+}
+
+/// A pre-POST mark is admitted only on a native dispatch intent: on an
+/// intent that records no native request it refuses the journal.
+#[test]
+fn a_pre_post_mark_on_an_intent_with_no_native_request_refuses_the_journal() {
+    let p1 = placed("p1", "BRIDGE MARK LAB", Some(PLACE_ENDPOINT));
+    let mut hand = StatusRecord::dispatch(&p1);
+    assert_eq!(admission(&[record(&p1), record(&hand)]), Ok(()));
+    assert_eq!(admission(&[record(&p1), intent(&p1, Some(4))]), Ok(()));
+    hand.pre_post_voucher_mark = Some(4);
+    assert_eq!(
+        admission(&[record(&p1), record(&hand)]),
+        Err(ImportLedgerCode::Invalid)
+    );
+}
+
+/// A rollback-seen record carries its own status and the mark it read: one
+/// with another status, or with no mark, refuses the journal.
+#[test]
+fn a_rollback_seen_record_with_another_status_or_no_mark_refuses_the_journal() {
+    let p1 = placed("p1", "BRIDGE ROLLBACK LAB", Some(PLACE_ENDPOINT));
+    let after_intent =
+        |seen: StatusRecord| admission(&[record(&p1), intent(&p1, Some(4)), record(&seen)]);
+    assert_eq!(after_intent(StatusRecord::rollback_seen(&p1, 2, 2)), Ok(()));
+    let mut restated = StatusRecord::rollback_seen(&p1, 2, 2);
+    restated.status = "posted_verified".into();
+    assert_eq!(after_intent(restated), Err(ImportLedgerCode::Invalid));
+    let mut markless = StatusRecord::rollback_seen(&p1, 2, 2);
+    markless.mark_read = None;
+    assert_eq!(after_intent(markless), Err(ImportLedgerCode::Invalid));
+}
+
+/// Bindings and a binding refusal belong only to a post-span verdict: either
+/// one alone on a dispatch intent, an answer or a verification record refuses
+/// the journal.
+#[test]
+fn a_binding_or_a_refusal_on_a_record_that_is_not_a_verdict_refuses_the_journal() {
+    let p1 = placed("p1", "BRIDGE BIND LAB", Some(PLACE_ENDPOINT));
+    let mut native = StatusRecord::dispatch_native(&p1, "c".repeat(64), Uuid::new_v4());
+    native.pre_post_voucher_mark = Some(4);
+    let answer = StatusRecord::response(
+        &p1,
+        DispatchResponse {
+            request_sha256: "c".repeat(64),
+            response_sha256: "d".repeat(64),
+            bytes: ROLLBACK_RESPONSE.len(),
+            outcome: Some(captured_outcome()),
+        },
+    );
+    let read_back = serde_json::from_value::<StatusRecord>(json!({
+        "record_type":"verification_status","batch_id":p1.batch_id,
+        "batch_sha256":p1.sha256,"status":"posted_verified"
+    }))
+    .unwrap();
+    let records = [native, answer, read_back];
+    let journal = |records: &[StatusRecord]| {
+        let mut journal = vec![record(&p1)];
+        journal.extend(records.iter().map(record));
+        admission(&journal)
+    };
+    assert_eq!(journal(&records), Ok(()));
+    let identity = super::super::span_identity::PostedVoucherIdentity {
+        bridge_txn_id: "txn".into(),
+        guid: "aaaa-00000064".into(),
+        master_id: 100,
+    };
+    for at in 0..records.len() {
+        let mut bound: Vec<StatusRecord> =
+            serde_json::from_value(serde_json::to_value(&records).unwrap()).unwrap();
+        bound[at].bindings = Some(vec![identity.clone()]);
+        assert_eq!(journal(&bound), Err(ImportLedgerCode::Invalid), "{at}");
+        let mut refused: Vec<StatusRecord> =
+            serde_json::from_value(serde_json::to_value(&records).unwrap()).unwrap();
+        refused[at].binding_refusal = Some("span_count_mismatch".into());
+        assert_eq!(journal(&refused), Err(ImportLedgerCode::Invalid), "{at}");
+    }
+}
+
+/// A cover names the mark its record read and the batch whose check read it,
+/// which a covered post's report repeats.
+#[test]
+fn a_cover_names_the_mark_read_and_the_batch_whose_check_read_it() {
+    let p1 = placed("p1", "BRIDGE ROLLBACK LAB", Some(PLACE_ENDPOINT));
+    let p2 = placed("p2", "BRIDGE ROLLBACK LAB", Some(PLACE_ENDPOINT));
+    let mut journal = vec![
+        record(&p1),
+        intent(&p1, Some(1)),
+        answered(&p1),
+        record(&p2),
+        intent(&p2, Some(1)),
+    ];
+    let read = journal.len() as u64;
+    journal.push(seen(&p2, 1, read));
+    let cover = cover(&journal, "p1").covered_by.unwrap();
+    assert_eq!((cover.mark_read(), cover.seen_by()), (1, "p2"));
+}
+
+/// Within a reading's count, a post's floor is the vouchers its binding bound
+/// once that binding is among the records read, and its answer's count before
+/// then: a binding recorded at or after the count does not set the floor.
+#[test]
+fn a_binding_sets_the_floor_only_once_it_is_among_the_records_read() {
+    let created = captured_outcome().counters().created;
+    assert!(
+        created > 1,
+        "the answer counts more vouchers than the one bound"
+    );
+    let p1 = placed("p1", "BRIDGE ROLLBACK LAB", Some(PLACE_ENDPOINT));
+    // The answer's floor is 1 + created, the binding's 1 + 1: a mark of 2 is
+    // below the first and not below the second.
+    let posted = vec![
+        record(&p1),
+        intent(&p1, Some(1)),
+        answered(&p1),
+        bound_as(&p1),
+    ];
+    let covered_after = |read: u64| {
+        let mut journal = posted.clone();
+        journal.push(seen(&p1, 2, read));
+        cover(&journal, "p1").covered_by.is_some()
+    };
+    assert!(
+        covered_after(3),
+        "read before the binding: the answer's floor"
+    );
+    assert!(
+        !covered_after(4),
+        "read after the binding: the binding's floor"
+    );
+}
+
+/// A batch has a place only when its record names both a company and an
+/// address: a check by a batch that names only one of them covers no batch
+/// that names the same one, and is covered by nothing.
+#[test]
+fn a_batch_naming_only_a_company_or_only_an_address_has_no_place_to_cover() {
+    let journal = |seer: &ImportLedgerLine, other: &ImportLedgerLine| {
+        vec![
+            record(seer),
+            intent(seer, Some(9)),
+            record(other),
+            intent(other, Some(9)),
+            seen(seer, 3, 4),
+        ]
+    };
+    let placed_pair = |company: bool, endpoint: bool| {
+        [("seer", company, endpoint), ("other", company, endpoint)].map(
+            |(id, company, endpoint)| {
+                let mut line = placed(
+                    id,
+                    "BRIDGE ROLLBACK LAB",
+                    endpoint.then_some(PLACE_ENDPOINT),
+                );
+                if !company {
+                    line.company = None;
+                }
+                line
+            },
+        )
+    };
+    let [seer, other] = placed_pair(true, true);
+    assert!(cover(&journal(&seer, &other), "other").covered_by.is_some());
+    for (company, endpoint) in [(true, false), (false, true)] {
+        let [seer, other] = placed_pair(company, endpoint);
+        let journal = journal(&seer, &other);
+        for id in ["seer", "other"] {
+            assert_eq!(
+                cover(&journal, id).covered_by,
+                None,
+                "{id}, company {company}, address {endpoint}"
+            );
+        }
+    }
+}
+
+/// A binding names each voucher by its own GUID and its own MasterID: a
+/// verdict that gives two vouchers one GUID, or one MasterID, refuses the
+/// journal.
+#[test]
+fn a_verdict_binding_two_vouchers_to_one_guid_or_one_master_id_refuses_the_journal() {
+    let mut pair = placed("pair", "BRIDGE BIND LAB", Some(PLACE_ENDPOINT));
+    let mut second = pair.vouchers[0].clone();
+    second.bridge_txn_id = "txn-2".into();
+    pair.vouchers.push(second);
+    pair.txn_ids.push("txn-2".into());
+    let verdict = |identities: [(&str, u64); 2]| {
+        let bound = pair
+            .vouchers
+            .iter()
+            .zip(identities)
+            .map(|(voucher, (guid, master_id))| {
+                super::super::span_identity::PostedVoucherIdentity {
+                    bridge_txn_id: voucher.bridge_txn_id.clone(),
+                    guid: guid.into(),
+                    master_id,
+                }
+            })
+            .collect();
+        admission(&[
+            record(&pair),
+            intent(&pair, Some(4)),
+            answered(&pair),
+            record(&StatusRecord::post_span_verdict(
+                &pair,
+                &PostSpanVerdict::Bound(bound),
+            )),
+        ])
+    };
+    assert_eq!(
+        verdict([("aaaa-00000064", 100), ("aaaa-00000065", 101)]),
+        Ok(())
+    );
+    assert_eq!(
+        verdict([("aaaa-00000064", 100), ("aaaa-00000064", 101)]),
+        Err(ImportLedgerCode::Invalid)
+    );
+    assert_eq!(
+        verdict([("aaaa-00000064", 100), ("aaaa-00000065", 100)]),
+        Err(ImportLedgerCode::Invalid)
+    );
+}
+
+/// The verdict check refuses a REMOTEID, and REMOTEIDs, on the verdict itself:
+/// the scan refuses either before it reaches the check, and the check does not
+/// rest on that.
+#[test]
+fn the_verdict_check_refuses_a_remoteid_or_remoteids_on_the_verdict() {
+    let p1 = placed("p1", "BRIDGE BIND LAB", Some(PLACE_ENDPOINT));
+    let txn_ids = BTreeSet::from(["txn".to_string()]);
+    let check = |edit: &dyn Fn(&mut StatusRecord)| {
+        let identity = super::super::span_identity::PostedVoucherIdentity {
+            bridge_txn_id: "txn".into(),
+            guid: "aaaa-00000064".into(),
+            master_id: 100,
+        };
+        let mut verdict =
+            StatusRecord::post_span_verdict(&p1, &PostSpanVerdict::Bound(vec![identity]));
+        edit(&mut verdict);
+        admit_post_span_verdict(&verdict, 1, Some(&txn_ids), true, &mut BTreeSet::new())
+    };
+    let remote_id = || Uuid::new_v4().hyphenated().to_string();
+    assert_eq!(check(&|_| {}), Ok(()));
+    assert_eq!(
+        check(&|verdict| verdict.native_remote_id = Some(remote_id())),
+        Err(ImportLedgerCode::Invalid)
+    );
+    assert_eq!(
+        check(&|verdict| verdict.native_remote_ids = Some(vec![remote_id(), remote_id()])),
+        Err(ImportLedgerCode::Invalid)
+    );
 }

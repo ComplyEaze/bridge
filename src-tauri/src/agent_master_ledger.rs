@@ -79,6 +79,9 @@
 use super::ledger::{self, MAX_RECORD_BYTES};
 use super::persistence::{self, RecordOnce};
 use super::{append_private_import_ledger, set_private_file, valid_batch_id};
+use crate::agent::failure_code::{
+    FailureCode, ImportFileCode, ImportLedgerCode, MasterJournalCode,
+};
 use crate::agent::{local_file, sha256_hex};
 use crate::tally::approved_import::AdmissionLockRefusal;
 use bridge_tally_core::master_binding::{absence_key, canonical_master_key, MasterNameKeys};
@@ -119,7 +122,9 @@ impl ExclusiveAdmission {
     /// [`Self::acquire`], refused by name: none of its refusals has written
     /// anything, so a post's check under the lock answers it as itself.
     pub(super) fn acquire_or_refuse(data_dir: &Path) -> Result<Self, AdmissionLockRefusal> {
-        super::admit_exclusively(data_dir).map(|file| Self { _held: file })
+        super::admit_exclusively(data_dir)
+            .map(|file| Self { _held: file })
+            .map_err(super::tally_admission_refusal)
     }
 
     /// For tests that exercise a write on a directory of their own.
@@ -638,18 +643,24 @@ pub(super) enum MasterLedgerError {
 }
 
 impl MasterLedgerError {
-    pub(super) const fn code(self) -> &'static str {
+    /// The declared code this error surfaces as.
+    pub(super) const fn journal_code(self) -> MasterJournalCode {
         match self {
-            Self::Unavailable => "master_ledger_unavailable",
-            Self::RecordTooLarge => "master_ledger_record_too_large",
-            Self::SerializationFailed => "master_ledger_serialization_failed",
-            Self::RollbackFailed => "master_ledger_rollback_failed",
-            Self::DuplicateDispatch => "master_ledger_duplicate_dispatch",
-            Self::UseAppendIntent => "master_ledger_use_append_intent",
-            Self::OpenDispatchOverlaps => "master_ledger_open_dispatch_overlaps",
-            Self::DirectorySyncFailed => "master_ledger_directory_sync_failed",
-            Self::Invalid(_) => "master_ledger_invalid",
+            Self::Unavailable => MasterJournalCode::Unavailable,
+            Self::RecordTooLarge => MasterJournalCode::RecordTooLarge,
+            Self::SerializationFailed => MasterJournalCode::SerializationFailed,
+            Self::RollbackFailed => MasterJournalCode::RollbackFailed,
+            Self::DuplicateDispatch => MasterJournalCode::DuplicateDispatch,
+            Self::UseAppendIntent => MasterJournalCode::UseAppendIntent,
+            Self::OpenDispatchOverlaps => MasterJournalCode::OpenDispatchOverlaps,
+            Self::DirectorySyncFailed => MasterJournalCode::DirectorySyncFailed,
+            Self::Invalid(_) => MasterJournalCode::Invalid,
         }
+    }
+
+    /// The text of [`Self::journal_code`].
+    pub(super) const fn code(self) -> &'static str {
+        self.journal_code().as_str()
     }
 }
 
@@ -1221,10 +1232,10 @@ impl<B: JournalBatch> Journal<B> {
     }
 }
 
-fn read_error(code: String) -> MasterLedgerError {
-    match code.as_str() {
-        "import_ledger_invalid" => MasterLedgerError::Invalid(Invalid::Unterminated),
-        "import_ledger_record_too_large" => MasterLedgerError::RecordTooLarge,
+fn read_error(code: ImportLedgerCode) -> MasterLedgerError {
+    match code {
+        ImportLedgerCode::Invalid => MasterLedgerError::Invalid(Invalid::Unterminated),
+        ImportLedgerCode::RecordTooLarge => MasterLedgerError::RecordTooLarge,
         _ => MasterLedgerError::Unavailable,
     }
 }
@@ -1421,9 +1432,10 @@ fn append_syncing<B: JournalBatch>(
     }
     journal.admit(record)?;
     append_private_import_ledger(&path, encoded.as_bytes(), set_private_file).map_err(|code| {
-        match code.as_str() {
-            "import_ledger_rollback_failed" => MasterLedgerError::RollbackFailed,
-            _ => MasterLedgerError::Unavailable,
+        if code == FailureCode::from(ImportFileCode::JournalRollbackFailed) {
+            MasterLedgerError::RollbackFailed
+        } else {
+            MasterLedgerError::Unavailable
         }
     })?;
     if sync_after {

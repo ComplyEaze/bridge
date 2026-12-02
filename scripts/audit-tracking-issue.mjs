@@ -200,7 +200,9 @@ export function parseReport(path, text) {
 const IGNORE_OPEN = /^ignore\s*=\s*\[\s*$/;
 // An advisory id in the characters RustSec ids use, so an id cannot carry
 // Markdown or a mention into the issue.
-const ID_LINE = /^"([A-Za-z0-9._:-]+)",?$/;
+const ID_CHARACTERS = "[A-Za-z0-9._:-]+";
+const ID_LINE = new RegExp(`^"(${ID_CHARACTERS})",?$`);
+const ACCEPTED_ID = new RegExp(`^${ID_CHARACTERS}$`);
 const REVIEW_BY_LINE = /^#\s*Review-by:\s*(\d{4}-\d{2}-\d{2})\b/;
 // `#2432`, but not `bridge#445` or a URL fragment.
 const ISSUE_REFERENCE = /(?<![A-Za-z0-9_/])#(\d{1,7})\b/;
@@ -319,6 +321,15 @@ export function acceptedEntries(reports, auditTomlText) {
 // the same reason as the ids line. An absent or unreadable line reads as none,
 // so the run after a body without it (an issue written before #2446) announces
 // every accepted id once and writes the line.
+//
+// A row's id is held to the characters the file's own parser admits
+// (`ACCEPTED_ID`, built from the same characters as `ID_LINE`), and a row that
+// fails is dropped. Every id this script writes
+// here came through that parser, so a written row is never dropped; a row
+// edited by hand into the body cannot carry other text into the "no longer
+// accepted" comment. The ids line above is not held to a pattern: a reported
+// id can be any text and the synthetic key holds an `@`, so dropping one on the
+// way back would announce it as new on every run.
 const ACCEPTED_PREFIX = "Accepted advisory entries:";
 
 export function recordedAccepted(body) {
@@ -337,6 +348,7 @@ export function recordedAccepted(body) {
           row.length === 4 &&
           typeof row[3] === "boolean" &&
           typeof row[0] === "string" &&
+          ACCEPTED_ID.test(row[0]) &&
           (row[1] === null || (typeof row[1] === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row[1]))) &&
           (row[2] === null || (Number.isInteger(row[2]) && row[2] > 0)),
       )

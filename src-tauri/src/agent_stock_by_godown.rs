@@ -180,7 +180,7 @@ impl Server {
         // Before any read: an unmeasured date costs no Tally request.
         let as_of = normalized_date(required_string(args, "as_of")?)?;
         let as_of = StockSummaryAsOf::new(as_of)
-            .map_err(|_| "stock_by_godown_as_of_not_measured".to_string())?;
+            .map_err(|_| super::failure_code::StockAsOfCode::GodownNotMeasured)?;
         let (company, identity, prior) = self.verified_company(guid).await?;
         let today = TallyDate::parse(tally_host_today())
             .map_err(|_| super::failure_code::ReadCode::CurrentDateInvalid)?;

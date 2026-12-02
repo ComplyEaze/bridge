@@ -1,0 +1,1594 @@
+{
+  "file": "src-tauri/src/agent_import_invoice_wire.rs",
+  "base_commit": "222ae7f9",
+  "about": "Every mutant was applied to the file as it is at base_commit, which the change that adds this record does not change. Every mutant here is one cargo-mutants made: no hand-written mutant was measured for this file, so hand_mutations is empty and the hand counts are zero. killer is the first test nextest reported failing (it stops at the first failure, with tests running in parallel, so another failing test may be reported first on another run). killer_at says where that test function exists: base, or this_commit for a test the change that adds this record adds; every killer at base passed in the unmutated tree of the whole_set run. before_this_change gives the verdict at base where it differs. Each mutant that survived its filtered run at base was run again at base against every bridge test (the whole_set run) before it was called a survivor. Every survivor left at this_commit is listed in accepted_survivors with its reason: each is equivalent and is marked so. Every run was on macOS; the file has no code compiled for one platform only. A tool mutant is named as cargo-mutants --list names it, by line and column, and each later run selected its mutants by --re with their names as listed. The tool run was on base_commit; the later runs were on 75d3dc98, where the file and its test module are byte for byte as at base_commit (or as this change leaves the test module, for follow_up and survivors_again).",
+  "runs": [
+    {
+      "run": "tool",
+      "tests_at": "base",
+      "tests_matching_filter": 2739,
+      "tool": "cargo-mutants 27.1.0",
+      "command": "cargo mutants --in-place -p bridge --file src/agent_import_invoice_wire.rs --test-tool nextest --cargo-arg=--locked --timeout 900 --no-shuffle -E 'test(/import|invoice|wire|gst|hsn|post|approv|read_profile/)'",
+      "time": "2026-12-01T13:13:37Z",
+      "tree": "base_commit"
+    },
+    {
+      "run": "whole_set",
+      "tests_at": "base",
+      "tests_run": 5579,
+      "command": "as the tool run with every bridge test (no -E filter), after the unmutated tree passed all 5579, for the seventeen mutants the tool run missed; none was caught there. cargo-mutants 27.1.0 also selects 1334:9 (delete field name from struct Node expression in element) whatever --re or --exclude-re says, so the run tested it too; it was caught, as in the tool run, and is not counted here",
+      "time": "2026-12-01T16:45:04Z",
+      "tree": "75d3dc98, where the file and its test module are byte for byte as at base_commit"
+    },
+    {
+      "run": "follow_up",
+      "tests_at": "this_commit",
+      "tests_matching_filter": 2746,
+      "command": "as the tool run, filter included, for the fourteen survivors this change's tests are written to kill, after the unmutated tree passed all 2746: each was caught, by a test this change adds. cargo-mutants 27.1.0 also selects 1334:9 (delete field name from struct Node expression in element) whatever --re or --exclude-re says, so the run tested it too; it was caught, as in the tool run, and is not counted here",
+      "time": "2026-12-01T17:44:59Z",
+      "tree": "75d3dc98 with this change's test module, the file byte for byte as at base_commit"
+    },
+    {
+      "run": "survivors_again",
+      "tests_at": "this_commit",
+      "tests_matching_filter": 2746,
+      "command": "as the follow_up run, for the three survivors accepted as equivalent: none was caught. cargo-mutants 27.1.0 also selects 1334:9 (delete field name from struct Node expression in element) whatever --re or --exclude-re says, so the run tested it too; it was caught, as in the tool run, and is not counted here",
+      "time": "2026-12-01T17:54:21Z",
+      "tree": "75d3dc98 with this change's test module, the file byte for byte as at base_commit"
+    }
+  ],
+  "summary": {
+    "tool": {
+      "caught": 282,
+      "missed": 3,
+      "unviable": 20
+    },
+    "hand": {
+      "caught": 0,
+      "missed": 0,
+      "unviable": 0
+    },
+    "survived_at_base": {
+      "tool": 17,
+      "hand": 0
+    },
+    "equivalent": {
+      "tool": 3,
+      "hand": 0
+    },
+    "accepted_not_equivalent": {
+      "tool": 0,
+      "hand": 0
+    }
+  },
+  "tool_results": {
+    "48:9 replace Row::one -> Result<Option<&str>, &'static str> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "48:9 replace Row::one -> Result<Option<&str>, &'static str> with Ok(Some(\"\"))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "48:9 replace Row::one -> Result<Option<&str>, &'static str> with Ok(Some(\"xyzzy\"))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "48:66 replace == with != in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "52:13 replace + with - in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "52:13 replace + with * in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_empty_gstin_after_a_repeated_gstin_fails_the_read",
+      "killer_at": "base"
+    },
+    "51:13 replace + with - in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_registration_tally_filed_the_invoice_under_is_read_back",
+      "killer_at": "base"
+    },
+    "51:13 replace + with * in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_empty_gstin_after_a_repeated_gstin_fails_the_read",
+      "killer_at": "base"
+    },
+    "52:53 replace == with != in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "53:24 replace > with == in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "53:24 replace > with < in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "53:24 replace > with >= in Row::one": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "60:9 replace Row::all -> impl Iterator<Item =&'a str>+'a with ::std::iter::empty()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "60:9 replace Row::all -> impl Iterator<Item =&'a str>+'a with ::std::iter::once(\"\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "60:9 replace Row::all -> impl Iterator<Item =&'a str>+'a with ::std::iter::once(\"xyzzy\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "62:41 replace == with != in Row::all": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "69:9 replace Row::entry_text -> Result<EntryText, &'static str> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `EntryText: std::default::Default` is not satisfied"
+    },
+    "69:59 replace == with != in Row::entry_text": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "71:13 delete match arm (None, 0) in Row::entry_text": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_hand_authored_export_of_a_registered_bill_wise_invoice_reads_back_clean",
+      "killer_at": "base"
+    },
+    "72:13 delete match arm (None, 1) in Row::entry_text": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "73:13 delete match arm (Some(text), 0) in Row::entry_text": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "74:28 replace match guard cleaned.is_empty() with true in Row::entry_text": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "74:28 replace match guard cleaned.is_empty() with false in Row::entry_text": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "83:5 replace entity -> Option<String> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "83:5 replace entity -> Option<String> with Some(String::new())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "83:5 replace entity -> Option<String> with Some(\"xyzzy\".into())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "85:13 delete match arm \"amp\" in entity": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "86:13 delete match arm \"lt\" in entity": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::each_escaped_character_in_a_rows_text_reads_as_that_character",
+      "killer_at": "this_commit"
+    },
+    "87:13 delete match arm \"gt\" in entity": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::each_escaped_character_in_a_rows_text_reads_as_that_character",
+      "killer_at": "this_commit"
+    },
+    "88:13 delete match arm \"quot\" in entity": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::each_escaped_character_in_a_rows_text_reads_as_that_character",
+      "killer_at": "this_commit"
+    },
+    "89:13 delete match arm \"apos\" in entity": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::each_escaped_character_in_a_rows_text_reads_as_that_character",
+      "killer_at": "this_commit"
+    },
+    "107:5 replace rows -> Result<Vec<Row>, &'static str> with Ok(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "107:5 replace rows -> Result<Vec<Row>, &'static str> with Ok(vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "122:13 delete match arm Event::Start(start) in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "153:13 delete match arm Event::Text(chunk) in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "156:13 delete match arm Event::GeneralRef(reference) in rows": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::each_escaped_character_in_a_rows_text_reads_as_that_character",
+      "killer_at": "this_commit"
+    },
+    "160:13 delete match arm Event::End(_) in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "210:13 delete match arm Event::Empty(empty) in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "243:13 delete match arm Event::Eof in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "126:28 replace |= with &= in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "126:36 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_absent_repeated_or_unreadable_voucher_is_never_a_pass",
+      "killer_at": "base"
+    },
+    "132:21 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "131:21 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::an_answer_that_is_not_tallys_success_is_never_read_as_no_rows",
+      "killer_at": "base"
+    },
+    "131:29 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "132:56 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "146:72 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "146:45 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "146:59 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "146:68 replace + with - in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "146:68 replace + with * in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "166:21 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "165:21 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "164:25 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_absent_repeated_or_unreadable_voucher_is_never_a_pass",
+      "killer_at": "base"
+    },
+    "165:40 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "171:44 replace && with || in rows": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::an_element_inside_a_row_named_like_the_row_is_one_of_its_fields",
+      "killer_at": "this_commit"
+    },
+    "171:35 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "171:52 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "174:62 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "174:42 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "177:42 replace > with == in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "177:42 replace > with < in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "177:42 replace > with >= in rows": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "179:51 replace + with - in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "179:51 replace + with * in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "186:32 delete ! in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "193:51 replace + with - in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "193:51 replace + with * in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "200:28 delete ! in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "202:40 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::an_empty_field_inside_a_list_is_recorded_only_on_the_list_row",
+      "killer_at": "base"
+    },
+    "211:28 replace |= with &= in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "211:53 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::an_answer_that_is_not_tallys_success_is_never_read_as_no_rows",
+      "killer_at": "base"
+    },
+    "215:35 replace + with - in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "215:35 replace + with * in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "224:36 replace + with - in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_empty_gstin_after_a_repeated_gstin_fails_the_read",
+      "killer_at": "base"
+    },
+    "224:36 replace + with * in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_empty_gstin_after_a_repeated_gstin_fails_the_read",
+      "killer_at": "base"
+    },
+    "237:21 replace && with || in rows": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::an_empty_element_of_another_name_in_the_collection_is_not_a_row",
+      "killer_at": "this_commit"
+    },
+    "236:21 replace && with || in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::an_answer_that_is_not_tallys_success_is_never_read_as_no_rows",
+      "killer_at": "base"
+    },
+    "236:46 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::an_answer_that_is_not_tallys_success_is_never_read_as_no_rows",
+      "killer_at": "base"
+    },
+    "237:56 replace == with != in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::an_answer_that_is_not_tallys_success_is_never_read_as_no_rows",
+      "killer_at": "base"
+    },
+    "247:8 delete ! in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "252:26 replace != with == in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "257:8 delete ! in rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "285:5 replace render_voucher_types_request -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "285:5 replace render_voucher_types_request -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "293:5 replace parse_voucher_types -> Result<Vec<VoucherTypeRow>, &'static str> with Ok(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_malformed_answer_and_an_unreadable_series_are_errors_not_empty_lists",
+      "killer_at": "base"
+    },
+    "293:5 replace parse_voucher_types -> Result<Vec<VoucherTypeRow>, &'static str> with Ok(vec![Default::default()])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `VoucherTypeRow: std::default::Default` is not satisfied"
+    },
+    "321:13 delete match arm 0 in parse_voucher_types": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "322:18 replace match guard n == names.len() with true in parse_voucher_types": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::a_duplicates_flag_on_some_series_of_a_type_but_not_all_is_unreadable",
+      "killer_at": "this_commit"
+    },
+    "322:18 replace match guard n == names.len() with false in parse_voucher_types": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "322:20 replace == with != in parse_voucher_types": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "325:26 replace != with == in parse_voucher_types": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "352:5 replace resolve_voucher_type -> Result<ResolvedVoucherType, &'static str> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `wire::ResolvedVoucherType: std::default::Default` is not satisfied"
+    },
+    "354:32 replace == with != in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "357:9 delete match arm [] in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "358:9 delete match arm [one] in resolve_voucher_type": {
+      "verdict": "unviable",
+      "reason": "does not compile: type annotations needed"
+    },
+    "365:12 delete ! in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "368:14 replace += with -= in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "368:14 replace += with *= in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "369:17 replace > with == in resolve_voucher_type": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::a_chain_through_every_type_to_an_absent_parent_is_a_missing_parent_not_a_cycle",
+      "killer_at": "this_commit"
+    },
+    "369:17 replace > with < in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "369:17 replace > with >= in resolve_voucher_type": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::a_chain_through_every_type_to_an_absent_parent_is_a_missing_parent_not_a_cycle",
+      "killer_at": "this_commit"
+    },
+    "374:36 replace == with != in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "377:13 delete match arm [one] in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "378:13 delete match arm [] in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_name_two_types_carry_and_a_broken_chain_are_refused",
+      "killer_at": "base"
+    },
+    "382:16 replace != with == in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "408:9 delete match arm [] in resolve_voucher_type": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::a_type_with_no_number_series_is_refused_as_having_none",
+      "killer_at": "this_commit"
+    },
+    "409:9 delete match arm [_] in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "404:39 replace match guard method == \"Manual\" && guard == \"Yes\" with true in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "404:39 replace match guard method == \"Manual\" && guard == \"Yes\" with false in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "405:29 replace match guard method == \"Manual\" with true in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "405:29 replace match guard method == \"Manual\" with false in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "404:58 replace && with || in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "404:46 replace == with != in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "404:67 replace == with != in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "405:36 replace == with != in resolve_voucher_type": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name",
+      "killer_at": "base"
+    },
+    "427:9 replace VoucherTypeGuid::parse -> Option<Self> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "427:9 replace VoucherTypeGuid::parse -> Option<Self> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `VoucherTypeGuid: std::default::Default` is not satisfied"
+    },
+    "429:13 replace && with || in VoucherTypeGuid::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_type_whose_guid_cannot_go_into_the_read_back_formula_is_refused_at_the_build",
+      "killer_at": "base"
+    },
+    "428:13 replace && with || in VoucherTypeGuid::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_type_whose_guid_cannot_go_into_the_read_back_formula_is_refused_at_the_build",
+      "killer_at": "base"
+    },
+    "427:24 delete ! in VoucherTypeGuid::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "428:27 replace <= with > in VoucherTypeGuid::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "429:59 replace || with && in VoucherTypeGuid::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "429:64 replace == with != in VoucherTypeGuid::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "434:9 replace VoucherTypeGuid::as_str -> &str with \"\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_status_read_back_request_is_the_one_the_lab_answered",
+      "killer_at": "base"
+    },
+    "434:9 replace VoucherTypeGuid::as_str -> &str with \"xyzzy\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_readback_read_is_dated_and_by_type_guid_and_number",
+      "killer_at": "base"
+    },
+    "486:5 replace render_invoice_window_numbers_request -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "486:5 replace render_invoice_window_numbers_request -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "506:5 replace calendar_months -> Option<Vec<(TallyDate, TallyDate)>> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "506:5 replace calendar_months -> Option<Vec<(TallyDate, TallyDate)>> with Some(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "506:5 replace calendar_months -> Option<Vec<(TallyDate, TallyDate)>> with Some(vec![(Default::default(), Default::default())])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `bridge_tally_core::TallyDate: std::default::Default` is not satisfied"
+    },
+    "506:52 replace || with && in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::calendar_months_tile_a_span_of_whole_months_and_refuse_any_other",
+      "killer_at": "base"
+    },
+    "506:18 replace || with && in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::calendar_months_tile_a_span_of_whole_months_and_refuse_any_other",
+      "killer_at": "base"
+    },
+    "506:13 replace > with == in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::calendar_months_tile_a_span_of_whole_months_and_refuse_any_other",
+      "killer_at": "base"
+    },
+    "506:13 replace > with < in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "506:13 replace > with >= in calendar_months": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "506:21 delete ! in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "506:94 replace != with == in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "512:17 replace <= with > in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "517:29 replace == with != in calendar_months": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "534:5 replace class_compute -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_m1_requests_are_the_ones_the_renderer_writes",
+      "killer_at": "base"
+    },
+    "534:5 replace class_compute -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_m1_requests_are_the_ones_the_renderer_writes",
+      "killer_at": "base"
+    },
+    "546:5 replace class_rows -> Result<Vec<Row>, &'static str> with Ok(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "546:5 replace class_rows -> Result<Vec<Row>, &'static str> with Ok(vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "549:13 delete match arm Some(\"Yes\") in class_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "550:13 delete match arm Some(\"No\") in class_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "585:5 replace control_miss -> Result<ControlMiss, &'static str> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ControlMiss: std::default::Default` is not satisfied"
+    },
+    "626:5 replace number_holding -> Result<NumberHolding, &'static str> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `NumberHolding: std::default::Default` is not satisfied"
+    },
+    "630:29 replace && with || in number_holding": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_window_answer_holds_a_number_its_sales_rows_fold_to",
+      "killer_at": "base"
+    },
+    "630:37 replace == with != in number_holding": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_window_answer_holds_a_number_its_sales_rows_fold_to",
+      "killer_at": "base"
+    },
+    "633:17 delete match arm NumberHolding::Held{with_irn:true} in number_holding": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::any_holder_with_an_irn_decides_and_an_unread_class_is_an_error",
+      "killer_at": "base"
+    },
+    "657:5 replace number_after_post_difference -> Option<String> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::after_the_post_the_number_is_held_by_one_sales_voucher_of_the_posted_type_only",
+      "killer_at": "base"
+    },
+    "657:5 replace number_after_post_difference -> Option<String> with Some(String::new())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "657:5 replace number_after_post_difference -> Option<String> with Some(\"xyzzy\".into())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "668:29 replace match guard wanted.is_some() && held.and_then(folded_number) == wanted with true in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "668:29 replace match guard wanted.is_some() && held.and_then(folded_number) == wanted with false in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "668:46 replace && with || in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "668:78 replace == with != in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "690:30 replace != with == in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "692:8 delete ! in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "701:9 delete match arm 1 in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "702:9 delete match arm 0 in number_after_post_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::after_the_post_the_number_is_held_by_one_sales_voucher_of_the_posted_type_only",
+      "killer_at": "base"
+    },
+    "717:5 replace control_row_found -> Result<bool, &'static str> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "717:5 replace control_row_found -> Result<bool, &'static str> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "720:13 delete match arm Some(\"Yes\") in control_row_found": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "721:13 delete match arm Some(\"No\") in control_row_found": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "724:15 replace |= with &= in control_row_found": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "725:67 replace && with || in control_row_found": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "725:22 replace && with || in control_row_found": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "725:51 replace == with != in control_row_found": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "725:87 replace == with != in control_row_found": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_control_row_is_the_known_invoice_with_its_date_and_class",
+      "killer_at": "base"
+    },
+    "751:5 replace render_invoice_readback_request -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "751:5 replace render_invoice_readback_request -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "782:9 replace ReadLeg::line_hsn -> &LegHsn with Box::leak(Box::new(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `LegHsn: std::default::Default` is not satisfied"
+    },
+    "827:9 replace LegItems::read -> Result<Self, &'static str> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `LegItems: std::default::Default` is not satisfied"
+    },
+    "835:42 replace + with - in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_without_its_own_amount_differs_and_has_no_matching_batch",
+      "killer_at": "base"
+    },
+    "835:42 replace + with * in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_batch_must_name_a_godown_and_a_batch_and_be_alone",
+      "killer_at": "base"
+    },
+    "835:84 replace == with != in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "839:18 replace > with == in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_batch_must_name_a_godown_and_a_batch_and_be_alone",
+      "killer_at": "base"
+    },
+    "839:18 replace > with < in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "839:18 replace > with >= in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_batch_must_name_a_godown_and_a_batch_and_be_alone",
+      "killer_at": "base"
+    },
+    "842:18 replace == with != in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "844:17 replace || with && in LegItems::read": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_inventory_list_with_only_an_empty_element_is_unreadable",
+      "killer_at": "base"
+    },
+    "911:9 replace LegHsn::read -> Result<Self, &'static str> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `LegHsn: std::default::Default` is not satisfied"
+    },
+    "924:9 replace LegHsn::resolved -> bool with true": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "924:9 replace LegHsn::resolved -> bool with false": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "948:5 replace parse_invoice_readback -> Result<Readback, &'static str> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `Readback: std::default::Default` is not satisfied"
+    },
+    "950:9 delete match arm [] in parse_invoice_readback": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_absent_repeated_or_unreadable_voucher_is_never_a_pass",
+      "killer_at": "base"
+    },
+    "951:9 delete match arm [voucher] in parse_invoice_readback": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "957:16 replace != with == in parse_invoice_readback": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1006:5 replace readback_fields -> Result<BTreeMap<String, String>, &'static str> with Ok(BTreeMap::new())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1006:5 replace readback_fields -> Result<BTreeMap<String, String>, &'static str> with Ok(BTreeMap::from_iter([(String::new(), String::new())]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1006:5 replace readback_fields -> Result<BTreeMap<String, String>, &'static str> with Ok(BTreeMap::from_iter([(String::new(), \"xyzzy\".into())]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1006:5 replace readback_fields -> Result<BTreeMap<String, String>, &'static str> with Ok(BTreeMap::from_iter([(\"xyzzy\".into(), String::new())]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1006:5 replace readback_fields -> Result<BTreeMap<String, String>, &'static str> with Ok(BTreeMap::from_iter([(\"xyzzy\".into(), \"xyzzy\".into())]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1053:5 replace render_company_registration_request -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_company_registration_in_force_is_read_from_the_captured_tax_units",
+      "killer_at": "base"
+    },
+    "1053:5 replace render_company_registration_request -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_company_registration_in_force_is_read_from_the_captured_tax_units",
+      "killer_at": "base"
+    },
+    "1095:5 replace parse_company_registration -> Result<CompanyRegistration, RegistrationOutcome> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `CompanyRegistration: std::default::Default` is not satisfied"
+    },
+    "1109:12 delete ! in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1116:73 replace && with || in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1116:40 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1116:76 delete ! in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1120:64 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1121:50 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1123:13 delete ! in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1125:12 delete ! in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1128:15 replace += with -= in parse_company_registration": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1128:15 replace += with *= in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1143:67 replace || with && in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1143:70 delete ! in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1146:56 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1149:57 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1152:58 replace <= with > in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1159:9 delete match arm [one] in parse_company_registration": {
+      "verdict": "unviable",
+      "reason": "does not compile: type annotations needed"
+    },
+    "1162:9 delete match arm [] in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_company_registration_in_force_is_read_from_the_captured_tax_units",
+      "killer_at": "base"
+    },
+    "1160:15 replace match guard found == 0 with true in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1160:15 replace match guard found == 0 with false in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1161:15 replace match guard inactive with true in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_company_registration_in_force_is_read_from_the_captured_tax_units",
+      "killer_at": "base"
+    },
+    "1161:15 replace match guard inactive with false in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1160:21 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1165:13 replace != with == in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1177:9 replace && with || in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1176:9 replace && with || in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1172:9 replace && with || in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1175:48 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1177:38 replace == with != in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1178:8 delete ! in parse_company_registration": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_registration_that_is_not_one_regular_unit_in_force_is_refused",
+      "killer_at": "base"
+    },
+    "1231:5 replace render_ledger_rates_request_for_ledgers -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::only_the_named_ledgers_are_read",
+      "killer_at": "base"
+    },
+    "1231:5 replace render_ledger_rates_request_for_ledgers -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::only_the_named_ledgers_are_read",
+      "killer_at": "base"
+    },
+    "1243:5 replace render_ledger_rates -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::only_the_named_ledgers_are_read",
+      "killer_at": "base"
+    },
+    "1243:5 replace render_ledger_rates -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::only_the_named_ledgers_are_read",
+      "killer_at": "base"
+    },
+    "1273:9 replace Node::text_of -> Result<Option<String>, &'static str> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1273:9 replace Node::text_of -> Result<Option<String>, &'static str> with Ok(Some(String::new()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1273:9 replace Node::text_of -> Result<Option<String>, &'static str> with Ok(Some(\"xyzzy\".into()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1273:72 replace == with != in Node::text_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1286:9 replace Node::raw_text_of -> Result<Option<String>, &'static str> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1286:9 replace Node::raw_text_of -> Result<Option<String>, &'static str> with Ok(Some(String::new()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1286:9 replace Node::raw_text_of -> Result<Option<String>, &'static str> with Ok(Some(\"xyzzy\".into()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1286:72 replace == with != in Node::raw_text_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1290:28 delete ! in Node::raw_text_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1298:9 replace Node::all -> impl Iterator<Item =&'a Node>+'a with ::std::iter::empty()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1298:9 replace Node::all -> impl Iterator<Item =&'a Node>+'a with ::std::iter::once(Box::leak(Box::new(Default::default())))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the iterator yields a mutable reference"
+    },
+    "1298:61 replace == with != in Node::all": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1307:5 replace clean -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1307:5 replace clean -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1311:30 replace + with - in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1311:30 replace + with * in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1316:28 replace match guard count > 0 && after[1 + count..].starts_with(';') with true in clean": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::a_replacement_character_not_followed_by_a_whole_marker_stays_in_the_value",
+      "killer_at": "this_commit"
+    },
+    "1316:28 replace match guard count > 0 && after[1 + count..].starts_with(';') with false in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1316:38 replace && with || in clean": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::a_replacement_character_not_followed_by_a_whole_marker_stays_in_the_value",
+      "killer_at": "this_commit"
+    },
+    "1316:34 replace > with == in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1316:34 replace > with < in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1316:34 replace > with >= in clean": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::wire::tests::a_replacement_character_not_followed_by_a_whole_marker_stays_in_the_value",
+      "killer_at": "this_commit"
+    },
+    "1316:49 replace + with - in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1316:49 replace + with * in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1317:41 replace + with - in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1317:41 replace + with * in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1317:33 replace + with - in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1317:33 replace + with * in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1326:50 replace || with && in clean": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1333:5 replace element -> Result<Node, &'static str> with Ok(Default::default())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1334:9 delete field name from struct Node expression in element": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1352:5 replace parse_tree -> Result<Node, &'static str> with Ok(Default::default())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1357:13 delete match arm Event::Start(start) in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1358:13 delete match arm Event::Empty(empty) in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_ledgers_gst_row_with_an_attribute_is_not_the_empty_row_the_lab_read",
+      "killer_at": "base"
+    },
+    "1366:13 delete match arm Event::Text(chunk) in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1373:13 delete match arm Event::GeneralRef(reference) in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1382:13 delete match arm Event::End(_) in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1390:13 delete match arm Event::Eof in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1396:22 replace != with == in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1403:26 replace != with == in parse_tree": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1533:5 replace parse_ledger_rates_and_rows -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), &'static str> with Ok((BTreeMap::new(), vec![]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1533:5 replace parse_ledger_rates_and_rows -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), &'static str> with Ok((BTreeMap::new(), vec![Default::default()]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ListedLedger: std::default::Default` is not satisfied"
+    },
+    "1533:5 replace parse_ledger_rates_and_rows -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), &'static str> with Ok((BTreeMap::from_iter([(String::new(), Default::default())]), vec![]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `LedgerRateRow: std::default::Default` is not satisfied"
+    },
+    "1533:5 replace parse_ledger_rates_and_rows -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), &'static str> with Ok((BTreeMap::from_iter([(String::new(), Default::default())]), vec![Default::default()]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `LedgerRateRow: std::default::Default` is not satisfied"
+    },
+    "1533:5 replace parse_ledger_rates_and_rows -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), &'static str> with Ok((BTreeMap::from_iter([(\"xyzzy\".into(), Default::default())]), vec![]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `LedgerRateRow: std::default::Default` is not satisfied"
+    },
+    "1533:5 replace parse_ledger_rates_and_rows -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), &'static str> with Ok((BTreeMap::from_iter([(\"xyzzy\".into(), Default::default())]), vec![Default::default()]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `LedgerRateRow: std::default::Default` is not satisfied"
+    },
+    "1555:12 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1566:57 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1569:12 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::the_answer_the_lab_gave_is_exactly_the_scopes_ledgers",
+      "killer_at": "base"
+    },
+    "1577:30 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_with_a_zero_per_unit_row_is_refused",
+      "killer_at": "base"
+    },
+    "1582:28 replace |= with &= in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_row_the_lab_did_not_measure_is_marked_and_an_unrelated_row_cannot_fail_the_read",
+      "killer_at": "base"
+    },
+    "1585:34 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_with_a_zero_per_unit_row_is_refused",
+      "killer_at": "base"
+    },
+    "1586:28 replace |= with &= in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_whose_gst_row_carries_a_rate_is_refused",
+      "killer_at": "base"
+    },
+    "1588:61 replace || with && in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_whose_gst_row_carries_a_rate_is_refused",
+      "killer_at": "base"
+    },
+    "1588:34 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_whose_gst_row_carries_a_rate_is_refused",
+      "killer_at": "base"
+    },
+    "1588:64 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_with_a_zero_per_unit_row_is_refused",
+      "killer_at": "base"
+    },
+    "1591:32 replace |= with &= in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_whose_gst_row_carries_a_rate_is_refused",
+      "killer_at": "base"
+    },
+    "1592:48 replace && with || in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_with_a_zero_per_unit_row_is_refused",
+      "killer_at": "base"
+    },
+    "1592:36 replace != with == in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "1592:51 delete ! in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_with_a_zero_per_unit_row_is_refused",
+      "killer_at": "base"
+    },
+    "1594:31 replace += with -= in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::scope::tests::a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position",
+      "killer_at": "base"
+    },
+    "1594:31 replace += with *= in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "1596:25 delete match arm [] in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_with_a_zero_per_unit_row_is_refused",
+      "killer_at": "base"
+    },
+    "1597:34 replace match guard one.children.is_empty() && clean(&one.text) == \"0\" with true in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_row_the_lab_did_not_measure_is_marked_and_an_unrelated_row_cannot_fail_the_read",
+      "killer_at": "base"
+    },
+    "1597:34 replace match guard one.children.is_empty() && clean(&one.text) == \"0\" with false in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "1597:58 replace && with || in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::a_row_the_lab_did_not_measure_is_marked_and_an_unrelated_row_cannot_fail_the_read",
+      "killer_at": "base"
+    },
+    "1597:78 replace == with != in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "1598:48 replace += with -= in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "1598:48 replace += with *= in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "1622:46 replace == with != in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1624:46 replace == with != in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "1631:21 replace && with || in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_ledger_is_admitted_only_with_the_empty_gst_row_the_lab_read",
+      "killer_at": "base"
+    },
+    "1630:21 replace && with || in parse_ledger_rates_and_rows": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_ledger_is_admitted_only_with_the_empty_gst_row_the_lab_read",
+      "killer_at": "base"
+    },
+    "1668:5 replace render_group_hsn_request -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_group_hsn_request_is_the_answered_listing_with_the_hsn_rows",
+      "killer_at": "base"
+    },
+    "1668:5 replace render_group_hsn_request -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::wire::tests::the_group_hsn_request_is_the_answered_listing_with_the_hsn_rows",
+      "killer_at": "base"
+    }
+  },
+  "hand_mutations": {},
+  "accepted_survivors": {
+    "177:42 replace > with >= in rows": {
+      "reason": "equivalent: rows sets row_depth to path.len() (line 134) before it pushes the row's own name (line 151), so while a row is open path[row_depth] is that row's name, which is row_tag. Each End pops the newest name rows pushed (line 161), not the closing tag's, so after the pop path.len() is at least row_depth, and equals it only when the name popped is the row's own; the first branch (line 171, path.len() == depth && name == row_tag) takes that case. The third branch is therefore reached only with path.len() above depth, where > and >= agree, for every input, well formed or not. A change that sets row_depth after the push, or that pops more than one name for one End, reopens it"
+    },
+    "506:13 replace > with >= in calendar_months": {
+      "reason": "equivalent: the two differ only when from equals to, and TallyDate's order is its YYYYMMDD string's, so then they are one date. The original then goes on to the two day tests of line 506: from ends in 01 only on a month's first day, and TallyDate::next_day of a first is the second (no month has fewer than 28 days), so to.next_day() does not end in 01. Either way None is returned, as the mutant returns it. A change to either day test reopens it"
+    },
+    "1128:15 replace += with -= in parse_company_registration": {
+      "reason": "equivalent: found starts at 0 (line 1101), is changed only here and is read only by the guard found == 0 (line 1160). Nothing else fixes the literal's type, so it is an i32, and after k GST units it is k, or -k with the mutant, which is zero exactly when k is. It would overflow only past 2^31 units, each a TAXUNIT row of one answer held as one string, at least 19 bytes a row, so more than 40 GB. A change that reads found other than against zero reopens it"
+    }
+  }
+}

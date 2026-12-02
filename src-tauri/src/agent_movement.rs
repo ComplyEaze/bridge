@@ -1,5 +1,5 @@
 //! Movement for the local MCP adapter.
-use super::failure_code::{CompanyReadCode, FailureCode, MovementCode, ReadCode};
+use super::failure_code::{FailureCode, MovementCode, ReadCode};
 use super::voucher_window::{WindowScope, LEDGER_SCOPE_NEEDS_DAY_SPLIT};
 use super::*;
 use bridge_tally_core::TallyDate;
@@ -239,7 +239,6 @@ impl Server {
             let opening = self
                 .read_movement_vouchers(
                     &identity,
-                    &company.name,
                     scoped_first,
                     (from.clone(), to.clone()),
                     WindowPlanSource::Estimate { known_marks: None },
@@ -260,7 +259,6 @@ impl Server {
                     let read = self
                         .read_movement_vouchers(
                             &identity,
-                            &company.name,
                             WindowScope::Book,
                             (from.clone(), to.clone()),
                             WindowPlanSource::Estimate { known_marks: None },
@@ -310,7 +308,6 @@ impl Server {
             let closing_read = self
                 .read_movement_vouchers(
                     &identity,
-                    &company.name,
                     scope,
                     (from, to),
                     WindowPlanSource::replay_of(opening_read.reads, opening_read.witness),
@@ -529,7 +526,6 @@ impl Server {
     pub(super) async fn read_ledger_day_moves(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         ledger: &str,
         window: (bridge_tally_core::TallyDate, bridge_tally_core::TallyDate),
     ) -> Result<(BTreeMap<String, bridge_tally_core::ExactDecimal>, Evidence), ToolFailure> {
@@ -542,7 +538,6 @@ impl Server {
         let read = match self
             .read_movement_vouchers(
                 identity,
-                company,
                 scope,
                 window.clone(),
                 plan(),
@@ -558,7 +553,6 @@ impl Server {
                 attempt = failure.evidence.map(|evidence| *evidence);
                 self.read_movement_vouchers(
                     identity,
-                    company,
                     WindowScope::Book,
                     window,
                     plan(),
@@ -587,15 +581,12 @@ impl Server {
     async fn read_movement_vouchers(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         scope: WindowScope<'_>,
         (from, to): (TallyDate, TallyDate),
         source: WindowPlanSource,
         known_marks: Option<CompanyMarks>,
         composites: MovementComposites,
     ) -> Result<MovementWindowRead, ToolFailure> {
-        let company = ValidatedCompanyName::new(company.to_string())
-            .map_err(|_| CompanyReadCode::NameInvalid)?;
         let range = ValidatedDateRange::new(from.as_str(), to.as_str())
             .map_err(|_| ReadCode::InvalidDateRange)?;
         let shape = VoucherReadShape::Movement;
@@ -603,7 +594,6 @@ impl Server {
             .read_scoped_voucher_window(
                 identity,
                 scope,
-                company.as_str(),
                 &from,
                 &to,
                 shape,
@@ -648,7 +638,7 @@ impl Server {
             }
             if page.observed_rows == 0 {
                 let (corroboration, partial, reason) = self
-                    .corroborate_empty_voucher_read(identity, company.as_str(), &from, &to, marks)
+                    .corroborate_empty_voucher_read(identity, &from, &to, marks)
                     .await?;
                 evidence = combine_evidence(evidence.clone(), corroboration);
                 if partial {
@@ -867,7 +857,7 @@ fn parse_movement_polarity<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<bool, D::Error> {
     let value = <String as serde::Deserialize>::deserialize(deserializer)?;
-    required_tally_bool(Some(&value)).map_err(serde::de::Error::custom)
+    required_tally_bool(Some(&value)).map_err(|code| serde::de::Error::custom(code.as_str()))
 }
 
 /// Each day's net movement on `ledger` in `vouchers`, a debit positive.

@@ -169,16 +169,14 @@ impl StatementFacts {
 
 /// Read the skip-only file: the journal's framing, one record per line, each
 /// ended by a newline.
-pub(super) fn read_skip_records(mut reader: impl BufRead) -> Result<Vec<SkipOnlyRecord>, String> {
+pub(super) fn read_skip_records(
+    mut reader: impl BufRead,
+) -> Result<Vec<SkipOnlyRecord>, ImportLedgerCode> {
     let mut records = Vec::new();
     let mut line = Vec::new();
     while ledger::read_record(&mut reader, &mut line)? {
-        let text = std::str::from_utf8(&line)
-            .map_err(|_| ImportLedgerCode::Unavailable.as_str().to_string())?;
-        records.push(
-            serde_json::from_str(text)
-                .map_err(|_| ImportLedgerCode::Invalid.as_str().to_string())?,
-        );
+        let text = std::str::from_utf8(&line).map_err(|_| ImportLedgerCode::Unavailable)?;
+        records.push(serde_json::from_str(text).map_err(|_| ImportLedgerCode::Invalid)?);
     }
     Ok(records)
 }

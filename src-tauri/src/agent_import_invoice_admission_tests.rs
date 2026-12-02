@@ -458,12 +458,7 @@ async fn admit_on(
 ) {
     let outcome = match lab
         .server
-        .admit_sales_invoice(
-            &lab.identity,
-            &lab.company,
-            &mut voucher,
-            &pilot_catalogue(),
-        )
+        .admit_sales_invoice(&lab.identity, &mut voucher, &pilot_catalogue())
         .await
     {
         Ok(_) => Ok(()),
@@ -980,7 +975,6 @@ async fn a_re_read_that_finds_the_registration_composition_is_refused_as_not_reg
         .server
         .recheck_sales_invoice(
             &lab.identity,
-            &lab.company,
             &pilot_saved("BP/26-27/0010", true),
             &pilot_catalogue(),
         )
@@ -1132,7 +1126,7 @@ async fn a_re_read_is_a_whole_admission_and_its_refusal_keeps_its_own_code() {
         saved.invoice.as_mut().unwrap().observed = Some(serde_json::from_value(observed).unwrap());
         let result = lab
             .server
-            .recheck_sales_invoice(&lab.identity, &lab.company, &saved, &pilot_catalogue())
+            .recheck_sales_invoice(&lab.identity, &saved, &pilot_catalogue())
             .await;
         assert_eq!(
             result.err().map(|failure| failure.code),
@@ -1425,12 +1419,7 @@ async fn a_control_the_read_does_not_find_refuses_the_build_naming_its_batch() {
         let mut voucher = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
         let Err(invoice::InvoiceAdmission::Refused(refusals)) = lab
             .server
-            .admit_sales_invoice(
-                &lab.identity,
-                &lab.company,
-                &mut voucher,
-                &pilot_catalogue(),
-            )
+            .admit_sales_invoice(&lab.identity, &mut voucher, &pilot_catalogue())
             .await
         else {
             panic!("{august}: not refused");

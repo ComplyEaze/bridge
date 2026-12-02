@@ -1988,7 +1988,7 @@ pub(crate) mod coordinator {
         use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
         let identity = shape_identity();
         let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-            crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+            crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
         )
         .unwrap();
         SCRIPTED_APPROVAL

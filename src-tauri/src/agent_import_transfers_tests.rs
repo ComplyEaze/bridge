@@ -856,7 +856,7 @@ fn withdraw_skips_are_distinct_statement_row_ids() {
         let mut args = bad.clone();
         assert_eq!(
             take_withdraw_skips(&mut args),
-            Err("argument_schema_invalid".to_string()),
+            Err(BankStatementCode::ArgumentSchemaInvalid),
             "{bad}"
         );
     }
@@ -1489,8 +1489,7 @@ fn the_unreadable_view_refusal_at_send_has_no_build_again_ending() {
 #[tokio::test]
 async fn a_build_names_the_rows_ledgers_from_its_catalogue_for_the_days_it_reads() {
     use crate::agent::transfer_pairing::tests::whole_day::{
-        identity, run_catalogue, run_covered, run_days, run_skip, Captured, BANK_A, BANK_B, LAB,
-        T_CAT2,
+        identity, run_catalogue, run_covered, run_days, run_skip, Captured, BANK_A, BANK_B, T_CAT2,
     };
     use crate::agent::transfer_pairing::PairingInput;
     let mut facts = facts_of(
@@ -1511,7 +1510,6 @@ async fn a_build_names_the_rows_ledgers_from_its_catalogue_for_the_days_it_reads
         .summary_with_days_read(
             &reader,
             &identity(),
-            LAB,
             run_catalogue(T_CAT2).catalog(),
             Some(12),
             &mut evidence,
@@ -2171,8 +2169,8 @@ fn a_skip_file_that_cannot_be_opened_is_named_import_ledger_unavailable() {
     fs::create_dir(directory.path().join(statement_facts::SKIPS_FILE)).unwrap();
     let server = fx_server(directory.path(), &[]);
     assert_eq!(
-        server.skip_file_while_admitted().err().as_deref(),
-        Some("import_ledger_unavailable")
+        server.skip_file_while_admitted().err(),
+        Some(ImportLedgerCode::Unavailable)
     );
 }
 

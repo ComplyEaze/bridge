@@ -36,7 +36,10 @@ fn scalar_schema_limits_match_existing_boundary_admission() {
     for character in whitespace {
         let mut input = captured_catalogue_payload();
         input.vouchers[0].entries[0].ledger = character.to_string();
-        assert_eq!(payload_verdict(&input), Err("voucher_entry_invalid".into()));
+        assert_eq!(
+            payload_verdict(&input),
+            Err(ImportPayloadCode::EntryInvalid.into())
+        );
     }
 }
 
@@ -61,18 +64,21 @@ fn optional_text_constraints_publish_unicode_lengths_and_reject_controls() {
             (Some("a".repeat(2000)), Ok(())),
             (Some("क".repeat(2000)), Ok(())),
             (Some("🧾".repeat(2000)), Ok(())),
-            (Some(String::new()), Err("voucher_text_invalid".to_string())),
+            (
+                Some(String::new()),
+                Err(ImportPayloadCode::TextInvalid.into()),
+            ),
             (
                 Some("a".repeat(2001)),
-                Err("voucher_text_invalid".to_string()),
+                Err(ImportPayloadCode::TextInvalid.into()),
             ),
             (
                 Some("क".repeat(2001)),
-                Err("voucher_text_invalid".to_string()),
+                Err(ImportPayloadCode::TextInvalid.into()),
             ),
             (
                 Some("🧾".repeat(2001)),
-                Err("voucher_text_invalid".to_string()),
+                Err(ImportPayloadCode::TextInvalid.into()),
             ),
         ] {
             match field {
@@ -89,7 +95,10 @@ fn optional_text_constraints_publish_unicode_lengths_and_reject_controls() {
                 "reference" => input.vouchers[0].reference = text,
                 _ => unreachable!(),
             }
-            assert_eq!(payload_verdict(&input), Err("voucher_text_invalid".into()));
+            assert_eq!(
+                payload_verdict(&input),
+                Err(ImportPayloadCode::TextInvalid.into())
+            );
         }
     }
     assert_eq!(
@@ -104,7 +113,11 @@ fn maximum_unicode_text_is_preserved_by_import_rendering() {
     input.vouchers[0].narration = Some("क".repeat(2000));
     input.vouchers[0].reference = Some("🧾".repeat(2000));
     payload_verdict(&input).unwrap();
-    let xml = render_import_xml("WR2 Unicode Lab", &input.vouchers, "text-boundary");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &input.vouchers,
+        "text-boundary",
+    );
     let mut reader = quick_xml::Reader::from_str(&xml);
     let mut narration = None;
     let mut reference = None;
@@ -320,7 +333,7 @@ fn a_ledger_name_may_end_in_one_crlf_and_hold_no_other_line_break() {
             if admitted {
                 Ok(())
             } else {
-                Err("voucher_entry_invalid".into())
+                Err(ImportPayloadCode::EntryInvalid.into())
             },
             "{name:?}"
         );
@@ -385,7 +398,10 @@ fn the_scalar_fields_publish_exactly_the_patterns_and_limits_the_server_applies(
     }
     input = captured_catalogue_payload();
     input.vouchers[0].voucher_number = Some(String::new());
-    assert_eq!(payload_verdict(&input), Err("voucher_text_invalid".into()));
+    assert_eq!(
+        payload_verdict(&input),
+        Err(ImportPayloadCode::TextInvalid.into())
+    );
 }
 
 /// What the schema requires, closes and counts is what the server's own parse and admission
@@ -478,19 +494,19 @@ fn the_schema_requires_closes_and_counts_what_the_server_does() {
     };
     assert_eq!(
         payload_verdict(&batch_of(0)),
-        Err("voucher_count_invalid".into())
+        Err(ImportPayloadCode::CountInvalid.into())
     );
     assert_eq!(payload_verdict(&batch_of(1)), Ok(()));
     assert_eq!(payload_verdict(&batch_of(1000)), Ok(()));
     assert_eq!(
         payload_verdict(&batch_of(1001)),
-        Err("voucher_count_invalid".into())
+        Err(ImportPayloadCode::CountInvalid.into())
     );
     let mut input = batch_of(1);
     input.vouchers[0].entries.truncate(1);
     assert_eq!(
         payload_verdict(&input),
-        Err("voucher_entries_too_few".into())
+        Err(ImportPayloadCode::EntriesTooFew.into())
     );
 
     // The withdrawal list is a list of statement row ids; its count and uniqueness are applied
@@ -517,23 +533,29 @@ fn the_text_number_and_amount_limits_are_applied_at_their_edges() {
         change(&mut input.vouchers[0]);
         payload_verdict(&input)
     };
-    let refused = |code: &str| Err(code.to_string());
+    let refused = |code: ImportPayloadCode| Err(FailureCode::from(code));
 
     // A voucher number is one to 32 characters (not bytes).
     assert_eq!(voucher["voucher_number"]["minLength"], json!(1));
     assert_eq!(voucher["voucher_number"]["maxLength"], json!(32));
     for (number, expected) in [
         ("N".repeat(32), Ok(())),
-        ("N".repeat(33), refused("voucher_number_invalid")),
+        ("N".repeat(33), refused(ImportPayloadCode::NumberInvalid)),
         ("क".repeat(32), Ok(())),
-        ("क".repeat(33), refused("voucher_number_invalid")),
+        ("क".repeat(33), refused(ImportPayloadCode::NumberInvalid)),
         ("PV 1".into(), Ok(())),
-        ("PV$1".into(), refused("voucher_number_invalid")),
-        (" PV1".into(), refused("voucher_number_invalid")),
-        ("PV1 ".into(), refused("voucher_number_invalid")),
-        ("\u{a0}PV1".into(), refused("voucher_number_invalid")),
-        ("PV1\u{3000}".into(), refused("voucher_number_invalid")),
-        (String::new(), refused("voucher_text_invalid")),
+        ("PV$1".into(), refused(ImportPayloadCode::NumberInvalid)),
+        (" PV1".into(), refused(ImportPayloadCode::NumberInvalid)),
+        ("PV1 ".into(), refused(ImportPayloadCode::NumberInvalid)),
+        (
+            "\u{a0}PV1".into(),
+            refused(ImportPayloadCode::NumberInvalid),
+        ),
+        (
+            "PV1\u{3000}".into(),
+            refused(ImportPayloadCode::NumberInvalid),
+        ),
+        (String::new(), refused(ImportPayloadCode::TextInvalid)),
     ] {
         assert_eq!(
             with(&|v| v.voucher_number = Some(number.clone())),
@@ -560,7 +582,7 @@ fn the_text_number_and_amount_limits_are_applied_at_their_edges() {
     for control in controls {
         assert_eq!(
             with(&|v| v.voucher_number = Some(format!("PV{control}1"))),
-            refused("voucher_text_invalid"),
+            refused(ImportPayloadCode::TextInvalid),
             "{control:?}"
         );
     }
@@ -571,7 +593,7 @@ fn the_text_number_and_amount_limits_are_applied_at_their_edges() {
     assert_eq!(voucher["narration"]["maxLength"], json!(2000));
     for (text, expected) in [
         ("t".repeat(2000), Ok(())),
-        ("t".repeat(2001), refused("voucher_text_invalid")),
+        ("t".repeat(2001), refused(ImportPayloadCode::TextInvalid)),
     ] {
         assert_eq!(with(&|v| v.narration = Some(text.clone())), expected);
         assert_eq!(with(&|v| v.reference = Some(text.clone())), expected);
@@ -583,7 +605,7 @@ fn the_text_number_and_amount_limits_are_applied_at_their_edges() {
     assert_eq!(most, 256);
     for (digits, expected) in [
         (most - 3, Ok(())),
-        (most - 2, refused("voucher_entry_invalid")),
+        (most - 2, refused(ImportPayloadCode::EntryInvalid)),
     ] {
         let amount = format!("{}.99", "9".repeat(digits));
         assert_eq!(
@@ -699,7 +721,7 @@ fn the_other_arguments_are_admitted_at_the_edges_the_schema_publishes() {
     assert_eq!(ledgers(100), Ok(()));
     assert_eq!(
         ledgers(101),
-        Err("voucher_unique_ledger_limit_exceeded".into())
+        Err(ImportPayloadCode::UniqueLedgerLimitExceeded.into())
     );
     let digest_pattern = approvals["items"]["properties"]["party_digest"]["pattern"]
         .as_str()
@@ -761,7 +783,7 @@ fn the_other_arguments_are_admitted_at_the_edges_the_schema_publishes() {
         let mut args = json!({ key: list });
         transfers::take_withdraw_skips(&mut args).map(|rows| rows.len())
     };
-    let bad = Err("argument_schema_invalid".to_string());
+    let bad = Err(crate::agent::failure_code::BankStatementCode::ArgumentSchemaInvalid);
     assert_eq!(admit(json!({ key: rows(1000) })), Ok(()));
     assert_eq!(admit(json!({ key: rows(1001) })), invalid(key));
     assert_eq!(admit(json!({ key: ["st-2026-09-01-x"] })), invalid(key));

@@ -4,9 +4,9 @@
 //! the arithmetic over the rows that survive, with no I/O. Every bucket is a plain sum of the
 //! entries of the vouchers in it, so its total can be rebuilt from the vouchers `vouchers`
 //! lists for the same arguments, and the result says which vouchers it left out and why.
-use super::failure_code::ReadCode;
+use super::failure_code::{FailureCode, ReadCode, VoucherReadCode, VoucherSummaryCode};
 use super::movement::movement_entry_effect;
-use super::voucher_groups::{Placement, Placements, Primary};
+use super::voucher_groups::{Placement, PlacementGap, Placements, Primary};
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,6 +26,43 @@ pub(super) const MAX_SUBTREE_TOTALS: usize = 60;
 /// Whether every group's `subtree_totals` figure is in the answer: at most the bound of groups were reached.
 pub(super) fn subtree_totals_complete(total: usize) -> bool {
     total <= MAX_SUBTREE_TOTALS
+}
+
+/// Why a summary is refused, typed from where it is found to where `vouchers` builds the tool
+/// failure: no refusal is written as text and read back. A ledger's name is a field of its own,
+/// never part of a code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum SummaryRefusal {
+    /// A declared code that carries nothing else: an amount, a date or a voucher type the summary
+    /// cannot read, a voucher that does not balance, or a cost category that does not add up.
+    Code(FailureCode),
+    /// A group grouping was asked for with no placements to place its ledgers by.
+    NoPlacements,
+    /// A ledger the vouchers name is not in the ledger list the placements were built from.
+    LedgerNotInCatalogue { ledger: String },
+    /// A ledger's group chain could not be walked to the reserved root.
+    LedgerUnplaced { ledger: String, gap: PlacementGap },
+    /// An entry's cost-centre allocations could not be read, with the entry's reason; `None` when
+    /// the entry names a reason the reader does not write.
+    CostCentreUnreadable(Option<CostCentreProblem>),
+}
+
+impl From<ReadCode> for SummaryRefusal {
+    fn from(code: ReadCode) -> Self {
+        Self::Code(code.into())
+    }
+}
+
+impl From<VoucherReadCode> for SummaryRefusal {
+    fn from(code: VoucherReadCode) -> Self {
+        Self::Code(code.into())
+    }
+}
+
+impl From<VoucherSummaryCode> for SummaryRefusal {
+    fn from(code: VoucherSummaryCode) -> Self {
+        Self::Code(code.into())
+    }
 }
 
 /// What the buckets are grouped by.
@@ -54,7 +91,7 @@ impl SummaryGroup {
             Some("group") => Ok(Some(Self::Group)),
             Some("primary_group") => Ok(Some(Self::PrimaryGroup)),
             Some("cost_centre") => Ok(Some(Self::CostCentre)),
-            Some(_) => Err(ToolFailure::from("summarise_by_invalid".to_string())),
+            Some(_) => Err(ToolFailure::from(VoucherSummaryCode::SummariseByInvalid)),
         }
     }
 
@@ -169,17 +206,22 @@ impl Bucket {
 /// A ledger's place in the group tree, or why it has none: a ledger the catalogue does not list, or
 /// whose chain could not be walked, refuses the whole summary, so no bucket is ever short of an entry it
 /// could not place. The two reads that made the placements were equal, so a missing ledger is not drift.
-fn placement_of<'a>(request: &'a SummaryRequest, ledger: &str) -> Result<&'a Placement, String> {
+fn placement_of<'a>(
+    request: &'a SummaryRequest,
+    ledger: &str,
+) -> Result<&'a Placement, SummaryRefusal> {
     let placements = request
         .placements
         .as_ref()
-        .ok_or_else(|| "summary_group_unresolved:no_placements".to_string())?;
+        .ok_or(SummaryRefusal::NoPlacements)?;
     match placements.get(ledger) {
-        // The ledger's name travels after the gap code (a ledger name may hold a colon, a gap code never does).
-        None => Err(format!(
-            "summary_group_unresolved:ledger_not_in_catalogue:{ledger}"
-        )),
-        Some(Err(gap)) => Err(format!("summary_group_unresolved:{gap}:{ledger}")),
+        None => Err(SummaryRefusal::LedgerNotInCatalogue {
+            ledger: ledger.to_string(),
+        }),
+        Some(Err(gap)) => Err(SummaryRefusal::LedgerUnplaced {
+            ledger: ledger.to_string(),
+            gap: *gap,
+        }),
         Some(Ok(placement)) => Ok(placement),
     }
 }
@@ -263,17 +305,17 @@ struct EntryAmount<'a> {
     credit: Option<String>,
 }
 
-fn entry_amount(entry: &Value) -> Result<EntryAmount<'_>, String> {
+fn entry_amount(entry: &Value) -> Result<EntryAmount<'_>, SummaryRefusal> {
     let ledger = entry["ledger"]
         .as_str()
-        .ok_or_else(|| ReadCode::VoucherAmountInvalid.as_str().to_string())?;
+        .ok_or(ReadCode::VoucherAmountInvalid)?;
     let amount = bridge_tally_core::ExactDecimal::parse(
         entry["amount"]
             .as_str()
-            .ok_or_else(|| ReadCode::VoucherAmountInvalid.as_str().to_string())?
+            .ok_or(ReadCode::VoucherAmountInvalid)?
             .to_string(),
     )
-    .map_err(|_| ReadCode::VoucherAmountInvalid.as_str().to_string())?;
+    .map_err(|_| ReadCode::VoucherAmountInvalid)?;
     let deemed_positive = entry["is_deemed_positive"].as_str() == Some("Yes");
     let (is_debit, magnitude) = movement_entry_effect(&amount, deemed_positive);
     Ok(if is_debit {
@@ -308,13 +350,17 @@ impl Sums {
     }
 
     /// Adds one entry, or one allocation of an entry.
-    fn add(&mut self, debit: Option<&String>, credit: Option<&String>) -> Result<(), String> {
+    fn add(
+        &mut self,
+        debit: Option<&String>,
+        credit: Option<&String>,
+    ) -> Result<(), SummaryRefusal> {
         self.entries += 1;
         if let Some(debit) = debit {
-            self.debit = add_decimal(&self.debit, debit)?;
+            self.debit = sum_decimal(&self.debit, debit)?;
         }
         if let Some(credit) = credit {
-            self.credit = add_decimal(&self.credit, credit)?;
+            self.credit = sum_decimal(&self.credit, credit)?;
         }
         Ok(())
     }
@@ -336,9 +382,11 @@ struct Allocation<'a> {
 /// short of a part it could not read, or holding a part that is not the entry's, would mislead.
 /// Every category was measured to allocate the whole entry (#1231): two categories on one entry
 /// each held its full amount.
-fn allocations_of(entry: &Value) -> Result<Option<Vec<Allocation<'_>>>, String> {
+fn allocations_of(entry: &Value) -> Result<Option<Vec<Allocation<'_>>>, SummaryRefusal> {
     if let Some(reason) = entry["cost_centre_allocations_unreadable"].as_str() {
-        return Err(format!("summary_cost_centre_unreadable:{reason}"));
+        return Err(SummaryRefusal::CostCentreUnreadable(
+            CostCentreProblem::from_reason(reason),
+        ));
     }
     let Some(rows) = entry["cost_centre_allocations"]
         .as_array()
@@ -346,7 +394,7 @@ fn allocations_of(entry: &Value) -> Result<Option<Vec<Allocation<'_>>>, String> 
     else {
         return Ok(None);
     };
-    let invalid = || ReadCode::VoucherAmountInvalid.as_str().to_string();
+    let invalid = || ReadCode::VoucherAmountInvalid;
     let entry_amount = bridge_tally_core::ExactDecimal::parse(
         entry["amount"].as_str().ok_or_else(invalid)?.to_string(),
     )
@@ -360,12 +408,12 @@ fn allocations_of(entry: &Value) -> Result<Option<Vec<Allocation<'_>>>, String> 
             row["cost_centre"].as_str(),
             row["amount"].as_str(),
         ) else {
-            return Err(invalid());
+            return Err(invalid().into());
         };
         let sum = by_category
             .entry(category)
             .or_insert_with(|| "0".to_string());
-        *sum = add_decimal(sum, amount)?;
+        *sum = sum_decimal(sum, amount)?;
         let parsed =
             bridge_tally_core::ExactDecimal::parse(amount.to_string()).map_err(|_| invalid())?;
         let (is_debit, magnitude) = movement_entry_effect(&parsed, deemed_positive);
@@ -388,7 +436,7 @@ fn allocations_of(entry: &Value) -> Result<Option<Vec<Allocation<'_>>>, String> 
     for sum in by_category.into_values() {
         let sum = bridge_tally_core::ExactDecimal::parse(sum).map_err(|_| invalid())?;
         if !sum.numeric_eq(&entry_amount) {
-            return Err("summary_cost_centre_allocation_mismatch".to_string());
+            return Err(VoucherSummaryCode::CostCentreAllocationMismatch.into());
         }
     }
     Ok(Some(allocations))
@@ -401,12 +449,12 @@ fn voucher_ref(row: &Value) -> Value {
     })
 }
 
-fn month_of(date: &str) -> Result<String, String> {
+fn month_of(date: &str) -> Result<String, SummaryRefusal> {
     if date.len() >= 6 && date.is_char_boundary(6) && date.bytes().all(|byte| byte.is_ascii_digit())
     {
         Ok(format!("{}-{}", &date[..4], &date[4..6]))
     } else {
-        Err("voucher_date_invalid".to_string())
+        Err(VoucherReadCode::DateInvalid.into())
     }
 }
 
@@ -416,7 +464,7 @@ fn add_member(
     ledger: &str,
     debit: Option<&String>,
     credit: Option<&String>,
-) -> Result<(), String> {
+) -> Result<(), SummaryRefusal> {
     let seen = bucket.members.len();
     let member = bucket
         .members
@@ -427,10 +475,10 @@ fn add_member(
             credit: "0".to_string(),
         });
     if let Some(debit) = debit {
-        member.debit = add_decimal(&member.debit, debit)?;
+        member.debit = sum_decimal(&member.debit, debit)?;
     }
     if let Some(credit) = credit {
-        member.credit = add_decimal(&member.credit, credit)?;
+        member.credit = sum_decimal(&member.credit, credit)?;
     }
     Ok(())
 }
@@ -441,7 +489,10 @@ fn add_member(
 /// `ledger_movement` leaves them out, and are counted in `excluded`. A voucher kept must
 /// balance to zero over all its entries, whatever the grouping, or the whole summary is
 /// refused: a bucket built from an unbalanced voucher would be a number nobody can tie out.
-pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summary, String> {
+pub(super) fn summarise(
+    rows: &[Value],
+    request: &SummaryRequest,
+) -> Result<Summary, SummaryRefusal> {
     let (mut cancelled, mut optional, mut no_entries) = (0usize, 0usize, 0usize);
     let mut buckets: BTreeMap<String, Bucket> = BTreeMap::new();
     let mut subtrees: BTreeMap<String, Subtree> = BTreeMap::new();
@@ -473,14 +524,14 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
         let mut balance = "0".to_string();
         for amount in &amounts {
             for part in amount.debit.iter().chain(amount.credit.iter()) {
-                balance = add_decimal(&balance, part)?;
+                balance = sum_decimal(&balance, part)?;
             }
         }
         if !bridge_tally_core::ExactDecimal::parse(balance)
-            .map_err(|_| ReadCode::VoucherAmountInvalid.as_str().to_string())?
+            .map_err(|_| ReadCode::VoucherAmountInvalid)?
             .is_zero()
         {
-            return Err(ReadCode::VoucherEntriesUnbalanced.as_str().to_string());
+            return Err(ReadCode::VoucherEntriesUnbalanced.into());
         }
         vouchers_summarised += 1;
         match row["post_dated"].as_bool() {
@@ -504,7 +555,7 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
             SummaryGroup::VoucherType => Some(
                 row["voucher_type"]
                     .as_str()
-                    .ok_or_else(|| "voucher_type_missing".to_string())?
+                    .ok_or(VoucherSummaryCode::VoucherTypeMissing)?
                     .to_string(),
             ),
         };
@@ -519,10 +570,10 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
                     continue;
                 };
                 if let Some(debit) = &amount.debit {
-                    total_debit = add_decimal(&total_debit, debit)?;
+                    total_debit = sum_decimal(&total_debit, debit)?;
                 }
                 if let Some(credit) = &amount.credit {
-                    total_credit = add_decimal(&total_credit, credit)?;
+                    total_credit = sum_decimal(&total_credit, credit)?;
                 }
                 // Each category holds the whole entry once (`allocations_of` checked it).
                 let mut entry_categories: BTreeSet<&str> = BTreeSet::new();
@@ -559,10 +610,10 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
                         allocation.credit.as_ref(),
                     )?;
                     if let Some(debit) = &allocation.debit {
-                        bucket.debit = add_decimal(&bucket.debit, debit)?;
+                        bucket.debit = sum_decimal(&bucket.debit, debit)?;
                     }
                     if let Some(credit) = &allocation.credit {
-                        bucket.credit = add_decimal(&bucket.credit, credit)?;
+                        bucket.credit = sum_decimal(&bucket.credit, credit)?;
                     }
                     if touched.insert(key) {
                         bucket.vouchers += 1;
@@ -601,10 +652,10 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
                         credit: "0".to_string(),
                     });
                     if let Some(debit) = &amount.debit {
-                        subtree.debit = add_decimal(&subtree.debit, debit)?;
+                        subtree.debit = sum_decimal(&subtree.debit, debit)?;
                     }
                     if let Some(credit) = &amount.credit {
-                        subtree.credit = add_decimal(&subtree.credit, credit)?;
+                        subtree.credit = sum_decimal(&subtree.credit, credit)?;
                     }
                     if subtree.last_voucher != vouchers_summarised {
                         subtree.last_voucher = vouchers_summarised;
@@ -621,12 +672,12 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
                 )?;
             }
             if let Some(debit) = &amount.debit {
-                bucket.debit = add_decimal(&bucket.debit, debit)?;
-                total_debit = add_decimal(&total_debit, debit)?;
+                bucket.debit = sum_decimal(&bucket.debit, debit)?;
+                total_debit = sum_decimal(&total_debit, debit)?;
             }
             if let Some(credit) = &amount.credit {
-                bucket.credit = add_decimal(&bucket.credit, credit)?;
-                total_credit = add_decimal(&total_credit, credit)?;
+                bucket.credit = sum_decimal(&bucket.credit, credit)?;
+                total_credit = sum_decimal(&total_credit, credit)?;
             }
             // A voucher counts once in a bucket however many of its entries land there.
             if touched.insert(key) {
@@ -640,11 +691,11 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
     let mut shaped = buckets
         .into_iter()
         .map(|(key, bucket)| {
-            let net = add_decimal(&bucket.debit, &bucket.credit)?;
-            let gross = add_decimal(
+            let net = sum_decimal(&bucket.debit, &bucket.credit)?;
+            let gross = sum_decimal(
                 &bucket.credit,
                 bridge_tally_core::ExactDecimal::parse(bucket.debit.clone())
-                    .map_err(|_| ReadCode::VoucherAmountInvalid.as_str().to_string())?
+                    .map_err(|_| ReadCode::VoucherAmountInvalid)?
                     .magnitude()
                     .as_str(),
             )?;
@@ -685,7 +736,7 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
             }
             Ok((bucket.first_seen, gross, shown))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, SummaryRefusal>>()?;
     // Months run in calendar order; ledgers and types by the larger movement first, then by
     // where the bucket first appeared in the window. Never by name: under `mask_parties` the
     // order of tied rows would show the alphabetical order of the real names.
@@ -735,21 +786,21 @@ pub(super) fn summarise(rows: &[Value], request: &SummaryRequest) -> Result<Summ
 /// first reached, never by name; at most [`MAX_SUBTREE_TOTALS`], and the exact count.
 fn subtree_totals_shown(
     subtrees: BTreeMap<String, Subtree>,
-) -> Result<(Vec<Value>, usize), String> {
+) -> Result<(Vec<Value>, usize), SummaryRefusal> {
     let count = subtrees.len();
     let mut ranked = subtrees
         .into_iter()
         .map(|(name, subtree)| {
-            let gross = add_decimal(
+            let gross = sum_decimal(
                 &subtree.credit,
                 bridge_tally_core::ExactDecimal::parse(subtree.debit.clone())
-                    .map_err(|_| ReadCode::VoucherAmountInvalid.as_str().to_string())?
+                    .map_err(|_| ReadCode::VoucherAmountInvalid)?
                     .magnitude()
                     .as_str(),
             )?;
             Ok((subtree.first_seen, gross, name, subtree))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, SummaryRefusal>>()?;
     ranked.sort_by(|left, right| {
         let by_gross = bridge_tally_core::ExactDecimal::parse(right.1.clone())
             .and_then(|right_gross| {
@@ -763,14 +814,14 @@ fn subtree_totals_shown(
         .into_iter()
         .take(MAX_SUBTREE_TOTALS)
         .map(|(_, _, name, subtree)| {
-            let net = add_decimal(&subtree.debit, &subtree.credit)?;
+            let net = sum_decimal(&subtree.debit, &subtree.credit)?;
             Ok(json!({
                 "group": name, "covers": "the group and everything under it, sub-groups included",
                 "reserved_name": subtree.reserved_name, "depth": subtree.depth,
                 "vouchers": subtree.vouchers, "debit": subtree.debit, "credit": subtree.credit, "net": net,
             }))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, SummaryRefusal>>()?;
     Ok((shown, count))
 }
 
@@ -778,20 +829,20 @@ fn subtree_totals_shown(
 /// first met, never by name (a masked name must not reveal the alphabetical order).
 fn category_totals_shown(
     categories: BTreeMap<String, (usize, Sums)>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, SummaryRefusal> {
     let mut ranked = categories
         .into_iter()
         .map(|(category, (first_seen, sums))| {
-            let gross = add_decimal(
+            let gross = sum_decimal(
                 &sums.credit,
                 bridge_tally_core::ExactDecimal::parse(sums.debit.clone())
-                    .map_err(|_| ReadCode::VoucherAmountInvalid.as_str().to_string())?
+                    .map_err(|_| ReadCode::VoucherAmountInvalid)?
                     .magnitude()
                     .as_str(),
             )?;
             Ok((first_seen, gross, category, sums))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, SummaryRefusal>>()?;
     ranked.sort_by(|left, right| {
         let by_gross = bridge_tally_core::ExactDecimal::parse(right.1.clone())
             .and_then(|right_gross| {
@@ -804,7 +855,7 @@ fn category_totals_shown(
     ranked
         .into_iter()
         .map(|(_, _, category, sums)| {
-            let net = add_decimal(&sums.debit, &sums.credit)?;
+            let net = sum_decimal(&sums.debit, &sums.credit)?;
             Ok(json!({
                 "category": party_name_value(category), "entries": sums.entries,
                 "debit": sums.debit, "credit": sums.credit, "net": net,
@@ -816,20 +867,20 @@ fn category_totals_shown(
 /// The member ledgers of a group bucket, the largest movement first and then in the order they first
 /// appeared in the window, never by name (a masked name must not reveal the alphabetical order), at
 /// most [`MAX_MEMBERS_PER_BUCKET`]. A member's `debit` and `credit` are its entries in the bucket.
-fn members_shown(members: BTreeMap<String, Member>) -> Result<Value, String> {
+fn members_shown(members: BTreeMap<String, Member>) -> Result<Value, SummaryRefusal> {
     let mut ranked = members
         .into_iter()
         .map(|(ledger, member)| {
-            let gross = add_decimal(
+            let gross = sum_decimal(
                 &member.credit,
                 bridge_tally_core::ExactDecimal::parse(member.debit.clone())
-                    .map_err(|_| ReadCode::VoucherAmountInvalid.as_str().to_string())?
+                    .map_err(|_| ReadCode::VoucherAmountInvalid)?
                     .magnitude()
                     .as_str(),
             )?;
             Ok((member.first_seen, gross, ledger, member))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, SummaryRefusal>>()?;
     ranked.sort_by(|left, right| {
         let by_gross = bridge_tally_core::ExactDecimal::parse(right.1.clone())
             .and_then(|right_gross| {

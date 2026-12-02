@@ -1,5 +1,6 @@
 //! Prepared response commitments and confirmed stdio write completion.
 //! Completion confirms write_all and flush, never consumption by an MCP client.
+use super::failure_code::EgressCode;
 use super::*;
 
 #[derive(Serialize)]
@@ -88,8 +89,7 @@ fn is_code(text: &str) -> bool {
 /// refuses an unknown argument by, before any code can name it) and the
 /// summary's `no_placements`. A set, not a shape, because a lower-case party
 /// name or a number written in groups of three has a property name's shape. A
-/// second colon, as in the ledger name `agent_voucher_summary` writes after
-/// its gap code, is in no name.
+/// second colon is in no name.
 fn argument_names() -> &'static std::collections::BTreeSet<String> {
     static NAMES: std::sync::OnceLock<std::collections::BTreeSet<String>> =
         std::sync::OnceLock::new();
@@ -339,8 +339,8 @@ impl Server {
             request_trail: context.request_trail,
         };
         let line = serde_json::to_string(&receipt)
-            .map_err(|_| "egress_record_write_failed".to_string())?;
-        append_egress_line(&path, &line)?;
+            .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
+        append_egress_line(&path, &line).map_err(|code| code.as_str().to_string())?;
         Ok(PreparedReceipt {
             receipt_id: receipt.receipt_id,
             response_sha256: receipt.response_sha256,
@@ -377,8 +377,9 @@ impl Server {
             request_trail: None,
         };
         let line = serde_json::to_string(&receipt)
-            .map_err(|_| "egress_record_write_failed".to_string())?;
+            .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
         append_egress_line(&self.settings.data_dir.join("agent-egress.jsonl"), &line)
+            .map_err(|code| code.as_str().to_string())
     }
 
     pub(super) fn append_stdio_write_completed(
@@ -396,6 +397,7 @@ impl Server {
             &self.settings.data_dir.join("agent-egress.jsonl"),
             &record.to_string(),
         )
+        .map_err(|code| code.as_str().to_string())
     }
 }
 

@@ -205,7 +205,7 @@ fn local_disk_path(args: &Value, key: &str) -> Result<LocalDiskPath, String> {
 fn window_date(args: &Value, key: &str) -> Result<Option<Date>, String> {
     optional_string(args, key)?
         .map(|text| {
-            let date = normalized_date(&text)?;
+            let date = normalized_date(&text).map_err(|code| code.as_str().to_string())?;
             let compact = date.as_str();
             Date::parse_iso(&format!(
                 "{}-{}-{}",
@@ -1140,11 +1140,7 @@ pub(super) fn resolve_import_arguments(
                                 bridge_bank_statement::proposals::CASH_PAYMENT_ID_SUFFIX,
                             ) == Some(row_id)
                         })
-                        .ok_or_else(|| {
-                            failure_code::ProposalsCode::FileInvalid
-                                .as_str()
-                                .to_string()
-                        })?,
+                        .ok_or(failure_code::ProposalsCode::FileInvalid)?,
                     if payee {
                         record["paid_to"]["ledger"].as_str()
                     } else {

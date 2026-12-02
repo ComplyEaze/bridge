@@ -5,13 +5,16 @@
 //! classifies every expected voucher, finds duplicates, and renders the proof.
 //! Moved out of `agent_import.rs` with only visibility and `super::` paths changed;
 //! nothing here dispatches to Tally.
-use super::super::failure_code::ReadCode;
+use super::super::failure_code::{
+    FailureCode, ImportBuildCode, ImportVerificationCode, ImportVerifyCode, ReadCode,
+    VoucherReadCode,
+};
 use super::*;
 
 pub(super) fn parse_import_vouchers(
     xml: &str,
     company_guid: &str,
-) -> Result<ImportReadSource, String> {
+) -> Result<ImportReadSource, FailureCode> {
     ImportReadSource::admit(parse_import_voucher_rows(xml, company_guid)?)
 }
 
@@ -25,37 +28,40 @@ pub(super) fn parse_import_vouchers(
 pub(super) fn parse_import_voucher_rows(
     xml: &str,
     company_guid: &str,
-) -> Result<Vec<ReadVoucher>, String> {
+) -> Result<Vec<ReadVoucher>, FailureCode> {
     let parsed =
         super::super::parse_import_verification_rows(xml, company_guid).map_err(|code| {
-            match code.as_str() {
-                // Preserve the import error contract while sharing scalar admission.
-                "agent_read_protocol_invalid"
-                    if super::super::validate_agent_envelope(xml).is_err() =>
-                {
-                    "import_verification_protocol_invalid"
-                }
-                "agent_read_protocol_invalid"
-                | "change_row_core_field_invalid"
-                | "voucher_date_invalid"
-                | "voucher_effective_date_invalid"
-                | "voucher_reference_date_invalid"
-                | "voucher_accounting_state_not_observed" => "import_verification_export_invalid",
-                "change_row_identity_invalid"
-                | "voucher_source_identity_invalid"
-                | "voucher_company_identity_invalid" => "import_verification_identity_invalid",
-                "voucher_amount_invalid" => "import_verification_amount_invalid",
-                "voucher_master_id_invalid" => "import_verification_master_id_invalid",
-                _ => return code,
+            let any_of = |codes: &[FailureCode]| codes.contains(&code);
+            // Preserve the import error contract while sharing scalar admission.
+            if code == ReadCode::ReadProtocolInvalid.into()
+                && super::super::validate_agent_envelope(xml).is_err()
+            {
+                ImportVerificationCode::ProtocolInvalid.into()
+            } else if any_of(&[
+                ReadCode::ReadProtocolInvalid.into(),
+                VoucherReadCode::ChangeRowCoreFieldInvalid.into(),
+                VoucherReadCode::DateInvalid.into(),
+                VoucherReadCode::EffectiveDateInvalid.into(),
+                VoucherReadCode::ReferenceDateInvalid.into(),
+                VoucherReadCode::AccountingStateNotObserved.into(),
+            ]) {
+                ImportVerificationCode::ExportInvalid.into()
+            } else if any_of(&[
+                VoucherReadCode::SourceIdentityInvalid.into(),
+                VoucherReadCode::CompanyIdentityInvalid.into(),
+            ]) {
+                ImportVerifyCode::IdentityInvalid.into()
+            } else if code == ReadCode::VoucherAmountInvalid.into() {
+                ImportVerificationCode::AmountInvalid.into()
+            } else if code == VoucherReadCode::MasterIdInvalid.into() {
+                ImportVerificationCode::MasterIdInvalid.into()
+            } else {
+                code
             }
-            .to_string()
         })?;
     let mut rows: Vec<ReadVoucher> = parsed
         .into_iter()
-        .map(|row| {
-            serde_json::from_value(row)
-                .map_err(|_| "import_verification_export_invalid".to_string())
-        })
+        .map(|row| serde_json::from_value(row).map_err(|_| ImportVerificationCode::ExportInvalid))
         .collect::<Result<_, _>>()?;
     // The shared parser has validated these lexemes; comparisons use canonical
     // Yes/No while preserving original amount strings for proof output.
@@ -111,11 +117,11 @@ pub(super) fn corroborate_verification_window(
     Ok(())
 }
 
-pub(super) fn canonical_verification_amount(value: &str) -> Result<String, String> {
+pub(super) fn canonical_verification_amount(value: &str) -> Result<String, ImportVerificationCode> {
     ExactDecimal::parse(value.to_string())
         .and_then(|amount| amount.checked_add(&ExactDecimal::zero()))
         .map(|amount| amount.as_str().to_string())
-        .map_err(|_| "import_verification_amount_invalid".to_string())
+        .map_err(|_| ImportVerificationCode::AmountInvalid)
 }
 
 /// What a batch voucher and a book row are matched by. Every voucher but a
@@ -340,7 +346,7 @@ pub(super) fn verify_batch(
     line: &ImportLedgerLine,
     observed: &ImportReadSource,
     attribution: Attribution<'_>,
-) -> Result<Value, String> {
+) -> Result<Value, FailureCode> {
     verify_batch_as(line, observed, attribution, InvoiceIdentity::ByNumber)
 }
 
@@ -352,7 +358,7 @@ pub(super) fn verify_batch_as(
     observed: &ImportReadSource,
     attribution: Attribution<'_>,
     invoice_identity: InvoiceIdentity,
-) -> Result<Value, String> {
+) -> Result<Value, FailureCode> {
     let (bindings, tags_attribute) = match attribution {
         Attribution::Tag => (None, true),
         Attribution::Span(bindings) => (bindings, false),
@@ -763,7 +769,7 @@ fn attributed_status(
     entries_match: bool,
     narration: WrittenNarration<'_>,
     counts: &mut BTreeMap<&'static str, u64>,
-) -> Result<Value, String> {
+) -> Result<Value, VoucherReadCode> {
     let diffs = voucher_diffs(expected, matched, entries_match, narration);
     let mut count = |key: &'static str| {
         counts.entry(key).and_modify(|count| *count += 1);
@@ -1054,7 +1060,9 @@ pub(super) fn invoice_readback_due<'a>(
         mark_invoice_readback(
             result,
             &voucher.bridge_txn_id,
-            &["invoice_type_unqualified".to_string()],
+            &[ImportVerificationCode::InvoiceTypeUnqualified
+                .as_str()
+                .to_string()],
             &[],
         );
         return None;
@@ -1192,11 +1200,13 @@ pub(super) fn content_matches_in_the_accounts(vouchers: &Value) -> usize {
     })
 }
 
-pub(super) fn voucher_is_accounting_effective(voucher: &ReadVoucher) -> Result<bool, String> {
+pub(super) fn voucher_is_accounting_effective(
+    voucher: &ReadVoucher,
+) -> Result<bool, VoucherReadCode> {
     match (voucher.cancelled, voucher.optional) {
         (Some(false), Some(false)) => Ok(true),
         (Some(true), _) | (_, Some(true)) => Ok(false),
-        _ => Err("voucher_accounting_state_not_observed".to_string()),
+        _ => Err(VoucherReadCode::AccountingStateNotObserved),
     }
 }
 
@@ -1574,7 +1584,7 @@ pub(super) fn actual_entry_fingerprint(voucher: &ReadVoucher) -> Vec<String> {
     result
 }
 
-pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String, String> {
+pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String, ImportVerifyCode> {
     voucher
         .guid
         .as_deref()
@@ -1587,7 +1597,7 @@ pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String,
                 .filter(|id| !id.trim().is_empty())
                 .map(|id| format!("master_id:{id}"))
         })
-        .ok_or_else(|| "import_verification_identity_invalid".to_string())
+        .ok_or(ImportVerifyCode::IdentityInvalid)
 }
 
 pub(super) fn duplicates(
@@ -1633,13 +1643,15 @@ pub(super) fn duplicates(
     result
 }
 
-pub(super) fn company_high_water_mark(high_water: &Value) -> Result<PreImportMark, String> {
+pub(super) fn company_high_water_mark(
+    high_water: &Value,
+) -> Result<PreImportMark, ImportBuildCode> {
     let voucher = high_water["altvchid"]
         .as_u64()
-        .ok_or_else(|| "pre_import_mark_unobserved".to_string())?;
+        .ok_or(ImportBuildCode::MarkUnobserved)?;
     let master = high_water["altmstid"]
         .as_u64()
-        .ok_or_else(|| "pre_import_mark_unobserved".to_string())?;
+        .ok_or(ImportBuildCode::MarkUnobserved)?;
     Ok(PreImportMark {
         kind: "company_high_water".to_string(),
         value: Some(voucher),

@@ -44,24 +44,24 @@ fn snapshots_share_observation_lane_but_exclude_writers_and_each_other() {
     let snapshot = acquire_snapshot_at(&[root], &endpoint).unwrap();
     let observation = acquire_observation_at(&[root], &endpoint).unwrap();
     assert_eq!(
-        acquire_at(&[root], &endpoint).err().as_deref(),
-        Some("import_admission_busy")
+        acquire_at(&[root], &endpoint).err(),
+        Some(LockSetError::Busy)
     );
     assert_eq!(
-        acquire_snapshot_at(&[root], &endpoint).err().as_deref(),
-        Some("import_admission_busy")
+        acquire_snapshot_at(&[root], &endpoint).err(),
+        Some(LockSetError::Busy)
     );
     drop(observation);
     drop(snapshot);
 
     let writer = acquire_at(&[root], &endpoint).unwrap();
     assert_eq!(
-        acquire_observation_at(&[root], &endpoint).err().as_deref(),
-        Some("import_admission_busy")
+        acquire_observation_at(&[root], &endpoint).err(),
+        Some(LockSetError::Busy)
     );
     assert_eq!(
-        acquire_snapshot_at(&[root], &endpoint).err().as_deref(),
-        Some("import_admission_busy")
+        acquire_snapshot_at(&[root], &endpoint).err(),
+        Some(LockSetError::Busy)
     );
     drop(writer);
     let _reacquired = acquire_snapshot_at(&[root], &endpoint).unwrap();
@@ -80,22 +80,19 @@ fn a_lease_held_under_any_one_root_excludes_a_build_that_takes_every_root() {
     for one in [&both[..1], &both[1..]] {
         let writer = acquire_at(one, &endpoint).unwrap();
         assert_eq!(
-            acquire_observation_at(&both, &endpoint).err().as_deref(),
-            Some("import_admission_busy")
+            acquire_observation_at(&both, &endpoint).err(),
+            Some(LockSetError::Busy)
         );
         assert_eq!(
-            acquire_snapshot_at(&both, &endpoint).err().as_deref(),
-            Some("import_admission_busy")
+            acquire_snapshot_at(&both, &endpoint).err(),
+            Some(LockSetError::Busy)
         );
         drop(writer);
         let snapshot = acquire_snapshot_at(one, &endpoint).unwrap();
+        assert_eq!(acquire_at(&both, &endpoint).err(), Some(LockSetError::Busy));
         assert_eq!(
-            acquire_at(&both, &endpoint).err().as_deref(),
-            Some("import_admission_busy")
-        );
-        assert_eq!(
-            acquire_snapshot_at(&both, &endpoint).err().as_deref(),
-            Some("import_admission_busy")
+            acquire_snapshot_at(&both, &endpoint).err(),
+            Some(LockSetError::Busy)
         );
         let _observing = acquire_observation_at(&both, &endpoint).unwrap();
         drop(snapshot);
@@ -110,8 +107,8 @@ fn unsafe_lease_leaf_is_refused() {
     let path = lease_path(directory.path(), &endpoint).unwrap();
     fs::create_dir(&path).unwrap();
     assert_eq!(
-        acquire_at(&[directory.path()], &endpoint).err().as_deref(),
-        Some("import_admission_lock_unavailable")
+        acquire_at(&[directory.path()], &endpoint).err(),
+        Some(LockSetError::Unavailable)
     );
 }
 
@@ -140,22 +137,18 @@ fn separate_processes_with_distinct_data_roots_contend_then_reacquire() {
         );
         wait_for(&ready).unwrap();
         assert_eq!(
-            acquire_at(&[coordination_root.as_path()], &endpoint)
-                .err()
-                .as_deref(),
-            Some("import_admission_busy")
+            acquire_at(&[coordination_root.as_path()], &endpoint).err(),
+            Some(LockSetError::Busy)
         );
         assert_eq!(
-            acquire_snapshot_at(&[coordination_root.as_path()], &endpoint)
-                .err()
-                .as_deref(),
-            Some("import_admission_busy")
+            acquire_snapshot_at(&[coordination_root.as_path()], &endpoint).err(),
+            Some(LockSetError::Busy)
         );
         let observation = acquire_observation_at(&[coordination_root.as_path()], &endpoint);
         if mode == "snapshot" {
             drop(observation.expect("snapshot permits durable observation"));
         } else {
-            assert_eq!(observation.err().as_deref(), Some("import_admission_busy"));
+            assert_eq!(observation.err(), Some(LockSetError::Busy));
         }
         assert!(child.release().unwrap().success());
         drop(acquire_at(&[coordination_root.as_path()], &endpoint).unwrap());

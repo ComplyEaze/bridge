@@ -83,6 +83,7 @@
 //! Two skips with one `SkipKey`, or two Contras with one `ContraKey`, are refused
 //! with a typed error naming the smallest such key, whatever the input order.
 
+use super::failure_code::AgentSettingCode;
 use super::voucher_parse::VoucherRow;
 use super::voucher_window::{
     AgentReader, VoucherReadShape, WindowPart, WindowReadKind, WindowReadLimits, WindowReadOutcome,
@@ -639,11 +640,11 @@ pub(crate) fn census_fits_one_read(voucher_mark: u64) -> bool {
 /// A window reader that knows which Tally it reads, so that a day read can be
 /// filed only against that Tally's skips.
 pub(crate) trait DayReader: WindowReader {
-    fn endpoint_origin(&self) -> Result<EndpointOrigin, String>;
+    fn endpoint_origin(&self) -> Result<EndpointOrigin, AgentSettingCode>;
 }
 
 impl DayReader for AgentReader<'_> {
-    fn endpoint_origin(&self) -> Result<EndpointOrigin, String> {
+    fn endpoint_origin(&self) -> Result<EndpointOrigin, AgentSettingCode> {
         super::endpoint_origin(&self.0.settings.endpoint).map(EndpointOrigin::new)
     }
 }
@@ -669,7 +670,7 @@ impl DayPlan {
         view: &TransferView,
         identity: &VerifiedCompanyIdentity,
         reader: &R,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, AgentSettingCode> {
         let company = CompanyGuid::new(identity.company_guid());
         let endpoint_origin = reader.endpoint_origin()?;
         let mut unchecked: Vec<&SkipFact> = skips
@@ -794,7 +795,6 @@ impl DayReads {
 pub(crate) async fn read_days<R: DayReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     plan: &DayPlan,
 ) -> DayReads {
     let mut reads = DayReads::default();
@@ -825,7 +825,6 @@ pub(crate) async fn read_days<R: DayReader>(
         let read = read_entry_window_rows_with(
             reader,
             identity,
-            company,
             date,
             date,
             VoucherReadShape::EntryWildcard,
@@ -876,7 +875,6 @@ pub(crate) async fn read_days<R: DayReader>(
 pub(crate) async fn with_days_read<R: DayReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     input: &PairingInput,
     names: &LedgerNames,
     voucher_mark: Option<u64>,
@@ -894,7 +892,7 @@ pub(crate) async fn with_days_read<R: DayReader>(
         None => match reader
             .read(
                 identity,
-                super::company_high_water_read(company),
+                super::company_high_water_read(identity.company_name()),
                 WindowReadKind::Marks,
             )
             .await
@@ -926,7 +924,7 @@ pub(crate) async fn with_days_read<R: DayReader>(
         return (view, reads);
     }
     let evidence = reads.evidence.take();
-    let mut reads = read_days(reader, identity, company, &plan).await;
+    let mut reads = read_days(reader, identity, &plan).await;
     reads.evidence = match (evidence, reads.evidence.take()) {
         (Some(marks), Some(days)) => Some(combine_evidence(marks, days)),
         (marks, days) => marks.or(days),

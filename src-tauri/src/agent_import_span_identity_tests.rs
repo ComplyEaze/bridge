@@ -205,7 +205,10 @@ fn the_untagged_native_request_is_the_captured_request_byte_for_byte() {
     let vouchers = sent();
     let ids = captured_remote_ids();
     assert_eq!(ids.len(), 10);
-    let xml = render_native_vouchers_xml(COMPANY, vouchers.iter().zip(ids));
+    let xml = render_native_vouchers_xml(
+        &crate::synthetic_company_name(COMPANY),
+        vouchers.iter().zip(ids),
+    );
     assert_eq!(xml, IMPORT.trim_end_matches('\n'));
     assert!(!xml.contains("[BRIDGE:"));
 }
@@ -249,7 +252,10 @@ fn padded_saved_narrations_bind_as_the_text_the_post_sends() {
         let text = voucher.narration.take().unwrap();
         voucher.narration = Some(format!("  {text}\u{a0}"));
     }
-    let xml = render_native_vouchers_xml(COMPANY, padded.iter().zip(captured_remote_ids()));
+    let xml = render_native_vouchers_xml(
+        &crate::synthetic_company_name(COMPANY),
+        padded.iter().zip(captured_remote_ids()),
+    );
     assert_eq!(xml, IMPORT.trim_end_matches('\n'));
     let span = span();
     let read = span_read();
@@ -735,7 +741,10 @@ fn five_captured_journals_are_bridges_own_request_and_bind_in_request_order() {
         .map(|rest| Uuid::parse_str(&rest[..36]).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(ids.len(), 5);
-    let xml = render_native_vouchers_xml(COMPANY, sent_journals().iter().zip(ids));
+    let xml = render_native_vouchers_xml(
+        &crate::synthetic_company_name(COMPANY),
+        sent_journals().iter().zip(ids),
+    );
     assert_eq!(xml, JOURNAL_IMPORT.trim_end_matches('\n'));
     assert_eq!(
         (
@@ -811,7 +820,12 @@ fn journaled_batch_answered(
     }))
     .unwrap();
     line.sha256 = crate::agent::sha256_hex(
-        super::super::render_import_xml(COMPANY, &line.vouchers, batch_id).as_bytes(),
+        super::super::render_import_xml(
+            &crate::synthetic_company_name(COMPANY),
+            &line.vouchers,
+            batch_id,
+        )
+        .as_bytes(),
     );
     server.append_import_ledger(&line).unwrap();
     // What the post left in the journal: its dispatch intent, with the

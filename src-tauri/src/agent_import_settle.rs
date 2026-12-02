@@ -205,17 +205,17 @@ impl Server {
         let batch_id = required_string(args, "batch_id")?;
         let snapshot = self
             .latest_import_snapshot(batch_id)?
-            .ok_or_else(|| ImportAckCode::ImportBatchNotFound.as_str().to_string())?;
+            .ok_or(ImportAckCode::ImportBatchNotFound)?;
         let line = snapshot.batch.clone();
         // Refused before any read or dialog: nothing was sent.
         if !snapshot.dispatched || line.vouchers.is_empty() {
-            return Err(ImportAckCode::BatchNotPosted.as_str().to_string().into());
+            return Err(ImportAckCode::BatchNotPosted.into());
         }
         if !line
             .company_guid
             .eq_ignore_ascii_case(required_string(args, "company_guid")?)
         {
-            return Err("import_batch_company_mismatch".to_string().into());
+            return Err(ImportAckCode::BatchCompanyMismatch.into());
         }
         let step_matched = || {
             self.imports_dir()
@@ -227,7 +227,7 @@ impl Server {
             return Err(NOT_CREATED_NOT_ESTABLISHED.to_string().into());
         }
         if self.import_person_settlement(&line.batch_id)? {
-            return Err(ImportAckCode::AlreadyRecorded.as_str().to_string().into());
+            return Err(ImportAckCode::AlreadyRecorded.into());
         }
 
         // The read the dialog shows. It must show the batch still open: a
@@ -243,7 +243,7 @@ impl Server {
         }
         let held = self
             .latest_import_snapshot(batch_id)
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let preview = settle_preview(&line, result);
         let count =
@@ -261,12 +261,12 @@ impl Server {
         let _lock = self.lock_import_admission()?;
         let current = self
             .import_snapshot_while_admitted(Some(&line.batch_id))
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
             .ok_or_else(|| fail("import_batch_not_found"))?;
         let record = ledger::StatusRecord::person_settlement(&line);
         let admitted = match self
             .import_journal_while_admitted()
-            .map_err(|code| fail(&code))?
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?
         {
             Some(reader) => ledger::person_settlement_after(reader, &record).unwrap_or(false),
             None => false,
@@ -275,7 +275,7 @@ impl Server {
             return Err(fail("ack_changed_while_reviewing"));
         }
         self.append_import_record_while_admitted(&record)
-            .map_err(|code| fail(&code))?;
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
         Ok(ToolOutcome {
             payload: json!({"result": {
                 "batch_id": line.batch_id,
@@ -290,10 +290,10 @@ impl Server {
     }
 
     /// Whether the batch's settlement stands, under a shared lock.
-    pub(super) fn import_person_settlement(&self, batch_id: &str) -> Result<bool, String> {
+    pub(super) fn import_person_settlement(&self, batch_id: &str) -> Result<bool, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::person_settlement(reader, batch_id),
+            Some(reader) => ledger::person_settlement(reader, batch_id).map_err(FailureCode::from),
             None => Ok(false),
         }
     }

@@ -448,7 +448,7 @@ async fn collect_parts(
         runtime,
         config,
         identity,
-        company_high_water_read(name).into_xml(),
+        company_high_water_read(identity.company_name()).into_xml(),
     )
     .await?;
     let before = company_marks(&opening.body, guid).map_err(|code| refused(&code))?;
@@ -528,7 +528,6 @@ async fn collect_parts(
     let read = AuditWindowReader::new(runtime, config.clone())
         .read_window(
             identity,
-            name,
             period.0,
             period.1,
             VoucherReadShape::EntryWildcard,

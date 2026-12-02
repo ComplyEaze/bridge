@@ -16,6 +16,7 @@ use super::super::master_post::{TEST_LEDGER_INDEX, TEST_LEDGER_INDEX_AFTER_POST}
 use super::verdict::OrderCoverage;
 use super::verify::{judged_next_step, not_read_back_next_step, TEST_ORDER_COVERAGE};
 use super::*;
+use crate::agent::failure_code::AgentSettingCode;
 use crate::agent::master_writes_effective;
 use crate::agent::{Posting, Redaction, Settings};
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
@@ -469,14 +470,14 @@ fn the_master_writes_setting_is_validated_even_with_posting_off() {
         for bad in ["yes", "TRUE", "", "2", " true"] {
             assert_eq!(
                 master_writes_effective(Ok(bad.into()), writes),
-                Err("boolean_setting_invalid".to_string()),
+                Err(AgentSettingCode::BooleanSettingInvalid),
                 "{bad:?} writes={writes:?}"
             );
         }
     }
     assert_eq!(
         master_writes_effective(Err(std::env::VarError::NotUnicode("x".into())), Posting::On),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
     let _ = NotPresent;
 }
@@ -794,11 +795,11 @@ fn a_stored_batch_that_is_not_one_admitted_ledger_is_refused() {
     assert!(creates_from_batch(&base(vec![good.clone()])).is_ok());
     assert_eq!(
         creates_from_batch(&base(vec![])),
-        Err("master_batch_invalid".to_string())
+        Err(MasterLedgerCode::BatchInvalid)
     );
     assert_eq!(
         creates_from_batch(&base(vec![good.clone(), good.clone()])),
-        Err("master_batch_invalid".to_string())
+        Err(MasterLedgerCode::BatchInvalid)
     );
     // More ledgers than a request may carry answer their own code.
     let eleven = (0..11)
@@ -806,7 +807,7 @@ fn a_stored_batch_that_is_not_one_admitted_ledger_is_refused() {
         .collect();
     assert_eq!(
         creates_from_batch(&base(eleven)),
-        Err("master_batch_too_large".to_string())
+        Err(MasterLedgerCode::BatchTooLarge)
     );
     // Two ledgers Tally would keep apart are one admitted batch.
     let second = stored_from_item(&item("Second Suspense Ledger"));
@@ -4776,7 +4777,7 @@ fn recorded_intent_for(request: &MasterPostRequest) -> (RecordedIntent, String) 
 fn only_the_recorded_intent_of_the_same_bytes_and_batch_licenses_a_master_send() {
     let identity = identity();
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
     )
     .unwrap();
     let approved = |name: &str| {
@@ -4810,7 +4811,7 @@ async fn a_call_for_a_batch_the_masters_journal_lacks_leaves_the_approval_slot_a
     let identity = identity();
     let item = item(LEDGER);
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
     )
     .unwrap();
     server
@@ -5390,6 +5391,12 @@ async fn a_reconcile_that_cannot_take_the_observation_lease_is_unconfirmed_never
     assert_eq!(
         result(&busy)["verification"]["reasons"][0],
         "endpoint_dispatch_busy"
+    );
+    // The lease's typed refusal answers with the code it named as a string.
+    assert_eq!(
+        result(&busy)["verification"]["read_back"]["observation_lease"],
+        "unavailable:import_admission_busy",
+        "{busy}"
     );
     assert_eq!(result(&busy)["verification"]["settled"], false);
     assert_eq!(result(&busy)["dispatch"]["resent"], false);
@@ -6350,7 +6357,7 @@ async fn a_journal_that_cannot_be_read_after_the_answer_is_answered_from_what_ta
         assert_eq!(answered["verification"]["attempted"], false);
         assert_eq!(
             answered["verification"]["error"]["code"],
-            "master_journal_unavailable"
+            "master_ledger_unavailable"
         );
         assert_eq!(
             answered["verification"]

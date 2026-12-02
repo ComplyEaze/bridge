@@ -51,6 +51,7 @@ mod cash_flow;
 mod company_features;
 #[path = "agent_failure_code.rs"]
 mod failure_code;
+use failure_code::{AgentSettingCode, AgentToolCode};
 #[path = "agent_gst_status.rs"]
 mod gst_status;
 #[path = "agent_gst_uncertain.rs"]
@@ -484,24 +485,24 @@ enum Redaction {
 }
 
 impl Redaction {
-    fn from_env() -> Result<Self, String> {
+    fn from_env() -> Result<Self, AgentSettingCode> {
         match env::var("BRIDGE_AGENT_REDACTION") {
             Ok(value) => Self::from_setting(Some(&value)),
             Err(env::VarError::NotPresent) => Self::from_setting(None),
-            Err(_) => Err("redaction_setting_invalid".to_string()),
+            Err(_) => Err(AgentSettingCode::RedactionSettingInvalid),
         }
     }
 
-    fn from_setting(value: Option<&str>) -> Result<Self, String> {
+    fn from_setting(value: Option<&str>) -> Result<Self, AgentSettingCode> {
         value.map_or(Ok(Self::None), Self::parse)
     }
 
-    fn parse(value: &str) -> Result<Self, String> {
+    fn parse(value: &str) -> Result<Self, AgentSettingCode> {
         match value {
             "none" => Ok(Self::None),
             "mask_parties" => Ok(Self::MaskParties),
             "drop_narration" => Ok(Self::DropNarration),
-            _ => Err("redaction_setting_invalid".to_string()),
+            _ => Err(AgentSettingCode::RedactionSettingInvalid),
         }
     }
 
@@ -585,11 +586,12 @@ impl Settings {
         let port = tally_port(match env::var("BRIDGE_TALLY_PORT") {
             Ok(port) => Some(port),
             Err(env::VarError::NotPresent) => None,
-            Err(_) => return Err("port_setting_invalid".to_string()),
-        })?;
+            Err(_) => return Err(AgentSettingCode::PortSettingInvalid.as_str().to_string()),
+        })
+        .map_err(|code| code.as_str().to_string())?;
         let endpoint = TallyEndpointConfig { host, port };
         canonical_loopback_origin(&endpoint).map_err(|_| "host_setting_invalid".to_string())?;
-        let redaction = Redaction::from_env()?;
+        let redaction = Redaction::from_env().map_err(|code| code.as_str().to_string())?;
         let max_rows = bounded_env("BRIDGE_AGENT_MAX_ROWS", 500, 1, 10_000)?;
         let max_bytes = bounded_env("BRIDGE_AGENT_MAX_BYTES", 200_000, 256, 5_000_000)?;
         // The transport remains the authoritative hard cap.  The agent cap only
@@ -600,14 +602,21 @@ impl Settings {
         // Published artifact paths must be representable in the JSON response.
         // Admit the resolved override or default before creating any local state.
         if data_dir.to_str().is_none() {
-            return Err("agent_data_dir_encoding_invalid".to_string());
+            return Err(AgentSettingCode::DataDirEncodingInvalid
+                .as_str()
+                .to_string());
         }
         ensure_private_directory(&data_dir).map_err(|error| match error {
-            DirectoryAdmissionError::Unavailable => "agent_data_dir_unavailable".to_string(),
+            DirectoryAdmissionError::Unavailable => {
+                AgentSettingCode::DataDirUnavailable.as_str().to_string()
+            }
             #[cfg(unix)]
-            DirectoryAdmissionError::Permissions => "agent_data_dir_permissions_failed".to_string(),
+            DirectoryAdmissionError::Permissions => AgentSettingCode::DataDirPermissionsFailed
+                .as_str()
+                .to_string(),
         })?;
-        let posting = posting_from_env(process_variable)?;
+        let posting =
+            posting_from_env(process_variable).map_err(|code| code.as_str().to_string())?;
         let writes_enabled = posting.enabled();
         Ok(Self {
             endpoint,
@@ -615,26 +624,30 @@ impl Settings {
             max_rows,
             max_bytes,
             redaction,
-            import_enabled: enabled_setting("BRIDGE_AGENT_ENABLE_IMPORT")? || writes_enabled,
+            import_enabled: enabled_setting("BRIDGE_AGENT_ENABLE_IMPORT")
+                .map_err(|code| code.as_str().to_string())?
+                || writes_enabled,
             posting,
             master_writes_enabled: master_writes_effective(
                 env::var("BRIDGE_AGENT_ENABLE_MASTER_WRITES"),
                 posting,
-            )?,
-            audit_enabled: audit_from_env(process_variable)?,
+            )
+            .map_err(|code| code.as_str().to_string())?,
+            audit_enabled: audit_from_env(process_variable)
+                .map_err(|code| code.as_str().to_string())?,
         })
     }
 }
 
-fn enabled_setting(name: &str) -> Result<bool, String> {
+fn enabled_setting(name: &str) -> Result<bool, AgentSettingCode> {
     enabled_value(env::var(name))
 }
 
-fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, String> {
+fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, AgentSettingCode> {
     match value {
         Err(env::VarError::NotPresent) => boolean_setting(None),
         Ok(value) => boolean_setting(Some(&value)),
-        Err(env::VarError::NotUnicode(_)) => Err("boolean_setting_invalid".into()),
+        Err(env::VarError::NotUnicode(_)) => Err(AgentSettingCode::BooleanSettingInvalid),
     }
 }
 
@@ -645,18 +658,18 @@ fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, String> {
 fn master_writes_effective(
     setting: Result<String, env::VarError>,
     posting: Posting,
-) -> Result<bool, String> {
+) -> Result<bool, AgentSettingCode> {
     Ok(enabled_value(setting)? && posting == Posting::On)
 }
 
 /// A boolean setting's raw value: absent is off, and anything but `true`,
 /// `false`, `1` or `0` fails loud.
-fn boolean_setting(value: Option<&str>) -> Result<bool, String> {
+fn boolean_setting(value: Option<&str>) -> Result<bool, AgentSettingCode> {
     match value {
         None => Ok(false),
         Some("1" | "true") => Ok(true),
         Some("0" | "false") => Ok(false),
-        Some(_) => Err("boolean_setting_invalid".into()),
+        Some(_) => Err(AgentSettingCode::BooleanSettingInvalid),
     }
 }
 
@@ -675,7 +688,7 @@ const RETIRED_BATCH_POST_SETTING: &str = "BRIDGE_AGENT_ENABLE_BATCH_POST";
 /// so a host may pass its placeholder unresolved, or an empty string: both read
 /// as off, so the upgrader starts with posting off and every read keeps working.
 /// Anything else that is not a plain boolean still fails loud.
-fn posting_setting(value: Option<&str>) -> Result<bool, String> {
+fn posting_setting(value: Option<&str>) -> Result<bool, AgentSettingCode> {
     match value {
         Some("" | POSTING_PLACEHOLDER) => Ok(false),
         other => boolean_setting(other),
@@ -692,12 +705,14 @@ pub(super) const AUDIT_SETTING_VARIABLE: &str = "BRIDGE_AGENT_ENABLE_TAX_AUDIT";
 
 /// The tax-audit setting, read through `var` as [`posting_from_env`] reads posting: absent,
 /// empty or the unresolved placeholder is off; anything but a plain boolean fails loud.
-fn audit_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<bool, String> {
+fn audit_from_env(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<bool, AgentSettingCode> {
     let value = var(AUDIT_SETTING_VARIABLE)
         .map(|value| {
             value
                 .into_string()
-                .map_err(|_| "boolean_setting_invalid".to_string())
+                .map_err(|_| AgentSettingCode::BooleanSettingInvalid)
         })
         .transpose()?;
     match value.as_deref() {
@@ -712,12 +727,14 @@ fn process_variable(name: &str) -> Option<std::ffi::OsString> {
 
 /// The posting setting and whether the retired batch setting is present, read
 /// through `var`: the process environment in `Settings::from_env`, a map in tests.
-fn posting_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<Posting, String> {
+fn posting_from_env(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<Posting, AgentSettingCode> {
     let writes = var("BRIDGE_AGENT_ENABLE_WRITES")
         .map(|value| {
             value
                 .into_string()
-                .map_err(|_| "boolean_setting_invalid".to_string())
+                .map_err(|_| AgentSettingCode::BooleanSettingInvalid)
         })
         .transpose()?;
     Ok(Posting::from_settings(
@@ -726,14 +743,14 @@ fn posting_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<
     ))
 }
 
-fn tally_port(value: Option<String>) -> Result<u16, String> {
+fn tally_port(value: Option<String>) -> Result<u16, AgentSettingCode> {
     match value {
         None => Ok(9000),
         Some(value) => value
             .parse::<u16>()
             .ok()
             .filter(|port| *port > 0)
-            .ok_or_else(|| "port_setting_invalid".to_string()),
+            .ok_or(AgentSettingCode::PortSettingInvalid),
     }
 }
 
@@ -753,8 +770,8 @@ fn parse_bounded_limit(name: &str, value: &str, min: usize, max: usize) -> Resul
         .ok_or_else(|| format!("limit_setting_invalid:{name}"))
 }
 
-fn endpoint_origin(endpoint: &TallyEndpointConfig) -> Result<String, String> {
-    canonical_loopback_origin(endpoint).map_err(|_| "endpoint_invalid".to_string())
+fn endpoint_origin(endpoint: &TallyEndpointConfig) -> Result<String, AgentSettingCode> {
+    canonical_loopback_origin(endpoint).map_err(|_| AgentSettingCode::EndpointInvalid)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -3548,12 +3565,12 @@ impl Server {
                 Ok(value) => value,
                 Err(code) => {
                     evidence.state = "partial";
-                    evidence.reason_code = Some(code.clone());
+                    evidence.reason_code = Some(code.as_str().to_string());
                     return ToolResponse {
                         recovery_batch_id,
                         value: response_too_large(
                             name,
-                            batch_error_code.as_deref().unwrap_or(&code),
+                            batch_error_code.as_deref().unwrap_or(code.as_str()),
                         ),
                         egress: EgressContext {
                             evidence: Some(evidence),
@@ -3577,10 +3594,13 @@ impl Server {
             surviving_rows,
         ) {
             evidence.state = "partial";
-            evidence.reason_code = Some(code.clone());
+            evidence.reason_code = Some(code.as_str().to_string());
             return ToolResponse {
                 recovery_batch_id,
-                value: response_too_large(name, batch_error_code.as_deref().unwrap_or(&code)),
+                value: response_too_large(
+                    name,
+                    batch_error_code.as_deref().unwrap_or(code.as_str()),
+                ),
                 egress: EgressContext {
                     evidence: Some(evidence),
                     tool: name.to_string(),
@@ -3627,18 +3647,18 @@ impl Server {
         if matches!(name, "post_import" | "acknowledge_post_review")
             && !self.settings.posting.enabled()
         {
-            return Err("import_posting_disabled".to_string().into());
+            return Err(AgentToolCode::ImportPostingDisabled.into());
         }
         if name == "post_import" && self.settings.posting == Posting::RetiredSettingPresent {
-            return Err("setting_retired".to_string().into());
+            return Err(AgentSettingCode::SettingRetired.into());
         }
         if matches!(name, "post_ledger_creates" | "prepare_ledger_creates")
             && !self.settings.master_writes_enabled
         {
-            return Err("master_writes_disabled".to_string().into());
+            return Err(AgentToolCode::MasterWritesDisabled.into());
         }
         if name == "audit_test_run" && !self.settings.audit_enabled {
-            return Err("audit_tool_disabled".to_string().into());
+            return Err(AgentToolCode::AuditToolDisabled.into());
         }
         #[cfg(feature = "lab-writes")]
         if matches!(
@@ -3681,7 +3701,7 @@ impl Server {
                     truncated: false,
                 })
             }
-            "local_data_report" => self.local_data_report().map_err(Into::into),
+            "local_data_report" => Ok(self.local_data_report()),
             "masters" => in_own_frame(|| self.masters(args)).await,
             "month_register" => in_own_frame(|| self.month_register(args)).await,
             "negative_ledgers" => in_own_frame(|| self.negative_ledgers(args)).await,
@@ -3723,7 +3743,7 @@ impl Server {
             "verify_import" => in_own_frame(|| self.verify_import(args)).await,
             "voucher_presence" => in_own_frame(|| self.voucher_presence(args)).await,
             "voucher_read_cost" => in_own_frame(|| self.voucher_read_cost(args)).await,
-            "voucher_schema" => self.voucher_schema().map_err(Into::into),
+            "voucher_schema" => Ok(self.voucher_schema()),
             "vouchers" => in_own_frame(|| self.vouchers(args)).await,
             #[cfg(feature = "lab-writes")]
             "lab_read_inventory" => in_own_frame(|| lab::lab_read_inventory(self, args)).await,
@@ -3739,25 +3759,25 @@ impl Server {
             "lab_import_masters" => in_own_frame(|| lab::lab_import_masters(self, args)).await,
             #[cfg(feature = "lab-writes")]
             "lab_import_vouchers" => in_own_frame(|| lab::lab_import_vouchers(self, args)).await,
-            _ => Err("tool_not_found".to_string().into()),
+            _ => Err(AgentToolCode::ToolNotFound.into()),
         }
     }
 
-    fn import_enabled(&self) -> Result<(), String> {
+    fn import_enabled(&self) -> Result<(), AgentToolCode> {
         self.settings
             .import_enabled
             .then_some(())
-            .ok_or_else(|| "import_unverified_on_live_tally".to_string())
+            .ok_or(AgentToolCode::ImportUnverifiedOnLiveTally)
     }
 
-    fn read_evidence(&self, args: &Value) -> Result<ToolOutcome, String> {
+    fn read_evidence(&self, args: &Value) -> Result<ToolOutcome, AgentToolCode> {
         let take = arg_positive_usize(args, "limit", 20)?
             .min(self.settings.max_rows)
             .min(MAX_EVIDENCE_RECORDS);
         let store = self
             .evidence
             .lock()
-            .map_err(|_| "evidence_store_unavailable".to_string())?;
+            .map_err(|_| AgentToolCode::EvidenceStoreUnavailable)?;
         let truncated = store.evicted || store.records.len() > take;
         let values = store
             .records
@@ -3787,7 +3807,7 @@ impl Server {
     /// import journal is settled. Reads Bridge's own data folder and the per-user
     /// lease-lock folder, and names no path: the result enters the AI conversation. The call is logged in the
     /// egress log like any tool call.
-    fn local_data_report(&self) -> Result<ToolOutcome, String> {
+    fn local_data_report(&self) -> ToolOutcome {
         let (payload, incomplete) = agent_import::local_data::tool_payload(&self.settings.data_dir);
         let evidence = Evidence {
             request_sha256: sha256_hex(b"local_data_report"),
@@ -3804,15 +3824,15 @@ impl Server {
             duration_ms: None,
             reason_code: incomplete.map(str::to_string),
         };
-        Ok(ToolOutcome {
+        ToolOutcome {
             payload: json!({"result": payload}),
             evidence,
             company_guid: None,
             truncated: false,
-        })
+        }
     }
 
-    fn egress_log(&self, args: &Value) -> Result<ToolOutcome, String> {
+    fn egress_log(&self, args: &Value) -> Result<ToolOutcome, failure_code::FailureCode> {
         let take = arg_positive_usize(args, "limit", 20)?
             .min(self.settings.max_rows)
             .min(MAX_EVIDENCE_RECORDS);
@@ -3903,8 +3923,8 @@ pub(crate) async fn desktop_selected_vouchers(
         },
         runtime.clone(),
     );
-    let normalized_from = normalized_date(&from)?;
-    let normalized_to = normalized_date(&to)?;
+    let normalized_from = normalized_date(&from).map_err(|code| code.as_str().to_string())?;
+    let normalized_to = normalized_date(&to).map_err(|code| code.as_str().to_string())?;
     let company_guid = identity.company_guid().to_string();
     let company = TallyCompany {
         name: identity.display_name().to_string(),
@@ -3939,14 +3959,14 @@ pub(crate) async fn desktop_selected_vouchers(
         "truncated": outcome.truncated,
         "result": outcome.payload["result"].clone(),
     });
-    enforce_response_byte_cap(response, server.settings.max_bytes).map(
-        |(mut bounded, byte_truncated, _)| {
+    enforce_response_byte_cap(response, server.settings.max_bytes)
+        .map_err(|code| code.as_str().to_string())
+        .map(|(mut bounded, byte_truncated, _)| {
             if byte_truncated {
                 bounded["truncated"] = Value::Bool(true);
             }
             bounded
-        },
-    )
+        })
 }
 
 fn ledger_master_fields(fields: &str) -> Result<bool, String> {
@@ -3977,10 +3997,10 @@ fn page_is_truncated(total: usize, offset: usize, page_len: usize) -> bool {
 fn ensure_movement_window_within_books(
     from: &bridge_tally_core::TallyDate,
     books_from: &bridge_tally_core::TallyDate,
-) -> Result<(), String> {
+) -> Result<(), AgentToolCode> {
     (from >= books_from)
         .then_some(())
-        .ok_or_else(|| "window_precedes_books_from".to_string())
+        .ok_or(AgentToolCode::WindowPrecedesBooksFrom)
 }
 
 /// Letters and digits only, lower-cased. It never resolves a name (#1076): it
@@ -4168,11 +4188,9 @@ fn validate_then_filter_voucher_rows(
     from: &str,
     to: &str,
     selected_ledger: Option<&str>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, failure_code::ReadCode> {
     if !window_honoured(&rows, from, to) {
-        return Err(failure_code::ReadCode::WindowNotHonoured
-            .as_str()
-            .to_string());
+        return Err(failure_code::ReadCode::WindowNotHonoured);
     }
     match selected_ledger {
         Some(ledger) => Ok(filter_voucher_rows_for_ledger(rows, ledger)),
@@ -4195,9 +4213,9 @@ fn corroborate_empty_by_days(
     any_in_window: bool,
     any_in_widened: bool,
     company_high_water: Option<u64>,
-) -> Result<(bool, Option<&'static str>), String> {
+) -> Result<(bool, Option<&'static str>), AgentToolCode> {
     if any_in_window {
-        return Err("window_contradicted".to_string());
+        return Err(AgentToolCode::WindowContradicted);
     }
     if any_in_widened {
         // Boundary-day rows only prove that this wider read returned *some*
@@ -4210,7 +4228,7 @@ fn corroborate_empty_by_days(
     match company_high_water {
         Some(0) => Ok((false, Some("company_has_no_vouchers"))),
         Some(_) => Ok((true, Some("empty_uncorroborated"))),
-        None => Err("voucher_checkpoint_invalid".to_string()),
+        None => Err(AgentToolCode::VoucherCheckpointInvalid),
     }
 }
 
@@ -4297,7 +4315,11 @@ fn negotiate_protocol(requested: &str) -> Result<&'static str, String> {
         .into_iter()
         .find(|version| *version == requested)
         .or_else(|| SUPPORTED_PROTOCOL_VERSIONS.first().copied())
-        .ok_or_else(|| "unsupported_protocol_version".to_string())
+        .ok_or_else(|| {
+            AgentToolCode::UnsupportedProtocolVersion
+                .as_str()
+                .to_string()
+        })
 }
 
 fn sha256_json<T: Serialize>(value: &T) -> String {
@@ -4325,47 +4347,44 @@ fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| format!("{key}_required"))
 }
-fn arg_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
+fn arg_usize(args: &Value, key: &str, default: usize) -> Result<usize, AgentToolCode> {
     match args.get(key) {
         None => Ok(default),
         Some(Value::Number(value)) => value
             .as_u64()
             .and_then(|value| usize::try_from(value).ok())
-            .ok_or_else(|| "pagination_invalid".to_string()),
-        Some(_) => Err("pagination_invalid".to_string()),
+            .ok_or(AgentToolCode::PaginationInvalid),
+        Some(_) => Err(AgentToolCode::PaginationInvalid),
     }
 }
-fn arg_positive_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
+fn arg_positive_usize(args: &Value, key: &str, default: usize) -> Result<usize, AgentToolCode> {
     let value = arg_usize(args, key, default)?;
     (value > 0)
         .then_some(value)
-        .ok_or_else(|| "pagination_invalid".to_string())
+        .ok_or(AgentToolCode::PaginationInvalid)
 }
 /// A tool's date argument, parsed once at the boundary: every `-` is dropped, and
 /// the rest must be a valid `YYYYMMDD` date.
-fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, String> {
+fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, failure_code::ReadCode> {
     bridge_tally_core::TallyDate::parse(value.replace('-', ""))
-        .map_err(|_| failure_code::ReadCode::InvalidDate.as_str().to_string())
+        .map_err(|_| failure_code::ReadCode::InvalidDate)
 }
 
-fn add_decimal(left: &str, right: &str) -> Result<String, String> {
-    let left = bridge_tally_core::ExactDecimal::parse(left.to_string()).map_err(|_| {
+fn add_decimal(left: &str, right: &str) -> Result<String, failure_code::ReadCode> {
+    sum_decimal(left, right)
+}
+
+/// The exact sum of two decimal texts, or the declared code of an amount that does not parse or a
+/// sum out of range.
+fn sum_decimal(left: &str, right: &str) -> Result<String, failure_code::ReadCode> {
+    fn invalid<E>(_: E) -> failure_code::ReadCode {
         failure_code::ReadCode::VoucherAmountInvalid
-            .as_str()
-            .to_string()
-    })?;
-    let right = bridge_tally_core::ExactDecimal::parse(right.to_string()).map_err(|_| {
-        failure_code::ReadCode::VoucherAmountInvalid
-            .as_str()
-            .to_string()
-    })?;
+    }
+    let left = bridge_tally_core::ExactDecimal::parse(left.to_string()).map_err(invalid)?;
+    let right = bridge_tally_core::ExactDecimal::parse(right.to_string()).map_err(invalid)?;
     left.checked_add(&right)
         .map(|value| value.as_str().to_string())
-        .map_err(|_| {
-            failure_code::ReadCode::VoucherAmountInvalid
-                .as_str()
-                .to_string()
-        })
+        .map_err(invalid)
 }
 
 /// A refusal's `candidates`: the longest prefix whose serialised size fits

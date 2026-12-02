@@ -2112,7 +2112,7 @@ fn a_composite_left_unread_refuses_the_window() {
         parse_agent_rows_withholding(&captured_72_vouchers(), FOREX_72_COMPANY_GUID).unwrap();
     assert_eq!(
         rows_read_whole(parsed, None).unwrap_err(),
-        "foreign_currency_amount_unparsed"
+        VoucherReadCode::ForeignCurrencyAmountUnparsed
     );
 }
 

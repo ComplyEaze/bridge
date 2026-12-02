@@ -18,6 +18,7 @@
 //! [`judge`] decides; the verdict is appended to the masters journal (the
 //! first terminal verdict of a batch is its last: the journal refuses a later
 //! one), and the answer reports the state, the GUID when found and each check.
+use super::super::super::failure_code::MasterLedgerCode;
 use super::super::master_ledger::{read_pre_image, MasterMark, MasterVerdict, MasterVerdictState};
 use super::verdict::{
     judge, party_read_needed, Facts, Judgement, Moment, OrderCoverage, PartyRead, PartyView,
@@ -319,7 +320,9 @@ impl Server {
         // 1. Marks, first: the closest read to the POST.
         let marks: Option<Vec<MasterMark>> = async {
             let request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                crate::agent::read_profiles::render_agent_company_high_water(company),
+                crate::agent::read_profiles::render_agent_company_high_water(
+                    identity.company_name(),
+                ),
             )
             .map_err(|_| "read_failed".to_string())?;
             let text = self
@@ -470,12 +473,12 @@ impl Server {
         call_started: std::time::Instant,
         evidence: &mut Evidence,
         answer: PostedAnswer<'_>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, MasterLedgerCode> {
         let creates = creates_from_batch(&state.batch)?;
         let intent = state
             .intent
             .as_ref()
-            .ok_or_else(|| "master_intent_missing".to_string())?;
+            .ok_or(MasterLedgerCode::IntentMissing)?;
         let counters = answer.counters;
         let pre_image = read_pre_image(
             &self.settings.data_dir,
@@ -536,7 +539,7 @@ impl Server {
         &self,
         state: &BatchState,
         lease_code: &str,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, MasterLedgerCode> {
         let creates = creates_from_batch(&state.batch)?;
         let judgement = Judgement::open(
             super::verdict::OpenVerdict::MastersAfterPostUnconfirmed,
@@ -606,7 +609,7 @@ impl Server {
         };
         let held = journal
             .state(&state.batch.batch_id)
-            .ok_or_else(|| "master_batch_not_found".to_string())?;
+            .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
         *answer_recorded = held.response.is_some();
         if let (Some(response), false) = (unrecorded, *answer_recorded) {
             append(

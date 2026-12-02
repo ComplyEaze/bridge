@@ -5,7 +5,7 @@
 //! `docs/adr/0017-voucher-presence-authority.md`. This file owns only the two
 //! qualified reads that produce the evidence, the typed parse of the caller's
 //! proposals, and the response shape.
-use super::failure_code::{PresenceCode, ProposalsCode, ReadCode};
+use super::failure_code::{AgentToolCode, PresenceCode, ProposalsCode, ReadCode, VoucherReadCode};
 use super::vouchers::VoucherComposites;
 use super::*;
 use bridge_tally_protocol::native_outstandings::IdentifiedBaseCurrency;
@@ -55,7 +55,7 @@ fn enforce_published_schema(args: &Value) -> Result<(), String> {
         .as_array()
         .and_then(|tools| tools.iter().find(|tool| tool["name"] == "voucher_presence"))
         .map(|tool| tool["inputSchema"].clone())
-        .ok_or_else(|| "tool_not_found".to_string())?;
+        .ok_or_else(|| AgentToolCode::ToolNotFound.as_str().to_string())?;
     for key in ["numbering", "vouchers"] {
         if let Some(value) = args.get(key) {
             catalog::validate_against_schema(value, &schema["properties"][key], key)?;
@@ -123,13 +123,12 @@ impl Server {
             // type declared Manual is checked against the book before the
             // window is read (bridge#1691).
             let numbering_read = self
-                .read_presence_numbering(&company, &identity, &numbering, &mut accumulated)
+                .read_presence_numbering(&identity, &numbering, &mut accumulated)
                 .await?;
 
             let read = self
                 .read_entry_window_rows(
                     &identity,
-                    &company.name,
                     &from,
                     &to,
                     VoucherReadShape::EntryWildcard,
@@ -186,13 +185,7 @@ impl Server {
             // proof, so the read continues to the paired-snapshot checks below.
             let empty_window = if rows.is_empty() {
                 let (read_evidence, partial, corroboration) = self
-                    .corroborate_empty_voucher_read(
-                        &identity,
-                        &company.name,
-                        &from,
-                        &to,
-                        source_marks,
-                    )
+                    .corroborate_empty_voucher_read(&identity, &from, &to, source_marks)
                     .await?;
                 accumulate(&mut accumulated, read_evidence);
                 Some((partial, corroboration))
@@ -285,7 +278,6 @@ impl Server {
     /// entered.
     async fn read_presence_numbering(
         &self,
-        company: &bridge_tally_protocol::TallyCompany,
         identity: &VerifiedCompanyIdentity,
         numbering: &NumberingDeclaration,
         accumulated: &mut Option<Evidence>,
@@ -301,7 +293,7 @@ impl Server {
         // voucher mark, and presence needs none here (the build path refuses that
         // book on purpose, because it attributes its vouchers by that mark).
         let (marks_xml, mark_evidence) = self
-            .post_read(identity, company_high_water_read(&company.name))
+            .post_read(identity, company_high_water_read(identity.company_name()))
             .await?;
         accumulate(accumulated, mark_evidence);
         let (_, master_mark) =
@@ -462,7 +454,7 @@ fn book_numbering_json(found: Option<&VoucherTypeNumbering>) -> (Value, bool) {
 fn rows_read_whole(
     rows: Vec<VoucherRow>,
     book: Option<&IdentifiedBaseCurrency>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, VoucherReadCode> {
     rows.into_iter()
         .map(|row| match book {
             Some(book) => row.read_under(book),
@@ -470,7 +462,7 @@ fn rows_read_whole(
         })
         .map(|row| match row {
             VoucherRow::Read(row) => Ok(row),
-            VoucherRow::Withheld(_) => Err(WITHHELD_FOREIGN_CURRENCY.to_string()),
+            VoucherRow::Withheld(_) => Err(VoucherReadCode::ForeignCurrencyAmountUnparsed),
         })
         .collect()
 }

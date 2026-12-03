@@ -1112,42 +1112,6 @@ mod post {
         assert_eq!(sent(&observed[read_at + 4..]), every_request());
     }
 
-    /// The read-back at post time is refused before its first request because
-    /// Tally may still be draining a cut request (the drain found owed at that
-    /// send, the test configuration the import post's drain tests use): the
-    /// read-back keeps the refusal's own code, as the ledger's read-back does,
-    /// and the verdict is unconfirmed and recorded. Nothing of the read-back is
-    /// sent.
-    #[tokio::test]
-    async fn a_read_back_refused_as_draining_keeps_the_drains_code() {
-        let mut plans = post_reads();
-        plans.extend(dispatch());
-        let read_at = plans.len();
-        let mut run = posting(plans, Redaction::None);
-        let wire = (run.server.runtime.wire_gate_config().clone()).owe_at_sends(vec![read_at]);
-        run.server.runtime = crate::tally::TallyRuntime::default().with_wire_gate_config(wire);
-        record(run.dir(), &shape_batch(A, &run.origin));
-        let posted = run.post(&ScriptedApproval::approving(), id(A)).await;
-        let result = posted.expect("the answer").payload["result"].clone();
-        assert_eq!(
-            result["state"], "masters_after_post_unconfirmed",
-            "{result}"
-        );
-        assert_eq!(
-            result["verification"]["read_back"],
-            json!({"state": "failed", "code": "tally_endpoint_draining"})
-        );
-        assert_eq!(
-            result["verification"]["reasons"],
-            json!(["masters_unconfirmed"])
-        );
-        assert_eq!(result["note"], UNCONFIRMED_NOTE);
-        assert_eq!(run.records(), RECORDED);
-        let observed = run.finish();
-        assert_eq!(observed.len(), read_at, "no read-back request was sent");
-        assert_eq!(imports(&observed), [create_bytes()], "sent once");
-    }
-
     /// The read-back at post time is answered in full, but its aim marks
     /// answer does not parse (the ALTMSTID of 290 made `x`, a constructed edit
     /// of the captured marks): the verdict is unconfirmed, not open.

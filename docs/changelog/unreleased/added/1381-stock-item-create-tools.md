@@ -5,5 +5,5 @@
   nothing to Tally. `post_stock_item` reads them again, asks for approval in a native dialog, sends the create once
   and reads the book back: `posted_verified` only in the call that sent it, otherwise `masters_after_post_unconfirmed`
   or `reconciliation_required`. A cancelled call is judged from the stock journal, so a call whose send is recorded is
-  never treated as unsent. The create's request shape was measured once, by a lab script, on one synthetic book on
-  TallyPrime 7.2; these tools have not been run against a real TallyPrime.
+  never treated as unsent. One lab run called these two tools on one synthetic book on TallyPrime 7.2 (partial): the
+  approved create was answered `posted_verified`, and the declined one left the book unchanged.

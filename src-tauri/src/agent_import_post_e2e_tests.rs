@@ -8614,6 +8614,122 @@ async fn a_note_to_a_registered_customer_is_refused_before_its_type_is_read() {
     }
 }
 
+/// The pilot Sales invoice saved in `directory` made a note of `voucher_type`
+/// against BP/26-27/0010 of 1 Aug 2026 (its type, its type's name and its
+/// original invoice, and for a Credit Note every leg on the other side), then
+/// rendered and hashed again and saved with its file as a build saves one.
+fn save_the_pilot_invoice_as_a_note(
+    server: &Server,
+    directory: &std::path::Path,
+    voucher_type: &str,
+) {
+    let path = directory.join("agent-import-ledger.jsonl");
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count(), 1, "{text}");
+    let mut value: Value = serde_json::from_str(text.trim_end()).unwrap();
+    let voucher = &mut value["vouchers"][0];
+    voucher["voucher_type"] = json!(voucher_type);
+    voucher["invoice"]["voucher_type_name"] = json!(voucher_type);
+    voucher["invoice"]["original_invoice"] = json!({"number": "BP/26-27/0010", "date": "20260801"});
+    if voucher_type == "Credit Note" {
+        for entry in voucher["entries"].as_array_mut().unwrap() {
+            let other = if entry["side"] == "Dr" { "Cr" } else { "Dr" };
+            entry["side"] = json!(other);
+        }
+    }
+    let mut line: ImportLedgerLine = serde_json::from_value(value).unwrap();
+    let name = line.company.as_ref().unwrap().validated_name().unwrap();
+    let rendered = render_import_xml(&name, &line.vouchers, line.identity_batch_id());
+    line.sha256 = sha256_hex(rendered.as_bytes());
+    fs::remove_file(&path).unwrap();
+    server.append_import_ledger(&line).unwrap();
+    fs::write(
+        server
+            .imports_dir()
+            .unwrap()
+            .join(format!("{}.xml", line.batch_id)),
+        rendered,
+    )
+    .unwrap();
+}
+
+/// A saved Credit Note or Debit Note whose customer has a GSTIN in force when
+/// the post reads the listing again is refused by that re-read, before the
+/// dialog, and nothing is imported (#2346). No note can be built to the end on
+/// captured answers (the book's note types are numbered Automatic), so the
+/// saved note is DERIVED: the pilot Sales invoice is built on the pilot lab's
+/// answers and its saved line made a note (`save_the_pilot_invoice_as_a_note`).
+/// The post's listing answers are the DERIVED listing with the walk-in customer
+/// made Regular, as in the build test above; every other answer is the pilot's
+/// own, the original invoice's read being answered by the captured August. The
+/// post sends what the Sales post sends up to its marks, then the original's
+/// read, then the Sales re-read up to its rates, and nothing after.
+#[tokio::test]
+async fn a_saved_note_to_a_registered_customer_is_refused_by_the_post_before_the_dialog() {
+    const MARKS: &str = "kskseemsmse";
+    const RATES: &str = "eQsQse";
+    // The second marks read is the post's re-read before the dialog; the first
+    // is the build's.
+    let at = PILOT_ORDER.match_indices(MARKS).nth(1).unwrap().0 + MARKS.len();
+    let rest = &PILOT_ORDER[at..];
+    let order = format!(
+        "{}eUsUse{}",
+        &PILOT_ORDER[..at],
+        &rest[..rest.find(RATES).unwrap() + RATES.len()]
+    );
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        let plans = order
+            .chars()
+            .enumerate()
+            .map(|(position, letter)| match letter {
+                'L' if position >= at => pilot_answer(
+                    super::super::tests::lab_invoice_listing_with_walk_in_gstin("08ZZZZZ0000Z3ZO"),
+                ),
+                other => pilot_plan(other),
+            })
+            .collect();
+        let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let server = server_at(simulator.address(), directory.path());
+        let response = TEST_QUALIFIED_VOUCHER_TYPES
+            .scope(PILOT_NOTES_QUALIFIED, async {
+                let built = built_or_panic(
+                    server
+                        .build_import_xml(&pilot_args("BRIDGE Walk-in", "25.02", "1051.00"))
+                        .await,
+                );
+                let batch_id = built.payload["result"]["batch_id"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                save_the_pilot_invoice_as_a_note(&server, directory.path(), voucher_type);
+                SCRIPTED_APPROVAL
+                    .scope(
+                        ScriptedApproval::approving(),
+                        server.call_tool(
+                            "post_import",
+                            json!({"company_guid":PILOT_GUID,"batch_id":batch_id}),
+                        ),
+                    )
+                    .await
+            })
+            .await;
+        let observed = sent_after(simulator, &response);
+        let error = &response["structuredContent"]["result"]["error"];
+        assert_eq!(
+            error["code"], "note_registered_customer_not_supported",
+            "{voucher_type}: {response}"
+        );
+        assert_sent_as_pilot(&order, &observed);
+        assert!(observed
+            .iter()
+            .all(|request| request.request_body_sha256 != PILOT_REQUEST_SHA256));
+        assert!(!String::from_utf8(journal(directory.path()))
+            .unwrap()
+            .contains("\"dispatch_intent\""));
+    }
+}
+
 /// `build_import_xml` called as a tool on a simulator answering `plans` (and
 /// one more): its response, the requests it sent, and whether it wrote the
 /// import journal.

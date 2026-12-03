@@ -2246,26 +2246,25 @@ fn each_note_refusal_says_its_rule_and_what_to_ask() {
         ),
         (
             "note_original_invoice_not_in_book",
-            "The Sales invoice this note names in original_invoice (the detail gives its number) \
-             is not in the book: the read of its month held no Sales voucher of that exact number \
-             and date. The note was refused and nothing was posted. Ask the user to check the \
-             original invoice's number and date as Tally shows them; do not name another invoice \
-             yourself.",
+            "The Sales invoice this note names in its original_invoice is not in the book: the \
+             read of its month held no Sales voucher of that exact number and date. The note was \
+             refused and nothing was posted. Ask the user to check the original invoice's number \
+             and date as Tally shows them; do not name another invoice yourself.",
         ),
         (
             "note_original_invoice_cancelled",
-            "The Sales invoice this note names in original_invoice (the detail gives its number) \
-             is cancelled in the book, so ComplyEaze Bridge does not build a note against it. The \
-             note was refused and nothing was posted. Tell the user; do not name another invoice \
-             in its place yourself.",
+            "The Sales invoice this note names in its original_invoice is cancelled in the book, \
+             so ComplyEaze Bridge does not build a note against it. The note was refused and \
+             nothing was posted. Tell the user; do not name another invoice in its place \
+             yourself.",
         ),
         (
             "note_registered_customer_not_supported",
             "ComplyEaze Bridge builds a Credit Note or Debit Note only for a customer with no \
              GSTIN in force on the note's date: a note to a registered customer has not been \
-             checked against Tally. This note's customer (the detail names the ledger) has one, \
-             so the note was refused and nothing was posted. Tell the user this note has to be \
-             entered in Tally itself.",
+             checked against Tally. The customer ledger of this note has one, so the note was \
+             refused and nothing was posted. Tell the user this note has to be entered in Tally \
+             itself.",
         ),
     ];
     for (code, text) in texts {

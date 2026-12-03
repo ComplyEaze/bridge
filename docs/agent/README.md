@@ -8,8 +8,8 @@ The developer configuration below remains for supported client integrations.
 `bridge_mcp` is Bridge's newline-delimited JSON-RPC 2.0 MCP server. It uses
 Bridge's loopback-only Tally XML transport. Reads are enabled by default.
 The MCPB extension also exposes voucher file preparation and bank-statement
-parsing by default. Voucher posting (one Journal, Payment, Receipt, Contra or Sales
-invoice, or a saved batch of 2 to 50 with no invoice) is off by default because of the limits under
+parsing by default. Voucher posting (one Journal, Payment, Receipt, Contra, Sales
+invoice, Credit Note or Debit Note, or a saved batch of 2 to 50 with no invoice) is off by default because of the limits under
 *Approved voucher posting* below; the **Allow voucher posting, one voucher or a
 batch of up to 50** setting adds it, with separate native approval for each new
 attempt. Command-line installations
@@ -3069,8 +3069,8 @@ Positive historical readback remains available on an unqualified profile.
 A failed profile probe remains a read failure.
 
 Safety boundary: local loopback only, bounded responses, verified company tuple
-selection, append-only receipts, and separately approved Journal, Payment, Receipt, Contra or Sales
-dispatch. Unsupported:
+selection, append-only receipts, and separately approved Journal, Payment, Receipt, Contra, Sales,
+Credit Note or Debit Note dispatch. Unsupported:
 Tally Cloud Access, every non-loopback Tally host, and change enumeration. A
 `posted_verified` result is a readback comparison of the selected date window,
 not live-Tally qualification or a claim that every Tally configuration or

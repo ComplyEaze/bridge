@@ -889,6 +889,42 @@ fn the_tax_audit_setting_and_every_mapping_must_resolve() {
 }
 
 #[test]
+fn the_master_writes_setting_defaults_off_and_is_mapped() {
+    assert_eq!(
+        checker::resolve_environment(&committed_manifest()).unwrap()
+            ["BRIDGE_AGENT_ENABLE_MASTER_WRITES"],
+        "false"
+    );
+    for (field, value) in [("default", json!(true)), ("type", json!("string"))] {
+        let mut broken = committed_manifest();
+        broken["user_config"]["enable_master_writes_2026_12"][field] = value.clone();
+        assert_eq!(
+            checker::resolve_environment(&broken),
+            Err(failure("master_writes_setting_must_be_boolean_and_off")),
+            "{field} {value}"
+        );
+    }
+    for mapping in ["true", "${user_config.enable_posting_2026_10}"] {
+        let mut broken = committed_manifest();
+        broken["server"]["mcp_config"]["env"]["BRIDGE_AGENT_ENABLE_MASTER_WRITES"] = json!(mapping);
+        assert_eq!(
+            checker::resolve_environment(&broken),
+            Err(failure("master_writes_environment_mapping_mismatch")),
+            "{mapping}"
+        );
+    }
+    let mut broken = committed_manifest();
+    broken["server"]["mcp_config"]["env"]
+        .as_object_mut()
+        .unwrap()
+        .remove("BRIDGE_AGENT_ENABLE_MASTER_WRITES");
+    assert_eq!(
+        checker::resolve_environment(&broken),
+        Err(failure("unexpected_environment_mapping"))
+    );
+}
+
+#[test]
 fn a_schema_receipt_must_be_prepared_for_this_response() {
     let response = b"{}\n";
     let digest = hex_sha256(response);

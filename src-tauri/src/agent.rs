@@ -527,9 +527,8 @@ struct Settings {
     /// `BRIDGE_AGENT_ENABLE_MASTER_WRITES`, in force only together with
     /// posting (`BRIDGE_AGENT_ENABLE_WRITES`, `Posting::On`): lets
     /// `prepare_ledger_creates`, `post_ledger_creates`, `prepare_stock_item`
-    /// and `post_stock_item` be listed and called. Off by default and not in
-    /// the extension's settings until a one-ledger create through Bridge is
-    /// proved on a live book.
+    /// and `post_stock_item` be listed and called. Off by default; the
+    /// extension maps its own setting to it.
     master_writes_enabled: bool,
     /// Whether the tax-audit tool (`audit_test_run`) is listed and callable. Off by default:
     /// the extension's setting turns it on.
@@ -655,12 +654,29 @@ fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, AgentSett
 /// Whether master writes are in force: the setting is on and posting is
 /// `Posting::On`. A retired batch setting still present keeps them off, as it
 /// keeps `post_import` refusing. The setting is validated first and always, so
-/// a typo never hides behind a posting switch that is off.
+/// a typo never hides behind a posting switch that is off. Empty or the
+/// extension's unresolved placeholder is off, as for the posting setting.
 fn master_writes_effective(
     setting: Result<String, env::VarError>,
     posting: Posting,
 ) -> Result<bool, AgentSettingCode> {
-    Ok(enabled_value(setting)? && posting == Posting::On)
+    let value = match setting {
+        Err(env::VarError::NotPresent) => None,
+        Ok(value) => Some(value),
+        Err(env::VarError::NotUnicode(_)) => return Err(AgentSettingCode::BooleanSettingInvalid),
+    };
+    Ok(extension_switch(value.as_deref(), MASTER_WRITES_PLACEHOLDER)? && posting == Posting::On)
+}
+
+/// An extension switch's raw value: the extension may pass a key it stores no
+/// value for as its unresolved placeholder or as an empty string, and both read
+/// as off. Anything else that is not a plain boolean fails loud.
+fn extension_switch(value: Option<&str>, placeholder: &str) -> Result<bool, AgentSettingCode> {
+    match value {
+        Some("") => Ok(false),
+        Some(value) if value == placeholder => Ok(false),
+        other => boolean_setting(other),
+    }
 }
 
 /// A boolean setting's raw value: absent is off, and anything but `true`,
@@ -690,10 +706,7 @@ const RETIRED_BATCH_POST_SETTING: &str = "BRIDGE_AGENT_ENABLE_BATCH_POST";
 /// as off, so the upgrader starts with posting off and every read keeps working.
 /// Anything else that is not a plain boolean still fails loud.
 fn posting_setting(value: Option<&str>) -> Result<bool, AgentSettingCode> {
-    match value {
-        Some("" | POSTING_PLACEHOLDER) => Ok(false),
-        other => boolean_setting(other),
-    }
+    extension_switch(value, POSTING_PLACEHOLDER)
 }
 
 /// The extension's tax-audit setting, named after the version of what it offers, as the posting
@@ -716,11 +729,15 @@ fn audit_from_env(
                 .map_err(|_| AgentSettingCode::BooleanSettingInvalid)
         })
         .transpose()?;
-    match value.as_deref() {
-        Some("" | AUDIT_PLACEHOLDER) => Ok(false),
-        other => boolean_setting(other),
-    }
+    extension_switch(value.as_deref(), AUDIT_PLACEHOLDER)
 }
+
+/// The extension's master-writes setting, named after the version of what it
+/// offers, as the posting one is. A test ties the key and its placeholder to
+/// `packaging/mcpb/manifest.json`.
+#[cfg(test)]
+pub(super) const MASTER_WRITES_SETTING_KEY: &str = "enable_master_writes_2026_12";
+const MASTER_WRITES_PLACEHOLDER: &str = "${user_config.enable_master_writes_2026_12}";
 
 fn process_variable(name: &str) -> Option<std::ffi::OsString> {
     env::var_os(name)

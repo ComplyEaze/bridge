@@ -1920,8 +1920,7 @@ fn each_tool_list_stays_within_its_byte_budget() {
         true,
         default_of(super::super::POSTING_SETTING_KEY),
         default_of(super::super::AUDIT_SETTING_KEY),
-        // master writes are not an extension setting
-        false,
+        default_of(super::super::MASTER_WRITES_SETTING_KEY),
     );
     let settings = [
         extension_default,

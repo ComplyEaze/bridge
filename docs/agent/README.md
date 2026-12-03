@@ -126,7 +126,7 @@ The ordinary default tools, in name order:
 `local_data_report` were added in release 0.4.0; `sales_register` was added in release
 0.4.2. `cash_flow` was added in release 0.5.0. `company_features`, `gst_status`, `month_register`, `statement_tie_out` and `voucher_read_cost` were added in
 release 0.6.0. `audit_test_run`, `gst_uncertain_vouchers`, `negative_ledgers` and `negative_stock` were added in release 0.6.1; `audit_test_run` is
-not a default tool: it is listed only when its setting is on (below). `gst_by_counter_ledger` was added in release 0.7.0. `stock_by_batch` and `stock_by_godown` are in the source after release 0.7.0 and are not in a published build yet. `local_data_report` (also
+not a default tool: it is listed only when its setting is on (below). `gst_by_counter_ledger` was added in release 0.7.0. `stock_by_batch` and `stock_by_godown` were added in release 0.8.0. `local_data_report` (also
 `bridge_mcp --local-data-report [--show-paths]` on the command line) is a
 read-only report of what Bridge keeps in its agent data folder: per class
 (journal, import files, proofs, review records, approval notes, bank
@@ -3272,6 +3272,13 @@ editions are not measured.
 `BRIDGE_AGENT_ENABLE_WRITES=true`, lists four more tools, which are not among the
 ordinary default tools above: `prepare_ledger_creates` and `post_ledger_creates`,
 described here, and `prepare_stock_item` and `post_stock_item`, described after them.
+The MCPB extension maps its **Allow creating ledgers and stock items in Tally
+(needs voucher posting on)** setting (`enable_master_writes_2026_12`), off by
+default and added in release 0.8.0, to `BRIDGE_AGENT_ENABLE_MASTER_WRITES`. The setting
+takes `true`/`false` or `1`/`0`; an empty value, or the key's unresolved
+`${user_config.enable_master_writes_2026_12}` placeholder, reads as off, and any
+other value stops startup. What Claude Desktop passes for this new key has not been
+measured.
 Together they create ONE new ledger (a party under Sundry Debtors or Sundry
 Creditors, a Suspense ledger, or a GST duty ledger whose head has been measured)
 from typed fields: ComplyEaze Bridge builds the request itself, accepts no XML,
@@ -3521,7 +3528,7 @@ supplied, which contains the party's PAN, is in the preview and in the batch's
 local record. The setting is a command-line setting only and is not in the MCPB
 extension.
 
-`prepare_stock_item` and `post_stock_item` are in the source and in no release yet
+`prepare_stock_item` and `post_stock_item` were added in release 0.8.0
 (#1381). Together they create ONE new stock item, a copy of an existing one
 (`sibling`) under a new `name`: ComplyEaze Bridge builds the request itself from
 those two names and the company's own reads, accepts no XML, and gives no opening

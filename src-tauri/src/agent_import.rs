@@ -346,7 +346,7 @@ impl PayloadDate for TallyDate {
 /// The voucher class a voucher is built in, spelled as Tally's reserved name
 /// (`ReservedVoucherClass::name`), which is also the tool's input spelling.
 /// A variant is not a qualification: the build and the post refuse any type
-/// absent from `LIVE_QUALIFIED_VOUCHER_TYPES`, which holds neither note (#2346).
+/// absent from `LIVE_QUALIFIED_VOUCHER_TYPES`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 enum VoucherType {
     Payment,
@@ -392,8 +392,8 @@ impl VoucherType {
 /// voucher type to the type resolver, the number's month reads and its
 /// control, the party's side, the reference and the approval text (#2346).
 /// Every class here is sales-side: the party is under Sundry Debtors and the
-/// lines under Sales Accounts. Sales is the one class qualified; the two notes
-/// are refused before any request until their evidence arrives.
+/// lines under Sales Accounts. All three are qualified; a note rests on
+/// narrower evidence than Sales (see `LIVE_QUALIFIED_VOUCHER_TYPES`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum InvoiceClass {
     Sales,
@@ -504,13 +504,34 @@ impl VoucherType {
 // docs/agent/ASSESSMENT-2026-09-06.md, and Payment/Receipt/Contra in
 // docs/tally/TALLY_PROTOCOL_REFERENCE.md §9.13. Sales carries PARTIAL evidence
 // only (§9.16); ADR 0004's amendment of 2026-11-09 lists what it still owes.
+// The two notes (#2346) carry narrower evidence still: the one capture is a
+// Credit Note request Tally took and read back as sent on the pilot lab's book
+// (row 2346-N134, the `pilot-lab` PROVENANCE), which its render is pinned to;
+// no Debit Note is captured, and no note has been posted end to end through
+// post_import. A note is built only into a type numbered Manual with
+// duplicates prevented (`resolve_voucher_type`), against a live Sales invoice
+// of its year, for a customer with no GSTIN in force, each refused otherwise.
 // Adding a `VoucherType` variant does not qualify it; the build refuses any
 // type absent from this list before its first request, and a post refuses a
 // saved one, so evidence has to arrive before the file can.
 //
 // Once a Sales batch is saved, a release older than `mcp-v0.7.0` refuses this
-// computer's import journal; the release notes name the recovery.
+// computer's import journal, and once a note batch is saved, so does
+// `mcp-v0.8.0` and any older release; the release notes name the recovery.
 const LIVE_QUALIFIED_VOUCHER_TYPES: &[VoucherType] = &[
+    VoucherType::Journal,
+    VoucherType::Payment,
+    VoucherType::Receipt,
+    VoucherType::Contra,
+    VoucherType::Sales,
+    VoucherType::CreditNote,
+    VoucherType::DebitNote,
+];
+
+/// Test-only: the list as it stood before the notes qualified. The tests that
+/// hold the gate on a note missing from the list run against it.
+#[cfg(test)]
+const PRE_NOTES_QUALIFIED_VOUCHER_TYPES: &[VoucherType] = &[
     VoucherType::Journal,
     VoucherType::Payment,
     VoucherType::Receipt,

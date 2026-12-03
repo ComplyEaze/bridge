@@ -237,13 +237,18 @@ mod tests {
     /// offers exactly the fields the build reads from a caller: every one of
     /// them deserialises into the build's own `InvoiceDetail`, and `observed`,
     /// the build's own, is not offered. The shipped schema offers it, since
-    /// Sales is qualified.
+    /// Sales is qualified, with the notes' `original_invoice` beside it.
     #[test]
     fn the_invoice_object_is_offered_with_sales_and_matches_what_the_build_reads() {
         let without_sales =
             voucher_input_schema_for(super::super::PRE_SALES_QUALIFIED_VOUCHER_TYPES);
         assert!(voucher_properties(&without_sales).get("invoice").is_none());
-        let with_sales = voucher_input_schema();
+        let shipped = voucher_input_schema();
+        assert_eq!(
+            voucher_properties(&shipped)["invoice"]["properties"]["original_invoice"]["required"],
+            json!(["number", "date"])
+        );
+        let with_sales = voucher_input_schema_for(super::super::PRE_NOTES_QUALIFIED_VOUCHER_TYPES);
         let offered = voucher_properties(&with_sales);
         assert_eq!(
             offered["voucher_type"]["enum"],

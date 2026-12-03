@@ -7626,8 +7626,9 @@ fn a_notes_text_at_the_character_cap_is_shown_and_one_over_is_refused() {
 }
 
 /// A saved note is admitted to post by its shape and refused while it is not
-/// qualified: under a list that holds it, the admission takes it; under the
-/// live list, it is refused as a type not qualified (#2346).
+/// qualified: under a list that holds it, the live list among them, the
+/// admission takes it; under the list before the notes, it is refused as a
+/// type not qualified (#2346).
 #[test]
 fn a_saved_note_waits_on_the_qualified_list_alone() {
     let (mut line, endpoint) = invoice_batch(json!([
@@ -7667,8 +7668,16 @@ fn a_saved_note_waits_on_the_qualified_list_alone() {
                 .is_ok(),
             "{voucher_type:?}"
         );
+        assert!(
+            admit_saved_voucher(&note, &endpoint, PostScope::Vouchers, 1).is_ok(),
+            "{voucher_type:?}"
+        );
         assert_eq!(
-            admit_saved_voucher(&note, &endpoint, PostScope::Vouchers, 1).unwrap_err(),
+            super::super::TEST_QUALIFIED_VOUCHER_TYPES
+                .sync_scope(super::super::PRE_NOTES_QUALIFIED_VOUCHER_TYPES, || {
+                    admit_saved_voucher(&note, &endpoint, PostScope::Vouchers, 1)
+                })
+                .unwrap_err(),
             FailureCode::from(ImportPayloadCode::VoucherTypeUnqualified),
             "{voucher_type:?}"
         );

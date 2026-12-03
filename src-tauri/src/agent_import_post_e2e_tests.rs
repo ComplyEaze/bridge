@@ -8483,7 +8483,7 @@ async fn a_customer_holding_the_companys_own_gstin_is_refused_through_build_impo
 // book: these runs stop before the note's own month reads, whose answers carry
 // the note's class and were never captured.
 
-/// Test-only: the pilot list with both notes, as their switch-on would make it.
+/// Test-only: the pilot list with both notes, as the live list holds them.
 const PILOT_NOTES_QUALIFIED: &[VoucherType] = &[
     VoucherType::Journal,
     VoucherType::Payment,

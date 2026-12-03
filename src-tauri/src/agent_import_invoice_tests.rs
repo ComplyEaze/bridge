@@ -4815,11 +4815,12 @@ fn note(class: VoucherType) -> ImportVoucher {
 }
 
 /// Each invoice class has one row of the side table, the tool spells its type
-/// as Tally's reserved name, and neither note is qualified (#2346).
+/// as Tally's reserved name, and both notes are qualified (#2346).
 #[test]
 fn each_invoice_class_has_its_own_row_of_the_side_table() {
     use crate::agent::agent_import::{
         refuse_unqualified_types, InvoiceReference, LIVE_QUALIFIED_VOUCHER_TYPES,
+        PRE_NOTES_QUALIFIED_VOUCHER_TYPES,
     };
     use crate::agent::failure_code::ImportPayloadCode;
     use crate::agent::voucher_type_class::ReservedVoucherClass;
@@ -4871,9 +4872,13 @@ fn each_invoice_class_has_its_own_row_of_the_side_table() {
         assert!(serde_json::from_value::<VoucherType>(json!(spelling)).is_err());
     }
     for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
-        assert!(!LIVE_QUALIFIED_VOUCHER_TYPES.contains(&class));
+        assert!(LIVE_QUALIFIED_VOUCHER_TYPES.contains(&class));
         assert_eq!(
-            refuse_unqualified_types(&[note(class)], LIVE_QUALIFIED_VOUCHER_TYPES),
+            refuse_unqualified_types(&[note(class.clone())], LIVE_QUALIFIED_VOUCHER_TYPES),
+            Ok(())
+        );
+        assert_eq!(
+            refuse_unqualified_types(&[note(class)], PRE_NOTES_QUALIFIED_VOUCHER_TYPES),
             Err(ImportPayloadCode::VoucherTypeUnqualified)
         );
     }

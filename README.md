@@ -114,7 +114,7 @@ With posting turned on in the extension, two more appear: `post_import` posts on
 after you approve it in a ComplyEaze Bridge window (for a batch, its summary), and `acknowledge_post_review` asks you, in its own window, to record that you reviewed a posted voucher
 whose ledger now points to a different master.
 
-The desktop extension's setting **Allow creating ledgers and stock items in Tally (needs voucher posting on)**, off by default, is added in release 0.8.0; from a command line it is `BRIDGE_AGENT_ENABLE_MASTER_WRITES=true`. When posting is on and that setting is also on, two more appear that create new ledgers, one at a time or 2 to 10 together: `prepare_ledger_creates` checks the name against the company's ledgers, groups and aliases and writes nothing to Tally, and `post_ledger_creates` sends the create once after you approve it in a ComplyEaze Bridge window and reads the book back. It was run once on a synthetic company on TallyPrime 7.1 Silver, and once on the release-candidate package of 0.7.0 on TallyPrime 7.2 Silver (30 October 2026). Two further tools, `prepare_stock_item` and `post_stock_item`, create one new stock item copied from an existing one under the same two settings; they are added in release 0.8.0. One lab run on 1 December 2026 called them through a development build on one synthetic company on TallyPrime 7.2 Silver: approved, one stock item was created and answered as verified; declined, the book was unchanged. That is one sitting, not repeated on a later build, and it cancelled nothing. The [guide](docs/agent/README.md) has the limits.
+The Claude Desktop extension's setting **Allow creating ledgers and stock items in Tally (needs voucher posting on)**, off by default, is added in release 0.8.0; from a command line it is `BRIDGE_AGENT_ENABLE_MASTER_WRITES=true`. When posting is on and that setting is also on, two more appear that create new ledgers, one at a time or 2 to 10 together: `prepare_ledger_creates` checks the name against the company's ledgers, groups and aliases and writes nothing to Tally, and `post_ledger_creates` sends the create once after you approve it in a ComplyEaze Bridge window and reads the book back. It was run once on a synthetic company on TallyPrime 7.1 Silver, and once on the release-candidate package of 0.7.0 on TallyPrime 7.2 Silver (30 October 2026). Two further tools, `prepare_stock_item` and `post_stock_item`, create one new stock item copied from an existing one under the same two settings; they are added in release 0.8.0. One lab run on 1 December 2026 called them through a development build on one synthetic company on TallyPrime 7.2 Silver: approved, one stock item was created and answered as verified; declined, the book was unchanged. That is one sitting, not repeated on a later build, and it cancelled nothing. The [guide](docs/agent/README.md) has the limits.
 
 ## How it handles your books
 
@@ -348,8 +348,8 @@ hosted CI runners for Windows x64 and Apple Silicon Mac.
 
 ## Not in the latest release
 
-- Stock reads on books with many masters of any kind; sales, purchase or tax posting; creating any master but one
-  ledger at a time (which needs a setting the Claude Desktop extension does not offer); bill-wise allocation
+- Stock reads on books with many masters of any kind; sales, purchase or tax posting; creating any master but ledgers
+  and stock items (which need posting on and the extension's master-writes setting, off by default); bill-wise allocation
 - TallyPrime Education mode: the trial balance, Profit and Loss, Balance Sheet, the
   cash flow, the month register, `company_features`, the stock summary and the
   `masters` read are refused; so is a read of vouchers,

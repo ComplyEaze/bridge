@@ -159,7 +159,7 @@ The package is not yet code-signed or notarized, so your computer cannot confirm
 A settings window opens with six lines. If none opens, open Settings, then Extensions, click ComplyEaze Bridge, then
 **Configure**. Go from top to bottom.
 
-![The first five settings, drawn as a diagram: the Terms line ticked, Tally host localhost, Tally port 9000, Response redaction none, Allow voucher posting switched off. The sixth, Allow tax-audit test runs, is not drawn; leave it off.](./img/install-settings.svg)
+![The first five settings, drawn as a diagram: the Terms line ticked, Tally host localhost, Tally port 9000, Response redaction none, Allow voucher posting switched off. The sixth and seventh, Allow tax-audit test runs and Allow creating ledgers and stock items, are not drawn; leave them off.](./img/install-settings.svg)
 
 | Line | What to do | What it is |
 | --- | --- | --- |
@@ -169,6 +169,7 @@ A settings window opens with six lines. If none opens, open Settings, then Exten
 | **Response redaction** | Do not change it. It says `none`. | A way to limit what ComplyEaze Bridge sends to the AI provider. Choose one value. The other two are `mask_parties` (shortens party and ledger names, and the bank account details read from a ledger, to their first two and last two characters; some names are not shortened, and narrations are not changed) and `drop_narration` (leaves out narration). Any other word stops ComplyEaze Bridge from starting. Neither hides, among other things: amounts, company names, PAN, GSTIN, IFSC, MSME or Udyam registration numbers, contact details and references, or the last four digits of a bank statement's account number. [Security and privacy](../security-and-privacy.md) lists the rest. |
 | **Allow voucher posting, one voucher or a batch of up to 50** | Leave it **off**. | Lets Claude make entries in Tally: one voucher, or a saved batch of up to 50, each post only after you approve it in a separate window. |
 | **Allow tax-audit test runs (audit_test_run)** | Leave it **off** unless you want to try a tax-audit test. | Lets Claude run one tax-audit test (today the cash share of receipts and payments against the s.44AB(a) limit) on a company's books for a period inside FY 2025-26. It reads every voucher of the period and writes nothing to Tally; its figures go to your AI provider like any read. It is refused while **Response redaction** is anything but `none`. |
+| **Allow creating ledgers and stock items in Tally (needs voucher posting on)** | Leave it **off**. | Works only with posting on. Lets Claude create new ledgers (one at a time or 2 to 10 together) and one new stock item at a time, copied from an existing one, each only after you approve it in a separate window. There is no undo: correct a wrong one by hand in Tally. Tried only on synthetic companies on TallyPrime 7.1 and 7.2 Silver. |
 
 Click **Save**.
 

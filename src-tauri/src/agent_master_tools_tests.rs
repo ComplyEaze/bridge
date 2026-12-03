@@ -6736,3 +6736,49 @@ fn a_draining_refusal_names_the_ledger_create_next_step() {
     );
     assert!(step.contains("retry_after_s"), "{step}");
 }
+
+/// The refusal a failed master dispatch becomes keeps the typed cause the
+/// queue's group or ledger index re-read gave, and a queue read that failed in
+/// transport names the transport's code as its cause; a failure past the queue
+/// reads does not borrow a transport code as its cause.
+#[test]
+fn a_failed_master_dispatch_keeps_its_typed_cause() {
+    use bridge_tally_transport::TallyTransportError;
+    let queued = |source: anyhow::Error| {
+        anyhow::Error::from(crate::tally::approved_import::PreIntentQueueRefusal { source })
+    };
+    let cases = [
+        (
+            queued(anyhow::Error::new(
+                ApprovedImportAdmissionError::GroupExportInvalid {
+                    cause: Some("group_name_index_invalid"),
+                },
+            )),
+            "group_export_invalid",
+            Some("group_name_index_invalid"),
+        ),
+        (
+            queued(anyhow::Error::new(
+                ApprovedImportAdmissionError::MasterLedgerIndexUnavailable {
+                    cause: "ledger_catalogue_malformed_response",
+                },
+            )),
+            "master_ledger_index_unavailable",
+            Some("ledger_catalogue_malformed_response"),
+        ),
+        (
+            queued(anyhow::Error::new(TallyTransportError::ResponseTruncated)),
+            "post_queue_read_failed",
+            Some(TallyTransportError::ResponseTruncated.safe_code()),
+        ),
+        (
+            anyhow::Error::new(TallyTransportError::ResponseTruncated),
+            "import_dispatch_outcome_unknown",
+            None,
+        ),
+    ];
+    for (error, code, cause) in cases {
+        let failure = post_failure(error);
+        assert_eq!((failure.code.as_str(), failure.cause), (code, cause));
+    }
+}

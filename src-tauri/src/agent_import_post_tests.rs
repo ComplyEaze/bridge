@@ -7452,3 +7452,25 @@ fn an_invoice_text_at_the_character_cap_is_shown_and_one_over_is_refused() {
         FailureCode::from(ImportPostCode::ReviewTooLarge)
     );
 }
+
+/// A saved note's approval text is refused, never shown as a Sales invoice's
+/// with its own number as the reference: its reference is its original
+/// invoice, which no batch carries yet (#2346).
+#[test]
+fn a_notes_approval_text_is_refused_never_shown_as_a_sales_invoices() {
+    let (line, endpoint) = invoice_batch(json!([
+        {"ledger":"Customer A","amount":"11200.00","side":"Dr"},
+        {"ledger":"Sales","amount":"10000.00","side":"Cr"},
+        {"ledger":"Output CGST","amount":"600.00","side":"Cr"},
+        {"ledger":"Output SGST","amount":"600.00","side":"Cr"}
+    ]));
+    assert!(review_preview_for(&line, &endpoint, PostScope::Vouchers)
+        .unwrap()
+        .starts_with("Create ONE Sales invoice in "));
+    let mut debit_note = line;
+    debit_note.vouchers[0].voucher_type = VoucherType::DebitNote;
+    assert_eq!(
+        review_preview_for(&debit_note, &endpoint, PostScope::Vouchers).err(),
+        Some(ImportPostCode::RequiresOneVoucher.into())
+    );
+}

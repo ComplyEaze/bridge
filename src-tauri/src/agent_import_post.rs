@@ -3298,7 +3298,9 @@ fn classification_review_line(voucher_type: &VoucherType) -> Option<&'static str
             Some("Checked in Tally: every Dr ledger is bank/cash; every Cr ledger holds no money.")
         }
         VoucherType::Contra => Some("Checked in Tally: every ledger is bank/cash."),
-        VoucherType::Sales => Some(INVOICE_CHECKED_LINE),
+        VoucherType::Sales | VoucherType::CreditNote | VoucherType::DebitNote => {
+            Some(INVOICE_CHECKED_LINE)
+        }
     }
 }
 
@@ -3725,8 +3727,22 @@ fn invoice_review_preview(
     } else {
         invoice_checked_hsn_line(warned)
     };
-    let preview = format!("Create ONE Sales invoice in {}\nCompany GUID: {}\nCompany number: {}  Books from: {}\nTally: {origin}  {VOUCHER_TEXT_CUE}\nVoucher type: {}  Date: {}  Number: {}\nCustomer: {}\n{registration}  Place of supply: {}\n{e_invoice_irn}Bill allocation: {allocation}{e_invoice_ack}\n{}\n{under}Total debit: {debit}  Total credit: {credit}\n{checked}\nBatch: {}\nLedgers checked by identity against the build; narrations sent as prepared, nothing added.\nDo not post a file already imported manually. Pause other edits/imports in this company.\nAfter a timeout, reconcile this batch; do not rebuild or resend it.",
-        quoted(&company.name), company.guid, company.company_number, shown_date(company.books_from.as_str()),
+    // The document's name and its reference by class. A note's reference is its
+    // original invoice, which no batch carries yet: the post scope refuses a
+    // note before this, and its text is refused here too rather than shown with
+    // its own number as the reference (#2346).
+    let class = voucher
+        .voucher_type
+        .invoice_class()
+        .ok_or(ImportPostCode::InvoiceNotObserved)?;
+    match class.reference() {
+        super::InvoiceReference::OwnNumber => {}
+        super::InvoiceReference::OriginalInvoice => {
+            return Err(ImportPostCode::RequiresOneVoucher.into())
+        }
+    }
+    let preview = format!("Create ONE {} in {}\nCompany GUID: {}\nCompany number: {}  Books from: {}\nTally: {origin}  {VOUCHER_TEXT_CUE}\nVoucher type: {}  Date: {}  Number: {}\nCustomer: {}\n{registration}  Place of supply: {}\n{e_invoice_irn}Bill allocation: {allocation}{e_invoice_ack}\n{}\n{under}Total debit: {debit}  Total credit: {credit}\n{checked}\nBatch: {}\nLedgers checked by identity against the build; narrations sent as prepared, nothing added.\nDo not post a file already imported manually. Pause other edits/imports in this company.\nAfter a timeout, reconcile this batch; do not rebuild or resend it.",
+        class.label(), quoted(&company.name), company.guid, company.company_number, shown_date(company.books_from.as_str()),
         quoted(&detail.voucher_type_name), shown_date(voucher.date.as_str()), quoted(number),
         quoted(party), detail.place_of_supply, entries, line.batch_id);
     // The invoice's reference is its number. It and the narration come last,

@@ -4687,3 +4687,248 @@ fn a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry() {
     assert!(judged("20260914").is_ok());
     assert_eq!(codes(judged("20260915")), vec!["invoice_party_not_regular"]);
 }
+
+/// The other side.
+fn flip(side: &EntrySide) -> EntrySide {
+    match side {
+        EntrySide::Dr => EntrySide::Cr,
+        EntrySide::Cr => EntrySide::Dr,
+    }
+}
+
+/// The fixture invoice as a note of `class`: a Credit Note mirrors every side,
+/// a Debit Note keeps the Sales invoice's (#2346).
+fn note(class: VoucherType) -> ImportVoucher {
+    let mut v = voucher();
+    if class == VoucherType::CreditNote {
+        for entry in &mut v.entries {
+            entry.side = flip(&entry.side);
+        }
+    }
+    v.invoice.as_mut().unwrap().voucher_type_name = class.as_str().to_string();
+    v.voucher_type = class;
+    v
+}
+
+/// Each invoice class has one row of the side table, the tool spells its type
+/// as Tally's reserved name, and neither note is qualified (#2346).
+#[test]
+fn each_invoice_class_has_its_own_row_of_the_side_table() {
+    use crate::agent::agent_import::{
+        refuse_unqualified_types, InvoiceReference, LIVE_QUALIFIED_VOUCHER_TYPES,
+    };
+    use crate::agent::failure_code::ImportPayloadCode;
+    use crate::agent::voucher_type_class::ReservedVoucherClass;
+    let rows = [
+        (
+            VoucherType::Sales,
+            InvoiceClass::Sales,
+            ReservedVoucherClass::Sales,
+            EntrySide::Dr,
+            InvoiceReference::OwnNumber,
+            "Sales invoice",
+        ),
+        (
+            VoucherType::CreditNote,
+            InvoiceClass::CreditNote,
+            ReservedVoucherClass::CreditNote,
+            EntrySide::Cr,
+            InvoiceReference::OriginalInvoice,
+            "Credit Note",
+        ),
+        (
+            VoucherType::DebitNote,
+            InvoiceClass::DebitNote,
+            ReservedVoucherClass::DebitNote,
+            EntrySide::Dr,
+            InvoiceReference::OriginalInvoice,
+            "Debit Note",
+        ),
+    ];
+    for (voucher_type, class, reserved, side, reference, label) in rows {
+        assert_eq!(voucher_type.invoice_class(), Some(class));
+        assert_eq!(class.reserved(), reserved);
+        assert_eq!(class.party_side(), side);
+        assert_eq!(class.reference(), reference);
+        assert_eq!(class.label(), label);
+        assert!(voucher_type.bank_shape().is_none(), "{label}");
+        // The input spelling is the reserved name, both ways.
+        assert_eq!(voucher_type.as_str(), reserved.name());
+        assert_eq!(
+            serde_json::to_value(&voucher_type).unwrap(),
+            json!(reserved.name())
+        );
+        assert_eq!(
+            serde_json::from_value::<VoucherType>(json!(reserved.name())).unwrap(),
+            voucher_type
+        );
+    }
+    for spelling in ["CreditNote", "DebitNote", "Credit note"] {
+        assert!(serde_json::from_value::<VoucherType>(json!(spelling)).is_err());
+    }
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        assert!(!LIVE_QUALIFIED_VOUCHER_TYPES.contains(&class));
+        assert_eq!(
+            refuse_unqualified_types(&[note(class)], LIVE_QUALIFIED_VOUCHER_TYPES),
+            Err(ImportPayloadCode::VoucherTypeUnqualified)
+        );
+    }
+}
+
+/// A note's party is its entry on its class's side that is not the round off,
+/// and its structure is one party entry on that side and at least three on
+/// the other. A voucher that is not an invoice has no party.
+#[test]
+fn a_notes_party_and_shape_follow_its_classs_side() {
+    let party = |v: &ImportVoucher| party_entry(v).map(|entry| entry.ledger.clone());
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let mut v = note(class.clone());
+        assert_eq!(party(&v), Some("Customer A".to_string()), "{class:?}");
+        assert_eq!(validate_invoice_voucher(&v), Ok(()), "{class:?}");
+        // With its round off on the party's side, listed first.
+        v.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".to_string());
+        let side = v.entries[0].side.clone();
+        v.entries.insert(0, entry("Round Off", "0.40", side));
+        assert_eq!(party(&v), Some("Customer A".to_string()), "{class:?}");
+        assert_eq!(validate_invoice_voucher(&v), Ok(()), "{class:?}");
+    }
+    assert_eq!(note(VoucherType::CreditNote).entries[0].side, EntrySide::Cr);
+    // Each note with the other class's sides is refused.
+    let mut sales_sided = note(VoucherType::CreditNote);
+    sales_sided.entries = voucher().entries;
+    let mut credit_sided = note(VoucherType::DebitNote);
+    credit_sided.entries = note(VoucherType::CreditNote).entries;
+    for v in [sales_sided, credit_sided] {
+        assert_eq!(
+            validate_invoice_voucher(&v),
+            Err(InvoiceInputCode::EntryShapeInvalid)
+        );
+    }
+    let mut journal = voucher();
+    journal.voucher_type = VoucherType::Journal;
+    assert_eq!(party(&journal), None);
+}
+
+/// A note classifies to the same roles as the Sales invoice it mirrors, and a
+/// leg on the wrong side is refused under its class's own code: Sales keeps
+/// its codes, so none changes meaning.
+#[test]
+fn a_note_is_classified_by_its_classs_sides_under_its_own_codes() {
+    let classify = |v: &ImportVoucher| classify_sales_invoice(v, &good_facts(), RAJ, AS_OF);
+    let roles = classify(&voucher()).unwrap();
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        assert_eq!(
+            classify(&note(class.clone())),
+            Ok(roles.clone()),
+            "{class:?}"
+        );
+    }
+    for (class, expected) in [
+        (
+            VoucherType::Sales,
+            [
+                "invoice_party_must_be_debit",
+                "invoice_sales_must_be_credit",
+                "invoice_tax_must_be_credit",
+            ],
+        ),
+        (
+            VoucherType::CreditNote,
+            [
+                "note_party_must_be_credit",
+                "note_sales_must_be_debit",
+                "note_tax_must_be_debit",
+            ],
+        ),
+        (
+            VoucherType::DebitNote,
+            [
+                "note_party_must_be_debit",
+                "note_sales_must_be_credit",
+                "note_tax_must_be_credit",
+            ],
+        ),
+    ] {
+        for (index, code) in expected.into_iter().enumerate() {
+            let mut v = note(class.clone());
+            v.entries[index].side = flip(&v.entries[index].side);
+            assert_eq!(codes(classify(&v)), vec![code], "{class:?} {index}");
+        }
+    }
+}
+
+/// The round off moves the party's amount by the side it stands on: opposite
+/// the party it raises the amount, on the party's side it lowers it. On a
+/// Credit Note a debit round off raises what is owed to the customer.
+#[test]
+fn a_round_off_counts_by_the_partys_side_of_each_class() {
+    let with = |class: VoucherType, side: EntrySide, party: &str| {
+        let mut facts = good_facts();
+        facts.get_mut("Round Off").unwrap().rates = Some(lab_row("BRIDGE Round Off"));
+        let mut v = note(class);
+        v.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".into());
+        v.entries[0].amount = ImportAmount::parse(party).unwrap();
+        v.entries.push(entry("Round Off", "0.40", side));
+        classify_sales_invoice(&v, &facts, RAJ, AS_OF).map(|roles| roles.round_off)
+    };
+    let closes = Ok(Some(4));
+    let open = Err(vec![refuse("invoice_party_amount_does_not_close")]);
+    for (class, raises) in [
+        (VoucherType::Sales, EntrySide::Cr),
+        (VoucherType::DebitNote, EntrySide::Cr),
+        (VoucherType::CreditNote, EntrySide::Dr),
+    ] {
+        let lowers = flip(&raises);
+        assert_eq!(
+            with(class.clone(), raises.clone(), "11800.40"),
+            closes,
+            "{class:?}"
+        );
+        assert_eq!(
+            with(class.clone(), lowers.clone(), "11799.60"),
+            closes,
+            "{class:?}"
+        );
+        assert_eq!(with(class.clone(), lowers, "11800.40"), open, "{class:?}");
+        assert_eq!(with(class.clone(), raises, "11799.60"), open, "{class:?}");
+    }
+}
+
+/// A note's reference is its original invoice, which no batch carries yet: it
+/// renders nothing, writes no New Ref, and reads back with both reference
+/// fields different, never as a Sales invoice's own number (#2346).
+#[test]
+fn a_note_renders_nothing_and_never_reads_back_its_own_number_as_its_reference() {
+    let id = sentinel_uuid(0x1a);
+    let mut sales = observed_voucher();
+    sales
+        .invoice
+        .as_mut()
+        .unwrap()
+        .observed
+        .as_mut()
+        .unwrap()
+        .party_bill_wise = false;
+    let xml = readback_xml(&sales);
+    assert_eq!(differences(&sales, &xml), Vec::<String>::new());
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let mut v = note(class.clone());
+        v.invoice.as_mut().unwrap().observed = Some(observed());
+        assert_eq!(
+            render_sales_invoice_xml(&v, id, "20260310", "", VoucherAction::Create),
+            None,
+            "{class:?}"
+        );
+        // Bill-wise as observed: still no New Ref on a note.
+        assert_eq!(new_ref_party(&v), None, "{class:?}");
+    }
+    assert_eq!(new_ref_party(&observed_voucher()), Some("Customer A"));
+    // The Sales invoice's own answer, expected as a Debit Note (whose sides are
+    // the Sales invoice's): only the two reference fields differ.
+    let mut as_note = sales;
+    as_note.voucher_type = VoucherType::DebitNote;
+    assert_eq!(
+        differences(&as_note, &xml),
+        vec!["REFERENCE", "REFERENCEDATE"]
+    );
+}

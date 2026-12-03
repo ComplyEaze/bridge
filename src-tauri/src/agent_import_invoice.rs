@@ -18,7 +18,7 @@ use super::super::failure_code::InvoiceItemLineCode;
 use super::super::failure_code::InvoiceMastersCode;
 use super::super::failure_code::InvoiceReadbackCode;
 use super::super::failure_code::InvoiceRegistrationCode;
-use super::{xml_escape, EntrySide, ImportEntry, ImportVoucher};
+use super::{xml_escape, EntrySide, ImportEntry, ImportVoucher, InvoiceClass, InvoiceReference};
 use crate::tally::approved_import::{
     ApprovedImportAdmissionError, InvoiceAnswers, InvoicePrecheckInput, InvoiceReadPlan,
 };
@@ -709,13 +709,13 @@ pub(super) fn refuse_invoice_amendment(vouchers: &[ImportVoucher]) -> Result<(),
 /// Structural validation of a Sales invoice, before any read. Everything that
 /// needs a master waits for `classify_sales_invoice`.
 pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), InvoiceInputCode> {
-    if voucher.voucher_type.invoice_class().is_none() {
+    let Some(class) = voucher.voucher_type.invoice_class() else {
         // A non-invoice voucher must not carry invoice detail.
         return match voucher.invoice {
             None => Ok(()),
             Some(_) => Err(InvoiceInputCode::DetailOnNonInvoice),
         };
-    }
+    };
     let Some(detail) = voucher.invoice.as_ref() else {
         return Err(InvoiceInputCode::DetailRequired);
     };
@@ -767,10 +767,12 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), In
         .entries
         .iter()
         .filter(|entry| Some(entry.ledger.as_str()) != round_off);
-    let debits = counted.clone().filter(|e| e.side == EntrySide::Dr).count();
-    let credits = counted.filter(|e| e.side == EntrySide::Cr).count();
-    // One party debit; the sales legs and one tax leg per head are credits.
-    if debits != 1 || credits < 3 {
+    let party_side = class.party_side();
+    let parties = counted.clone().filter(|e| e.side == party_side).count();
+    let others = counted.filter(|e| e.side != party_side).count();
+    // One party entry on its class's side (a Sales invoice's debit); the sales
+    // legs and one tax leg per head stand on the other side.
+    if parties != 1 || others < 3 {
         return Err(InvoiceInputCode::EntryShapeInvalid);
     }
     // The approval window holds this many legs and no more (24 lines, 1,600
@@ -791,6 +793,30 @@ pub(super) fn classify_sales_invoice(
 ) -> Result<InvoiceRoles, Vec<InvoiceRefusal>> {
     let Some(detail) = voucher.invoice.as_ref() else {
         return Err(vec![refuse("invoice_detail_required")]);
+    };
+    let Some(class) = voucher.voucher_type.invoice_class() else {
+        return Err(vec![refuse(InvoiceInputCode::DetailOnNonInvoice.as_str())]);
+    };
+    // The party stands on its class's side and every sales and tax leg on the
+    // other. Sales keeps its codes; a note's are its own, so no code changes
+    // meaning between classes.
+    let party_side = class.party_side();
+    let (party_code, sales_code, tax_code) = match class {
+        InvoiceClass::Sales => (
+            "invoice_party_must_be_debit",
+            "invoice_sales_must_be_credit",
+            "invoice_tax_must_be_credit",
+        ),
+        InvoiceClass::CreditNote => (
+            "note_party_must_be_credit",
+            "note_sales_must_be_debit",
+            "note_tax_must_be_debit",
+        ),
+        InvoiceClass::DebitNote => (
+            "note_party_must_be_debit",
+            "note_sales_must_be_credit",
+            "note_tax_must_be_credit",
+        ),
     };
     let round_off_name = detail.round_off_ledger.as_deref();
     let mut refusals = Vec::new();
@@ -862,20 +888,20 @@ pub(super) fn classify_sales_invoice(
             }
             round_off = Some(index);
         } else if fact.under("Sundry Debtors") {
-            if entry.side != EntrySide::Dr {
-                refusals.push(refuse_ledger("invoice_party_must_be_debit", &entry.ledger));
+            if entry.side != party_side {
+                refusals.push(refuse_ledger(party_code, &entry.ledger));
             }
             if party.replace(index).is_some() {
                 refusals.push(refuse_ledger("invoice_more_than_one_party", &entry.ledger));
             }
         } else if fact.under("Sales Accounts") {
-            if entry.side != EntrySide::Cr {
-                refusals.push(refuse_ledger("invoice_sales_must_be_credit", &entry.ledger));
+            if entry.side == party_side {
+                refusals.push(refuse_ledger(sales_code, &entry.ledger));
             }
             sales.push(index);
         } else if fact.under("Duties & Taxes") {
-            if entry.side != EntrySide::Cr {
-                refusals.push(refuse_ledger("invoice_tax_must_be_credit", &entry.ledger));
+            if entry.side == party_side {
+                refusals.push(refuse_ledger(tax_code, &entry.ledger));
             }
             match fact.duty_head {
                 DutyHead::Cgst => cgst.push(index),
@@ -1089,10 +1115,13 @@ pub(super) fn classify_sales_invoice(
             let Some(value) = amount(index) else {
                 return Err(vec![refuse("invoice_amount_invalid")]);
             };
-            // A credit round off raises what the customer owes, a debit lowers it.
-            match voucher.entries[index].side {
-                EntrySide::Cr => value,
-                EntrySide::Dr => -value,
+            // A round off on the side opposite the party raises the party's
+            // amount, one on its side lowers it: on a Sales invoice a credit
+            // round off raises what the customer owes, a debit lowers it.
+            if voucher.entries[index].side == party_side {
+                -value
+            } else {
+                value
             }
         }
     };
@@ -1199,24 +1228,29 @@ impl super::super::Server {
 }
 
 impl super::super::Server {
-    /// The number control the journal offers now for the invoice of `line`, or
-    /// none for a batch with no invoice. Read inside the endpoint's dispatch
-    /// lease, for the queue's judge (#1337).
+    /// The number control the journal offers now for the invoice of `line`, in
+    /// its class, or none for a batch with no invoice. Read inside the
+    /// endpoint's dispatch lease, for the queue's judge (#1337).
     pub(super) fn queued_invoice_control(
         &self,
         line: &super::ImportLedgerLine,
     ) -> Result<Option<super::ledger::NumberControl>, FailureCode> {
-        let Some(voucher) = line
-            .vouchers
-            .iter()
-            .find(|voucher| voucher.voucher_type.invoice_class().is_some())
-        else {
+        let Some((voucher, class)) = line.vouchers.iter().find_map(|voucher| {
+            voucher
+                .voucher_type
+                .invoice_class()
+                .map(|class| (voucher, class))
+        }) else {
             return Ok(None);
         };
         let year =
             financial_year_window(voucher.date.as_str()).ok_or(InvoiceInputCode::DateInvalid)?;
-        self.import_invoice_number_control(&line.company_guid, (year.0.as_str(), year.1.as_str()))
-            .map(Some)
+        self.import_invoice_number_control(
+            &line.company_guid,
+            class,
+            (year.0.as_str(), year.1.as_str()),
+        )
+        .map(Some)
     }
 }
 
@@ -1537,8 +1571,21 @@ fn invoice_readback_differences(
     };
     want("DATE", Some(date), &mut diffs);
     want("VOUCHERNUMBER", Some(number), &mut diffs);
-    want("REFERENCE", Some(number), &mut diffs);
-    want("REFERENCEDATE", Some(date), &mut diffs);
+    match expected
+        .voucher_type
+        .invoice_class()
+        .map(InvoiceClass::reference)
+    {
+        Some(InvoiceReference::OwnNumber) => {
+            want("REFERENCE", Some(number), &mut diffs);
+            want("REFERENCEDATE", Some(date), &mut diffs);
+        }
+        // A note's reference is its original invoice, which no batch carries
+        // yet: with nothing to compare, both fields differ rather than pass.
+        Some(InvoiceReference::OriginalInvoice) | None => {
+            diffs.extend(["REFERENCE", "REFERENCEDATE"].map(String::from));
+        }
+    }
     want(
         "VOUCHERTYPENAME",
         Some(&detail.voucher_type_name),
@@ -2201,8 +2248,12 @@ pub(super) fn party_bill_wise_in(
 /// that refusal, which the re-judge then refuses; they stay for a later read
 /// of the customer's bills.
 pub(super) fn new_ref_party(voucher: &ImportVoucher) -> Option<&str> {
-    // Only an invoice has one, whatever detail another voucher may carry.
-    voucher.voucher_type.invoice_class()?;
+    // Only a Sales invoice has one, whatever detail another voucher may carry:
+    // a note never writes a bill allocation (a bill-wise customer is refused).
+    match voucher.voucher_type.invoice_class()? {
+        InvoiceClass::Sales => {}
+        InvoiceClass::CreditNote | InvoiceClass::DebitNote => return None,
+    }
     let detail = voucher.invoice.as_ref()?;
     if !detail.observed.as_ref()?.party_bill_wise {
         return None;
@@ -2210,15 +2261,17 @@ pub(super) fn new_ref_party(voucher: &ImportVoucher) -> Option<&str> {
     party_entry(voucher).map(|entry| entry.ledger.as_str())
 }
 
-/// The party's entry of an invoice: the debit that is not the round off (a
-/// Sales invoice's customer). One rule, asked by the build, the render, the
-/// read-back, the On Account exemption and the approval text.
+/// The party's entry of an invoice: the entry on its class's party side that
+/// is not the round off (a Sales invoice's customer is the debit). One rule,
+/// asked by the build, the render, the read-back, the On Account exemption and
+/// the approval text. `None` for a voucher that is not an invoice.
 pub(super) fn party_entry(voucher: &ImportVoucher) -> Option<&ImportEntry> {
+    let side = voucher.voucher_type.invoice_class()?.party_side();
     let round_off = voucher.invoice.as_ref()?.round_off_ledger.as_deref();
     voucher
         .entries
         .iter()
-        .find(|entry| entry.side == EntrySide::Dr && Some(entry.ledger.as_str()) != round_off)
+        .find(|entry| entry.side == side && Some(entry.ledger.as_str()) != round_off)
 }
 
 /// The index of the month among `months` whose first and last day hold a
@@ -2903,6 +2956,11 @@ impl super::super::Server {
         if voucher.invoice.is_none() {
             return Err(refused(refuse("invoice_detail_required")));
         }
+        // Only an invoice is admitted here; its class picks the number's control.
+        let class = voucher
+            .voucher_type
+            .invoice_class()
+            .ok_or_else(|| failed("invoice_read_plan_inconsistent"))?;
         let year = financial_year_window(voucher.date.as_str())
             .ok_or_else(|| failed("invoice_date_invalid"))?;
 
@@ -2920,6 +2978,7 @@ impl super::super::Server {
         let control = self
             .import_invoice_number_control(
                 identity.company_guid(),
+                class,
                 (year.0.as_str(), year.1.as_str()),
             )
             .map_err(|_| failed("invoice_number_control_unreadable"))?;
@@ -3093,6 +3152,12 @@ pub(super) fn render_sales_invoice_xml(
     let detail = voucher.invoice.as_ref()?;
     let observed = detail.observed.as_ref()?;
     let number = voucher.voucher_number.as_deref()?;
+    // A note's REFERENCE is its original invoice, which no batch carries yet:
+    // it renders nothing rather than its own number in that place.
+    match voucher.voucher_type.invoice_class()?.reference() {
+        InvoiceReference::OwnNumber => {}
+        InvoiceReference::OriginalInvoice => return None,
+    }
     let party_entry = party_entry(voucher)?;
     let leg = |entry: &ImportEntry, bill: bool| {
         let signed = entry.amount.signed_lexeme(&entry.side);

@@ -542,6 +542,11 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
                 response["structuredContent"]["evidence"]["bytes"], 0,
                 "{voucher_type}, {case}: nothing read from Tally"
             );
+            assert!(
+                response["structuredContent"]["result"]["error"]["cause"].is_null()
+                    && response["structuredContent"]["result"]["error"]["endpoint"].is_null(),
+                "{voucher_type}, {case}: no request attempted: {response}"
+            );
         }
     }
     // A Sales invoice that names an original invoice is refused for it, under
@@ -560,15 +565,55 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
     }
     // A note that passes every check before a read goes on to the first read,
     // where the Sales invoice goes: both fail there on this server alike.
-    let first_read = call(NOTES_QUALIFIED, sales()).await["structuredContent"]["result"]["error"]
-        ["code"]
-        .clone();
-    assert!(first_read.is_string(), "{first_read}");
+    //
+    // A Sales invoice that passes every check before a read is refused at the
+    // first read, the import-mode probe, because nothing answers on port 9: a
+    // request to the endpoint was attempted and the connection failed, so the
+    // error names the endpoint and the cause. A refusal before any request names
+    // neither. (The evidence's `request_sha256` is the digest of the tool call's
+    // own arguments, present on every response, so it cannot show this.)
+    let first_read = call(NOTES_QUALIFIED, sales()).await["structuredContent"].clone();
+    assert_eq!(
+        first_read["result"]["error"]["code"], "import_mode_probe_failed",
+        "{first_read}"
+    );
+    assert_eq!(
+        first_read["result"]["error"]["cause"], "endpoint_unreachable",
+        "{first_read}"
+    );
+    assert_eq!(
+        first_read["evidence"]["reason_code"], "import_mode_probe_failed",
+        "{first_read}"
+    );
+    assert_eq!(
+        first_read["result"]["error"]["endpoint"], "http://127.0.0.1:9",
+        "a request was attempted: {first_read}"
+    );
+    assert_eq!(first_read["evidence"]["bytes"], 0, "{first_read}");
+    let pre_read: Vec<&str> = cases
+        .iter()
+        .map(|(_, _, code)| *code)
+        .chain([
+            "invoice_original_not_for_sales",
+            "import_voucher_type_unqualified",
+        ])
+        .collect();
+    let first_read = first_read["result"]["error"]["code"].clone();
+    assert!(
+        first_read
+            .as_str()
+            .is_some_and(|code| !pre_read.contains(&code)),
+        "the first read's code {first_read} is no refusal before a read"
+    );
     for voucher_type in ["Credit Note", "Debit Note"] {
         let response = call(NOTES_QUALIFIED, note(voucher_type)).await;
         assert_eq!(
             response["structuredContent"]["result"]["error"]["code"], first_read,
             "{voucher_type}: {response}"
+        );
+        assert_eq!(
+            response["structuredContent"]["result"]["error"]["cause"], "endpoint_unreachable",
+            "{voucher_type}: a request was attempted: {response}"
         );
         // The same note under the live list is not qualified.
         let response = call(LIVE_QUALIFIED_VOUCHER_TYPES, note(voucher_type)).await;
@@ -578,6 +623,11 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
             "{voucher_type}: {response}"
         );
         assert_eq!(response["structuredContent"]["evidence"]["bytes"], 0);
+        assert!(
+            response["structuredContent"]["result"]["error"]["cause"].is_null()
+                && response["structuredContent"]["result"]["error"]["endpoint"].is_null(),
+            "{voucher_type}: no request attempted: {response}"
+        );
     }
     assert!(!directory.path().join("imports").exists(), "no import file");
     assert!(

@@ -56,10 +56,17 @@ item relevant to the change and mark non-applicable sections explicitly.
 
 ## Mutation checks
 
-- [ ] A change to a Rust source file under `src-tauri/src/` that
-  `scripts/review-tier-paths.json` classes `write-path` runs
-  `cargo mutants --in-diff` with the diff of that file (for example from
-  `git diff`) and states the result in the pull request body: the mutants
-  caught and missed, and each missed one killed by a test or kept with its
-  reason. A change with nothing there to mutate, such as one to tests only,
-  says so instead. The records under `src-tauri/tests/mutations/` show the form.
+- [ ] A change to a Rust source file under `src-tauri/`, in the app
+  (`src-tauri/src/`) or in a crate (`src-tauri/crates/`), that
+  `scripts/review-tier-paths.json` classes `write-path` runs cargo-mutants on
+  that change. In `src-tauri/`, save the file's diff with paths relative to
+  that folder, for example
+  `git diff --relative origin/master -- src/<name>.rs > change.diff`, then run
+  `cargo mutants -p <package> --in-diff change.diff`, where `<package>` is
+  `bridge` for `src/` and the crate's own package name for a crate.
+  A diff with paths from the repository root matches no file, and the tool
+  then reports no mutants instead of an error. The pull request body states
+  the result: the mutants caught and missed, and each missed one killed by a
+  test or kept with its reason. A change with nothing there to mutate, such as
+  one to files in `tests/` or `examples/` only, says so instead. The records
+  under `src-tauri/tests/mutations/` show the form of the result.

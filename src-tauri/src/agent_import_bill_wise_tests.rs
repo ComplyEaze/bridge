@@ -1156,6 +1156,7 @@ fn invoice_voucher() -> ImportVoucher {
             hsn_warnings: Vec::new(),
         }),
         e_invoice: None,
+        original_invoice: None,
     });
     sale
 }

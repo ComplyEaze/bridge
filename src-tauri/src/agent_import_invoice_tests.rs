@@ -34,6 +34,7 @@ fn detail() -> InvoiceDetail {
         place_of_supply: RAJ.to_string(),
         round_off_ledger: None,
         e_invoice: None,
+        original_invoice: None,
         observed: None,
     }
 }
@@ -3869,6 +3870,7 @@ fn pilot_invoice(
                 .find(|(ledger, _)| *ledger == "BRIDGE Round Off")
                 .map(|(ledger, _)| ledger.to_string()),
             e_invoice: None,
+            original_invoice: None,
             observed: Some(InvoiceObserved {
                 voucher_type_guid: "6b43e498-430c-4d5c-bfef-d32e2ab93c85-000000ce".to_string(),
                 party_gstin: None,
@@ -4696,8 +4698,17 @@ fn flip(side: &EntrySide) -> EntrySide {
     }
 }
 
+/// An original invoice, as a caller names it.
+fn original(number: &str, date: &str) -> Option<OriginalInvoice> {
+    Some(OriginalInvoice {
+        number: InvoiceNumber::parse(number).expect("an invoice number"),
+        date: TallyDate::parse(date).expect("a YYYYMMDD date"),
+    })
+}
+
 /// The fixture invoice as a note of `class`: a Credit Note mirrors every side,
-/// a Debit Note keeps the Sales invoice's (#2346).
+/// a Debit Note keeps the Sales invoice's. It adjusts invoice `270` of 1 March
+/// 2026, nine days before it and in its financial year (#2346).
 fn note(class: VoucherType) -> ImportVoucher {
     let mut v = voucher();
     if class == VoucherType::CreditNote {
@@ -4705,7 +4716,9 @@ fn note(class: VoucherType) -> ImportVoucher {
             entry.side = flip(&entry.side);
         }
     }
-    v.invoice.as_mut().unwrap().voucher_type_name = class.as_str().to_string();
+    let detail = v.invoice.as_mut().unwrap();
+    detail.voucher_type_name = class.as_str().to_string();
+    detail.original_invoice = original("270", "20260301");
     v.voucher_type = class;
     v
 }
@@ -4894,41 +4907,451 @@ fn a_round_off_counts_by_the_partys_side_of_each_class() {
     }
 }
 
-/// A note's reference is its original invoice, which no batch carries yet: it
-/// renders nothing, writes no New Ref, and reads back with both reference
-/// fields different, never as a Sales invoice's own number (#2346).
+/// A note's reference is the Sales invoice it adjusts: it renders and reads
+/// back against that invoice's number and date, never its own. A note that
+/// names none, or whose customer reads bill-wise, renders nothing, and a note
+/// never writes or expects a New Ref. A Sales invoice that names an original
+/// renders nothing either (#2346).
 #[test]
-fn a_note_renders_nothing_and_never_reads_back_its_own_number_as_its_reference() {
+fn a_notes_reference_is_its_original_invoice_and_it_carries_no_bill_allocation() {
     let id = sentinel_uuid(0x1a);
+    let render =
+        |v: &ImportVoucher| render_sales_invoice_xml(v, id, "20260310", "", VoucherAction::Create);
+    let bill_wise = |v: &mut ImportVoucher, on: bool| {
+        v.invoice
+            .as_mut()
+            .unwrap()
+            .observed
+            .as_mut()
+            .unwrap()
+            .party_bill_wise = on;
+    };
     let mut sales = observed_voucher();
-    sales
-        .invoice
-        .as_mut()
-        .unwrap()
-        .observed
-        .as_mut()
-        .unwrap()
-        .party_bill_wise = false;
+    bill_wise(&mut sales, false);
     let xml = readback_xml(&sales);
     assert_eq!(differences(&sales, &xml), Vec::<String>::new());
+    let own = "<REFERENCEDATE>20260310</REFERENCEDATE><REFERENCE>278</REFERENCE>";
+    assert!(render(&sales).unwrap().contains(own));
     for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
         let mut v = note(class.clone());
         v.invoice.as_mut().unwrap().observed = Some(observed());
+        bill_wise(&mut v, false);
+        let rendered = render(&v).unwrap();
+        // The original's number and date, in the place a Sales invoice has its
+        // own; the note's own date and number stay where they are.
+        assert!(
+            rendered.contains("<DATE>20260310</DATE><EFFECTIVEDATE>20260310</EFFECTIVEDATE><REFERENCEDATE>20260301</REFERENCEDATE><REFERENCE>270</REFERENCE>"),
+            "{class:?}: {rendered}"
+        );
+        assert!(rendered.contains("<VOUCHERNUMBER>278</VOUCHERNUMBER>"));
+        assert!(!rendered.contains("BILLALLOCATIONS"), "{class:?}");
+        assert_eq!(new_ref_party(&v), None, "{class:?}");
+        // Naming no original, it renders nothing.
+        let mut bare = v.clone();
+        bare.invoice.as_mut().unwrap().original_invoice = None;
+        assert_eq!(render(&bare), None, "{class:?}");
+        // Bill-wise as observed: nothing rather than a note On Account.
+        let mut on_bills = v.clone();
+        bill_wise(&mut on_bills, true);
+        assert_eq!(render(&on_bills), None, "{class:?}");
+        assert_eq!(new_ref_party(&on_bills), None, "{class:?}");
+    }
+    let mut sales_with_original = sales.clone();
+    sales_with_original
+        .invoice
+        .as_mut()
+        .unwrap()
+        .original_invoice = original("270", "20260301");
+    assert_eq!(render(&sales_with_original), None);
+    assert_eq!(new_ref_party(&observed_voucher()), Some("Customer A"));
+    // The Sales invoice's own answer, expected as a Debit Note (whose sides
+    // are the Sales invoice's): naming that invoice's own number and date as
+    // its original, nothing differs; naming another, or none, both reference
+    // fields differ, and a number or a date alone differs alone.
+    let mut as_note = sales.clone();
+    as_note.voucher_type = VoucherType::DebitNote;
+    let expect = |as_note: &mut ImportVoucher, named: Option<OriginalInvoice>| {
+        as_note.invoice.as_mut().unwrap().original_invoice = named;
+        differences(as_note, &xml)
+    };
+    assert_eq!(
+        expect(&mut as_note, original("278", "20260310")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        expect(&mut as_note, original("270", "20260301")),
+        vec!["REFERENCE", "REFERENCEDATE"]
+    );
+    assert_eq!(
+        expect(&mut as_note, original("270", "20260310")),
+        vec!["REFERENCE"]
+    );
+    assert_eq!(
+        expect(&mut as_note, original("278", "20260301")),
+        vec!["REFERENCEDATE"]
+    );
+    assert_eq!(
+        expect(&mut as_note, None),
+        vec!["REFERENCE", "REFERENCEDATE"]
+    );
+    // A Sales invoice that names an original has no reference to compare.
+    assert_eq!(
+        differences(&sales_with_original, &xml),
+        vec!["REFERENCE", "REFERENCEDATE"]
+    );
+    // The answer of a Sales invoice to a bill-wise customer carries its New
+    // Ref, which a note never expects, whatever the customer was observed as.
+    let on_bills = observed_voucher();
+    let bills_xml = readback_xml(&on_bills);
+    assert_eq!(differences(&on_bills, &bills_xml), Vec::<String>::new());
+    let mut bills_note = on_bills;
+    bills_note.voucher_type = VoucherType::DebitNote;
+    bills_note.invoice.as_mut().unwrap().original_invoice = original("278", "20260310");
+    assert_eq!(
+        differences(&bills_note, &bills_xml),
+        vec!["bill_allocation"]
+    );
+}
+
+/// A note must name the Sales invoice it adjusts, dated on or before the note
+/// and in the note's financial year, and carries no e-invoice details; a Sales
+/// invoice names none. A voucher `reference` stays refused on every class.
+/// Each is refused under its own code, before any read (#2346).
+#[test]
+fn a_notes_original_invoice_is_required_dated_on_or_before_it_in_its_year() {
+    let judged = |mut v: ImportVoucher, edit: &dyn Fn(&mut ImportVoucher)| {
+        edit(&mut v);
+        validate_invoice_voucher(&v)
+    };
+    let named = |number: &'static str, date: &'static str| {
+        move |v: &mut ImportVoucher| {
+            v.invoice.as_mut().unwrap().original_invoice = original(number, date);
+        }
+    };
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let make = || note(class.clone());
+        assert_eq!(judged(make(), &|_| {}), Ok(()), "{class:?}");
+        // The note is dated 10 March 2026, in the year from 1 April 2025.
+        for (date, expected) in [
+            ("20260310", Ok(())),
+            ("20250401", Ok(())),
+            (
+                "20260311",
+                Err(InvoiceInputCode::NoteOriginalInvoiceAfterNote),
+            ),
+            (
+                "20250331",
+                Err(InvoiceInputCode::NoteOriginalInvoiceOtherYear),
+            ),
+            (
+                "20240310",
+                Err(InvoiceInputCode::NoteOriginalInvoiceOtherYear),
+            ),
+        ] {
+            assert_eq!(
+                judged(make(), &named("270", date)),
+                expected,
+                "{class:?} {date}"
+            );
+        }
         assert_eq!(
-            render_sales_invoice_xml(&v, id, "20260310", "", VoucherAction::Create),
-            None,
+            judged(make(), &|v| v.invoice.as_mut().unwrap().original_invoice =
+                None),
+            Err(InvoiceInputCode::NoteOriginalInvoiceRequired),
             "{class:?}"
         );
-        // Bill-wise as observed: still no New Ref on a note.
-        assert_eq!(new_ref_party(&v), None, "{class:?}");
+        assert_eq!(
+            judged(make(), &|v| v.invoice.as_mut().unwrap().e_invoice =
+                Some(irn9_e_invoice())),
+            Err(InvoiceInputCode::NoteEInvoiceNotSupported),
+            "{class:?}"
+        );
+        assert_eq!(
+            judged(make(), &|v| v.reference = Some("R-1".to_string())),
+            Err(InvoiceInputCode::ReferenceNotForSales),
+            "{class:?}"
+        );
     }
-    assert_eq!(new_ref_party(&observed_voucher()), Some("Customer A"));
-    // The Sales invoice's own answer, expected as a Debit Note (whose sides are
-    // the Sales invoice's): only the two reference fields differ.
-    let mut as_note = sales;
-    as_note.voucher_type = VoucherType::DebitNote;
+    // A note dated 1 April is in the year that starts that day: an original of
+    // 31 March is in another.
+    let mut april = note(VoucherType::CreditNote);
+    april.date = TallyDate::parse("20260401").unwrap();
     assert_eq!(
-        differences(&as_note, &xml),
-        vec!["REFERENCE", "REFERENCEDATE"]
+        judged(april.clone(), &named("270", "20260331")),
+        Err(InvoiceInputCode::NoteOriginalInvoiceOtherYear)
+    );
+    assert_eq!(judged(april, &named("270", "20260401")), Ok(()));
+    assert_eq!(validate_invoice_voucher(&voucher()), Ok(()));
+    assert_eq!(
+        judged(voucher(), &named("270", "20260301")),
+        Err(InvoiceInputCode::OriginalNotForSales)
+    );
+}
+
+/// The original invoice is parsed at the edge: its number in GST rule 46(b)'s
+/// alphabet, its date a calendar date written as a voucher's is, kept as
+/// `YYYYMMDD`; both required, nothing else admitted. A saved Sales invoice,
+/// which names none, serialises byte for byte as before the field existed and
+/// reads back to itself (#2346).
+#[test]
+fn an_original_invoice_is_parsed_at_the_edge_and_a_saved_sales_invoice_serialises_as_before() {
+    for date in ["2026-08-01", "20260801"] {
+        let parsed: OriginalInvoice =
+            serde_json::from_value(json!({"number":"BP/26-27/0010","date":date})).unwrap();
+        assert_eq!(parsed, original("BP/26-27/0010", "20260801").unwrap());
+        assert_eq!(
+            serde_json::to_value(&parsed).unwrap(),
+            json!({"number":"BP/26-27/0010","date":"20260801"})
+        );
+    }
+    for refused in [
+        json!({"number":"BP 0010","date":"2026-08-01"}),
+        json!({"number":"","date":"2026-08-01"}),
+        // Seventeen characters, each in the alphabet: refused for its length.
+        json!({"number":"BP/26-27/00010-AB","date":"2026-08-01"}),
+        json!({"number":"BP/26-27/0010","date":"2026-02-30"}),
+        json!({"number":"BP/26-27/0010","date":"1-Aug-2026"}),
+        json!({"number":"BP/26-27/0010"}),
+        json!({"date":"2026-08-01"}),
+        json!({"number":"BP/26-27/0010","date":"2026-08-01","party":"X"}),
+    ] {
+        assert!(
+            serde_json::from_value::<OriginalInvoice>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    let saved = r#"{"bridge_txn_id":"t1","date":"20260801","voucher_type":"Sales","narration":null,"reference":null,"voucher_number":"BP/26-27/0010","invoice":{"voucher_type_name":"BRIDGE Sales","place_of_supply":"Rajasthan","round_off_ledger":"BRIDGE Round Off","observed":{"voucher_type_guid":"6b43e498-430c-4d5c-bfef-d32e2ab93c85-000000ce","party_state":"Rajasthan","party_registration_type":"Unregistered/Consumer","party_bill_wise":false,"company_state":"Rajasthan","sales_ledgers":["BRIDGE Svc 998313 5%","BRIDGE Svc 998314 5%"]}},"entries":[{"ledger":"BRIDGE Walk-in","amount":"1051.00","side":"Dr"},{"ledger":"BRIDGE Svc 998313 5%","amount":"600.40","side":"Cr"},{"ledger":"BRIDGE Svc 998314 5%","amount":"400.40","side":"Cr"},{"ledger":"BRIDGE CGST 2.5%","amount":"25.02","side":"Cr"},{"ledger":"BRIDGE SGST 2.5%","amount":"25.02","side":"Cr"},{"ledger":"BRIDGE Round Off","amount":"0.16","side":"Cr"}]}"#;
+    let sales = pilot_posted("BP/26-27/0010");
+    assert_eq!(serde_json::to_string(&sales).unwrap(), saved);
+    let read: ImportVoucher = serde_json::from_str(saved).unwrap();
+    assert_eq!(read.invoice, sales.invoice);
+    assert_eq!(serde_json::to_string(&read).unwrap(), saved);
+    // A note's detail carries its original, and reads back to itself.
+    let mut credit = note(VoucherType::CreditNote);
+    credit.invoice.as_mut().unwrap().observed = Some(observed());
+    let written = serde_json::to_string(&credit).unwrap();
+    assert!(written.contains(r#""original_invoice":{"number":"270","date":"20260301"}"#));
+    let read: ImportVoucher = serde_json::from_str(&written).unwrap();
+    assert_eq!(read.invoice, credit.invoice);
+    assert_eq!(serde_json::to_string(&read).unwrap(), written);
+}
+
+/// The approval digest covers the original invoice: a note naming another
+/// number or date is another approval, and a Sales invoice's digest is the
+/// one it was before the field existed (it names none, so nothing is added).
+#[test]
+fn the_approval_digest_covers_a_notes_original_invoice() {
+    let encoded = |detail: &InvoiceDetail| {
+        let mut fields = Vec::new();
+        encode_detail(&mut |field| fields.push(field.to_vec()), detail);
+        fields
+    };
+    let sales = observed_voucher();
+    let sales_fields = encoded(sales.invoice.as_ref().unwrap());
+    assert!(!sales_fields
+        .iter()
+        .any(|field| field == b"original_invoice"));
+    let mut credit = note(VoucherType::CreditNote);
+    credit.invoice.as_mut().unwrap().observed = Some(observed());
+    let base = encoded(credit.invoice.as_ref().unwrap());
+    for (number, date) in [("271", "20260301"), ("270", "20260302")] {
+        let mut other = credit.clone();
+        other.invoice.as_mut().unwrap().original_invoice = original(number, date);
+        assert_ne!(
+            encoded(other.invoice.as_ref().unwrap()),
+            base,
+            "{number} {date}"
+        );
+    }
+    // The note's fields are those without it, with the original's three
+    // inserted just before what was observed (whose first field is "0" when
+    // nothing was).
+    let mut without = credit.invoice.clone().unwrap();
+    without.original_invoice = None;
+    let at = encoded(&InvoiceDetail {
+        observed: None,
+        ..without.clone()
+    })
+    .len()
+        - 1;
+    let mut expected = encoded(&without);
+    expected.splice(
+        at..at,
+        [
+            b"original_invoice".to_vec(),
+            b"270".to_vec(),
+            b"20260301".to_vec(),
+        ],
+    );
+    assert_eq!(base, expected);
+}
+
+/// A note to a bill-wise customer is refused as a Sales invoice to one is, with
+/// the same code, for each class: `new_ref_party` and the render rely on it.
+#[test]
+fn a_note_to_a_bill_wise_customer_is_refused_with_the_sales_invoices_code() {
+    let mut facts = good_facts();
+    facts.get_mut("Customer A").unwrap().bill_wise = Some(true);
+    for class in [
+        VoucherType::Sales,
+        VoucherType::CreditNote,
+        VoucherType::DebitNote,
+    ] {
+        let v = if class == VoucherType::Sales {
+            voucher()
+        } else {
+            note(class.clone())
+        };
+        assert_eq!(
+            classify_sales_invoice(&v, &facts, RAJ, AS_OF),
+            Err(vec![InvoiceRefusal {
+                code: "invoice_party_bill_wise_not_supported",
+                detail: RefusalDetail::Ledger("Customer A".into()),
+            }]),
+            "{class:?}"
+        );
+    }
+}
+
+// ---- Row 2346-N134: a Credit Note sent and read back (11 Nov 2026) ----
+
+/// The request that created `CN/26-27/0001` on the pilot lab's book (its
+/// PROVENANCE table is beside the fixtures).
+const N134_REQUEST: &[u8] = include_bytes!(
+    "../crates/bridge-tally-protocol/tests/fixtures/agent/pilot-lab/pilot-lab-credit-note-request.utf16le.xml"
+);
+/// Tally's read-back of that note at once after the import's answer.
+const N134_READBACK: &[u8] = include_bytes!(
+    "../crates/bridge-tally-protocol/tests/fixtures/agent/pilot-lab/pilot-lab-credit-note-readback.utf16le.xml"
+);
+
+/// Row 2346-N134's Credit Note as a build would save it: `CN/26-27/0001` in
+/// `BRIDGE Credit Note Manual` (GUID ending `-000000e8`), against
+/// `BP/26-27/0010` of 1 Aug 2026, to the walk-in customer, unregistered and
+/// not bill-wise: `BP/26-27/0010`'s legs, each on the other side.
+fn n134_credit_note() -> ImportVoucher {
+    let mut v = pilot_0010();
+    for entry in &mut v.entries {
+        entry.side = flip(&entry.side);
+    }
+    v.voucher_type = VoucherType::CreditNote;
+    v.voucher_number = Some("CN/26-27/0001".to_string());
+    let detail = v.invoice.as_mut().unwrap();
+    detail.voucher_type_name = "BRIDGE Credit Note Manual".to_string();
+    detail.original_invoice = original("BP/26-27/0010", "20260801");
+    detail.observed.as_mut().unwrap().voucher_type_guid = format!("{}-000000e8", pilot_lab_guid());
+    v
+}
+
+/// The native request for row 2346-N134's Credit Note, under the REMOTEID the
+/// row sent, is byte for byte the request Tally created the note from: the
+/// encoding, the envelope, the class's sides, and the original invoice as its
+/// reference. The row's note was dated the day of its original, so the same
+/// render with the original's date moved shows which date goes where: the
+/// note's own `DATE` stays, only `REFERENCEDATE` moves (DERIVED, not sent).
+#[test]
+fn row_n134s_credit_note_renders_byte_for_byte_as_the_request_tally_took() {
+    use crate::agent::agent_import::render_native_vouchers_xml;
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("BRIDGE PILOT LAB")
+            .unwrap();
+    let remote_id = sentinel_uuid(0x0e31);
+    let note = n134_credit_note();
+    assert_eq!(validate_invoice_voucher(&note), Ok(()));
+    let xml = render_native_vouchers_xml(&company, std::iter::once((&note, remote_id)));
+    let sent = bridge_tally_protocol::encode_tally_xml_request_utf16le(&xml);
+    assert_eq!(utf16le(&sent), utf16le(N134_REQUEST));
+    assert_eq!(sent, N134_REQUEST);
+    let mut earlier = note.clone();
+    earlier.invoice.as_mut().unwrap().original_invoice = original("BP/26-27/0010", "20260731");
+    let moved = render_native_vouchers_xml(&company, std::iter::once((&earlier, remote_id)));
+    assert_eq!(
+        moved,
+        xml.replacen(
+            "<REFERENCEDATE>20260801</REFERENCEDATE>",
+            "<REFERENCEDATE>20260731</REFERENCEDATE>",
+            1
+        )
+    );
+    assert!(moved.contains("<DATE>20260801</DATE><EFFECTIVEDATE>20260801</EFFECTIVEDATE>"));
+}
+
+/// Tally's read-back of row 2346-N134's Credit Note compares with the note as
+/// a build saves it with no difference. The comparer had read only Sales
+/// invoices' answers before. The row's request predates the fetch of
+/// `GSTREGISTRATION` and `CMPGSTIN`, so the answer holds neither:
+/// `pilot_differences` adds them with `with_registration` (DERIVED), as for the
+/// Sales answers. The controls show the comparison can fail on each field the
+/// class decides: the reference's number and date, and the bill allocation.
+#[test]
+fn row_n134s_read_back_of_its_credit_note_has_no_difference() {
+    let note = n134_credit_note();
+    let xml = with_registration(&utf16le(N134_READBACK));
+    let wire::Readback::One(read) = wire::parse_invoice_readback(&xml).unwrap() else {
+        panic!("one voucher expected");
+    };
+    assert_eq!(
+        read.fields.get("REFERENCE").map(String::as_str),
+        Some("BP/26-27/0010")
+    );
+    assert_eq!(
+        read.fields.get("REFERENCEDATE").map(String::as_str),
+        Some("20260801")
+    );
+    assert_eq!(
+        read.fields.get("VOUCHERNUMBER").map(String::as_str),
+        Some("CN/26-27/0001")
+    );
+    assert_eq!(read.legs.len(), 6);
+    assert_eq!(
+        pilot_differences(&note, N134_READBACK, "20260801"),
+        Vec::<String>::new()
+    );
+    let with = |edit: &dyn Fn(&mut ImportVoucher)| {
+        let mut v = n134_credit_note();
+        edit(&mut v);
+        pilot_differences(&v, N134_READBACK, "20260801")
+    };
+    let named = |number: &'static str, date: &'static str| {
+        move |v: &mut ImportVoucher| {
+            v.invoice.as_mut().unwrap().original_invoice = original(number, date);
+        }
+    };
+    assert_eq!(with(&named("BP/26-27/0011", "20260801")), vec!["REFERENCE"]);
+    assert_eq!(
+        with(&named("BP/26-27/0010", "20260731")),
+        vec!["REFERENCEDATE"]
+    );
+    // The note's own number as its reference, as a Sales invoice has it, differs.
+    assert_eq!(with(&named("CN/26-27/0001", "20260801")), vec!["REFERENCE"]);
+    // Observed bill-wise, a note still expects no allocation: the answer has none.
+    assert_eq!(
+        with(&|v| v
+            .invoice
+            .as_mut()
+            .unwrap()
+            .observed
+            .as_mut()
+            .unwrap()
+            .party_bill_wise = true),
+        Vec::<String>::new()
+    );
+    // An allocation on the customer's leg is a difference.
+    let customer_leg = "<LEDGERNAME>BRIDGE Walk-in</LEDGERNAME>";
+    let raw = utf16le(N134_READBACK);
+    assert_eq!(raw.matches(customer_leg).count(), 1);
+    let allocated = raw.replacen(
+        customer_leg,
+        &format!("{customer_leg}<BILLALLOCATIONS.LIST><NAME>CN/26-27/0001</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>1051.00</AMOUNT></BILLALLOCATIONS.LIST>"),
+        1,
+    );
+    let wire::Readback::One(read) =
+        wire::parse_invoice_readback(&with_registration(&allocated)).unwrap()
+    else {
+        panic!("one voucher expected");
+    };
+    assert_eq!(
+        invoice_readback_differences(&note, &read, "20260801"),
+        vec!["bill_allocation"]
     );
 }

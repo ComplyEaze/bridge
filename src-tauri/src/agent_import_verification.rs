@@ -751,6 +751,7 @@ fn e_invoice_details_sent(expected: &ImportVoucher) -> Option<EInvoiceDetailsSen
         voucher_type_name: _,
         place_of_supply: _,
         round_off_ledger: _,
+        original_invoice: _,
         observed: _,
         e_invoice,
     } = detail;

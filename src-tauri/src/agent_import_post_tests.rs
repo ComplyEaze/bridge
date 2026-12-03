@@ -2971,7 +2971,8 @@ fn record_key_paths(value: &Value, at: &str, into: &mut std::collections::BTreeS
 /// written on a Sales voucher only, and a release that does not know the
 /// record does not know the Sales type either, so it fails to parse the line
 /// and refuses the whole journal (releases up to 0.4.2 also find no binding
-/// they read).
+/// they read). The `original_invoice` record is the same: it is written on a
+/// Credit Note or Debit Note only, which such a release does not know either.
 #[test]
 fn a_saved_batch_holds_exactly_these_records() {
     fn every_field_is_named(line: &ImportLedgerLine) {
@@ -3039,6 +3040,7 @@ fn a_saved_batch_holds_exactly_these_records() {
                 place_of_supply: _,
                 round_off_ledger: _,
                 e_invoice: _,
+                original_invoice: _,
                 observed:
                     Some(super::super::invoice::InvoiceObserved {
                         voucher_type_guid: _,
@@ -7453,24 +7455,227 @@ fn an_invoice_text_at_the_character_cap_is_shown_and_one_over_is_refused() {
     );
 }
 
-/// A saved note's approval text is refused, never shown as a Sales invoice's
-/// with its own number as the reference: its reference is its original
-/// invoice, which no batch carries yet (#2346).
+/// A saved note of `voucher_type` made from the Sales batch `line`: a Credit
+/// Note takes every leg on the other side, a Debit Note keeps them; it adjusts
+/// `BP/26-27/0010` of 1 Aug 2026. Its saved hash is its own (#2346).
+fn note_of(line: &ImportLedgerLine, voucher_type: VoucherType) -> ImportLedgerLine {
+    let mut note = line.clone();
+    let voucher = &mut note.vouchers[0];
+    if voucher_type == VoucherType::CreditNote {
+        for entry in &mut voucher.entries {
+            entry.side = match entry.side {
+                EntrySide::Dr => EntrySide::Cr,
+                EntrySide::Cr => EntrySide::Dr,
+            };
+        }
+    }
+    voucher.voucher_type = voucher_type;
+    voucher.invoice.as_mut().unwrap().original_invoice =
+        serde_json::from_value(json!({"number":"BP/26-27/0010","date":"2026-08-01"})).unwrap();
+    note.sha256 = sha256_hex(
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &note.vouchers,
+            &note.batch_id,
+        )
+        .as_bytes(),
+    );
+    note
+}
+
+/// The approval text of a saved note names its class, and shows the Sales
+/// invoice it adjusts, with that invoice's date, in the place a Sales
+/// invoice's text has its reference; every other line is the Sales invoice's,
+/// so the 24-line and 1,600-character budget holds as it is. A note that
+/// names no original invoice, a Sales invoice that names one, and a note whose
+/// customer was observed bill-wise have no text (#2346).
 #[test]
-fn a_notes_approval_text_is_refused_never_shown_as_a_sales_invoices() {
-    let (line, endpoint) = invoice_batch(json!([
+fn a_notes_approval_text_names_its_class_and_the_invoice_it_adjusts() {
+    let (mut line, endpoint) = invoice_batch(json!([
         {"ledger":"Customer A","amount":"11200.00","side":"Dr"},
         {"ledger":"Sales","amount":"10000.00","side":"Cr"},
         {"ledger":"Output CGST","amount":"600.00","side":"Cr"},
         {"ledger":"Output SGST","amount":"600.00","side":"Cr"}
     ]));
-    assert!(review_preview_for(&line, &endpoint, PostScope::Vouchers)
+    line.vouchers[0]
+        .invoice
+        .as_mut()
         .unwrap()
-        .starts_with("Create ONE Sales invoice in "));
-    let mut debit_note = line;
-    debit_note.vouchers[0].voucher_type = VoucherType::DebitNote;
+        .observed
+        .as_mut()
+        .unwrap()
+        .party_bill_wise = false;
+    let sales = review_preview_for(&line, &endpoint, PostScope::Vouchers).unwrap();
+    assert!(sales.starts_with("Create ONE Sales invoice in "), "{sales}");
     assert_eq!(
-        review_preview_for(&debit_note, &endpoint, PostScope::Vouchers).err(),
-        Some(ImportPostCode::RequiresOneVoucher.into())
+        sales.matches("\nReference: \"278\"\n").count(),
+        1,
+        "{sales}"
     );
+    let against = "Against invoice: \"BP/26-27/0010\" dated 1-Aug-2026";
+    // A Debit Note keeps the Sales invoice's sides: its text differs in the
+    // name of the document and the reference line alone.
+    let debit_note = note_of(&line, VoucherType::DebitNote);
+    let text = review_preview_for(&debit_note, &endpoint, PostScope::Vouchers).unwrap();
+    assert_eq!(
+        text,
+        sales
+            .replacen(
+                "Create ONE Sales invoice in ",
+                "Create ONE Debit Note in ",
+                1
+            )
+            .replacen("\nReference: \"278\"\n", &format!("\n{against}\n"), 1)
+    );
+    // A Credit Note's legs stand on the other side; the rest is the same.
+    let credit_note = note_of(&line, VoucherType::CreditNote);
+    let text = review_preview_for(&credit_note, &endpoint, PostScope::Vouchers).unwrap();
+    assert!(text.starts_with("Create ONE Credit Note in "), "{text}");
+    assert_eq!(text.matches(&format!("\n{against}\n")).count(), 1, "{text}");
+    assert!(!text.contains("Reference:"), "{text}");
+    assert!(
+        text.contains("\nCr 11200.00  \"Customer A\"\nDr 10000.00  \"Sales\"\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Bill allocation: none (customer not bill-wise)"),
+        "{text}"
+    );
+    assert_eq!(text.lines().count(), sales.lines().count());
+    // No text where the detail does not fit its class, or the customer reads
+    // bill-wise on a note.
+    let mut unnamed = credit_note.clone();
+    unnamed.vouchers[0]
+        .invoice
+        .as_mut()
+        .unwrap()
+        .original_invoice = None;
+    let mut sales_named = line.clone();
+    sales_named.vouchers[0]
+        .invoice
+        .as_mut()
+        .unwrap()
+        .original_invoice = credit_note.vouchers[0]
+        .invoice
+        .as_ref()
+        .unwrap()
+        .original_invoice
+        .clone();
+    let mut on_bills = credit_note.clone();
+    on_bills.vouchers[0]
+        .invoice
+        .as_mut()
+        .unwrap()
+        .observed
+        .as_mut()
+        .unwrap()
+        .party_bill_wise = true;
+    for refused in [unnamed, sales_named, on_bills] {
+        assert_eq!(
+            review_preview_for(&refused, &endpoint, PostScope::Vouchers).err(),
+            Some(ImportPostCode::InvoiceNotObserved.into())
+        );
+    }
+}
+
+/// A note's text at the character cap is shown and one character more is
+/// refused, as a Sales invoice's is: its reference line and, with a customer
+/// that is not bill-wise, its allocation line are longer, so it reaches the cap
+/// with shorter names, and the cap itself is the same.
+#[test]
+fn a_notes_text_at_the_character_cap_is_shown_and_one_over_is_refused() {
+    let pad = |n: usize| format!(" {}", "x".repeat(n - 1));
+    let note = |other: usize| {
+        let (mut line, endpoint) = invoice_batch(json!([
+            {"ledger":format!("Walk-in Customers{}", pad(69)),"amount":"1050.00","side":"Dr"},
+            {"ledger":format!("Sales - Consulting Services (SAC 998311){}", pad(45)),"amount":"500.00","side":"Cr"},
+            {"ledger":format!("Sales - Training Services (SAC 999293){}", pad(10)),"amount":"300.00","side":"Cr"},
+            {"ledger":format!("Sales - Other Services (SAC 999799){}", pad(other)),"amount":"200.00","side":"Cr"},
+            {"ledger":"Output CGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"},
+            {"ledger":"Output SGST @ 2.5% (Rajasthan)","amount":"25.00","side":"Cr"}
+        ]));
+        line.vouchers[0]
+            .invoice
+            .as_mut()
+            .unwrap()
+            .observed
+            .as_mut()
+            .unwrap()
+            .party_bill_wise = false;
+        (note_of(&line, VoucherType::DebitNote), endpoint)
+    };
+    let (line, endpoint) = note(2);
+    let length = review_preview_for(&line, &endpoint, PostScope::Vouchers)
+        .unwrap()
+        .chars()
+        .count();
+    let fits = 2 + 1_600 - length;
+    let (line, endpoint) = note(fits);
+    let text = review_preview_for(&line, &endpoint, PostScope::Vouchers).unwrap();
+    assert_eq!(
+        (text.lines().count(), text.chars().count()),
+        (24, 1_600),
+        "{text}"
+    );
+    assert!(text.lines().all(|l| l.chars().count() <= 100), "{text}");
+    let (line, endpoint) = note(fits + 1);
+    assert_eq!(
+        review_preview_for(&line, &endpoint, PostScope::Vouchers).unwrap_err(),
+        FailureCode::from(ImportPostCode::ReviewTooLarge)
+    );
+}
+
+/// A saved note is admitted to post by its shape and refused while it is not
+/// qualified: under a list that holds it, the admission takes it; under the
+/// live list, it is refused as a type not qualified (#2346).
+#[test]
+fn a_saved_note_waits_on_the_qualified_list_alone() {
+    let (mut line, endpoint) = invoice_batch(json!([
+        {"ledger":"Customer A","amount":"11200.40","side":"Dr"},
+        {"ledger":"Sales","amount":"10000.00","side":"Cr"},
+        {"ledger":"Output CGST","amount":"600.00","side":"Cr"},
+        {"ledger":"Output SGST","amount":"600.00","side":"Cr"},
+        {"ledger":"Round Off","amount":"0.40","side":"Cr"}
+    ]));
+    line.vouchers[0]
+        .invoice
+        .as_mut()
+        .unwrap()
+        .observed
+        .as_mut()
+        .unwrap()
+        .party_bill_wise = false;
+    let with_notes: &'static [VoucherType] = &[
+        VoucherType::Journal,
+        VoucherType::Payment,
+        VoucherType::Receipt,
+        VoucherType::Contra,
+        VoucherType::Sales,
+        VoucherType::CreditNote,
+        VoucherType::DebitNote,
+    ];
+    for voucher_type in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let note = note_of(&line, voucher_type.clone());
+        assert!(
+            super::super::TEST_QUALIFIED_VOUCHER_TYPES
+                .sync_scope(with_notes, || admit_saved_voucher(
+                    &note,
+                    &endpoint,
+                    PostScope::Vouchers,
+                    1
+                ))
+                .is_ok(),
+            "{voucher_type:?}"
+        );
+        assert_eq!(
+            admit_saved_voucher(&note, &endpoint, PostScope::Vouchers, 1).unwrap_err(),
+            FailureCode::from(ImportPayloadCode::VoucherTypeUnqualified),
+            "{voucher_type:?}"
+        );
+        // The desktop's journal-only post refuses it by its shape.
+        assert_eq!(
+            admit_saved_journal(&note, &endpoint).unwrap_err(),
+            FailureCode::from(ImportPostCode::RequiresOneJournal)
+        );
+    }
 }

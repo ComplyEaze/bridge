@@ -70,9 +70,35 @@ pub(super) struct InvoiceDetail {
     /// serialises exactly as before they existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) e_invoice: Option<EInvoiceDetails>,
+    /// The Sales invoice a Credit Note or Debit Note adjusts: required on a
+    /// note and refused on a Sales invoice. A saved Sales invoice has none and
+    /// serialises exactly as before it existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) original_invoice: Option<OriginalInvoice>,
     /// Filled by the build from what Tally returned; refused when supplied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) observed: Option<InvoiceObserved>,
+}
+
+/// The Sales invoice a note adjusts, by its number and date: what the note's
+/// `REFERENCE` and `REFERENCEDATE` carry (rows 2346-CD and 2346-N134 sent
+/// exactly these and read them back as sent). Both are parsed at the edge: a
+/// number outside GST rule 46(b)'s alphabet, or a date that is not a calendar
+/// date, is input that does not match the schema. The date is taken as a
+/// voucher's own date is, `YYYY-MM-DD` or `YYYYMMDD`, and kept as `YYYYMMDD`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct OriginalInvoice {
+    pub(super) number: InvoiceNumber,
+    #[serde(deserialize_with = "caller_date")]
+    pub(super) date: TallyDate,
+}
+
+/// A date as a caller writes a voucher's date (`normalized_date`).
+fn caller_date<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<TallyDate, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    super::super::normalized_date(&text)
+        .map_err(|_| serde::de::Error::custom("the original invoice's date is not a date"))
 }
 
 /// What the build observed in Tally for this invoice, saved so a post
@@ -658,8 +684,22 @@ fn paise_text(paise: i128) -> String {
 /// number outside it is rejected by the GSTR-1 upload, so it is refused here,
 /// and it is also a closed alphabet for the TDL literals the duplicate check
 /// and the read-back put it in. Parsed once; the builders take only this.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "String", into = "String")]
 pub(in crate::agent) struct InvoiceNumber(String);
+
+impl TryFrom<String> for InvoiceNumber {
+    type Error = &'static str;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value).ok_or("an invoice number is 1 to 16 ASCII letters, digits, / or -")
+    }
+}
+
+impl From<InvoiceNumber> for String {
+    fn from(value: InvoiceNumber) -> Self {
+        value.0
+    }
+}
 
 impl InvoiceNumber {
     pub(in crate::agent) fn parse(number: &str) -> Option<Self> {
@@ -743,10 +783,12 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), In
     if InvoiceNumber::parse(number).is_none() {
         return Err(InvoiceInputCode::NumberInvalid);
     }
-    // The supplier reference is a purchase notion; a Sales invoice has none.
+    // The supplier reference is a purchase notion; a Sales invoice has none,
+    // and a note carries the invoice it adjusts in its own typed field.
     if voucher.reference.is_some() {
         return Err(InvoiceInputCode::ReferenceNotForSales);
     }
+    validate_original_invoice(voucher, class, detail)?;
     let round_off = detail.round_off_ledger.as_deref();
     if let Some(name) = round_off {
         if !plain(name, super::MAX_MASTER_NAME_CHARS)
@@ -781,6 +823,62 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), In
         return Err(InvoiceInputCode::TooManyEntries);
     }
     Ok(())
+}
+
+/// A Sales invoice's reference is its own number and date; a note's is the
+/// Sales invoice it adjusts, which it must name, dated on or before the note
+/// and in the note's financial year (a reference into an earlier year, row N6
+/// of the design, was not measured). E-invoice details on a note were not
+/// measured either, so a note carries none.
+fn validate_original_invoice(
+    voucher: &ImportVoucher,
+    class: InvoiceClass,
+    detail: &InvoiceDetail,
+) -> Result<(), InvoiceInputCode> {
+    match (class.reference(), detail.original_invoice.as_ref()) {
+        (InvoiceReference::OwnNumber, None) => Ok(()),
+        (InvoiceReference::OwnNumber, Some(_)) => Err(InvoiceInputCode::OriginalNotForSales),
+        (InvoiceReference::OriginalInvoice, None) => {
+            Err(InvoiceInputCode::NoteOriginalInvoiceRequired)
+        }
+        (InvoiceReference::OriginalInvoice, Some(_)) if detail.e_invoice.is_some() => {
+            Err(InvoiceInputCode::NoteEInvoiceNotSupported)
+        }
+        (InvoiceReference::OriginalInvoice, Some(original)) => {
+            if original.date > voucher.date {
+                Err(InvoiceInputCode::NoteOriginalInvoiceAfterNote)
+            } else if financial_year_window(original.date.as_str())
+                != financial_year_window(voucher.date.as_str())
+            {
+                Err(InvoiceInputCode::NoteOriginalInvoiceOtherYear)
+            } else {
+                Ok(())
+            }
+        }
+    }
+}
+
+/// What an invoice's `REFERENCE` and `REFERENCEDATE` carry, by its class: a
+/// Sales invoice's own number and `date`, a note's original invoice's number
+/// and date. `None` when the voucher is not an invoice or its detail does not
+/// fit its class (a note with no original invoice, a Sales invoice with one),
+/// which the edge refuses: the render, the read-back and the approval text
+/// then fail closed rather than guess.
+pub(super) fn invoice_reference<'a>(
+    voucher: &'a ImportVoucher,
+    date: &'a str,
+) -> Option<(&'a str, &'a str)> {
+    let detail = voucher.invoice.as_ref()?;
+    match (
+        voucher.voucher_type.invoice_class()?.reference(),
+        detail.original_invoice.as_ref(),
+    ) {
+        (InvoiceReference::OwnNumber, None) => Some((voucher.voucher_number.as_deref()?, date)),
+        (InvoiceReference::OriginalInvoice, Some(original)) => {
+            Some((original.number.as_str(), original.date.as_str()))
+        }
+        (InvoiceReference::OwnNumber, Some(_)) | (InvoiceReference::OriginalInvoice, None) => None,
+    }
 }
 
 /// Classify every entry of a Sales invoice from what the masters say, and
@@ -1453,6 +1551,7 @@ pub(super) fn encode_detail(field: &mut dyn FnMut(&[u8]), detail: &InvoiceDetail
         place_of_supply,
         round_off_ledger,
         e_invoice,
+        original_invoice,
         observed,
     } = detail;
     field(voucher_type_name.as_bytes());
@@ -1471,6 +1570,13 @@ pub(super) fn encode_detail(field: &mut dyn FnMut(&[u8]), detail: &InvoiceDetail
         for value in details.digest_fields() {
             field(value);
         }
+    }
+    // Nothing for an invoice without one (every Sales invoice), so its digest
+    // is unchanged; the tag is one no field after it starts with.
+    if let Some(OriginalInvoice { number, date }) = original_invoice {
+        field(b"original_invoice");
+        field(number.as_str().as_bytes());
+        field(date.as_str().as_bytes());
     }
     match observed {
         None => field(b"0"),
@@ -1571,20 +1677,15 @@ fn invoice_readback_differences(
     };
     want("DATE", Some(date), &mut diffs);
     want("VOUCHERNUMBER", Some(number), &mut diffs);
-    match expected
-        .voucher_type
-        .invoice_class()
-        .map(InvoiceClass::reference)
-    {
-        Some(InvoiceReference::OwnNumber) => {
-            want("REFERENCE", Some(number), &mut diffs);
-            want("REFERENCEDATE", Some(date), &mut diffs);
+    // A Sales invoice's own number and date, a note's original invoice's. A
+    // detail that does not fit its class has nothing to compare: both fields
+    // differ rather than pass.
+    match invoice_reference(expected, date) {
+        Some((reference, reference_date)) => {
+            want("REFERENCE", Some(reference), &mut diffs);
+            want("REFERENCEDATE", Some(reference_date), &mut diffs);
         }
-        // A note's reference is its original invoice, which no batch carries
-        // yet: with nothing to compare, both fields differ rather than pass.
-        Some(InvoiceReference::OriginalInvoice) | None => {
-            diffs.extend(["REFERENCE", "REFERENCEDATE"].map(String::from));
-        }
+        None => diffs.extend(["REFERENCE", "REFERENCEDATE"].map(String::from)),
     }
     want(
         "VOUCHERTYPENAME",
@@ -1641,7 +1742,9 @@ fn invoice_readback_differences(
         diffs.push("legs".to_string());
     }
     // Bill allocation: exactly one New Ref named by the number on the party leg
-    // of a bill-wise party, for the party leg's amount; none anywhere otherwise.
+    // of a Sales invoice to a bill-wise party, for the party leg's amount; none
+    // anywhere otherwise, and none at all on a note (`new_ref_party`).
+    let new_ref = new_ref_party(expected);
     let party_amount = expected
         .entries
         .iter()
@@ -1649,7 +1752,7 @@ fn invoice_readback_differences(
         .and_then(|entry| paise(entry.amount.as_str()))
         .map(|value| -value);
     let allocation_ok = read.legs.iter().all(|leg| {
-        if leg.ledger == party && observed.party_bill_wise {
+        if Some(leg.ledger.as_str()) == new_ref {
             matches!(
                 leg.allocations.as_slice(),
                 [(Some(name), Some(kind), amount)]
@@ -2248,8 +2351,11 @@ pub(super) fn party_bill_wise_in(
 /// that refusal, which the re-judge then refuses; they stay for a later read
 /// of the customer's bills.
 pub(super) fn new_ref_party(voucher: &ImportVoucher) -> Option<&str> {
-    // Only a Sales invoice has one, whatever detail another voucher may carry:
-    // a note never writes a bill allocation (a bill-wise customer is refused).
+    // Only a Sales invoice has one, whatever detail another voucher may carry.
+    // A note never writes a bill allocation: `classify_sales_invoice` refuses
+    // a bill-wise customer for every class (`invoice_party_bill_wise_not_supported`),
+    // and a saved note whose customer reads bill-wise renders nothing and has
+    // no approval text, rather than a note On Account.
     match voucher.voucher_type.invoice_class()? {
         InvoiceClass::Sales => {}
         InvoiceClass::CreditNote | InvoiceClass::DebitNote => return None,
@@ -3136,8 +3242,11 @@ fn observe(
     }
 }
 
-/// The XML of one Sales invoice, in the invoice view, from the saved batch
-/// alone: the party leg first with its New Ref, then the credit legs. The
+/// The XML of one Sales invoice, Credit Note or Debit Note, in the invoice
+/// view, from the saved batch alone: the party leg first (a Sales invoice's
+/// with its New Ref), then the other legs. A note is the same voucher with its
+/// class's sides and its original invoice as its reference (row 2346-N134's
+/// request, pinned byte for byte in the tests). The
 /// header carries the buyer and consignee block a hand-keyed invoice carries
 /// (section 9.16): the three names are the party ledger's name, because its
 /// mailing name is not read; the consignee's state is the party's state; the
@@ -3152,12 +3261,19 @@ pub(super) fn render_sales_invoice_xml(
     let detail = voucher.invoice.as_ref()?;
     let observed = detail.observed.as_ref()?;
     let number = voucher.voucher_number.as_deref()?;
-    // A note's REFERENCE is its original invoice, which no batch carries yet:
-    // it renders nothing rather than its own number in that place.
-    match voucher.voucher_type.invoice_class()?.reference() {
-        InvoiceReference::OwnNumber => {}
-        InvoiceReference::OriginalInvoice => return None,
-    }
+    // A Sales invoice's own number and date, a note's original invoice's: a
+    // note that names none renders nothing rather than its own number there.
+    let (reference, reference_date) = invoice_reference(voucher, date)?;
+    // The New Ref is a Sales invoice's alone. A note to a bill-wise customer
+    // is refused at the build; one saved so renders nothing rather than a note
+    // On Account, which no lab row measured.
+    let new_ref = match voucher.voucher_type.invoice_class()? {
+        InvoiceClass::Sales => observed.party_bill_wise,
+        InvoiceClass::CreditNote | InvoiceClass::DebitNote if observed.party_bill_wise => {
+            return None
+        }
+        InvoiceClass::CreditNote | InvoiceClass::DebitNote => false,
+    };
     let party_entry = party_entry(voucher)?;
     let leg = |entry: &ImportEntry, bill: bool| {
         let signed = entry.amount.signed_lexeme(&entry.side);
@@ -3175,7 +3291,7 @@ pub(super) fn render_sales_invoice_xml(
             entry.side.tally_positive()
         )
     };
-    let mut legs = leg(party_entry, observed.party_bill_wise);
+    let mut legs = leg(party_entry, new_ref);
     for entry in voucher
         .entries
         .iter()
@@ -3197,8 +3313,9 @@ pub(super) fn render_sales_invoice_xml(
         .map(EInvoiceDetails::render)
         .unwrap_or_default();
     Some(format!(
-        "<TALLYMESSAGE xmlns:UDF=\"TallyUDF\"><VOUCHER REMOTEID=\"{remote_id}\" VCHTYPE=\"{type_name}\" ACTION=\"{action}\" OBJVIEW=\"Invoice Voucher View\"><DATE>{date}</DATE><EFFECTIVEDATE>{date}</EFFECTIVEDATE><REFERENCEDATE>{date}</REFERENCEDATE><REFERENCE>{}</REFERENCE><VOUCHERTYPENAME>{type_name}</VOUCHERTYPENAME><VOUCHERNUMBER>{}</VOUCHERNUMBER><PARTYLEDGERNAME>{party}</PARTYLEDGERNAME><PARTYNAME>{party}</PARTYNAME><BASICBASEPARTYNAME>{party}</BASICBASEPARTYNAME><PARTYMAILINGNAME>{party}</PARTYMAILINGNAME><BASICBUYERNAME>{party}</BASICBUYERNAME><CONSIGNEEMAILINGNAME>{party}</CONSIGNEEMAILINGNAME>{gstin}<STATENAME>{}</STATENAME><CONSIGNEESTATENAME>{consignee_state}</CONSIGNEESTATENAME><PLACEOFSUPPLY>{}</PLACEOFSUPPLY><GSTREGISTRATIONTYPE>{}</GSTREGISTRATIONTYPE><VATDEALERTYPE>Regular</VATDEALERTYPE><COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE><CONSIGNEECOUNTRYNAME>India</CONSIGNEECOUNTRYNAME><PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW><VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE><ISINVOICE>Yes</ISINVOICE>{e_invoice}{narration}{legs}</VOUCHER></TALLYMESSAGE>",
-        xml_escape(number),
+        "<TALLYMESSAGE xmlns:UDF=\"TallyUDF\"><VOUCHER REMOTEID=\"{remote_id}\" VCHTYPE=\"{type_name}\" ACTION=\"{action}\" OBJVIEW=\"Invoice Voucher View\"><DATE>{date}</DATE><EFFECTIVEDATE>{date}</EFFECTIVEDATE><REFERENCEDATE>{}</REFERENCEDATE><REFERENCE>{}</REFERENCE><VOUCHERTYPENAME>{type_name}</VOUCHERTYPENAME><VOUCHERNUMBER>{}</VOUCHERNUMBER><PARTYLEDGERNAME>{party}</PARTYLEDGERNAME><PARTYNAME>{party}</PARTYNAME><BASICBASEPARTYNAME>{party}</BASICBASEPARTYNAME><PARTYMAILINGNAME>{party}</PARTYMAILINGNAME><BASICBUYERNAME>{party}</BASICBUYERNAME><CONSIGNEEMAILINGNAME>{party}</CONSIGNEEMAILINGNAME>{gstin}<STATENAME>{}</STATENAME><CONSIGNEESTATENAME>{consignee_state}</CONSIGNEESTATENAME><PLACEOFSUPPLY>{}</PLACEOFSUPPLY><GSTREGISTRATIONTYPE>{}</GSTREGISTRATIONTYPE><VATDEALERTYPE>Regular</VATDEALERTYPE><COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE><CONSIGNEECOUNTRYNAME>India</CONSIGNEECOUNTRYNAME><PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW><VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE><ISINVOICE>Yes</ISINVOICE>{e_invoice}{narration}{legs}</VOUCHER></TALLYMESSAGE>",
+        xml_escape(reference_date),
+        xml_escape(reference),
         xml_escape(number),
         xml_escape(&observed.party_state),
         xml_escape(&detail.place_of_supply),

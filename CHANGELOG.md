@@ -12,6 +12,431 @@ number of the next build is chosen when it is released.
 The version boundary between the published MIT-licensed `v0.1.0` release and
 Apache-2.0 builds from current source stays unambiguous.
 
+## [0.8.0] - 2026-12-03
+
+### In plain words: ComplyEaze Bridge 0.8.0, since 0.7.0 (30 Oct 2026)
+
+These changes are in ComplyEaze Bridge 0.8.0. Most lines name the pull requests or issues they come from. Like every build so far, it is not yet code-signed. The desktop app has no published installer, so lines about it apply only to a build from source. The 0.8.0 package itself has not been run against a live TallyPrime; the entries below say what each change was measured on, where it was.
+
+**Should I upgrade?**
+
+- **If you want ComplyEaze Bridge to post GST Sales invoices:** it can now, with posting on. It prepares one invoice at a time, for a supply within the company's own state, and posts it only after you approve it in its own window; then it reads the invoice back from Tally (#2162). Never import an invoice's file through Tally's Import menu. The evidence behind it is partial: synthetic books and one TallyPrime release. An invoice filed under a second GST registration has not been read back (#2464). The check before a post on a sales ledger whose rate rows carry a zero per-unit rate has not been run on those answers (#2162).
+- **If you read stock:** two new reads give closing stock by godown (`stock_by_godown`, #2017) and quantities by godown and batch (`stock_by_batch`, #2018) at a month's last day. `stock_by_batch` was run through the tool on one synthetic book on TallyPrime 7.2. `stock_by_godown` has not yet been run against a live Tally. `stock_summary` now reads a book with many master changes when it holds at most 874 stock items (#1233).
+- **If you post from bank statements:** a cash withdrawal paid to someone is now built as a Contra and a cash Payment, and flagged for the CA to check s.40A(3) when the file pays one payee more than 10,000.00 in cash in a day; it was seen once on a live TallyPrime 7.2, on a synthetic book and a hand-written CSV statement (#1761). A cash deposit into your own cash box is now built as a Contra (#1761). You can release the rows of a post whose book was rolled back, after checking in Tally that none of its vouchers is there (#1038).
+- **Creating masters stays off unless you switch on master writes.** Two new tools create one stock item, copied from an existing one, and the ledger tools can now create 2 to 10 ledgers in one approval. Both appear only when posting and master writes are both on, and the Claude Desktop extension has no setting for master writes (#1381, #690). Stock item create was run once, in one lab sitting, through a development build on one synthetic book on TallyPrime 7.2 Silver. Batch ledger create was measured once each for 3 and 10 ledgers on TallyPrime 7.2, on one synthetic company; the approval box for a batch has not been tried on a screen.
+- **On a Mac:** every approval window is now measured before it opens, and one that would run past the bottom of the screen is refused (#1780). On Windows, each approval box is now owned by a hidden topmost window, to keep it above Tally, so it has no taskbar button; find it on the screen (#1780).
+- **Before you upgrade, know that going back is not supported once 0.8.0 has written certain records.**
+  - Once a Sales invoice is saved, do not install a release older than 0.7.0 on this computer (#2162).
+  - Once an invoice with e-invoice details is saved, or a person has released a restored batch's rows, do not install a release older than 0.8.0, 0.7.0 included (#2162, #1038).
+  - In each of those cases an older release can refuse this computer's import journal, and then every import and verification stops there. To recover, install 0.8.0 or a later release again. Do not edit the journal by hand.
+  - 0.7.0 refuses to post a cash deposit into your own cash box saved by 0.8.0 (#1761).
+  - A build from before this release cannot read a masters journal that holds the new ledger-create state `confirmed_absent_after_change`; it refuses the whole journal, which stops every master write until a later build is installed again (#1713).
+- **Everyone else:** nothing else needs doing. Install steps are in the [installation guide](https://github.com/ComplyEaze/bridge/blob/master/docs/agent/INSTALL.md). Installing over 0.7.0 has not been measured (#1046). After installing, check the extension shows 0.8.0, the Terms setting is ticked and the posting setting is as you want it; quit Claude Desktop completely and reopen it.
+
+**What you can do now**
+
+- ComplyEaze Bridge can now prepare and post a GST Sales invoice (#2162). With posting on, `build_import_xml` takes a
+  Sales voucher with its `invoice` object and invoice number, for a supply within the company's own state, one invoice
+  per batch. Before the build it reads the invoice's financial year a month at a time and refuses a number already in
+  use there, counting two numbers as the same when they differ only in letter case or in the leading zeros of a run of
+  digits (`BP/26-27/0010` and `bp/26-27/10`). An invoice is posted only through `post_import`, after you approve it in
+  its own window, and is read back afterwards. Never import an invoice's file through Tally's Import menu. The
+  description of the setting **Allow voucher posting, one voucher or a batch of up to 50** now names Sales invoices.
+  **Downgrade:** once a Sales invoice is saved, do not install a release older than `mcp-v0.7.0` on this computer: it
+  can refuse this computer's import journal, and then every import and verification stops there, Journal, Payment,
+  Receipt and Contra included. To recover, install this release or a later one again. Do not edit the journal by hand.
+- A Sales invoice can now carry the e-invoice details the portal has already registered for it (#2162): the
+  `invoice` object's optional `e_invoice` takes the IRN, acknowledgement number and acknowledgement date, which go
+  into the invoice as given and are shown in its approval window. After the post, ComplyEaze Bridge reads them back
+  from Tally by the invoice's GUID, and an invoice whose details are missing or differ is reported as not verified.
+  ComplyEaze Bridge generates none of them and sends nothing to the portal.
+  **Downgrade:** once an invoice with e-invoice details is saved, do not install a release older than this one on this
+  computer: it can refuse this computer's import journal, and then every import and verification stops there. To
+  recover, install this release or a later one again. Do not edit the journal by hand.
+- `prepare_stock_item` and `post_stock_item` create one new stock item, a copy of an existing Goods, taxable item
+  (`sibling`) under a new `name`, and are listed only when master writes and posting are both on, as the ledger pair
+  is (part of #1381). `prepare_stock_item` reads the company's stock items, groups and units, refuses a name an item
+  already holds or that differs from one only in case, spaces or symbols, and a sibling it cannot copy, and writes
+  nothing to Tally. `post_stock_item` reads them again, asks for approval in a native dialog, sends the create once
+  and reads the book back: `posted_verified` only in the call that sent it, otherwise `masters_after_post_unconfirmed`
+  or `reconciliation_required`. A cancelled call is judged from the stock journal, so a call whose send is recorded is
+  never treated as unsent. One lab run called these two tools through a development build on one synthetic book on
+  TallyPrime 7.2 Silver (partial, one sitting): the approved create was answered `posted_verified`, and the declined one
+  left the book unchanged.
+- `prepare_ledger_creates` takes `ledgers`, two to 10 new ledgers of one kind and side, in place of `ledger`, and
+  `post_ledger_creates` creates them together: one native dialog lists every ledger and names their count, and one
+  approval sends them to Tally in one request (part of #690). A list that mixes parent groups, or holds two names
+  that differ only in case, spaces or symbols, is refused before anything is saved. The batch is judged as one:
+  `posted_verified` needs every ledger new and as sent, one create counted per ledger and nothing altered, and the
+  company's master mark moved by exactly one per ledger; `verification.guids` gives each ledger's GUID in order. A
+  batch whose answer from Tally was lost is never `posted_unattributed`. Measured in one request on TallyPrime 7.2
+  (one synthetic company, once each): three and ten ledgers, each counted one create per ledger, the master mark
+  stepped by the batch's size, and each new ledger took the next mark value in request order. Not measured: other
+  releases and editions, and the box for a batch on screen. On Windows a box that is not wholly on the screen is
+  refused with nothing approved; whether a box of ten fits the lab's screen has not been tried.
+- `stock_by_godown` returns closing stock by godown at a month's last day (part of #2017): each godown under
+  Tally's root with its value and Tally's net quantity, from Tally's own Godown Summary, only when the godown
+  values add up to Tally's Stock Summary total (otherwise both totals and nothing else). For an item directly
+  under the root it also returns the item's value and quantity in each godown, each godown at its own cost,
+  only where they add up to the item's own line. Tally's export gives no value per godown for an item inside a
+  stock group, so none is returned for it, and a godown under another godown is folded into its parent.
+  Godown and item names are masked under `mask_parties`. Measured on TallyPrime 7.2 on one synthetic book; the
+  tool itself has not yet been run against a live Tally.
+- `stock_by_batch` returns Tally's own Stock Query for 1 to 20 stock items by GUID: each item's quantity per godown
+  and batch at a month's last day, quantities only (#2017 on quantity, part of #2018). Each item's lines are tied as a whole to its
+  closing quantity in Tally's stock item list for the same period, and its state says how (`tied`, `differs`,
+  `not_comparable`, `no_stock` or `no_movement`); Tally's empty answer is never read as zero on its own. Nothing is
+  compared with a voucher. A failed send stops the reads and the answer says it is partial; an answer that cannot be
+  read refuses that item only. Item, godown and batch names are masked under `mask_parties`. Measured on TallyPrime
+  7.2 on one synthetic book, through the tool at three month ends; a month in which
+  a closing moves is not measured.
+- `vouchers` with `stock_lines` returns each voucher's stock movement, with its direction, quantities, rate, amount, godown and batch, for Stock Journals, Delivery Notes, Receipt Notes and Credit Notes; other kinds are counted as not read, and nothing is compared with the Stock Summary (#2016).
+- `outstandings` takes `detail` `open_bills` with `party`: that party's open bills at `as_of`, read through Tally's
+  Ledger Outstandings for that one ledger, with no voucher read and no whole-book Bills report (part of #2377). The
+  bills are told only when they sum, On Account rows included, to the ledger's closing balance read from the books'
+  first day to `as_of`; otherwise the call refuses (`party_bills_untied`). Tally sends no bytes for a party it reports
+  nothing for, both for a name no ledger carries and for a bill-wise party whose ledger-list closing is empty at the
+  date (each seen on one synthetic book and one party on TallyPrime 7.2), so the ledger
+  list decides: a name it does not carry refuses as `party_not_in_book`, a ledger that keeps no bills as
+  `party_not_billwise`, a bill-wise party whose closing is empty as `party_bills_none_reported` and one with a
+  closing figure as `party_bills_answer_missing`, never as "no bills"; only that exact empty answer, twice, is read
+  so. The party is resolved
+  from the ledger catalogue as the other party details resolve it, and the book's own name is sent only in a shape
+  the lab has read through this report (ASCII letters, digits and single inner spaces, and the marks, word and
+  Devanagari word of the #2480 entry, in their read places); any other name is refused before anything is sent
+  (`party_name_not_admitted`). The company's marks are read before and after, and must be unchanged. Measured with
+  curl on TallyPrime 7.2 on two synthetic books: a receivable party at two dates, parties with one bill each, and
+  `BRIDGE Supplier RJ` on `BRIDGE PILOT LAB` at 31 July 2026 answering empty, its ledger bill-wise with an empty
+  closing; its non-empty control on that book at 4 August 2026 carried one bill whose closing tied to the ledger
+  closing. Bridge's own build has not yet been run against a live Tally. Not measured: a party with bill-wise off,
+  a foreign-currency ledger, a party with entries and no open bills.
+  Until that last answer is measured, an answer with no rows refuses (`party_bills_no_rows_not_established`). The
+  answer carries `ledger_match`, which says when the party asked for was bound by case or spacing.
+- A bank cash withdrawal answered `paid_to_someone` is now built instead of refused (#1761). `parse_bank_statement` and `parse_bank_statement_csv` take the answer with two ledgers: `ledger`, the person paid, and `cash_ledger`, the cash-in-hand ledger the cash was paid from. The row becomes two vouchers on its date: a Contra from the bank into `cash_ledger`, then a cash Payment of the same amount to the person paid, whose `bridge_txn_id` is the row's followed by `-cash`. `build_import_xml` checks `cash_ledger` is under Cash-in-Hand and the person paid is not under Suspense A/c. When this file pays one payee more than 10,000.00 in cash in a day, each such Payment's narration is tagged for the CA to check s.40A(3), and the parse counts them in `cash_payments_over_limit`. The tag cites the section as the Income-tax Act, 1961 numbers it. It is a flag only: nothing decides the disallowance, and cash paid to that payee outside the file is not counted. Observed once on a live TallyPrime 7.2, on a synthetic book and a hand-written CSV statement read with `parse_bank_statement_csv`: two rows posted as four vouchers and read back as built, the flag included. Not yet observed: `parse_bank_statement` on a PDF, a cash ledger other than Tally's own Cash, a payee under Suspense A/c refused at the build, a payee kept bill by bill, a book with cost centres on, a payee paid over the limit by several Payments in a day, a date on or after 1 April 2026, and two or more cash ledgers in one batch.
+- A cash deposit answered `own_cash_box` now builds a Contra out of the named cash ledger. The build reads that ledger's day-end balances to the end of the year and refuses the deposit if any later day would go below zero, says separately when the book is already below zero, and a post refuses if the cash book has changed since the build (#1761). An earlier release, `mcp-v0.7.0` included, refuses to post such a deposit saved by this release (`import_batch_predates_ledger_binding`), and reads every other batch it saves unchanged.
+- A person can now release the rows of a native post whose book was rolled back, so they can be built and posted again
+  (#1038). Once `verify_import` reports a batch `book_rolled_back`, its rows stay held and a rebuild of them is
+  refused as `import_txn_already_posted`. After the person has checked in Tally that none of its vouchers is in the
+  book, including any keyed again with other figures, `acknowledge_post_review` with `doubt` set to `rolled_back`
+  records the release in its own dialog, which lists every voucher and which the model cannot answer. Only a batch of
+  Journal, Payment and Receipt vouchers is released (`ack_release_type_not_admitted`), only one whose vouchers the
+  dialog can all list, at most ten, each shown within the dialog's limits (`ack_release_vouchers_not_listed`), and
+  only while a recorded restore covers it, as a fresh readback reports (`ack_rolled_back_not_established`). The dialog
+  shows the voucher mark that restore's verification read, and says the mark may read higher now. It changes nothing
+  in Tally, removes no record and is never undone: the batch still reads `book_rolled_back`, `verify_import` reports
+  the release as `row_release`, and `local_data_report` counts it under the new `released_by_person` instead of
+  `not_settled_restored`. The rows then go through an ordinary fresh build and post, with the book check and approval
+  every batch meets; a voucher keyed again with other figures is not caught by that check, so the person is the guard.
+  **Downgrade:** once a person has released a restored batch's rows, do not install a release older than this one on
+  this computer: it can refuse this computer's import journal, and then every import and verification stops there,
+  Journal, Payment, Receipt and Contra included. To recover, install this release or a later one again. Do not edit
+  the journal by hand.
+- `parse_bank_statement_csv` now writes voucher proposals from one private bank's CSV export (part of #1320): the
+  file must print one full account number ending in `account_label`'s digits, and a row reaches a ledger only when
+  `mapping` names its whole description, otherwise it goes to `suspense_ledger`. A description holding a digit is
+  unnamed, so a reference or account number never reaches the result. A row is dated by its value date,
+  which must sit in its transaction's month or be the day before it. The result says where the opening
+  and closing figures came from and whether they are independent of the file. Tested on synthetic rows in that
+  layout; no rule yet reads a name or a cash line out of a narration.
+- `vouchers` with `include_e_invoice` says, for each invoice, whether it carries an IRN, an acknowledgement number and an acknowledgement date: each present with its value, absent, or not reported by this book or release (#1378).
+- `vouchers` takes `include_gst_details`. With it, each ledger entry carries `gst_details` as Tally sent it on the entry: its taxability and type of supply, each absent, empty or a value, and its rates, one per duty head. Each rate is absent, empty, zero or a value with its text as sent, read as `ledger_masters` reads a ledger's own rates, and the four are never merged. These are the entry's own details, not the tax charged; the tax entries' amounts are that. An entry whose details cannot be read whole carries `gst_details_unreadable` with a reason, and the rest of the answer is unchanged. Without the argument the answer is as before (part of #2027).
+- `vouchers` with `include_gst_details` also says, for each invoice, its place of supply, the party's state and registration type, and on a note the reason and the party's own note number and date: each present with its value, absent, or not reported by this book or release (#2027).
+- `vouchers` with `include_gst_details` also says, for each invoice, its dispatch details: the dispatch document number, how it was dispatched, the destination, the carrier, the bill of lading or LR-RR number and its date, and the motor vehicle number, each present with its value, absent, or not reported by this book or release (#2027).
+- `vouchers` with `include_gst_details` also says, in each invoice's dispatch details, its Delivery Notes: each note's number and date in the order keyed, absent when it has none, or not reported by this book or release (#2027).
+- `post_ledger_creates` can now settle a ledger create whose answer from Tally was lost even after another master change
+  moved the company's master mark: a later call whose read finds the name absent, no ledger or group changed, missing or
+  new since the send, and the mark moved forward, answers the new state `confirmed_absent_after_change`. The batch is
+  settled and its name released; whether the create ran and its ledger was later deleted, or never ran, is not known.
+  Before, such a batch stayed `reconciliation_required` for good and held its name in every company. Both absent states
+  now say what they rest on (`verification.basis` `read_after_send_order`): a read sent after the create's send ended
+  was served after the create, seen for requests on new connections and with the create, the read or both on a reused
+  one (#1713, #2176). That was seen on licensed TallyPrime 7.2 Silver, so both absent states, `confirmed_absent` included,
+  are now given only on licensed TallyPrime 7.2, Silver or Gold (no row ran on Gold, the same product with multi-user
+  access), with the product exactly TallyPrime: on another product, another release,
+  Education or a Tally whose release is not known, a later call whose read finds the name absent leaves the batch open
+  and its name held, with a reason naming what is not covered. Before, `confirmed_absent` was given on any Tally. **This
+  changes behaviour on TallyPrime 7.1 and Education:** a batch there whose answer was lost and whose name a later
+  read finds absent no longer settles, and holds its ledger name in every company until the company is read back on
+  licensed TallyPrime 7.2; calling again on the same Tally will not close it. A build from before this change cannot read
+  a masters journal that holds the new state: it refuses the whole journal, which stops every master write in that build
+  until a later build is installed again.
+- `post_import` now sees a restore before it sends (part of #1050). When the company's voucher mark its last read before
+  the send gives is below what an earlier native post of the company had proved, the book was rolled back after that
+  post, and the restore is recorded before this post is sent, as `verify_import` already records one it sees: the
+  earlier posts it covers no longer read `posted_verified`, and the answer names them (`rollback_recorded_at_post`) to
+  verify again. Before, a restore followed by new posts went unseen once those posts raised the mark again. The record
+  names one of the posts it covers, so the journal does not say which post saw the restore. A record that cannot be
+  written refuses the post as `post_rollback_unrecorded`, with nothing sent. No new kind of journal record is written:
+  a build that reads the records `verify_import` writes since this restore check began reads these too.
+- A repeated `vouchers` call for the same company, dates and book now reuses the count of the window's vouchers (#2399)
+  from the call before it, for up to ten minutes, while Tally's two change marks, read afresh by the new call, have not
+  moved. It skips the census requests, 6 for a book counted in one request, and the answer's `window.census_reused`
+  says when the count was taken. If the vouchers read are not the ones that count described, the call is refused as
+  `census_reused_mismatch`, the count is dropped, and the next call counts afresh. The saving is counted from
+  replayed answers; it has not yet been run against a live Tally or measured on a real book.
+- `tally_status` now adds one line, `build_notice`, once per session, when the release the program belongs to is more than 60 days before the computer's date. It states the two dates and where releases are listed, and makes no request; installs already out are not changed (#2391).
+- The tax-audit read format is now version 1.2 (part of #681). A vouchers part may say, with
+  `bill_allocations: true`, that its request asked for each ledger entry's bill allocations. The
+  tax-audit engine then reads each allocation's bill type, the bill it names and its amount, and
+  tells a read that did not ask apart from vouchers that have none. A row it cannot read, such as
+  one with an amount and no bill type, leaves that read's allocations unreadable and refuses
+  nothing else. No tax-audit result uses the allocations yet, and ComplyEaze Bridge's own audit
+  read does not yet mark its vouchers parts.
+- A batch line in the import journal (`agent-import-ledger.jsonl`) whose ledger binding disagrees with its cash-box record refuses the whole journal as `import_ledger_binding_mismatch` (part of #1761), apart from the `import_ledger_invalid` of a line that cannot be read: building, posting, verifying and reconciling every batch stop, for every company on the computer, and `local_data_report` shows the journal as not read and names the line under `journal.line`. The refusal tells the person not to edit or delete the file and to send the journal and that report to support. No release writes such a line, so only a line edited by hand or damaged is expected to hold one.
+
+**Safer or fixed**
+
+- `verify_import` and `post_import` now add a next step to the reconciliation-required error of a batch with no record of Tally's answer to its post. It says that `egress_log` returns the most recent receipts; that the sending `post_import` call's receipt, when it is recent enough to be among them, lists the last 32 sends with their `held_ms` and outcome but does not mark which send was the post; that a later `post_import` or `verify_import` call on the batch does not post it again and leaves its own receipt, holding only that call's reads; and that a receipt not returned may be older than `egress_log` reads, or may never have been written, as when the process ended first (part of #852).
+- `local_data_report` no longer counts a native post as settled once a recorded restore covers it (part of #1050). Since
+  a restore seen by `verify_import` is recorded, such a post never reads `posted_verified` again, but its latest status
+  could still be `posted_verified`, and the import journal's counts took that status at face value. It is now counted as
+  not settled, under its own `not_settled_restored`, whatever its latest status reads. Nothing in ComplyEaze Bridge
+  clears that count yet, and the post's rows stay held. **Counts that move:**
+  - a covered post counted under `not_settled_no_response`, `not_settled_binding_refused`,
+    `not_settled_reviewed_not_attributed` or `not_settled_not_verified` is now counted only under
+    `not_settled_restored`, so each of those can fall;
+  - a covered post whose latest status still read `posted_verified` was counted as settled and is now not settled, so
+    `not_settled` can rise.
+  Nothing changes in what may be built, posted or sent, and no journal record changes.
+- When Tally's answer to a batch post reported some of its vouchers as created and some as not created, a voucher the check cannot find now says how many vouchers Tally reported as not created and that ComplyEaze Bridge cannot say which; the voucher is still shown as sent but not matched, and none is called not posted (#1108).
+- A posted Sales invoice whose ledger entry holds a stock item in Tally now reads back as `posted_divergent`, never `posted_verified`. Its `diffs` name the item line with `invoice_line_item_not_sent`, `invoice_line_items_several`, `invoice_line_item_differs` or `invoice_line_item_batch`; an inventory list holding only content the read-back does not model fails the read instead (`invoice_readback_unreadable`). An item Tally holds outside a ledger entry is not fetched and is not checked. The HSN/SAC check of that line reads the code Tally filled on the item line. Before, the read-back did not parse the item, and such an invoice could read as verified on the entry alone (#1379).
+- A statement build, and a statement of only skipped rows, now read Tally for the transfers section's
+  `tally_unchecked` rows before anything is written: each row's date and the day either side, a row's three days taken
+  whole or not at all, at most four dates a call, newest first, within 31 days of the newest, and none for a book whose
+  voucher mark needs more than one census request a day. A row then reads `not_found` only when every date of its
+  window was read in full (counted by a census of its own, with no voucher withheld), no voucher of those dates has an
+  entry on the other account's ledger, of any type, and every ledger those dates name is in the ledger list the call
+  read, compared exactly as Tally spells it; a date that holds no voucher counts only beside a read date of the window
+  that holds one. Anything else keeps the row `tally_unchecked`, whose next step now names each reason and has the
+  assistant read the day either side too. The section's new `day_reads` gives the dates read in full and why any other
+  planned date was not. No refusal changes: a withdrawal is judged the same for both states. `verify_import`'s section
+  reads no date and stays as it was. Measured by replaying one synthetic book's captured reads (TallyPrime 7.2): its
+  catalogue, 3 to 6 April 2026 and ten days between 12 and 29 April 2026, with a voucher keyed on a bank and cash, a Contra between the banks on
+  the next day, and a transfer through a clearing ledger (#1392). It was then run once on a live TallyPrime 7.2, on one synthetic
+  company, through a parsed bank statement: a row skipped as recorded from the other account's statement read `not_found`,
+  with its three days read whole and no entry on the other ledger, and read `tally_unchecked`, never paired, once a Contra
+  was keyed in Tally on its day. A row paired with a Contra posted from the other
+  account's statement was run live on two rows of one synthetic company, in one sitting: one row whose two statement
+  lines carry the same reference read as paired when its statement was built after that Contra was verified, and one
+  row whose skipped line was written without a reference stayed `matched_unconfirmed` until both statements were
+  verified and then read as paired. The answers count pairs and do not name the rule that made each. A pair of rows on
+  different days has not been run live.
+- For a company whose stock items list none, the tax audit now reads the opening stock as not taken ("not taken: the read's stock items part lists no stock item; if the company keeps no stock, this is nil") instead of zero, so `financial_statements` may show no profit for such a book. The same holds when no stock item carries an opening value, and a total of opening values too large to hold is no longer wrapped (#1602).
+- For a company whose read does not carry its `ISINTEGRATED` flag, or carries it empty, the tax audit no longer takes the stock from the Stock-in-Hand ledgers as if inventory were not integrated: the opening and closing stock are not taken ("not taken: the company's ISINTEGRATED flag was not read"), `financial_statements` shows no gross or net profit, and its limit says the flag was not read. The cash-book opening-difference finding and the trial-balance check (POP-3) name the unread flag too (#1605).
+- On Windows, each approval box is now owned by a hidden topmost window that the box's own process makes for it and removes once the box is answered, as well as being opened system-modal, to keep it above Tally where the box's own topmost setting was not kept. An owned box has no taskbar button, so it is found on the screen, where it stays on top, not on the taskbar (part of #1780).
+- On a Mac, every approval window (the post, the review, the invoice-stop release, the batch settlement and the ledger create) is now measured before it opens. The macOS window has no scroll and opens at a fixed height on the screen, so a long text could leave its buttons below the bottom of the screen. ComplyEaze Bridge now lays the text out as the window does, and refuses one that would run past the bottom of any of the Mac's screens. A batch whose list of vouchers is too long is refused once and shows its totals when asked again, as on Windows. A single voucher, review, release or ledger whose window would not fit is refused. A larger or less magnified display, or moving the Dock to the side or hiding it, gives the window more room. On a small screen set to a larger text size, even the shortest voucher can be refused. The window's measurements come from one Mac and one macOS version, and where it opens when there is more than one display is not measured, so the window must fit on every screen (part of #1780).
+- The import journal (`agent-import-ledger.jsonl`) is now read with each entry's amount as a checked
+  amount, as its dates are (part of #1872). A batch line whose amount is not a positive figure with
+  exactly two decimals (a sign, a zero, a missing decimal, text) refuses the whole journal
+  (`import_ledger_invalid`): building, posting, verifying and reconciling every batch stop, for every
+  company on the computer, until the line is put right, and `local_data_report` shows the journal as
+  not read and names the line under `journal.line`. The refusal now tells the person not to edit or delete
+  the file and to send the journal and that report to support. The current code writes only valid
+  amounts, so only a line edited by hand or damaged is expected to hold one, and the stored bytes do not
+  change. A bank statement file whose voucher holds such an amount is refused by `statement_tie_out`
+  as `proposals_file_invalid` (before, the tie-out returned its figures and the build refused the file later).
+- `gst_by_counter_ledger` no longer totals a supplier invoice keyed twice in Tally (#2069). A Purchase that is `Agst Ref` to a bill another attributed Purchase of the window opened on the same party, with the same counter-ledger amount and tax, is set aside as `bill_already_opened`, and the first one stays counted. Every other attributed Purchase that is `Agst Ref` to a bill stays counted and is listed in `agst_ref_purchase`, so a supplementary invoice is seen, never dropped. Shown in tests on Tally's answers from one synthetic book on TallyPrime 7.2 Silver, one December read with one pair; not yet run against a live Tally with this build.
+- `outstandings` no longer refuses with `native_amount_invalid` on a book whose parties are kept in rupees but hold bills entered in a foreign currency. Tally sends a bill settled in full at another rate with an empty closing amount, and such a party is already set aside, so its rows are now dropped before their amounts are read. Where a rupee party's bill is open, the answer reports the rupee bills and names the parties set aside. Where every open bill belongs to a set-aside party, the answer is partial and gives no figure. An empty closing amount for a party that is not set aside still refuses. A balance whose foreign-currency rate has decimals still refuses the read, as before (#2071).
+- A ledger create refused because Tally did not answer a read before the create within the time limit, as happens while Tally is busy with another long request, now names that as its cause (`request_deadline_exceeded`) and says to post again once Tally is idle, where it showed only `company_collection_invalid` with no next step (#2123).
+- After a tax-audit read is cut off, the next `audit_test_run` no longer stays refused as `audit_part_drain_required` until ComplyEaze Bridge is restarted. It meets the same check as every other request: `tally_endpoint_draining`, with `retry_after_s`, until Tally has finished, and then it runs. A response refused at its head now holds the next request the same way, because Tally may still be sending it (#2142).
+- After a request to Tally is cut at its time limit, or otherwise ends without a whole answer, ComplyEaze Bridge now refuses its next request to that Tally, from any of its processes, until Tally has finished: Tally goes on working on a cut request, and a request sent meanwhile only waits behind it and is cut too. The next request first sends `GET /status`, each with its own 5-second limit, and goes ahead once three in a row have answered, 2 seconds apart, whatever their answer; a status check cut by its limit, or with no answer at all, starts the count again. Until then the request is not sent and is refused as `tally_endpoint_draining`, with `retry_after_s`; it clears by itself 10 minutes after the cut request was sent, whatever the status checks did. A computer whose status checks always take more than a second, but answer, is held for up to two refused calls; that has not been measured. A request that Tally answered with an error status, or with a reply Bridge refuses (another encoding, or a length over its limit), holds nothing: Tally had finished it. A post to the books is refused the same way before its attempt is recorded. Two lab rows on one synthetic book, with one long read cut at 20 seconds, measured that `/status` waits while Tally works and that a read sent after three quick status checks answered at its usual speed. A third row ran it through ComplyEaze Bridge's own build, twice: the request sent straight after a cut was refused as draining, and the next, sent after `retry_after_s`, went ahead after three status checks and answered whole. A request let through after a drain takes about 4 seconds longer than usual, for the pauses between those checks (#2142).
+- When `vouchers`, `voucher_presence`, `ledger_movement` or a register comes back empty for a window on a book counted
+  in one census request, the second look at the window widened by a day each side now asks Tally only for the
+  vouchers at or below the voucher mark read before it, and checks that mark again after its count, as it already did
+  after a count of several requests (#2145). So a voucher saved while the call is reading refuses the call as
+  `voucher_window_changed_during_read`, whose next step is to ask the person whether anything is being saved or
+  exported in Tally and to run the same request again once. In 0.6.1 such a voucher was counted: one saved inside the
+  window refused the call as `window_contradicted`, one saved on a neighbouring day left the window `partial`
+  (`empty_window_wider_read_nonempty`), and one saved anywhere else left it `partial` (`empty_uncorroborated`). A count
+  of several requests now compares the voucher mark alone, so a master saved during it, such as a ledger created or
+  renamed, no longer refuses it; a count of one request never compared the marks. The mark read after the count is
+  also the one that decides an empty window, so it is not read again. Where the widened window is empty, a count of
+  one request sends the same number of requests as in 0.6.1 and a count of several sends six fewer; where a
+  neighbouring day holds vouchers, a count of one request sends six more and a count of several the same.
+- A window read whole on a book counted in one census request (by `vouchers`, `voucher_presence`, `ledger_movement` or
+  a register) now asks Tally to count only the vouchers at or below the voucher mark read before it (#2145). So a
+  voucher saved in the window between that mark and the count is not counted, the read returns it all the same, and
+  the call is refused as `voucher_window_part_not_admitted` with the cause `part_census_mismatch`, as a read in several
+  parts already was. Its next step is to run the same request again once, while the book is quiet. In 0.6.1 the count
+  included such a voucher and the read came back `complete`.
+- `build_import_xml` now says when the book it just read already holds rows of the batch it built (a rebuild of a file that was imported in Tally, before any `verify_import`): the first warning names the rows by `bridge_txn_id` and says `post_import` would refuse the batch as `import_preexisting_identity`, and the next step stops the post and the import of that file. The rows are those the post's own read would name; no request is added, the posting guard is unchanged, and an amendment or an invoice batch is not warned (#2152).
+- `verify_import` now says, in a `dispatch_record` of the proof (state `none_on_record`), when a batch reads `posted_verified` while this computer's import journal holds no dispatch for it: "found in the book, not sent by ComplyEaze Bridge". The verdict is unchanged. The next steps of an unsent batch, and the desktop review's note for a batch it cannot post, no longer say that nothing checks an import against a post: a post after an import is refused by the post's own read of the book (`import_preexisting_identity`), while an import after a post is still checked by nothing (#2152).
+- The `masters` tool for voucher types, and the numbering read of a build, a post and the presence check, are no longer
+  refused as `masters_collection_changed` on the first read after a company is loaded in Tally (#2160). On a book with
+  voucher types of its own, Tally left one element out of two rows of that first read and sent it on every later one, so
+  the first pair of reads disagreed on a book that had not changed. ComplyEaze Bridge now reads the voucher-types pair
+  once more when, and only when, the first pair disagrees: one more pair at most, and a second disagreement is refused as
+  before. The `masters` answer shows the first pair's combined digests as `first_pair_differed`. A moved book extent, or a
+  type saved above the master mark, is still refused; a type deleted between the pairs is not seen.
+- A Sales invoice build now refuses a company whose GST is turned off in Tally (`invoice_company_gst_off`), and
+  one whose answer does not say whether GST is on (`invoice_company_gst_unstated`), before anything is written; the
+  re-read before a post refuses it the same way (#2162).
+- A posted Sales invoice is now `posted_verified` only when, after its read-back, the invoice number's reads over its financial year, a month at a time as at the build, find one Sales voucher holding its number, of the type it was posted in. A Sales voucher of another type holding the same number now leaves the invoice `posted_divergent` with `invoice_number_in_another_type`, which names that type, and so does a month read that fails, with `invoice_number_read_failed`. Before, the read after the post looked in the posted type alone (#2162).
+- A posted GST Sales invoice that Tally marks post-dated now ends `posted_divergent` under `gst_status_post_dated`, where it ended `posted_verified`; the read-back fetches the mark as Tally's own status read does (#2162).
+- A Sales invoice build now refuses a customer whose ledger holds the company's own GSTIN
+  (`invoice_party_gstin_is_company_own`), before anything is written, and the re-read before a post refuses it the
+  same way: Tally lists such an invoice as uncertain in GSTR-1 (#2162).
+- A receipt log or Terms of Use record left with its last line cut short no longer stops ComplyEaze Bridge. Previously, when a process stopped part way through writing a line (for example, a host replacing the MCP server after giving a call up), every later receipt was refused and the session ended, until the file was edited by hand; the Terms record read as unavailable. Now the cut line is never read as a receipt or an acceptance. The next write repairs the file by appending, never by removing bytes: a `#` line and a `torn_record` marker giving the cut bytes' offset, length and sha256. `egress_log` lists those markers in `torn_records`, and gives the size of a cut line not yet repaired in `unrepaired_tail_bytes`. A line that is neither a whole record nor exactly vouched for by the marker after it is still refused, and so is a line that is not one JSON object (#2172).
+- A ledger create with no answer from Tally on file no longer gives up its held name as `master_write_located_elsewhere` on a Tally where the order that release rests on was not measured. On anything but licensed TallyPrime 7.2, when the read found the name absent, the batch stays open with the name held, an answer that read the book back still leads with the alert to check every loaded company, and the reasons say why. Gold now counts as Silver for this and for both absent states: an absent name settles on licensed TallyPrime 7.2 Gold too (#2176).
+- On Windows, `build_import_xml` and `post_import` now refuse with `import_journal_split` when a Microsoft Store app's
+  copy of the data folder (`%LOCALAPPDATA%\Packages\<package>\LocalCache\Local\Bridge\agent`) holds an import journal,
+  other than the one this process uses, with at least one batch. On a Store install of Claude Desktop the extension
+  inside it and a ComplyEaze Bridge started outside it each keep their own journal, and neither journal's checks see
+  the other's batches, so a row could be posted from both. The refusal writes and posts nothing (a build has already
+  read Tally), and moves, merges or deletes neither journal; its `cause` says what was found, and a copy that cannot be
+  read, listed or located is refused the same way. A post checks again after its approval dialog. From inside Claude
+  Desktop a journal in `%LOCALAPPDATA%\Bridge\agent` cannot be seen past the package's own copy, so there only another
+  package's copy is found. Ledger creates, which keep their own journal, are not covered. This refusal is not yet
+  measured on Windows (#2233).
+- The box where a person confirms they checked a content-only post in Tally no longer counts a cancelled or optional voucher as a voucher in the book. It counts only the matches that are in the accounts, as the settle dialog and the refused-binding summary already did (#2261).
+- A build whose transaction folder could not be removed at once no longer reports a refusal for a batch already on record (#2269). `build_import_xml` now returns the batch as built, with a warning that gives the operating system's error number, and a verification keeps its saved proof the same way. An empty `imports/.build-publication` or `imports/.proof-publication` no longer refuses every later build and post: the next admission removes it, while a folder with anything in it refuses as before. Measured on one Windows lab setup: a build from inside a Store package on a data folder first made outside it.
+- A ledger create is reported as posted and verified only when Tally's counters show the batch's creates and nothing else. A response that also counts a deleted, ignored or cancelled object now leaves the batch for reconciliation, as one with an error or an exception already did (#2398).
+- `list_companies` lists every open company even when one company's name cannot be sent in a read. Such a name is blank, holds a control character, or is longer than 360 UTF-8 bytes. Before, that one name refused the whole list. Now the company is listed with `name_refusal` saying why, its name is shown whole with control and text-direction characters escaped, and only that company's reads are refused, as `company_name_invalid`. Company names are kept exactly as Tally reports them, without trimming, so a name with leading or trailing spaces is now shown and stored with them. Names of up to 360 bytes are accepted, up from 255, including when a Schedule III grouping decision is recorded. In every name `list_companies` shows, each invisible format character, such as a text-direction control, a zero-width space or a tag character, is written as its code, except the zero-width joiner and non-joiner, which Indic and Persian names need, so a name of joiners alone still draws as nothing (#2433).
+- A posted Sales invoice's read-back now also reads the company registration Tally filed it under: the registration's name and its GSTIN (#2464). An invoice read back without either, or with a GSTIN that is not a valid GSTIN of the company's state, ends `posted_divergent` under `invoice_registration_missing` or `invoice_registration_differs`, never verified. The request was answered on one synthetic book for four invoices: row 2464-GN for `BP/26-27/0010`, row 2464-NR for `BP/26-27/0085`, row 2464-RB for `BP/26-27/0105` and `BP/26-27/0107`, and row 2464-RS for `BP/26-27/0105` again after an unchanged screen save. Rows 2464-RB and 2464-RS read a book to which a second registration had been added; both invoices there were imported with the first registration named, and the one imported with the name alone came back with an empty GSTIN until it was saved on Tally's screen. An invoice filed under a second registration has not been read back.
+- The by-hand check `node scripts/release-text-agreement.mjs --published mcp-vX.Y.Z` now compares the tag with the release GitHub marks latest, read from `/releases/latest`, instead of the release with the greatest publication time. An older line that receives a later patch, or a marker set by hand, no longer makes the check approve text that disagrees with the release GitHub presents as latest. A latest answer that cannot be requested or read is still a typed refusal (#2552).
+- Fixed the lost-reply next step to explain receipt matching without a batch id, allow receipts without request trails, and omit the step when it would exceed the verification byte budget (#2556).
+- An invoice number written with the full-width full stop, low line or reverse solidus is now read as the same number as its ASCII form (#2557).
+- The supplier invoice identity check now also allows the following financial year for a booked copy with no invoice date and a voucher dated in March, so an April invoice booked as a year-end entry is found as possibly booked (#2557).
+- On Windows, an approval window that would open minimised is now restored before it is measured and brought to the front (#2569).
+- A divergent invoice's next step now names each e-invoice difference (`IRN`, `IRNACKNO`, `IRNACKDATE`, `e_invoice_not_found`, `e_invoice_not_unique`, `e_invoice_readback_failed`, `e_invoice_readback_unreadable`) and says to check the details on the voucher's Statutory Details screen in Tally (#2574).
+  When an invoice's e-invoice details are what take its approval text over the window's limit, `build_import_xml` now refuses it as `invoice_review_too_large_with_e_invoice`, whose next step is to build it again without the details and enter them in Tally.
+- A post refused at the import admission lock, before anything was recorded or sent, now answers the lock's own code (`import_admission_busy`, `import_admission_lock_unavailable` or the publication-recovery code) instead of `import_dispatch_outcome_unknown`; when the journal shows no attempt, a busy refusal also says to post the same batch again (#2610).
+
+**What works differently**
+
+- A ledger whose only twin differs from it by a trailing line break can now be posted to by its exact name, on the debit side of a Payment and off bill-wise. The approval dialog names both ledgers, each with its group, and says which one the post uses. Every other folded twin stays refused as `ledger_has_folded_twin` (#626).
+- `voucher_presence` now reads a window that holds a foreign-currency amount, as `vouchers` does, instead of
+  refusing it: proposals are matched on the rupee amount. A voucher it cannot read that way refuses the call as
+  `foreign_currency_amount_unparsed`, and one whose base-currency read fails refuses it as
+  `company_currency_probe_failed` (#683).
+- `sales_register`, `purchase_register` and `gst_by_counter_ledger` now read a window whose vouchers Tally stored with foreign-currency amounts, instead of refusing it (#683). Each amount is read at its rupee figure, with the foreign amount apart, as `vouchers` reads it, and a ledger set aside for its currency is classified by its master, so `register_ledger_currency_excluded` is no longer given. A voucher whose amounts still cannot be read is listed in `withheld_vouchers`, counted in `withheld_total`, and the window is `partial` (`gst_by_counter_ledger` then refuses as `gst_by_ledger_window_partial`). Shown in tests on Tally's answers from one synthetic book on TallyPrime 7.2 Silver, one day of eleven vouchers; not yet run against a live Tally.
+- `ledger_movement` now reads a book with several Currency masters when `from` is the first day of the books (part of
+  #683), through the INR base Tally identifies; until now every such book was refused. Only its plain base-currency
+  ledgers are read. A ledger is set aside, by name and with no figure, when the currency-scoped Trial Balance names it
+  as kept in or showing a value in another currency; a composite opening at the first day or a composite entry in the
+  window on a ledger the Trial Balance reads as plain refuses the read with `ledger_currency_scope_inconclusive`. The result is always `partial` (`partial_reason` `base_currency_ledgers_only`)
+  and carries `trial_balance`'s `ledgers_scope`, `foreign_currency_ledgers_excluded` and
+  `base_currency_ledgers_mixed_excluded`. A `ledger` that is set aside is refused with `ledger_currency_set_aside`, and a
+  Trial Balance and catalogue that name different ledgers with `ledger_currency_scope_unmatched`. A later `from` is
+  still refused, because from a later day a dollar balance can read as a plain rupee figure. Measured on one synthetic
+  book on TallyPrime 7.2.
+- `vouchers` now reads a foreign-currency amount instead of withholding its voucher, on TallyPrime 7.1 and 7.2: the
+  rupee amount is the entry's `amount`, and `foreign` holds the currency, foreign amount and rate. A voucher it cannot
+  read that way stays in `withheld_vouchers` (#683).
+- `profit_and_loss` and `balance_sheet` now establish their results on an integrated inventory book whose Profit and Loss shows an opening stock, using Tally's own `Opening Stock` and `Less: Closing Stock` figures, but only when together they tie Current Assets, the Profit & Loss A/c line and a Cost of Sales heading that carries an amount, any Direct Expenses line carries its amount in the sub column, the ledgers sum to minus the opening stock, and Tally's own Stock Summary for the window values every row. That Stock Summary is read only for such a book, and only for a window from 1 April to a month's end in one financial year on a book small enough for `stock_summary` to read at once. `closing_stock` then also carries `opening`. A book where any check fails keeps the result it had before. Its `why` is `opening_stock_not_as_seen`, which replaces `opening_stock_not_shown_empty`, or one of the new `cost_of_sales_heading_without_amount`, `stock_summary_window_not_measured`, `stock_summary_too_large`, `stock_summary_not_read` and `stock_summary_row_without_value`, or one of the existing reasons (#692).
+- The `host_limits` that a read's `read_cost` block and the read cost preview carry now give the Windows Claude desktop app's measured cut, about 60 s (one sitting on one PC, 5 Nov). That replaces "unmeasured" for its chat tab and is a new entry for its Code tab. The host timeout notes now record the macOS chat app's measured 240 s, and the agent README's description of `host_limits` gives the two Windows figures (#703).
+- In the high-value register, a bank row with a party ledger at or over the CA-set vouching
+  threshold now opens "Received into the bank" or "Paid from the bank", as the other bank rows
+  do, instead of "Bank receipt" or "Bank payment". No row or figure value changes (#772).
+- A s.40A(3) row on a payee's ledger now says it sums that ledger's debits on vouchers with a cash
+  payment, and that the cash paid is not shown, instead of calling the amount cash paid. In the
+  high-value register a bank row with no party ledger, and a bank row shown to be under the
+  threshold, say the money was received into or paid from the bank. A bank row
+  with no party ledger no longer asks whether one person reached the vouching threshold, and its
+  label names the bank leg. A single-reference row with no party ledger says it sums the payers' or
+  payees' side. No row or figure value changes (#772).
+- A cash row of the s.269ST test whose party side is at or over the limit, while the cash on its
+  own vouchers is below it, now says so in its title and its amount's definition instead of saying
+  the cash was at or over the limit. The two counts of such rows say the party's side too. The rows
+  and their figures are unchanged (#772).
+- The Download page now says the checksum check is optional, shows Microsoft's Visual C++ installer address as text (the page links only to this project), says that installing over 0.7.0 has not been measured, and moves the 0.5.0 update note out of the Terms step into the older-release list; the release checklist asks for the plain-words opening and the page's release lines (#1046).
+- `statement_tie_out` has now been run against a live bank ledger (on 30 October 2026 UTC, licensed TallyPrime 7.2 Silver, one synthetic company, the published 0.7.0 Windows package), and its documentation and the description the AI client reads now record the run in place of "not yet proved against a live book". A window ending in the middle of a month is `not_established` with no amount and no ledger read. One whole month at a time of a bank ledger in the middle of its year ties while the book also holds a second bank ledger, and agrees with `trial_balance` and with Tally's own Ledger display. For a statement starting and ending in the middle of a month, a voucher dated the day before its first row counts in the opening, and one dated the day after its last row stays out of the closing. After ComplyEaze Bridge's own post it ties at `after_post`, and `before_build` run again answers `file_already_partly_posted`. Still not measured: a statement ending on the last day of a financial year, a book of 1,000 or more vouchers, Education mode, a voucher posted inside the window during the reads, another bank's statement layout, and Gold (#1211).
+- `stock_summary` now reads a book whose master-alteration mark is past 874, as long as it holds at most 874 stock items. Before, any such book was refused. ComplyEaze Bridge first counts the stock items and stock groups by AlterID span, then reads the items in one request and sizes the Stock Summary report from the counts before reading it. A book with more items is still refused as `stock_summary_too_large`, and its `size` now carries `counted_items` and `limit_items`. A count that cannot be made refuses as `stock_summary_census_refused`, a report too large as `stock_summary_report_too_large`, and a Tally item count above the census's as `stock_summary_item_count_company_higher` (part of #1233).
+- A Sales invoice now reads the ledger listing for its own ledgers too, so a company with
+  a long history of master changes, or with up to 20,000 ledgers, is no longer refused for an
+  invoice: the master-mark and ledger-count limits and the refusals `invoice_book_too_large`
+  and `invoice_book_size_unreadable` are gone. A company past 20,000 ledgers is refused as
+  `master_catalog_too_large`, as for every voucher, and the 25,000 voucher-mark limit stays.
+  An answer holding a ledger the invoice does not name is refused as
+  `invoice_ledger_listing_rows_differ` (#1331).
+- A Sales invoice's tax-rate read now asks Tally for the invoice's own ledgers, by the
+  identifier Tally gave each, instead of every ledger under their groups, so a customer
+  among thousands under Sundry Debtors no longer makes that read the whole book. A ledger
+  moved to another group between the approval and the post still refuses the post. The
+  refusals `invoice_scope_parent_folds` and `invoice_ledger_scope_too_large` are gone, and
+  `invoice_ledger_guid_unnameable` is new (#1331).
+- `bridge_mcp --local-data-report --show-paths` also prints, beside each folder, where its files are as Windows reports
+  each file (the files directly in the folder, the first 64 by name, the listing capped at 100,000 entries with
+  `listing_capped`), the import journal's own location and, on Windows, each copy of the data folder inside a Store app's
+  package that exists. On a Microsoft Store install of Claude Desktop it shows where the files directly in each folder are
+  (not those in its subfolders, such as `imports`) and, run outside Claude Desktop, that a second copy of the folder
+  exists. A journal file or a lease folder that is itself a link is not followed (`link_not_followed`); a data folder
+  that is a link, or a link above them, is followed (#1459).
+- The `masters` tool description's note on how `sub_method` was measured now says a voucher was entered "on Tally's voucher screen" where it said "by hand"; the note only describes how the reading was taken, and its meaning is unchanged (#1709).
+- Two descriptive notes in the import tools no longer say "by hand": the `book_rolled_back` note on a post's span says vouchers "may have been entered again in Tally", and the already-posted next step of `build_import_xml` says "a batch whose file was imported in Tally"; what they describe, and the advice around them, is unchanged (#1709).
+- When a Sales invoice is refused because a voucher already in the book has its date, ledgers, amounts and sides, and the person says it is another sale, the next step no longer tells them to enter the invoice in Tally by hand. Where the voucher has no number, it says ComplyEaze Bridge cannot post that sale yet: leave it out and tell the user. Where an earlier invoice batch from this computer is still unconfirmed, it says the refusal ends only when `verify_import` confirms that batch, and until then to leave the invoice out and tell the user. Neither says to enter it by hand; the refusal, its fields and the case of an invoice number already in use are unchanged (#1709).
+- When the connection check gets an answer that is not a Tally company list, it says so in a sentence and names the port as the thing to check, in place of a raw reason code (#1872).
+- The connection check lists companies only through Tally's ordinary company list, as every read and post already did. When Tally does not answer that list in its ordinary form, the check no longer sends a second, older company request built as a custom report; it reports the answer it got, which is Tally's own failure reason or `xml_export_shape_unrecognized` (part of #1872).
+- The tax audit's loans and interest test now reads a ledger on a nil (zero-amount) line as no posting in three more places, as it already did for the loan rows. A loan entry credited from an expense ledger beside a nil bank line is now asked about as the lender's charge or a loan taken, and counted among the expense entries; its clause 31 row's title says so in place of the running-balance flag, which stays in its limits. In the other direction, an entry is no longer asked about as a lender's charge where only a nil line made it look like one: against another loan's interest ledger, it is the misposted-interest question instead, and where every other line is nil, it is neither. A TDS or interest ledger only on a nil line is no longer named among the loan's interest TDS ledgers or the misposted-interest finding's ledgers. Interest booked beside a nil line on its loan is no longer hidden from the check that its ledger is declared shared. These are declared differences from the reference engine (#1875).
+- The tax audit's loans and interest test now counts the TDS on a voucher whose only lines are two or more loans on the same side and TDS netting to their sum: each loan takes its own line as its TDS, and the loan's own check no longer reports such a voucher as dropped. A voucher whose TDS lines net to a debit is no longer netted into the TDS deducted on the loan, because the debit can reverse an earlier deduction. The figure names each such voucher, and its debits are shown as their own figure. Both change how the s.194A coverage reads. A loan whose TDS includes such a split voucher now reads a new value, "not checked", never "covered": the loan is listed for clause 21(b) with that limit, because the books do not say how the TDS divides between the loans' interest. A loan with a TDS debit beside its deductions now also reads "not checked", never "covered", and is listed with the debit named, because the debit can reverse a deduction and the books do not say which. A deduction and its reversal on a loan with a voucher that both credits and debits it now read "not computed", not "none". These are declared differences from the reference engine (#1875).
+- `purchase_register`'s description no longer says an item invoice's purchase is not taken as taxable. It says the purchase is taken as taxable from the invoice's own Purchase Accounts entry, which each of the five item invoices measured carried, one of them keyed with the voucher's common ledger off; this is partial, on one synthetic book. What it lists as not measured is now an item invoice whose purchase ledger is not an entry of its own, where it said one whose purchase ledger sits in an inventory allocation (#2057).
+- When ledgers are set aside for their currency and every figure is then withheld for another reason, as when every open bill belongs to them, the partial `outstandings` answer now names those ledgers beside that reason, on the desktop and through the agent connection, as it does when it gives the other ledgers' figures (#2071).
+- The party/ledger master workbook now shows the mailing details for a book with many master alterations but few ledgers. For a book whose master-alteration mark is past 4,266, ComplyEaze Bridge already counts the ledgers before reading them. Where the counted ledgers fit the read's estimated bound, each allowed four further mailing entries the mark may not show (one save in Tally can add several) and one more for each alteration beyond them, the workbook now asks for the mailing details instead of leaving those columns not observed. This is an allowance (unverified), not a bound: it rests on one lab book. Such a book, with a mark from 4,267 to about 13,300 and up to about 1,265 ledgers, used to be read without the mailing details and is now sent the larger request. **A book that exported before still exports, unless Tally may still be working on the larger read.** That is where the larger read runs out of time, or runs past the size limit without Tally saying so at the start of its answer: the export then fails, and its error says the mailing addresses were part of the failed read; only after the size limit does it add that the size estimate may have been too low. After any other failure of the larger read, the export reads the book once more with the standard request and writes the workbook without the mailing details, with a note in its header that says how the larger read failed (#2214). Where that answer broke off, could not be read, or never came, Tally may still be sending it, so the export first waits up to 60 seconds while Tally is still busy with that read (a bound not measured), and fails, saying so, if Tally is still busy after it. An answer that did not decode is read again at once, since no wait follows it (#2142). The read once more makes every check the export made before this change. The size-limit fallback was run against Tally once, on one synthetic book: the workbook was written without the details and its header said why (#2214). The other failures that lead to it were not reached. A book of more ledgers, or with more alterations than fit, is read as before. A book whose mark is from 3,201 to 4,266 is not counted, so it is still read without them (part of #2074).
+- The tax audit's trial balance test now says, for a ledger whose closing balance is not its opening plus its debits less its credits, how far apart they are: a new figure `tb_closing_not_movements_<tag>` (the closing less opening plus debit less credit, debit positive), beside the closing balance, which is still Tally's own field as exported. On a Closing Stock ledger whose closing was keyed on Tally's screen the closing field keeps the opening and the keyed change shows only as its debit, so that closing is not the closing stock Tally's statements use. A new check, TB-3, fails if the figure is missing, wrong, or present on a ledger that ties. A trial balance where every ledger ties is unchanged. This is a declared difference from the reference engine (#2133).
+- A confirmed Sales invoice row sent without e-invoice details, from a batch ComplyEaze Bridge posted itself, now carries `e_invoice_sent`, with `details` `none` and the note: "ComplyEaze Bridge sent this invoice without e-invoice details, so it carries no IRN from this post. Where e-invoicing applies to this company and customer, generating the IRN is the CA's act; ComplyEaze Bridge does not generate one." An invoice sent with e-invoice details, a file imported by hand and a proof saved by an earlier build do not carry the field (#2162).
+- A Sales invoice build now admits a sales ledger whose GST rate rows carry a per-unit rate of 0 and a cess rate
+  of 0. On a lab book Tally answered so for two sales ledgers after their HSN/SAC codes' voucher lists were
+  opened from GSTR-1's HSN summary, until the company was shut and loaded again; before, the build refused such
+  a ledger with `invoice_sales_ledger_rate_shape_unmeasured`. The re-read before a post goes through the same rule
+  in the code; that path has not been run on these answers. A per-unit rate other than 0, one on some rate rows
+  only, or such a row without exactly one Cess and one State Cess row is still refused, and so is a tax ledger
+  whose rows carry the field (#2162).
+- The tax audit's read no longer refuses a period of more than 5,376 vouchers before reading any of them. It now refuses before reading only when no measured voucher weight could fit the period in 128 requests (at most 10,837 vouchers, fewer when its days are dense), or when a day holds more vouchers than one request can carry whole (over 42 on the first day with vouchers, or over 85 on any later day). Otherwise it reads the first part and refuses only if a part shows the vouchers are too heavy. Every request is bounded as before, and every other voucher read keeps its limits (#2173).
+- The next step and note of `confirmed_absent` and `confirmed_absent_after_change` now state what the order they rest on
+  was seen on: TallyPrime 7.2 Silver (no row ran on Gold), ledger creates, and each pattern of connections behind a long read and
+  behind a long import. The import rows now include a create on a reused connection with the read on a new one, the
+  pattern seen from ComplyEaze Bridge's own post and reconcile. No state, reason or check changes (#2176).
+- The website, the README, the install and connect guides, and the release header and footer from which future releases' notes are built no longer say that your computer may warn you before opening the download. The 0.7.0 notes already published still say it. A new user's walk of the Windows download path met only Claude Desktop's own notice that the extension is not verified by Anthropic, which the setup steps describe. The same pages now say that a `.sha256` match shows the file arrived whole, not who made it. The home page names the Visual C++ prerequisite above its five steps, the README beside the download, and the connect guide in its download step. The button that opens the Download page reads "Choose Windows or Mac". The Privacy Policy, now version 2026-10.4, drops the same warning clause and adds the checksum sentence. Its Microsoft Store paragraph now says what was measured on one computer: Bridge started from inside the Claude package wrote its files to the package's own folder, Bridge started outside it used the ordinary folder, and the import-file path shown opened from outside; check both folders. The setup steps on the home and Download pages say to leave posting off until you have tried a test company. The Download page's "If you already have an older release" section now says only what has been measured, asks for a backup before installing over 0.5.1, 0.6.0 or 0.6.1, and says not to go back to 0.6.1 once 0.7.0 has recorded a person's check of a post (#2217).
+- On a TallyPrime 7.2 book, a foreign-currency balance written with a rate that has decimals is now set aside by name, like one with a whole rate, instead of refusing the read. Tally can write such a rate even when every rate keyed was a whole number. This applies to `ledger_masters` with the compliance fields and the other reads that classify ledgers the same way, including the ledger snapshot `outstandings` reads. The balance's value is never read (#2228).
+- The tax audit's loans and interest test now reads a ledger on a nil (zero-amount) line as no posting in three more places: when a reversal is paired with the debit of an interest ledger shared by two loans (only where reversals are netted, which is not the default), when the shared-ledger check re-derives that pairing, and when the check on the misposted-interest finding asks about an entry on a loan. The finding itself is unchanged: it already cited an entry on one loan against only another loan's interest ledger beside a nil line on a ledger that is no interest ledger. The check now asks about that entry too, so it would name the entry if the finding ever failed to cite it. At the default no output of a correct run changes. These are declared differences from the reference engine (#2242).
+- A refused read of a book's ledgers (`party_ledger_master_read_failed`, which `sales_register`, `purchase_register`, `gst_by_ledger` and `ledger_masters` share) now says which request failed, in `failed_request`, where one of them did, so a deadline on a large book can be traced to one request (#2265).
+- `sales_register`, `purchase_register` and `gst_by_ledger` no longer read ledger balances on a book with one currency, since they use no amount from them, so each call sends fewer requests to Tally (#2265).
+- Each tool's `limit` now says that a byte limit can end a page before its row limit, and that the
+  read continues from `next_offset`. The limits are unchanged (#2266).
+- A voucher window read that is too large for one call is now refused within its first count requests when its vouchers are recent, instead of after counting the whole book (#2372). The count of a window now walks the company's vouchers from the newest change down. `voucher_window_too_many_reads` also carries `reads.certainly_refused`: the shortest run of days whose vouchers alone are more than one call may read, so any window that contains it is refused again. It also gives a next step: a narrower window (on a book of about a million vouchers, one day per call), or `trial_balance` for a period's totals. A window outside that run is not promised to fit.
+- When `outstandings` is refused because Tally's Bills report took longer than 20 seconds (`native_bills_report_deadline_exceeded`), its next step now also says that one party's open bills at the same `as_of` can still be read, after asking the user, with that `party` and `detail` `open_bills`, which reads that party's bills through Tally's Ledger Outstandings report, not the Bills report, and gives no total for the whole book (part of #2377).
+- The `outstandings` tool's `detail` parameter text now names `open_bills` beside `bill_trail` and `unadjusted`, and says only the latter two read the company's vouchers (part of #2377).
+- The Download page now says on the Mac card, before the download, that TallyPrime runs only on Windows and so must run in a Windows virtual machine on that Mac (with a link to Step 0 of the installation guide), and how to check for an Apple chip. The Windows card names the Visual C++ Redistributable prerequisite and says Windows on ARM is not qualified. A line under the two cards points from the download to the install steps (#2389).
+- The Windows MCP server in the `.mcpb` is built with the C runtime linked into the program, and the build checks the packed file's import table and fails if it still names a runtime DLL, so the `.mcpb` should start on a PC without the Visual C++ Redistributable. A PC without it has not run this build yet, so the download page and install guide still say to install it (#2390).
+- When Tally does not answer a request, the next step given to the assistant now names the three usual causes in order: TallyPrime open with a company loaded; "TallyPrime acts as" set to Both under F1, Settings, Connectivity, Client/Server configuration, with TallyPrime closed and reopened after saving; and the port in the extension settings equal to the Port number in that box. The refusal code is unchanged (#2393).
+- The desktop app marks a company whose name Bridge cannot send in a read, says why, and does not offer to verify it. This applies in the setup picker's two lists of companies open in Tally, and the client switcher leaves such a company out. Those lists show each name by the same rule as `list_companies`: each control or invisible format character is written as its code, except the zero-width joiner and non-joiner in a name that can be sent. The name stored and sent stays exactly as Tally reported it. The Schedule III grouping register's view shows the company name by the same rule (#2449).
+- The agent guide no longer calls the product "a preview", and the 0.3.0 known limit no longer says it is "for evaluation, not production". A new test fails when text a person reads makes a claim the release process forbids about signing, notarization, readiness for production, preview status or evaluation use, unless the same sentence denies it (#2451).
+- The desktop app shows a verified company's name by the same rule as the setup picker's unverified entries and `list_companies`: each invisible format character is written as its code, except the zero-width joiner and non-joiner. This applies on the setup screen's company list, the saved companies, the client switcher (whose search matches the text it shows), the Overview and its evidence drawer, All clients, Trial Balance, Ledger entries, Mirror & Proof and Journal review screens. The name stored, compared and sent stays exactly as Tally reported it (#2462).
+- The `open_bills` detail of `outstandings` now reads a party whose name holds marks, in the shapes the lab has read through Tally's `Ledger Outstandings` report: the marks `-` `.` `&` `/` `(` `)` `'` `,` `_` `"` `+` `@` `#` `:` `%` `*` `!`, each only between the neighbours a kept capture shows it between and no more often than one such name holds it, with quotes and spaced brackets paired within one word and a bracket inside a word only in a name with no other mark, Devanagari or `and`; the word `and` in lower case, once, between two other words; and the Devanagari word उदाहरण, once, whole and not first, followed only by ` & ` or the end; with no two marks standing alone side by side. Such a name must start with a letter and be at most 72 characters, the longest such name read. Before, it refused any name outside ASCII letters, digits and single spaces, which are still read as before. Such a name is read only when exactly one ledger of the company, by name or alias, has its letters and digits; otherwise it is refused as `party_name_not_admitted` with cause `party_name_key_shared`. Any other character is refused with cause `party_name_mark_not_measured`, a measured mark or character in an unread place with `party_name_position_not_measured`, any other formula word (`or`, `not` and the rest, or `and` elsewhere or in another case) with `party_name_formula_word_not_measured`, such a name longer than 72 characters with `party_name_marked_too_long`, marks or words together in a way no read name shows with `party_name_combination_not_measured`, and a space at an edge or doubled with `party_name_spacing`, all before anything is sent, each with its own next step. Ledger-scoped voucher reads keep their narrower rule (#2480).
+- On a book with several currency masters, `trial_balance` no longer says that no ledger was left out: its headline now says that which ledgers count as base-currency rests on what Tally marked in that answer, which is not checked against the ledgers' vouchers (part of #2481).
+- When the approval box an earlier `post_import` or `post_ledger_creates` call opened is answered No, runs out of time or ends unanswered after that call has returned, the batch's next call still returns that refusal once without a box, and its answer now says so: `error.cause` is `approval_answered_earlier`, and its `next_step` says no box was shown and that calling again with the same `batch_id` asks the person in a new box. The error code and `attempt_recorded` are unchanged (part of #2516).
+- Three approval tests that cancel or revoke a post during a lease read now hold that read at the simulator until the cancel or revocation has taken effect, instead of delaying it by 300 or 400 milliseconds, and measure the post at no cost so that a slow runner cannot keep the approval for a later call; the wait for a held dialog's answer is now bounded only as a hang guard. This is the change #2542 asks for, and part of #2551. Two parts of #2551 remain: reporting a test's own result when the simulator fails to finish, and the cause of the 30-second plan stall.
+- A failed `finish()` in the masters runtime tests now reports the simulator's error together with the runtime answer already obtained, instead of panicking before that answer is shown (#2550).
+- The failure-code uniqueness test now walks every enum the `failure_codes!` macro declares and fails when one is missing from its list, and tests hold the presence drift site and the movement amount and date-range sites (#2558).
+- The invoice read-back's registration check is now tested on Tally's own answer to the request the build sends, an invoice whose company GSTIN came back empty, as well as on derived answers (#2559).
+
+**What has been run against a live TallyPrime, and what has not**
+
+- The 0.8.0 package: not run against a live TallyPrime.
+- Sales invoice posting (#2162): partial evidence, on synthetic books and one TallyPrime release. The read-back of the company registration was answered on one synthetic book for four invoices; an invoice filed under a second registration has not been read back (#2464). The re-read before a post on a sales ledger whose rate rows carry a zero per-unit rate has not been run on those answers.
+- Stock item create (#1381): one lab run of the two tools through a development build, on one synthetic book on TallyPrime 7.2 Silver, in one sitting: an approved create read back as `posted_verified`, and a declined one left the book unchanged.
+- Ledger creates in a batch (#690): measured in one request on TallyPrime 7.2, on one synthetic company, once each for 3 and 10 ledgers. Not measured: other releases and editions, and the approval box for a batch on a screen; whether a box of ten fits the lab's screen has not been tried.
+- A cash withdrawal paid to someone (#1761): seen once on a live TallyPrime 7.2, on a synthetic book and a hand-written CSV statement read with `parse_bank_statement_csv`. Not yet seen: a PDF statement, a cash ledger other than Tally's own Cash, and the other cases its entry lists.
+- `stock_by_batch` (#2018): through the tool at three month ends on one synthetic book (TallyPrime 7.2); a month in which a closing moves is not measured. `stock_by_godown` (#2017): measured on one synthetic book on TallyPrime 7.2; the tool itself has not yet been run against a live Tally.
+- `outstandings` with `detail` `open_bills` (#2377): the report was measured with curl on TallyPrime 7.2 on two synthetic books; ComplyEaze Bridge's own build has not yet been run against a live Tally.
+- `statement_tie_out` (#1211): run on 30 October 2026 against a live bank ledger, on licensed TallyPrime 7.2 Silver, one synthetic company, with the published 0.7.0 Windows package.
+- A skipped transfer row read as `not_found` (#1392): run once on a live TallyPrime 7.2 on one synthetic company; a pair of rows on different days has not been run live.
+- The hold after a cut request (#2142): two lab rows on one synthetic book, and a third through ComplyEaze Bridge's own build, twice.
+- Not run on a live TallyPrime, with only tests or replayed answers behind them: the registers reading foreign-currency vouchers (#683), a supplier invoice keyed twice in `gst_by_counter_ledger` (#2069), the reuse of a `vouchers` count (#2399) and the refusal of a second import journal on Windows (#2233).
+- The Windows program with the C runtime linked in (#2390) has not yet run on a PC without the Visual C++ Redistributable, so the install steps still ask for it.
+- The macOS approval window's measurements come from one Mac and one macOS version; where it opens with more than one display is not measured (#1780).
+
+**Known limits**
+
+- **The 0.8.0 package has not been run against a live TallyPrime.** The rows above name the build each ran on, where their entries do.
+- **Sales invoices** are one invoice per batch, for a supply within the company's own state, posted only through `post_import` after approval. Their evidence is partial (#2162).
+- **Creating a stock item or several ledgers** needs posting and master writes both on; the Claude Desktop extension has no setting for master writes (#1381, #690).
+- **A ledger create whose answer was lost** now settles as absent only on licensed TallyPrime 7.2, Silver or Gold (no row ran on Gold). On TallyPrime 7.1 and Education such a batch holds its ledger name in every company until the company is read back on licensed TallyPrime 7.2 (#1713, #2176).
+- **Foreign-currency books:** `ledger_movement` on a book with several currencies reads only from the books' first day, and only its plain base-currency ledgers (#683).
+- **`outstandings` at a year end on a dense book:** the Bills report can take longer than the 20-second limit, and the read is refused; one party's open bills can still be read with `detail` `open_bills` (#2119, #2377).
+- **On a Microsoft Store install of Claude Desktop,** the refusal of a second import journal does not cover ledger creates, which keep their own journal (#2233).
+- What has been run against a real TallyPrime is listed in the README.
+
 ## [0.7.0] - 2026-10-30
 
 ### In plain words: ComplyEaze Bridge 0.7.0, since 0.6.1 (27 Oct 2026)

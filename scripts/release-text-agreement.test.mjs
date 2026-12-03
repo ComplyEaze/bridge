@@ -24,7 +24,9 @@ const real = {
 // The tag the real spans name, found by parsing them, so the mutations below follow the repository forward.
 const published = parseSpan(real.readme, "current-release", "README.md").version.text;
 const next = (version) => version.replace(/\.(\d+)\.(\d+)$/, (_all, minor) => `.${Number(minor) + 1}.0`);
-const published2 = next(published);
+// The next build after the manifest's: equal to the one after the published tag except in a version pull request, where
+// the manifest is already one ahead of the spans.
+const published2 = next(real.manifestVersion);
 
 const replaceOnce = (text, from, to) => {
   assert.equal(text.split(from).length - 1, 1, `the mutation target "${from}" must occur exactly once`);

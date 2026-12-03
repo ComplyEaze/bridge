@@ -6121,7 +6121,7 @@ fn a_failed_verdict_append_is_an_error_even_when_the_state_held_the_same_words()
     settle_holder(directory.path(), &batch);
     let before = journal_bytes(directory.path());
     let mut answer_recorded = false;
-    let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded);
+    let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded, read_journal);
     assert_eq!(recorded, Err("master_ledger_invalid".to_string()));
     assert_eq!(journal_bytes(directory.path()), before);
 }

@@ -444,11 +444,19 @@ impl Server {
     /// on a torn last line. Nothing here may fail the call: the caller answers
     /// from what it cannot read.
     fn read_master_journal_after_answer(&self) -> Result<MasterJournal, FailureCode> {
+        self.read_kind_journal_after_answer(read_journal)
+    }
+
+    /// [`Self::read_master_journal_after_answer`] for the journal `read` reads.
+    fn read_kind_journal_after_answer<B>(
+        &self,
+        read: KindReader<B>,
+    ) -> Result<Journal<B>, FailureCode> {
         #[cfg(test)]
         if super::master_ledger::test_fault_fires("answer_read_failed") {
             return Err(MasterJournalCode::Unavailable.into());
         }
-        let shared = self.read_master_journal();
+        let shared = self.read_kind_journal_shared(read);
         #[cfg(test)]
         let shared = if super::master_ledger::test_fault_fires("answer_read_busy") {
             Err(ImportFileCode::AdmissionBusy.into())
@@ -458,9 +466,7 @@ impl Server {
             shared
         };
         match shared {
-            Err(_) => {
-                read_journal(&self.settings.data_dir).map_err(|error| error.journal_code().into())
-            }
+            Err(_) => read(&self.settings.data_dir).map_err(|error| error.journal_code().into()),
             other => other,
         }
     }

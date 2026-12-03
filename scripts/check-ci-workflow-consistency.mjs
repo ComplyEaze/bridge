@@ -295,7 +295,7 @@ for (const [source, job, expected, digest] of [
     "      - name: Prove the release binary lacks the test-only approval seam",
     "        shell: bash",
     "        run: node scripts/check-no-test-seam.mjs src-tauri/target/release/${{ matrix.binary }}",
-  ], "d11407ad0dd7eeb750d318a8cba2ebdca715b8cbef0bf0187b1d24ab41ec0335"],
+  ], "5eb2f76bbf4dab33cfbd064c33e6a0965e85954107120ec6322734d87a127722"],
 ]) {
   if (stepBlock(jobBlock(source, job), expected[0]) !== expected.join("\n")) {
     failures.push(`${job}: step "${expected[0].trim()}" changed shape; review it and update its pinned copy`);

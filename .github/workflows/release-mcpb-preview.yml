@@ -52,7 +52,7 @@ jobs:
             platform: windows-x64
             binary: bridge_mcp.exe
             architecture: x86_64
-          - os: macos-14
+          - os: macos-latest
             platform: macos-arm64
             binary: bridge_mcp
             architecture: arm64

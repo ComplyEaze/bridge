@@ -255,7 +255,7 @@ struct Recording {
     answer_recorded: bool,
 }
 
-fn marks_failure(error: &anyhow::Error) -> String {
+pub(super) fn marks_failure(error: &anyhow::Error) -> String {
     use bridge_tally_transport::WireRefusal;
     match crate::endpoint_wire::wire_refusal(error) {
         Some(refusal @ (WireRefusal::Busy | WireRefusal::Draining { .. })) => {

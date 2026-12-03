@@ -1062,7 +1062,8 @@ mod post {
 
     /// Tally's answer to the Create is not one Bridge can read: the answer is
     /// still `posted_unverified`, read back by nothing, and its counters are
-    /// null, not zeros.
+    /// null, not zeros. The body is hand-written, not captured: any answer the
+    /// import parser refuses serves, and the test checks that it refuses it.
     #[tokio::test]
     async fn an_unreadable_answer_to_the_create_is_posted_unverified_with_null_counters() {
         let unreadable = "<NOTRESPONSE><CREATED>1</CREATED></NOTRESPONSE>".to_string();

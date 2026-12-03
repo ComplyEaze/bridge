@@ -6814,9 +6814,15 @@ async fn a_lock_held_exclusively_from_the_dialog_on_keeps_no_view_and_answers_se
         Some(&Value::Null),
         "{response}"
     );
+    assert_eq!(
+        answered["dispatch"]["state"], "reconciliation_required",
+        "{response}"
+    );
+    assert_eq!(answered["dispatch"]["resent"], false, "{response}");
     assert_eq!(scripted.masters().len(), 1, "asked once");
-    assert!(
-        !journal_text(directory.path()).contains("master_dispatch_intent"),
+    assert_eq!(
+        record_types(directory.path()),
+        ["master_batch"],
         "no intent for {}",
         batch.batch_id
     );

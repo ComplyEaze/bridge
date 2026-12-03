@@ -1396,8 +1396,7 @@ impl ImportReadSource {
 impl Server {
     pub(super) fn voucher_schema(&self) -> ToolOutcome {
         let schema = voucher_input_schema();
-        ToolOutcome {
-            payload: json!({"result": {"schema": schema, "rules": [
+        let mut rules = json!([
                 "bridge_txn_id is client-supplied, unique within this batch, 1-64 ASCII characters from [A-Za-z0-9_-]",
                 "new files accept Journal, Payment, Receipt and Contra, the voucher types with recorded live import/readback evidence, and Sales, whose live evidence is PARTIAL (synthetic books, one TallyPrime release)",
                 "a Journal takes any balanced set of entries and may carry a voucher_number",
@@ -1410,7 +1409,17 @@ impl Server {
                 "dates must be within the selected company's BOOKSFROM through today",
                 "ledger names must exactly match the live catalogue; validate_masters before build_import_xml",
                 "a batch may contain at most 100 distinct ledger names of at most 1024 characters each"
-            ], "limits": {"import_mode_qualification": "New files require freshly observed supported TallyPrime product and licence mode before and after the build reads. Release and licence tier are reported as observed facts. Journal, Payment, Receipt, Contra and Sales are the voucher types with recorded import/readback evidence, each only in the exact file shape this schema admits, except that Sales rests on PARTIAL evidence, invoices built by ComplyEaze Bridge, imported over the gateway and read back on synthetic lab books on one release, and that a Payment, Receipt or Contra with more than two entries (bridge#466) rests on narrower evidence: hand-built files of that shape were imported and read back over the gateway (a Contra only with a repeated ledger) and one three-entry Receipt built by ComplyEaze Bridge was imported over the gateway and verified, but no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu, and its build reports live_evidence hand_built_gateway_readback; every other voucher type is refused. A single-voucher batch is eligible for post_import, and so is a batch of 2 to 50 such vouchers: an unnumbered Journal, or a Payment, Receipt or Contra, whose legs post_import classifies again before approval and after approval inside the endpoint queue, before the final duplicate check and the post. A Sales invoice is posted one per batch."}}}),
+        ]);
+        // A note's rule is published only while the live list offers a note
+        // (#2346), beside the Sales rule.
+        if let (Some(rule), Some(list)) = (
+            schema::notes_rule(LIVE_QUALIFIED_VOUCHER_TYPES),
+            rules.as_array_mut(),
+        ) {
+            list.insert(4, json!(rule));
+        }
+        ToolOutcome {
+            payload: json!({"result": {"schema": schema, "rules": rules, "limits": {"import_mode_qualification": "New files require freshly observed supported TallyPrime product and licence mode before and after the build reads. Release and licence tier are reported as observed facts. Journal, Payment, Receipt, Contra and Sales are the voucher types with recorded import/readback evidence, each only in the exact file shape this schema admits, except that Sales rests on PARTIAL evidence, invoices built by ComplyEaze Bridge, imported over the gateway and read back on synthetic lab books on one release, and that a Payment, Receipt or Contra with more than two entries (bridge#466) rests on narrower evidence: hand-built files of that shape were imported and read back over the gateway (a Contra only with a repeated ledger) and one three-entry Receipt built by ComplyEaze Bridge was imported over the gateway and verified, but no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu, and its build reports live_evidence hand_built_gateway_readback; every voucher type the schema does not offer is refused. A single-voucher batch is eligible for post_import, and so is a batch of 2 to 50 such vouchers: an unnumbered Journal, or a Payment, Receipt or Contra, whose legs post_import classifies again before approval and after approval inside the endpoint queue, before the final duplicate check and the post. A Sales invoice is posted one per batch."}}}),
             evidence: local_evidence("voucher_schema"),
             company_guid: None,
             truncated: false,

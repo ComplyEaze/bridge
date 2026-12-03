@@ -538,6 +538,12 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
                 response["structuredContent"]["result"]["error"]["code"], code,
                 "{voucher_type}, {case}: {response}"
             );
+            // The code's own next step, where it has one, reaches the caller.
+            assert_eq!(
+                response["structuredContent"]["result"]["error"]["remediation"].as_str(),
+                crate::agent::refusal_remediation(code),
+                "{voucher_type}, {case}: {response}"
+            );
             assert_eq!(
                 response["structuredContent"]["evidence"]["bytes"], 0,
                 "{voucher_type}, {case}: nothing read from Tally"
@@ -559,6 +565,12 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
         assert_eq!(
             response["structuredContent"]["result"]["error"]["code"],
             "invoice_original_not_for_sales",
+            "{response}"
+        );
+        assert!(
+            response["structuredContent"]["result"]["error"]["remediation"]
+                .as_str()
+                .is_some_and(|step| step.contains("Remove original_invoice")),
             "{response}"
         );
         assert_eq!(response["structuredContent"]["evidence"]["bytes"], 0);

@@ -2349,6 +2349,61 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              names, to check the number read, so the build is refused. Tell the user and \
              stop.",
         ),
+        // A note's own refusals (#2346). Each also refuses a saved note at
+        // post_import, so none says that no file was written.
+        "invoice_original_not_for_sales" => Some(
+            "A Sales invoice does not name an original invoice: original_invoice is only for \
+             a Credit Note or Debit Note, to name the Sales invoice it adjusts. This Sales \
+             voucher names one, so it was refused and nothing was posted. Remove \
+             original_invoice and build it again. If the user meant a note, ask them; do not \
+             change the voucher type yourself.",
+        ),
+        "note_original_invoice_required" => Some(
+            "A Credit Note or Debit Note must name the Sales invoice it adjusts, in \
+             invoice.original_invoice, with that invoice's number and date as Tally shows \
+             them. This note names none, so it was refused and nothing was posted. Ask the \
+             user which Sales invoice the note adjusts; do not choose one yourself.",
+        ),
+        "note_original_invoice_after_note" => Some(
+            "The Sales invoice a note adjusts must be dated on or before the note. This \
+             note's original_invoice is dated after it, so it was refused and nothing was \
+             posted. Ask the user to check both dates; do not change either yourself.",
+        ),
+        "note_original_invoice_other_year" => Some(
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only against a Sales invoice \
+             of the same financial year (1 April to 31 March). This note's original_invoice \
+             is dated in another financial year, so it was refused and nothing was posted. \
+             Ask the user to check the original invoice's date. If it is right, tell the user \
+             this note has to be entered in Tally itself.",
+        ),
+        "note_e_invoice_not_supported" => Some(
+            "ComplyEaze Bridge does not send e-invoice details (IRN, ack number and ack date) \
+             on a Credit Note or Debit Note: they have not been checked against Tally on a \
+             note. This note carries e_invoice, so it was refused and nothing was posted. Ask \
+             the user whether to build the note again without e_invoice; ComplyEaze Bridge \
+             then neither sends nor checks them, and any e-invoice details of the note are \
+             for the user to enter in Tally.",
+        ),
+        "note_original_invoice_not_in_book" => Some(
+            "The Sales invoice this note names in original_invoice (the detail gives its \
+             number) is not in the book: the read of its month held no Sales voucher of that \
+             exact number and date. The note was refused and nothing was posted. Ask the user \
+             to check the original invoice's number and date as Tally shows them; do not \
+             name another invoice yourself.",
+        ),
+        "note_original_invoice_cancelled" => Some(
+            "The Sales invoice this note names in original_invoice (the detail gives its \
+             number) is cancelled in the book, so ComplyEaze Bridge does not build a note \
+             against it. The note was refused and nothing was posted. Tell the user; do not \
+             name another invoice in its place yourself.",
+        ),
+        "note_registered_customer_not_supported" => Some(
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only for a customer with no \
+             GSTIN in force on the note's date: a note to a registered customer has not been \
+             checked against Tally. This note's customer (the detail names the ledger) has \
+             one, so the note was refused and nothing was posted. Tell the user this note \
+             has to be entered in Tally itself.",
+        ),
         // The qualified list (`LIVE_QUALIFIED_VOUCHER_TYPES`) is what
         // `voucher_schema` offers. The text names no type, so it stays true as
         // the list grows.

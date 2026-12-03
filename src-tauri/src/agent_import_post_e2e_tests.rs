@@ -8483,7 +8483,7 @@ async fn a_customer_holding_the_companys_own_gstin_is_refused_through_build_impo
 // book: these runs stop before the note's own month reads, whose answers carry
 // the note's class and were never captured.
 
-/// Test-only: the pilot list with the Credit Note, as its switch-on would make it.
+/// Test-only: the pilot list with both notes, as their switch-on would make it.
 const PILOT_NOTES_QUALIFIED: &[VoucherType] = &[
     VoucherType::Journal,
     VoucherType::Payment,
@@ -8491,6 +8491,7 @@ const PILOT_NOTES_QUALIFIED: &[VoucherType] = &[
     VoucherType::Contra,
     VoucherType::Sales,
     VoucherType::CreditNote,
+    VoucherType::DebitNote,
 ];
 
 /// What a note's build sends before its original's read: the Sales build's
@@ -8501,18 +8502,116 @@ const PILOT_NOTE_BEFORE_ORIGINAL: &str = "seesesekskseemsmse";
 /// `Credit Note` type, against `number` of `original_date`: every leg on the
 /// other side.
 fn pilot_note_args(date: &str, number: &str, original_date: &str) -> Value {
+    pilot_note_args_as("Credit Note", date, number, original_date)
+}
+
+/// The pilot invoice as a note of `voucher_type` into the predefined type of
+/// that name: a Credit Note has every leg on the other side, a Debit Note
+/// keeps the Sales invoice's sides.
+fn pilot_note_args_as(voucher_type: &str, date: &str, number: &str, original_date: &str) -> Value {
     let mut args = pilot_args("BRIDGE Walk-in", "25.02", "1051.00");
     let voucher = &mut args["vouchers"][0];
     voucher["date"] = json!(date);
-    voucher["voucher_type"] = json!("Credit Note");
+    voucher["voucher_type"] = json!(voucher_type);
     voucher["voucher_number"] = json!("CN/26-27/0001");
-    voucher["invoice"]["voucher_type_name"] = json!("Credit Note");
+    voucher["invoice"]["voucher_type_name"] = json!(voucher_type);
     voucher["invoice"]["original_invoice"] = json!({"number": number, "date": original_date});
-    for entry in voucher["entries"].as_array_mut().unwrap() {
-        let other = if entry["side"] == "Dr" { "Cr" } else { "Dr" };
-        entry["side"] = json!(other);
+    if voucher_type == "Credit Note" {
+        for entry in voucher["entries"].as_array_mut().unwrap() {
+            let other = if entry["side"] == "Dr" { "Cr" } else { "Dr" };
+            entry["side"] = json!(other);
+        }
     }
     args
+}
+
+/// A note's build on `plans` that is refused with `code` alone, under the
+/// list holding both notes: every request it sent is one the Sales build sends
+/// at that place in `order` (so none is an import), it read something, and it
+/// saved no batch.
+async fn assert_note_refused(plans: Vec<ScenarioPlan>, order: &str, args: Value, code: &str) {
+    let (response, observed, journal) = pilot_note_build(plans, args).await;
+    let result = &response["structuredContent"]["result"];
+    assert_eq!(result["state"], "refused", "{code}: {response}");
+    assert_eq!(result["reason"], "invoice_not_admitted", "{response}");
+    let refusals = result["refusals"].as_array().unwrap();
+    assert_eq!(refusals.len(), 1, "{response}");
+    assert_eq!(refusals[0]["code"], code, "{response}");
+    assert_eq!(
+        refusals[0]["remediation"].as_str(),
+        crate::agent::refusal_remediation(code),
+        "{response}"
+    );
+    assert_sent_as_pilot(order, &observed);
+    assert!(!journal, "{code}: no batch is saved");
+}
+
+/// A Credit Note and a Debit Note into the book's predefined note type, whose
+/// one series is numbered Automatic in the captured voucher types (`T`), are
+/// refused by that numbering through the tool, the request after which nothing
+/// is sent being the voucher types' read: a note is built only into a type
+/// numbered Manual with duplicates prevented, as a Sales invoice is (#2346).
+#[tokio::test]
+async fn a_note_into_a_type_not_numbered_manual_is_refused_before_any_write() {
+    let order = concat!(
+        "seesesekskseemsmse",
+        "eUsUse",
+        "ebsbscscsbsbse",
+        "see",
+        "bsbsLsLsPsPsgsgsbsbs",
+        "ese",
+        "eQsQse",
+        "eTsTse"
+    );
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        assert_note_refused(
+            order.chars().map(pilot_plan).collect(),
+            order,
+            pilot_note_args_as(voucher_type, "2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "invoice_voucher_type_numbering_not_manual",
+        )
+        .await;
+    }
+}
+
+/// A Credit Note or Debit Note whose customer has a GSTIN in force on its date
+/// is refused through the tool once the listing is read, before the voucher
+/// types are: no note to a registered customer has been measured (#2346). The
+/// listing is the DERIVED one with the walk-in customer made Regular
+/// (`lab_invoice_listing_with_walk_in_gstin`, under another registration of the
+/// company's PAN, which a Sales invoice is admitted with), and every other
+/// answer is the Sales build's own.
+#[tokio::test]
+async fn a_note_to_a_registered_customer_is_refused_before_its_type_is_read() {
+    let order = concat!(
+        "seesesekskseemsmse",
+        "eUsUse",
+        "ebsbscscsbsbse",
+        "see",
+        "bsbsLsLsPsPsgsgsbsbs",
+        "ese",
+        "eQsQse"
+    );
+    let registered = || {
+        order
+            .chars()
+            .map(|letter| match letter {
+                'L' => pilot_answer(super::super::tests::lab_invoice_listing_with_walk_in_gstin(
+                    "08ZZZZZ0000Z3ZO",
+                )),
+                other => pilot_plan(other),
+            })
+            .collect()
+    };
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        assert_note_refused(
+            registered(),
+            order,
+            pilot_note_args_as(voucher_type, "2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "note_registered_customer_not_supported",
+        )
+        .await;
+    }
 }
 
 /// `build_import_xml` called as a tool on a simulator answering `plans` (and

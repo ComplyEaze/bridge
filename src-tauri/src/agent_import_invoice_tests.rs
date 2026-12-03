@@ -2198,6 +2198,97 @@ fn an_invoice_number_refusal_names_rule_46b_and_what_it_allows() {
     );
 }
 
+/// Each refusal of a note, and of a Sales invoice that names an original
+/// invoice, carries its own next step (#2346): what the rule is, that nothing
+/// was posted, and what to ask the user, never to pick an invoice or a type
+/// for them. The judge's two codes and the registered customer's carry it on
+/// the refusal itself, beside their detail.
+#[test]
+fn each_note_refusal_says_its_rule_and_what_to_ask() {
+    let texts = [
+        (
+            "invoice_original_not_for_sales",
+            "A Sales invoice does not name an original invoice: original_invoice is only for a \
+             Credit Note or Debit Note, to name the Sales invoice it adjusts. This Sales voucher \
+             names one, so it was refused and nothing was posted. Remove original_invoice and \
+             build it again. If the user meant a note, ask them; do not change the voucher type \
+             yourself.",
+        ),
+        (
+            "note_original_invoice_required",
+            "A Credit Note or Debit Note must name the Sales invoice it adjusts, in \
+             invoice.original_invoice, with that invoice's number and date as Tally shows them. \
+             This note names none, so it was refused and nothing was posted. Ask the user which \
+             Sales invoice the note adjusts; do not choose one yourself.",
+        ),
+        (
+            "note_original_invoice_after_note",
+            "The Sales invoice a note adjusts must be dated on or before the note. This note's \
+             original_invoice is dated after it, so it was refused and nothing was posted. Ask \
+             the user to check both dates; do not change either yourself.",
+        ),
+        (
+            "note_original_invoice_other_year",
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only against a Sales invoice of \
+             the same financial year (1 April to 31 March). This note's original_invoice is dated \
+             in another financial year, so it was refused and nothing was posted. Ask the user to \
+             check the original invoice's date. If it is right, tell the user this note has to be \
+             entered in Tally itself.",
+        ),
+        (
+            "note_e_invoice_not_supported",
+            "ComplyEaze Bridge does not send e-invoice details (IRN, ack number and ack date) on \
+             a Credit Note or Debit Note: they have not been checked against Tally on a note. This \
+             note carries e_invoice, so it was refused and nothing was posted. Ask the user \
+             whether to build the note again without e_invoice; ComplyEaze Bridge then neither \
+             sends nor checks them, and any e-invoice details of the note are for the user to \
+             enter in Tally.",
+        ),
+        (
+            "note_original_invoice_not_in_book",
+            "The Sales invoice this note names in original_invoice (the detail gives its number) \
+             is not in the book: the read of its month held no Sales voucher of that exact number \
+             and date. The note was refused and nothing was posted. Ask the user to check the \
+             original invoice's number and date as Tally shows them; do not name another invoice \
+             yourself.",
+        ),
+        (
+            "note_original_invoice_cancelled",
+            "The Sales invoice this note names in original_invoice (the detail gives its number) \
+             is cancelled in the book, so ComplyEaze Bridge does not build a note against it. The \
+             note was refused and nothing was posted. Tell the user; do not name another invoice \
+             in its place yourself.",
+        ),
+        (
+            "note_registered_customer_not_supported",
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only for a customer with no \
+             GSTIN in force on the note's date: a note to a registered customer has not been \
+             checked against Tally. This note's customer (the detail names the ledger) has one, \
+             so the note was refused and nothing was posted. Tell the user this note has to be \
+             entered in Tally itself.",
+        ),
+    ];
+    for (code, text) in texts {
+        assert_eq!(
+            crate::agent::refusal_remediation(code),
+            Some(text),
+            "{code}"
+        );
+    }
+    let absent = refuse_value("note_original_invoice_not_in_book", "BP/26-27/0010").to_json();
+    assert_eq!(absent["detail"], "BP/26-27/0010");
+    assert_eq!(absent["remediation"], texts[5].1);
+    let cancelled = refuse_value("note_original_invoice_cancelled", "BP/26-27/0041").to_json();
+    assert_eq!(cancelled["remediation"], texts[6].1);
+    let registered =
+        refuse_ledger("note_registered_customer_not_supported", "Customer A").to_json();
+    assert_eq!(
+        registered["detail"],
+        json!(crate::agent::party_name("Customer A"))
+    );
+    assert_eq!(registered["remediation"], texts[7].1);
+}
+
 /// A control the read misses is refused naming its batch, and the refusal
 /// says what the answer held (#2162 item 13): the control's number and date as
 /// the journal stores them, the Sales rows of the answer, and whether its GUID

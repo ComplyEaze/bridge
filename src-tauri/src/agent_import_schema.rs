@@ -72,7 +72,7 @@ pub(super) fn voucher_input_schema_for(types: &[VoucherType]) -> Value {
             },
             "voucher_type":{
                 "enum":types,
-                "description":"Journal takes any balanced set of entries and may carry voucher_number and reference. Sales is a GST invoice within the company's own state: it needs invoice and voucher_number, and is the only voucher of its batch. Payment, Receipt and Contra take two or more entries (for more than two, one three-entry Receipt built by ComplyEaze Bridge has been imported over the gateway and verified; no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu), at least one debit and one credit and no ledger on both sides, and neither of those fields, and are refused unless every money-side entry names a ledger whose live group ancestry reaches Bank Accounts or Cash-in-Hand: every credit on a Payment, every debit on a Receipt, every leg on a Contra. Every remaining leg of a Payment or Receipt must be established as holding no money: any money group there means the voucher is really a Contra, and a ledger whose group ancestry cannot be resolved is refused as well. These rules span fields and live masters, so the server enforces them after admission rather than here."
+                "description":format!("{}{}", "Journal takes any balanced set of entries and may carry voucher_number and reference. Sales is a GST invoice within the company's own state: it needs invoice and voucher_number, and is the only voucher of its batch. Payment, Receipt and Contra take two or more entries (for more than two, one three-entry Receipt built by ComplyEaze Bridge has been imported over the gateway and verified; no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu), at least one debit and one credit and no ledger on both sides, and neither of those fields, and are refused unless every money-side entry names a ledger whose live group ancestry reaches Bank Accounts or Cash-in-Hand: every credit on a Payment, every debit on a Receipt, every leg on a Contra. Every remaining leg of a Payment or Receipt must be established as holding no money: any money group there means the voucher is really a Contra, and a ledger whose group ancestry cannot be resolved is refused as well. These rules span fields and live masters, so the server enforces them after admission rather than here.", notes_sentence(types))
             },
             "narration":text, "reference":text,
             "voucher_number":{
@@ -83,7 +83,7 @@ pub(super) fn voucher_input_schema_for(types: &[VoucherType]) -> Value {
         }
     });
     if types.contains(&VoucherType::Sales) {
-        voucher["properties"]["invoice"] = invoice_schema();
+        voucher["properties"]["invoice"] = invoice_schema(types);
     }
     json!({
         "type":"object", "additionalProperties":false,
@@ -129,10 +129,49 @@ pub(super) fn voucher_input_schema_for(types: &[VoucherType]) -> Value {
     })
 }
 
-/// The invoice object of a Sales voucher, as `InvoiceDetail` admits it from a
-/// caller (`validate_invoice_voucher`): `observed` is the build's own and is
-/// refused when supplied, so it is not offered.
-fn invoice_schema() -> Value {
+/// The notes among `types` (#2346), by their input spelling: every invoice
+/// class other than Sales.
+fn offered_notes(types: &[VoucherType]) -> Vec<&'static str> {
+    types
+        .iter()
+        .filter(|voucher_type| {
+            voucher_type.invoice_class().is_some() && **voucher_type != VoucherType::Sales
+        })
+        .map(VoucherType::as_str)
+        .collect()
+}
+
+/// What the `voucher_type` description says of the notes `types` offers; empty
+/// while none is offered, so the schema never describes a type the build
+/// refuses.
+pub(super) fn notes_sentence(types: &[VoucherType]) -> String {
+    let notes = offered_notes(types);
+    if notes.is_empty() {
+        return String::new();
+    }
+    format!(
+        " A {} is a GST note to a customer with no GSTIN in force: it needs invoice, naming a type of its own class and the Sales invoice it adjusts (original_invoice), and voucher_number, and is alone in its batch.",
+        notes.join(" or a ")
+    )
+}
+
+/// The `voucher_schema` rule for the notes `types` offers, or none while it
+/// offers none.
+pub(super) fn notes_rule(types: &[VoucherType]) -> Option<String> {
+    let notes = offered_notes(types);
+    (!notes.is_empty()).then(|| {
+        format!(
+            "a {} is a GST note against a Sales invoice the book holds, named in invoice.original_invoice: it carries invoice and voucher_number, is built only while posting is on (invoice_post_not_enabled), is the only voucher of its batch, is built only for a customer with no GSTIN in force on its date (note_registered_customer_not_supported), and must be posted only through post_import, never by importing its file in Tally; no note built by ComplyEaze Bridge has yet been posted through post_import and verified",
+            notes.join(" or a ")
+        )
+    })
+}
+
+/// The invoice object of a Sales voucher, and of a note while `types` offers
+/// one, as `InvoiceDetail` admits it from a caller (`validate_invoice_voucher`):
+/// `observed` is the build's own and is refused when supplied, so it is not
+/// offered, and `original_invoice` is offered only beside a note.
+fn invoice_schema(types: &[VoucherType]) -> Value {
     // A master name with no control character and no space at either end
     // (the `plain` rule of `validate_invoice_voucher`).
     let name = |description: &str| {
@@ -142,7 +181,7 @@ fn invoice_schema() -> Value {
             "description":description
         })
     };
-    json!({
+    let mut invoice = json!({
         "type":"object", "additionalProperties":false,
         "required":["voucher_type_name","place_of_supply"],
         "description":"Required on a Sales voucher and refused on any other voucher (invoice_detail_required, invoice_detail_on_non_invoice). A Sales voucher also needs voucher_number, the invoice number: 1 to 16 ASCII letters, digits, / or -, with no space (invoice_number_required, invoice_number_invalid), and takes no reference (invoice_reference_not_for_sales). The build fills in what it read from Tally; an observed object supplied here is refused (invoice_observed_not_input).",
@@ -165,7 +204,24 @@ fn invoice_schema() -> Value {
                 }
             }
         }
-    })
+    });
+    let notes = offered_notes(types);
+    if !notes.is_empty() {
+        let notes = notes.join(" or ");
+        invoice["description"] = json!(format!(
+            "Required on a Sales or {notes} voucher and refused on any other voucher. Each also needs voucher_number: 1 to 16 ASCII letters, digits, / or -, with no space, and takes no reference. The build fills in what it read from Tally; an observed object supplied here is refused."
+        ));
+        invoice["properties"]["original_invoice"] = json!({
+            "type":"object", "additionalProperties":false,
+            "required":["number","date"],
+            "description":format!("Required on a {notes}, refused on a Sales invoice: the Sales invoice the note adjusts, by its number and date as Tally shows them, dated on or before the note in its financial year and live in the book. A note takes no e_invoice."),
+            "properties":{
+                "number":{"type":"string","pattern":"^[A-Za-z0-9/-]{1,16}$"},
+                "date":{"type":"string","pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
+            }
+        });
+    }
+    invoice
 }
 
 #[cfg(test)]
@@ -236,5 +292,77 @@ mod tests {
         let only_required = json!({"voucher_type_name": "Sales", "place_of_supply": "Rajasthan"});
         serde_json::from_value::<super::super::invoice::InvoiceDetail>(only_required)
             .expect("the required fields alone are enough");
+    }
+
+    /// A note's contract is published with the note and never before it
+    /// (#2346): a list without a note offers the Sales invoice object, rules
+    /// and wording unchanged, and a list with notes adds `original_invoice`,
+    /// which the build reads into its own `OriginalInvoice`, names the offered
+    /// notes in the type's description, the invoice object and the rule, and
+    /// names no note it does not offer.
+    #[test]
+    fn a_notes_original_invoice_is_offered_only_with_a_note() {
+        use super::super::VoucherType;
+        use super::{notes_rule, notes_sentence};
+        let sales_only = super::super::LIVE_QUALIFIED_VOUCHER_TYPES
+            .iter()
+            .filter(|voucher_type| {
+                !matches!(
+                    voucher_type,
+                    VoucherType::CreditNote | VoucherType::DebitNote
+                )
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let without = voucher_input_schema_for(&sales_only);
+        assert!(voucher_properties(&without)["invoice"]["properties"]
+            .get("original_invoice")
+            .is_none());
+        assert!(voucher_properties(&without)["invoice"]["description"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("Required on a Sales voucher and refused")));
+        assert_eq!(notes_sentence(&sales_only), "");
+        assert_eq!(notes_rule(&sales_only), None);
+        let both = [
+            sales_only.clone(),
+            vec![VoucherType::CreditNote, VoucherType::DebitNote],
+        ]
+        .concat();
+        let credit_only = [sales_only.clone(), vec![VoucherType::CreditNote]].concat();
+        for (types, named, unnamed) in [
+            (both, "Credit Note or Debit Note", None),
+            (credit_only, "Credit Note", Some("Debit Note")),
+        ] {
+            let schema = voucher_input_schema_for(&types);
+            let offered = voucher_properties(&schema);
+            let original = &offered["invoice"]["properties"]["original_invoice"];
+            assert_eq!(original["additionalProperties"], json!(false));
+            assert_eq!(original["required"], json!(["number", "date"]));
+            let prose = [
+                offered["voucher_type"]["description"].as_str().unwrap(),
+                offered["invoice"]["description"].as_str().unwrap(),
+                original["description"].as_str().unwrap(),
+            ]
+            .concat();
+            let rule = notes_rule(&types).expect("a rule for the notes");
+            assert!(prose.contains(named), "{named}: {prose}");
+            assert!(rule.contains(&format!("a {}", named.replace(" or ", " or a "))));
+            assert!(rule.contains("note_registered_customer_not_supported"));
+            if let Some(unnamed) = unnamed {
+                assert!(
+                    !prose.contains(unnamed) && !rule.contains(unnamed),
+                    "{unnamed}"
+                );
+            }
+            let read: super::super::invoice::InvoiceDetail = serde_json::from_value(json!({
+                "voucher_type_name": "Credit Note",
+                "place_of_supply": "Rajasthan",
+                "original_invoice": {"number": "BP/26-27/0010", "date": "2026-08-01"}
+            }))
+            .expect("the build reads the offered original invoice");
+            let original = read.original_invoice.expect("an original invoice");
+            assert_eq!(original.number.as_str(), "BP/26-27/0010");
+            assert_eq!(original.date.as_str(), "20260801");
+        }
     }
 }

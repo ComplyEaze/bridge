@@ -3553,10 +3553,11 @@ and keeps holding its name. A call cancelled once its send is recorded is not
 withdrawn: it runs to its answer and keeps the approval. Never create the stock
 item in Tally by hand meanwhile. The create's request shape was first measured
 by a lab script. One lab run on 1 December 2026 then called these two tools
-through a ComplyEaze Bridge build, on one synthetic book on TallyPrime 7.2
-single-user edition (partial: one book, one sitting). Approved, the create was
-answered as verified with one stock item made; declined, the book was unchanged.
-No other release or edition is measured.
+through a development build of ComplyEaze Bridge, on one synthetic book on
+TallyPrime 7.2 Silver (partial: one book, one sitting, not repeated on a later
+build). Approved, the create was answered as verified with one stock item made;
+declined, the book was unchanged. That run cancelled no call, so the cancel
+behaviour above rests on tests only. No other release or edition is measured.
 
 All three switches accept `true`/`false` or `1`/`0`; any other value stops startup, except that an empty `BRIDGE_AGENT_ENABLE_WRITES`, or the extension's unresolved placeholder for it, reads as off. No model-supplied argument can grant approval. Claude controls
 its own tool-call permission prompts: Bridge cannot preselect **Always allow**

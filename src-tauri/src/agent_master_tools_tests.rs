@@ -6747,3 +6747,95 @@ fn a_draining_refusal_names_the_ledger_create_next_step() {
     );
     assert!(step.contains("retry_after_s"), "{step}");
 }
+
+/// The refusal a failed master dispatch becomes keeps the typed cause the
+/// queue's group or ledger index re-read gave, and a queue read that failed in
+/// transport names the transport's code as its cause; a failure past the queue
+/// reads does not borrow a transport code as its cause.
+#[test]
+fn a_failed_master_dispatch_keeps_its_typed_cause() {
+    use bridge_tally_transport::TallyTransportError;
+    let queued = |source: anyhow::Error| {
+        anyhow::Error::from(crate::tally::approved_import::PreIntentQueueRefusal { source })
+    };
+    let cases = [
+        (
+            queued(anyhow::Error::new(
+                ApprovedImportAdmissionError::GroupExportInvalid {
+                    cause: Some("group_name_index_invalid"),
+                },
+            )),
+            "group_export_invalid",
+            Some("group_name_index_invalid"),
+        ),
+        (
+            queued(anyhow::Error::new(
+                ApprovedImportAdmissionError::MasterLedgerIndexUnavailable {
+                    cause: "ledger_catalogue_malformed_response",
+                },
+            )),
+            "master_ledger_index_unavailable",
+            Some("ledger_catalogue_malformed_response"),
+        ),
+        (
+            queued(anyhow::Error::new(TallyTransportError::ResponseTruncated)),
+            "post_queue_read_failed",
+            Some(TallyTransportError::ResponseTruncated.safe_code()),
+        ),
+        (
+            anyhow::Error::new(TallyTransportError::ResponseTruncated),
+            "import_dispatch_outcome_unknown",
+            None,
+        ),
+    ];
+    for (error, code, cause) in cases {
+        let failure = post_failure(error);
+        assert_eq!((failure.code.as_str(), failure.cause), (code, cause));
+    }
+}
+
+/// Another process holds the admission lock exclusively from the dialog on:
+/// the check under the lock is refused busy before it reads the journal, so no
+/// view is kept, and the failure read is refused by the same lock. The answer
+/// is a send not known, with nothing sent, as the stock post's answer is.
+#[tokio::test]
+async fn a_lock_held_exclusively_from_the_dialog_on_keeps_no_view_and_answers_send_not_known() {
+    let mut plans = before_approval();
+    let post_at = plans.len() + after_approval(xml(created_one())).len() - 1;
+    plans.extend(after_approval(xml(created_one())));
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let held: std::sync::Arc<std::sync::Mutex<Option<ExclusiveAdmission>>> =
+        std::sync::Arc::default();
+    let (slot, dir) = (held.clone(), directory.path().to_path_buf());
+    let scripted = ScriptedApproval::approving_after(move || {
+        let lock = ExclusiveAdmission::acquire(&dir).expect("no one holds the lock yet");
+        *slot.lock().unwrap() = Some(lock);
+    });
+    let response = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let lock = held.lock().unwrap().take();
+    assert!(lock.is_some(), "the lock was held through the post");
+    drop(lock);
+    assert_eq!(error_code(&response), "import_admission_busy", "{response}");
+    let answered = result(&response);
+    assert_eq!(
+        answered.get("attempt_recorded"),
+        Some(&Value::Null),
+        "{response}"
+    );
+    assert_eq!(
+        answered["dispatch"]["state"], "reconciliation_required",
+        "{response}"
+    );
+    assert_eq!(answered["dispatch"]["resent"], false, "{response}");
+    assert_eq!(scripted.masters().len(), 1, "asked once");
+    assert_eq!(
+        record_types(directory.path()),
+        ["master_batch"],
+        "no intent for {}",
+        batch.batch_id
+    );
+    assert_eq!(sent(simulator).len(), post_at, "no POST");
+}

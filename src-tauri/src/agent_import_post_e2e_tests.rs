@@ -8641,7 +8641,7 @@ async fn a_failed_or_unreadable_original_invoice_read_fails_closed() {
             ScenarioPlan::new(Fixture::SyntheticXml("<ENVELOPE/>".into())).with_http_status(500),
             json!("http_status_failure"),
         ),
-        // The build's admitted reads name no cause for a reset, as before.
+        // Observed on this read: a reset fails with no cause and no endpoint.
         (
             "a reset",
             pilot_plan('U').with_delivery(Delivery::ResetBeforeBody),

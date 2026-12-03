@@ -1516,6 +1516,25 @@ fn a_notes_original_invoice_reads_live_cancelled_or_absent() {
         row(&twins, "BP/26-27/0041", "20260820"),
         Ok(OriginalInvoiceRow::Live)
     );
+    // DERIVED, the other order: BP/26-27/0044, live after BP/26-27/0043 of
+    // the same date, cancelled and renumbered as BP/26-27/0043: a cancelled
+    // twin after the live row leaves it live.
+    let cancelled_after = with_row_edited(
+        &with_row_edited(
+            &august,
+            "BP/26-27/0044",
+            "<ISCANCELLED TYPE=\"Logical\">No</ISCANCELLED>",
+            "<ISCANCELLED TYPE=\"Logical\">Yes</ISCANCELLED>",
+        ),
+        "BP/26-27/0044",
+        "<VOUCHERNUMBER>BP/26-27/0044</VOUCHERNUMBER>",
+        "<VOUCHERNUMBER>BP/26-27/0043</VOUCHERNUMBER>",
+    );
+    assert!(cancelled_after.find("BP/26-27/0043") < cancelled_after.rfind("BP/26-27/0043"));
+    assert_eq!(
+        row(&cancelled_after, "BP/26-27/0043", "20260822"),
+        Ok(OriginalInvoiceRow::Live)
+    );
     // DERIVED: the original's row with its cancelled flag removed, or neither
     // Yes nor No, is an error, never live or cancelled; another row's is not
     // read.

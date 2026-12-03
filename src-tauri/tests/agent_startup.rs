@@ -222,6 +222,9 @@ fn an_invalid_posting_value_stops_the_program() {
     }
 }
 
+/// The extension's master-writes mapping, as `packaging/mcpb/manifest.json` passes it.
+const MASTER_PLACEHOLDER: &str = "${user_config.enable_master_writes_2026_12}";
+
 #[test]
 fn an_invalid_master_writes_setting_stops_startup_whatever_posting_is() {
     for writes in [None, Some("false"), Some("true")] {
@@ -252,6 +255,8 @@ fn a_valid_master_writes_setting_starts_with_or_without_posting() {
         ("true", "false"),
         ("false", "true"),
         ("0", "0"),
+        ("", "true"),
+        (MASTER_PLACEHOLDER, "true"),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let data = directory.path().join("data");
@@ -340,6 +345,10 @@ fn the_master_tools_are_served_only_when_the_setting_and_posting_are_both_on() {
     assert!(none_master(&served_tools("false", "true")));
     assert!(none_master(&served_tools("true", "false")));
     assert!(none_master(&served_tools("false", "false")));
+    // The extension may pass a key it stores no value for as its unresolved
+    // placeholder or empty: both are off, and the program still starts.
+    assert!(none_master(&served_tools("", "true")));
+    assert!(none_master(&served_tools(MASTER_PLACEHOLDER, "true")));
 }
 
 /// The setting alone does not open the tools: with posting off, a call to each

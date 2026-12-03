@@ -512,6 +512,7 @@ pub fn resolve_environment(manifest: &Value) -> Checked<Map<String, Value>> {
         "BRIDGE_AGENT_ENABLE_IMPORT",
         "BRIDGE_AGENT_ENABLE_WRITES",
         "BRIDGE_AGENT_ENABLE_TAX_AUDIT",
+        "BRIDGE_AGENT_ENABLE_MASTER_WRITES",
     ]
     .into_iter()
     .collect();
@@ -574,6 +575,21 @@ pub fn resolve_environment(manifest: &Value) -> Checked<Map<String, Value>> {
     require(
         mappings["BRIDGE_AGENT_ENABLE_TAX_AUDIT"] == "${user_config.enable_tax_audit_2026_10}",
         "tax_audit_environment_mapping_mismatch",
+    )?;
+    // Ledger and stock item creates ship off by default behind their own versioned switch, in force only
+    // together with posting.
+    let masters = user_config
+        .get("enable_master_writes_2026_12")
+        .unwrap_or(&empty);
+    require(
+        opt(masters, "type") == Some(&json!("boolean"))
+            && opt(masters, "default") == Some(&Value::Bool(false)),
+        "master_writes_setting_must_be_boolean_and_off",
+    )?;
+    require(
+        mappings["BRIDGE_AGENT_ENABLE_MASTER_WRITES"]
+            == "${user_config.enable_master_writes_2026_12}",
+        "master_writes_environment_mapping_mismatch",
     )?;
     // Supply isolated client settings through the manifest itself. Overwriting the resulting environment
     // would hide broken host/port substitutions.

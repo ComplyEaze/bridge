@@ -17,7 +17,7 @@ use super::verdict::OrderCoverage;
 use super::verify::{judged_next_step, not_read_back_next_step, TEST_ORDER_COVERAGE};
 use super::*;
 use crate::agent::failure_code::AgentSettingCode;
-use crate::agent::master_writes_effective;
+use crate::agent::{master_writes_effective, MASTER_WRITES_PLACEHOLDER, MASTER_WRITES_SETTING_KEY};
 use crate::agent::{Posting, Redaction, Settings};
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
 use crate::tally::approved_import::{ApprovedImport, DispatchLicense};
@@ -467,7 +467,16 @@ fn the_master_writes_setting_is_off_unset_and_on_for_true_and_one() {
 fn the_master_writes_setting_is_validated_even_with_posting_off() {
     use std::env::VarError::NotPresent;
     for writes in [Posting::Off, Posting::On, Posting::RetiredSettingPresent] {
-        for bad in ["yes", "TRUE", "", "2", " true"] {
+        for bad in [
+            "yes",
+            "TRUE",
+            "2",
+            " true",
+            " ",
+            // Another key's placeholder, or this one's altered, is not this key's.
+            "${user_config.enable_posting_2026_10}",
+            "${user_config.enable_master_writes_2026_12} ",
+        ] {
             assert_eq!(
                 master_writes_effective(Ok(bad.into()), writes),
                 Err(AgentSettingCode::BooleanSettingInvalid),
@@ -480,6 +489,35 @@ fn the_master_writes_setting_is_validated_even_with_posting_off() {
         Err(AgentSettingCode::BooleanSettingInvalid)
     );
     let _ = NotPresent;
+}
+
+/// The extension may pass a key it stores no value for as its unresolved
+/// placeholder or as an empty string: both read as off whatever posting is,
+/// and the placeholder is the one the manifest maps, off by default.
+#[test]
+fn the_master_writes_setting_is_off_when_empty_or_its_placeholder_and_is_the_manifests_own() {
+    for writes in [Posting::Off, Posting::On, Posting::RetiredSettingPresent] {
+        for unset in ["", MASTER_WRITES_PLACEHOLDER] {
+            assert_eq!(
+                master_writes_effective(Ok(unset.into()), writes),
+                Ok(false),
+                "{unset:?} writes={writes:?}"
+            );
+        }
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../packaging/mcpb/manifest.json")).unwrap();
+    assert_eq!(
+        manifest["server"]["mcp_config"]["env"]["BRIDGE_AGENT_ENABLE_MASTER_WRITES"].as_str(),
+        Some(MASTER_WRITES_PLACEHOLDER)
+    );
+    assert_eq!(
+        MASTER_WRITES_PLACEHOLDER,
+        format!("${{user_config.{MASTER_WRITES_SETTING_KEY}}}")
+    );
+    let setting = &manifest["user_config"][MASTER_WRITES_SETTING_KEY];
+    assert_eq!(setting["type"], "boolean");
+    assert_eq!(setting["default"], false);
 }
 
 #[test]

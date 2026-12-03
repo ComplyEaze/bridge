@@ -3272,6 +3272,13 @@ editions are not measured.
 `BRIDGE_AGENT_ENABLE_WRITES=true`, lists four more tools, which are not among the
 ordinary default tools above: `prepare_ledger_creates` and `post_ledger_creates`,
 described here, and `prepare_stock_item` and `post_stock_item`, described after them.
+The MCPB extension maps its **Allow creating ledgers and stock items in Tally
+(needs voucher posting on)** setting (`enable_master_writes_2026_12`), off by
+default and in no release yet, to `BRIDGE_AGENT_ENABLE_MASTER_WRITES`. The setting
+takes `true`/`false` or `1`/`0`; an empty value, or the key's unresolved
+`${user_config.enable_master_writes_2026_12}` placeholder, reads as off, and any
+other value stops startup. What Claude Desktop passes for this new key has not been
+measured.
 Together they create ONE new ledger (a party under Sundry Debtors or Sundry
 Creditors, a Suspense ledger, or a GST duty ledger whose head has been measured)
 from typed fields: ComplyEaze Bridge builds the request itself, accepts no XML,

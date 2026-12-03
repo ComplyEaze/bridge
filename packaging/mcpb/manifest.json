@@ -41,7 +41,8 @@
         "BRIDGE_AGENT_REDACTION": "${user_config.redaction}",
         "BRIDGE_AGENT_ENABLE_IMPORT": "true",
         "BRIDGE_AGENT_ENABLE_WRITES": "${user_config.enable_posting_2026_10}",
-        "BRIDGE_AGENT_ENABLE_TAX_AUDIT": "${user_config.enable_tax_audit_2026_10}"
+        "BRIDGE_AGENT_ENABLE_TAX_AUDIT": "${user_config.enable_tax_audit_2026_10}",
+        "BRIDGE_AGENT_ENABLE_MASTER_WRITES": "${user_config.enable_master_writes_2026_12}"
       }
     }
   },
@@ -82,6 +83,12 @@
       "type": "boolean",
       "title": "Allow tax-audit test runs (audit_test_run)",
       "description": "Off by default. When on, ComplyEaze Bridge offers one tool, audit_test_run, that reads a company's books for the period you name inside FY 2025-26 (every voucher of the period, many requests, one at a time) and runs one tax-audit test on them, today only the cash share against the s.44AB(a) limit. It writes nothing to Tally. Its figures go to your AI provider like any read, and it is refused while a redaction setting is on. Books only, not a tax opinion.",
+      "default": false
+    },
+    "enable_master_writes_2026_12": {
+      "type": "boolean",
+      "title": "Allow creating ledgers and stock items in Tally (needs voucher posting on)",
+      "description": "Off by default, and it works only when Allow voucher posting is also on. When both are on, ComplyEaze Bridge can create new ledgers in Tally, one at a time or 2 to 10 of one kind under one group (a party under Sundry Debtors or Sundry Creditors, a Suspense ledger, or a GST duty ledger for a tax head already tested), and one new stock item at a time, copied from an existing taxable Goods item under a new name. Each create is shown in a separate window first and is sent only after you approve it there. A name the company already uses, or one differing from it only in capitals, spaces or symbols, is refused. There is no undo: ComplyEaze Bridge has no tool to delete a ledger or stock item, so a wrong one must be corrected by hand in Tally. Creates have been tried only on synthetic test companies on TallyPrime 7.1 and 7.2 Silver, not on a client's books, and are refused in TallyPrime's Education mode. Reading, posting and voucher file preparation work either way.",
       "default": false
     }
   }

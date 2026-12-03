@@ -1078,6 +1078,53 @@ mod post {
         assert_eq!(sent(&observed[read_at + 4..]), every_request());
     }
 
+    /// The read-back at post time is refused at its first read request because
+    /// Tally may still be draining a cut request: the read-back keeps the
+    /// refusal's own code, as the ledger's read-back does, and the verdict is
+    /// unconfirmed and recorded. Only the read-back's opening Health is sent.
+    ///
+    /// The drain is found owed at that first read request, the read-back's
+    /// first send the drain gate checks, so the record and its check fall under
+    /// one lock. Owed at the Health instead, a status send the gate lets
+    /// through, the refusal would hold only while the Health took less than the
+    /// probe spacing; past it the gate probes, as it should.
+    #[tokio::test]
+    async fn a_read_back_refused_as_draining_keeps_the_drains_code() {
+        let mut plans = post_reads();
+        plans.extend(dispatch());
+        let read_at = plans.len();
+        let health = read_back().into_iter().next().expect("the opening Health");
+        plans.push(health);
+        let mut run = posting(plans, Redaction::None);
+        let first_read = read_at + 1;
+        let wire = (run.server.runtime.wire_gate_config().clone()).owe_at_sends(vec![first_read]);
+        run.server.runtime = crate::tally::TallyRuntime::default().with_wire_gate_config(wire);
+        record(run.dir(), &shape_batch(A, &run.origin));
+        let posted = run.post(&ScriptedApproval::approving(), id(A)).await;
+        let result = posted.expect("the answer").payload["result"].clone();
+        assert_eq!(
+            result["state"], "masters_after_post_unconfirmed",
+            "{result}"
+        );
+        assert_eq!(
+            result["verification"]["read_back"],
+            json!({"state": "failed", "code": "tally_endpoint_draining"})
+        );
+        assert_eq!(
+            result["verification"]["reasons"],
+            json!(["masters_unconfirmed"])
+        );
+        assert_eq!(result["note"], UNCONFIRMED_NOTE);
+        assert_eq!(run.records(), RECORDED);
+        let observed = run.finish();
+        assert_eq!(imports(&observed), [create_bytes()], "sent once");
+        assert_eq!(
+            sent(&observed[read_at..]),
+            [Sent::Health],
+            "no read request"
+        );
+    }
+
     /// The read-back at post time is answered in full, but its aim marks
     /// answer does not parse (the ALTMSTID of 290 made `x`, a constructed edit
     /// of the captured marks): the verdict is unconfirmed, not open.

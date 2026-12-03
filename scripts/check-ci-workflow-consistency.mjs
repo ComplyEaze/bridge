@@ -279,7 +279,7 @@ for (const [source, job, expected, digest] of [
     "          if [[ \"$RUNNER_OS\" == \"macOS\" ]]; then",
     "            node scripts/check-no-test-seam.mjs src-tauri/target/release/bundle/macos",
     "          fi",
-  ], "8b6fa7cd94efef391eb99a46f73a82212a6d070bba43ea41f6e2dc7c96d4713c"],
+  ], "bd80f66c23cfdaac5b1d686b6d90a0cbe2b5c708b52899dad52d342b94aa674b"],
   // The one job that writes the archive cache: its steps, its events and its key are pinned, so a change that lets
   // another event or job write what the build jobs restore must edit this pin and carry an acknowledgement.
   [workflow, "pdfium-cache", [
@@ -295,7 +295,7 @@ for (const [source, job, expected, digest] of [
     "      - name: Prove the release binary lacks the test-only approval seam",
     "        shell: bash",
     "        run: node scripts/check-no-test-seam.mjs src-tauri/target/release/${{ matrix.binary }}",
-  ], "c81e41f5f5622ca8277b3a07285bec07b237823f0b57a851991c5a14e6e001c2"],
+  ], "d11407ad0dd7eeb750d318a8cba2ebdca715b8cbef0bf0187b1d24ab41ec0335"],
 ]) {
   if (stepBlock(jobBlock(source, job), expected[0]) !== expected.join("\n")) {
     failures.push(`${job}: step "${expected[0].trim()}" changed shape; review it and update its pinned copy`);
@@ -662,10 +662,10 @@ const expectedChanges = [
   "          # files), LICENSE, NOTICE, THIRD_PARTY_LICENSES.txt, THIRD_PARTY_LICENSES_RUST.txt, packaging/ (the MCPB manifest",
   "          # and the PDFium lock), package.json (the Tauri CLI and its build script), this workflow, and the scripts the",
   "          # bundle job runs: fetch-pdfium, capture-package-log, package-mcpb, check-license-metadata,",
-  "          # check-dependency-inventory, check-macos-bundle-resources and check-no-test-seam, with their tests. Also what",
+  "          # check-dependency-inventory, check-macos-bundle-resources, check-no-test-seam and check-static-runtime, with their tests. Also what",
   "          # pins the bundler and the build: pnpm-lock.yaml, .node-version, rust-toolchain.toml, .cargo/ and",
   "          # src-tauri/Cargo.lock, Cargo.toml and .cargo/, and the MCPB bundle check in src-tauri/crates/bridge-mcpb-check/.",
-  "          packaging_paths='^(\\.github/workflows/ci\\.yml$|packaging/|package\\.json$|pnpm-lock\\.yaml$|\\.node-version$|rust-toolchain\\.toml$|\\.cargo/|src-tauri/(tauri\\.conf\\.json$|icons/|build\\.rs$|Cargo\\.(lock|toml)$|\\.cargo/|crates/bridge-mcpb-check/)|LICENSE$|NOTICE$|THIRD_PARTY_LICENSES(_RUST)?\\.txt$|scripts/(fetch-pdfium(\\.test)?\\.mjs|capture-package-log(\\.test)?\\.mjs|package-mcpb\\.mjs|check-license-metadata\\.mjs|check-dependency-inventory\\.mjs|check-macos-bundle-resources(\\.mutation)?\\.mjs|check-no-test-seam(\\.test)?\\.mjs)$)'",
+  "          packaging_paths='^(\\.github/workflows/ci\\.yml$|packaging/|package\\.json$|pnpm-lock\\.yaml$|\\.node-version$|rust-toolchain\\.toml$|\\.cargo/|src-tauri/(tauri\\.conf\\.json$|icons/|build\\.rs$|Cargo\\.(lock|toml)$|\\.cargo/|crates/bridge-mcpb-check/)|LICENSE$|NOTICE$|THIRD_PARTY_LICENSES(_RUST)?\\.txt$|scripts/(fetch-pdfium(\\.test)?\\.mjs|capture-package-log(\\.test)?\\.mjs|package-mcpb\\.mjs|check-license-metadata\\.mjs|check-dependency-inventory\\.mjs|check-macos-bundle-resources(\\.mutation)?\\.mjs|check-no-test-seam(\\.test)?\\.mjs|check-static-runtime(\\.test)?\\.mjs)$)'",
   "",
   "          # A draft pull request runs no native, bundle or seam job; every other job is scoped as below. Marking it ready",
   "          # (`ready_for_review`, a trigger above) starts a new run of the same head that is scoped in full (and cancels this",
@@ -791,7 +791,7 @@ const expectedChanges = [
   "            bundle_scoped=false",
   "          fi",
   "",
-  "          if [[ \"$draft\" == false && \"$bundle_scoped\" == true ]] && grep -Eq '^(\\.github/workflows/ci\\.yml|\\.github/actions/setup-windows-native/|packaging/mcpb/|package\\.json|pnpm-lock\\.yaml|\\.node-version|rust-toolchain\\.toml|vite\\.config\\.ts|tsconfig\\.json|postcss\\.config\\.js|index\\.html|src/|src-tauri/(src/|crates/|examples/|Cargo\\.lock|Cargo\\.toml|.*/Cargo\\.toml|tauri\\.conf\\.json|build\\.rs|icons/)|LICENSE$|NOTICE$|THIRD_PARTY_LICENSES\\.txt$|THIRD_PARTY_LICENSES_RUST\\.txt$|packaging/pdfium/|scripts/(fetch-pdfium(\\.test)?\\.mjs|capture-package-log(\\.test)?\\.mjs|package-mcpb\\.mjs|check-license-metadata\\.mjs|check-dependency-inventory\\.mjs|check-windows-bundle-resources\\.ps1|check-macos-bundle-resources(\\.mutation)?\\.mjs|check-no-test-seam(\\.test)?\\.mjs)$|\\.cargo/|src-tauri/\\.cargo/)' <<< \"$changed_files\"; then",
+  "          if [[ \"$draft\" == false && \"$bundle_scoped\" == true ]] && grep -Eq '^(\\.github/workflows/ci\\.yml|\\.github/actions/setup-windows-native/|packaging/mcpb/|package\\.json|pnpm-lock\\.yaml|\\.node-version|rust-toolchain\\.toml|vite\\.config\\.ts|tsconfig\\.json|postcss\\.config\\.js|index\\.html|src/|src-tauri/(src/|crates/|examples/|Cargo\\.lock|Cargo\\.toml|.*/Cargo\\.toml|tauri\\.conf\\.json|build\\.rs|icons/)|LICENSE$|NOTICE$|THIRD_PARTY_LICENSES\\.txt$|THIRD_PARTY_LICENSES_RUST\\.txt$|packaging/pdfium/|scripts/(fetch-pdfium(\\.test)?\\.mjs|capture-package-log(\\.test)?\\.mjs|package-mcpb\\.mjs|check-license-metadata\\.mjs|check-dependency-inventory\\.mjs|check-windows-bundle-resources\\.ps1|check-macos-bundle-resources(\\.mutation)?\\.mjs|check-no-test-seam(\\.test)?\\.mjs|check-static-runtime(\\.test)?\\.mjs)$|\\.cargo/|src-tauri/\\.cargo/)' <<< \"$changed_files\"; then",
   "            echo 'bundle=true' >> \"$GITHUB_OUTPUT\"",
   "          else",
   "            echo 'bundle=false' >> \"$GITHUB_OUTPUT\"",

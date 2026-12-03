@@ -1,0 +1,2278 @@
+{
+  "file": "src-tauri/src/agent_import_ledger.rs",
+  "base_commit": "75d3dc98",
+  "about": "Every mutant was applied to the file as it is at base_commit, which the change that adds this record does not change. Every mutant here is one cargo-mutants made: no hand-written mutant was measured for this file, so hand_mutations is empty and the hand counts are zero. killer is the first test nextest reported failing (it stops at the first failure, with tests running in parallel, so another failing test may be reported first on another run). killer_at says where that test function exists: base, or this_commit for a test the change that adds this record adds; every killer at base passed in the unmutated tree of the whole_set run. before_this_change gives the verdict at base where it differs. Each mutant that survived its filtered run at base was run again at base against every bridge test (the whole_set run) before it was called a survivor; the two that run reported caught by tests failing on time limits (one under heavy load, one across a machine sleep) were run again (the whole_set_again run) and survived. Every survivor left at this_commit is listed in accepted_survivors with its reason: each is equivalent and is marked so. Every run was on macOS; the file has no code compiled for one platform only. A tool mutant is named as cargo-mutants --list names it, by line and column, and each later run selected its mutants by --re with their names as listed. The tool run was on base_commit; the later runs were on 97d82407, where the file and its two test modules (agent_import_ledger_tests.rs and agent_import_ledger_stream_tests.rs) are byte for byte as at base_commit (or as this change leaves the stream test module, for follow_up and survivors_again).",
+  "runs": [
+    {
+      "run": "tool",
+      "tests_at": "base",
+      "tests_matching_filter": 3096,
+      "tool": "cargo-mutants 27.1.0",
+      "command": "cargo mutants --in-place -p bridge --file src/agent_import_ledger.rs --test-tool nextest --cargo-arg=--locked --timeout 900 --no-shuffle -- -E 'test(/import|ledger|journal|post|approv|numbering/)'",
+      "time": "2026-12-01T18:15:31Z",
+      "tree": "base_commit"
+    },
+    {
+      "run": "whole_set",
+      "tests_at": "base",
+      "tests_run": 5586,
+      "command": "as the tool run with every bridge test (no -E filter), after the unmutated tree passed all 5586, for the thirty-six mutants the tool run missed. It reported two caught by tests outside the import modules that failed on time limits, not on the mutant: 1503:39 by test timeouts while the machine was heavily loaded (595 s against the baseline's 154 s), and 1637:21 by read deadlines across a machine sleep (one failing answer records a read of 13,526,529 ms). Both were run again in the whole_set_again run and survived there. None of the other thirty-four was caught. cargo-mutants 27.1.0 also selects four mutants that delete a field from a struct expression (365:17, 366:17 and 376:13 in StatusRecord::dispatch_for, 603:13 in StatusRecord::verified) whatever --re says, so the run tested them too; each was caught, as in the tool run, and they are not counted here",
+      "time": "2026-12-01T23:17:16Z",
+      "tree": "97d82407, where the file and its two test modules are byte for byte as at base_commit"
+    },
+    {
+      "run": "whole_set_again",
+      "tests_at": "base",
+      "tests_run": 5586,
+      "command": "as the whole_set run, for 1503:39 and 1637:21 only, after the unmutated tree passed all 5586: neither was caught. cargo-mutants 27.1.0 also selects four mutants that delete a field from a struct expression (365:17, 366:17 and 376:13 in StatusRecord::dispatch_for, 603:13 in StatusRecord::verified) whatever --re says, so the run tested them too; each was caught, as in the tool run, and they are not counted here",
+      "time": "2026-12-02T05:37:02Z",
+      "tree": "97d82407, where the file and its two test modules are byte for byte as at base_commit"
+    },
+    {
+      "run": "follow_up",
+      "tests_at": "this_commit",
+      "tests_matching_filter": 3113,
+      "command": "as the tool run, filter included, for the sixteen survivors this change's tests are written to kill, after the unmutated tree passed all 3113: each was caught, by a test this change adds. cargo-mutants 27.1.0 also selects four mutants that delete a field from a struct expression (365:17, 366:17 and 376:13 in StatusRecord::dispatch_for, 603:13 in StatusRecord::verified) whatever --re says, so the run tested them too; each was caught, as in the tool run, and they are not counted here",
+      "time": "2026-12-02T05:49:13Z",
+      "tree": "97d82407 with this change's stream test module, the file byte for byte as at base_commit"
+    },
+    {
+      "run": "survivors_again",
+      "tests_at": "this_commit",
+      "tests_matching_filter": 3113,
+      "command": "as the follow_up run, for the twenty survivors accepted as equivalent: none was caught. cargo-mutants 27.1.0 also selects four mutants that delete a field from a struct expression (365:17, 366:17 and 376:13 in StatusRecord::dispatch_for, 603:13 in StatusRecord::verified) whatever --re says, so the run tested them too; each was caught, as in the tool run, and they are not counted here",
+      "time": "2026-12-02T06:01:50Z",
+      "tree": "97d82407 with this change's stream test module, the file byte for byte as at base_commit"
+    }
+  ],
+  "summary": {
+    "tool": {
+      "caught": 381,
+      "missed": 20,
+      "unviable": 35
+    },
+    "hand": {
+      "caught": 0,
+      "missed": 0,
+      "unviable": 0
+    },
+    "survived_at_base": {
+      "tool": 36,
+      "hand": 0
+    },
+    "equivalent": {
+      "tool": 20,
+      "hand": 0
+    },
+    "accepted_not_equivalent": {
+      "tool": 0,
+      "hand": 0
+    }
+  },
+  "tool_results": {
+    "9:54 replace * with +": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::oversized_record_stops_at_the_line_bound_without_reading_the_remaining_stream",
+      "killer_at": "base"
+    },
+    "9:54 replace * with /": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ack::tests::a_batch_review_bound_to_another_batch_company_guid_or_field_list_reads_stale",
+      "killer_at": "base"
+    },
+    "9:47 replace * with +": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::oversized_record_stops_at_the_line_bound_without_reading_the_remaining_stream",
+      "killer_at": "base"
+    },
+    "9:47 replace * with /": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ack::tests::a_batch_review_covers_only_its_own_doubt_and_names_a_changed_voucher",
+      "killer_at": "base"
+    },
+    "33:9 replace ProofName::of -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ProofName: std::default::Default` is not satisfied"
+    },
+    "40:9 replace ProofName::sha256 -> &str with \"\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::two_publications_keep_both_proofs_and_the_journal_names_each",
+      "killer_at": "base"
+    },
+    "40:9 replace ProofName::sha256 -> &str with \"xyzzy\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::two_publications_keep_both_proofs_and_the_journal_names_each",
+      "killer_at": "base"
+    },
+    "45:9 replace ProofName::json_file -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_failed_append_that_was_rolled_back_leaves_the_journal_and_blocks_nothing",
+      "killer_at": "base"
+    },
+    "45:9 replace ProofName::json_file -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_failure_at_any_step_keeps_every_earlier_file_and_blocks_nothing",
+      "killer_at": "base"
+    },
+    "50:9 replace ProofName::markdown_file -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_failed_append_that_was_rolled_back_leaves_the_journal_and_blocks_nothing",
+      "killer_at": "base"
+    },
+    "50:9 replace ProofName::markdown_file -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_failure_at_any_step_keeps_every_earlier_file_and_blocks_nothing",
+      "killer_at": "base"
+    },
+    "58:9 replace <impl TryFrom<String> for ProofName>::try_from -> Result<Self, Self::Error> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ProofName: std::default::Default` is not satisfied"
+    },
+    "71:13 replace || with && in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "70:13 replace || with && in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "69:13 replace || with && in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "68:13 replace || with && in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "67:13 replace || with && in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "66:13 replace || with && in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "65:24 replace != with == in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "66:16 delete ! in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "67:36 replace != with == in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "68:16 delete ! in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "69:37 replace != with == in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "70:29 replace != with == in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "71:16 delete ! in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "73:51 replace || with && in <impl TryFrom<String> for ProofName>::try_from": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "86:9 replace <impl From<ProofName> for String>::from -> Self with Default::default()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_proof_name_parses_only_its_own_shape",
+      "killer_at": "base"
+    },
+    "183:9 replace ReviewedBinding::code -> &'static str with \"\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::stop_tests::content_review_tests::a_refused_binding_is_reviewed_with_its_code_shown",
+      "killer_at": "base"
+    },
+    "183:9 replace ReviewedBinding::code -> &'static str with \"xyzzy\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::stop_tests::content_review_tests::a_refused_binding_is_reviewed_with_its_code_shown",
+      "killer_at": "base"
+    },
+    "332:9 replace StatusRecord::dispatch_native -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "360:9 replace StatusRecord::dispatch_for -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "365:17 delete field native_remote_id from struct Self expression in StatusRecord::dispatch_for": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_rejected_whole_verified_later_says_what_tally_reported_of_each_voucher",
+      "killer_at": "base"
+    },
+    "366:17 delete field native_remote_ids from struct Self expression in StatusRecord::dispatch_for": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_that_lands_partly_is_never_verified_and_shows_which_rows_landed",
+      "killer_at": "base"
+    },
+    "376:13 delete field pre_post_voucher_mark from struct Self expression in StatusRecord::dispatch_for": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_rejected_whole_verified_later_says_what_tally_reported_of_each_voucher",
+      "killer_at": "base"
+    },
+    "383:9 replace StatusRecord::post_span_verdict -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "411:9 replace StatusRecord::sets_status -> bool with true": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "411:9 replace StatusRecord::sets_status -> bool with false": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "411:9 delete ! in StatusRecord::sets_status": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "430:9 replace StatusRecord::rollback_seen -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "454:9 replace StatusRecord::stop_release -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "478:9 replace StatusRecord::content_review -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "502:9 replace StatusRecord::person_settlement -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "530:9 replace StatusRecord::row_release -> Option<Self> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_s_bound_guids_may_be_bound_again",
+      "killer_at": "base"
+    },
+    "530:9 replace StatusRecord::row_release -> Option<Self> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "560:9 replace StatusRecord::current_proof -> Option<CurrentProof> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_rejected_whole_verified_later_says_what_tally_reported_of_each_voucher",
+      "killer_at": "base"
+    },
+    "560:9 replace StatusRecord::current_proof -> Option<CurrentProof> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `CurrentProof: std::default::Default` is not satisfied"
+    },
+    "568:9 replace StatusRecord::span_verdict -> Option<PostSpanVerdict> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_rejected_whole_verified_later_says_what_tally_reported_of_each_voucher",
+      "killer_at": "base"
+    },
+    "568:9 replace StatusRecord::span_verdict -> Option<PostSpanVerdict> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `PostSpanVerdict: std::default::Default` is not satisfied"
+    },
+    "569:13 delete match arm (Some(bound), None) in StatusRecord::span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_bound_voucher_missing_from_a_later_window_is_never_read_as_absent",
+      "killer_at": "base"
+    },
+    "570:13 delete match arm (None, Some(code)) in StatusRecord::span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_rejected_whole_verified_later_says_what_tally_reported_of_each_voucher",
+      "killer_at": "base"
+    },
+    "576:9 replace StatusRecord::response -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "602:9 replace StatusRecord::verified -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "603:13 delete field proof from struct Self expression in StatusRecord::verified": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::persistence::tests::a_stop_at_any_step_keeps_every_earlier_file_and_blocks_only_inside_the_append",
+      "killer_at": "base"
+    },
+    "609:9 replace StatusRecord::verification -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `StatusRecord: std::default::Default` is not satisfied"
+    },
+    "669:5 replace read_snapshot -> Result<Option<BatchSnapshot>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "669:5 replace read_snapshot -> Result<Option<BatchSnapshot>, ImportLedgerCode> with Ok(Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `BatchSnapshot: std::default::Default` is not satisfied"
+    },
+    "671:33 replace match guard batch_id == Some(batch.batch_id.as_str()) with true in read_snapshot": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::streaming_admission_retains_only_target_payload_and_latest_physical_generation",
+      "killer_at": "base"
+    },
+    "671:33 replace match guard batch_id == Some(batch.batch_id.as_str()) with false in read_snapshot": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "695:35 replace match guard batch_id == Some(update.batch_id.as_str()) with true in read_snapshot": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::dispatched_batch_cannot_change_its_commitment",
+      "killer_at": "base"
+    },
+    "695:35 replace match guard batch_id == Some(update.batch_id.as_str()) with false in read_snapshot": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_saved_journal_without_bill_wise_approvals_is_refused_in_plain_words",
+      "killer_at": "base"
+    },
+    "671:42 replace == with != in read_snapshot": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "695:44 replace == with != in read_snapshot": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_saved_journal_without_bill_wise_approvals_is_refused_in_plain_words",
+      "killer_at": "base"
+    },
+    "703:33 replace |= with &= in read_snapshot": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_saved_journal_without_bill_wise_approvals_is_refused_in_plain_words",
+      "killer_at": "base"
+    },
+    "732:5 replace read_lineage -> Result<Vec<BatchSnapshot>, ImportLedgerCode> with Ok(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_native_dispatch_intent_keeps_its_remoteid_and_nothing_else_may_carry_one",
+      "killer_at": "base"
+    },
+    "732:5 replace read_lineage -> Result<Vec<BatchSnapshot>, ImportLedgerCode> with Ok(vec![Default::default()])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `BatchSnapshot: std::default::Default` is not satisfied"
+    },
+    "759:9 delete match arm Record::Status(update) in read_lineage": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_native_dispatch_intent_keeps_its_remoteid_and_nothing_else_may_carry_one",
+      "killer_at": "base"
+    },
+    "735:33 replace match guard batch.identity_batch_id() == identity_batch_id with true in read_lineage": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::amend_tests::a_lineage_holds_the_original_and_its_amendments_and_no_other_batch",
+      "killer_at": "base"
+    },
+    "735:33 replace match guard batch.identity_batch_id() == identity_batch_id with false in read_lineage": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_native_dispatch_intent_keeps_its_remoteid_and_nothing_else_may_carry_one",
+      "killer_at": "base"
+    },
+    "735:59 replace == with != in read_lineage": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_native_dispatch_intent_keeps_its_remoteid_and_nothing_else_may_carry_one",
+      "killer_at": "base"
+    },
+    "765:37 replace |= with &= in read_lineage": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::amend_tests::any_native_dispatch_in_the_lineage_refuses_the_amendment",
+      "killer_at": "base"
+    },
+    "796:5 replace find_batch_id_by_sha256 -> Result<Option<String>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "796:5 replace find_batch_id_by_sha256 -> Result<Option<String>, ImportLedgerCode> with Ok(Some(String::new()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "796:5 replace find_batch_id_by_sha256 -> Result<Option<String>, ImportLedgerCode> with Ok(Some(\"xyzzy\".into()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "799:29 replace == with != in find_batch_id_by_sha256": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "801:39 replace match guard existing != &batch.batch_id with true in find_batch_id_by_sha256": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::review_shows_each_narration_as_the_post_sends_it",
+      "killer_at": "base"
+    },
+    "801:39 replace match guard existing != &batch.batch_id with false in find_batch_id_by_sha256": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_digest_two_batches_hold_is_ambiguous_and_one_batch_saved_twice_is_not",
+      "killer_at": "this_commit"
+    },
+    "801:48 replace != with == in find_batch_id_by_sha256": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::review_shows_each_narration_as_the_post_sends_it",
+      "killer_at": "base"
+    },
+    "822:5 replace is_canonical_remote_id -> bool with true": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "822:5 replace is_canonical_remote_id -> bool with false": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "823:38 replace && with || in is_canonical_remote_id": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "823:25 delete ! in is_canonical_remote_id": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "823:69 replace == with != in is_canonical_remote_id": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "833:5 replace remote_ids_recorded -> Result<bool, ImportLedgerCode> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_whose_approval_window_is_too_large_says_so",
+      "killer_at": "base"
+    },
+    "833:5 replace remote_ids_recorded -> Result<bool, ImportLedgerCode> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "840:22 replace |= with &= in remote_ids_recorded": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "913:5 replace settlement_at -> Result<Settlement, ImportLedgerCode> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::agent_import::ledger::Settlement: std::default::Default` is not satisfied"
+    },
+    "935:13 replace settlement_at::Standing::of -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `settlement_at::Standing: std::default::Default` is not satisfied"
+    },
+    "937:42 replace && with || in settlement_at::Standing::of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_reviewed_batch_is_counted_in_its_own_bucket_until_voided",
+      "killer_at": "base"
+    },
+    "956:50 replace == with != in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restore_leaves_a_hand_import_and_a_later_post_where_they_were",
+      "killer_at": "base"
+    },
+    "957:32 replace |= with &= in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restore_leaves_a_hand_import_and_a_later_post_where_they_were",
+      "killer_at": "base"
+    },
+    "981:55 replace == with != in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_reviewed_batch_is_counted_in_its_own_bucket_until_voided",
+      "killer_at": "base"
+    },
+    "982:36 replace |= with &= in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::settlement_counts_sent_and_unsettled_batches",
+      "killer_at": "base"
+    },
+    "992:48 replace || with && in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "997:29 replace && with || in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restored_post_is_not_settled_whatever_its_status_reads",
+      "killer_at": "base"
+    },
+    "997:61 replace != with == in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1004:62 replace && with || in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1004:33 delete ! in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1004:65 delete ! in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1013:69 replace == with != in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "1020:47 replace && with || in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1020:13 delete ! in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restore_leaves_a_hand_import_and_a_later_post_where_they_were",
+      "killer_at": "base"
+    },
+    "1020:79 replace != with == in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1026:51 replace - with + in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restore_leaves_a_hand_import_and_a_later_post_where_they_were",
+      "killer_at": "base"
+    },
+    "1026:51 replace - with / in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_line_whose_amount_is_not_an_import_amount_refuses_the_whole_journal",
+      "killer_at": "base"
+    },
+    "1029:32 delete ! in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restore_leaves_a_hand_import_and_a_later_post_where_they_were",
+      "killer_at": "base"
+    },
+    "1033:51 replace && with || in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::settlement_counts_sent_and_unsettled_batches",
+      "killer_at": "base"
+    },
+    "1035:76 replace - with + in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restore_leaves_a_hand_import_and_a_later_post_where_they_were",
+      "killer_at": "base"
+    },
+    "1035:76 replace - with / in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "1035:55 replace - with + in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_reviewed_batch_is_counted_in_its_own_bucket_until_voided",
+      "killer_at": "base"
+    },
+    "1035:55 replace - with / in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_line_whose_amount_is_not_an_import_amount_refuses_the_whole_journal",
+      "killer_at": "base"
+    },
+    "1037:69 replace - with + in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1037:69 replace - with / in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "1037:41 replace - with + in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_restored_post_is_not_settled_whatever_its_status_reads",
+      "killer_at": "base"
+    },
+    "1037:41 replace - with / in settlement_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_line_whose_amount_is_not_an_import_amount_refuses_the_whole_journal",
+      "killer_at": "base"
+    },
+    "1049:5 replace row_shape -> RowShape with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `bridge_tally_core::TallyDate: std::default::Default` is not satisfied"
+    },
+    "1079:5 replace rows_already_posted -> Result<Option<String>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_line_whose_amount_is_not_an_import_amount_refuses_the_whole_journal",
+      "killer_at": "base"
+    },
+    "1079:5 replace rows_already_posted -> Result<Option<String>, ImportLedgerCode> with Ok(Some(String::new()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_whose_approval_window_is_too_large_says_so",
+      "killer_at": "base"
+    },
+    "1079:5 replace rows_already_posted -> Result<Option<String>, ImportLedgerCode> with Ok(Some(\"xyzzy\".into()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_whose_approval_window_is_too_large_says_so",
+      "killer_at": "base"
+    },
+    "1096:5 replace invoice_figures -> InvoiceFigures with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::agent_import::ledger::InvoiceFigures: std::default::Default` is not satisfied"
+    },
+    "1122:5 replace unsettled_invoice_twin -> Result<Option<String>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_sent_again_after_it_was_found_posted_is_unsettled_again",
+      "killer_at": "base"
+    },
+    "1122:5 replace unsettled_invoice_twin -> Result<Option<String>, ImportLedgerCode> with Ok(Some(String::new()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_sent_again_after_it_was_found_posted_is_unsettled_again",
+      "killer_at": "base"
+    },
+    "1122:5 replace unsettled_invoice_twin -> Result<Option<String>, ImportLedgerCode> with Ok(Some(\"xyzzy\".into()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_sent_again_after_it_was_found_posted_is_unsettled_again",
+      "killer_at": "base"
+    },
+    "1140:33 replace match guard other.batch_id != batch.batch_id with true in unsettled_invoice_twin": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::an_invoice_sent_and_not_found_posted_is_the_unsettled_twin_of_its_figures",
+      "killer_at": "base"
+    },
+    "1140:33 replace match guard other.batch_id != batch.batch_id with false in unsettled_invoice_twin": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_sent_again_after_it_was_found_posted_is_unsettled_again",
+      "killer_at": "base"
+    },
+    "1140:48 replace != with == in unsettled_invoice_twin": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_sent_again_after_it_was_found_posted_is_unsettled_again",
+      "killer_at": "base"
+    },
+    "1142:17 replace && with || in unsettled_invoice_twin": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::an_invoice_sent_and_not_found_posted_is_the_unsettled_twin_of_its_figures",
+      "killer_at": "base"
+    },
+    "1155:29 replace == with != in unsettled_invoice_twin": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_sent_invoice_whose_full_record_reads_posted_verified_is_settled",
+      "killer_at": "this_commit"
+    },
+    "1166:34 replace == with != in unsettled_invoice_twin": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_sent_again_after_it_was_found_posted_is_unsettled_again",
+      "killer_at": "base"
+    },
+    "1177:20 delete ! in unsettled_invoice_twin": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_sent_again_after_it_was_found_posted_is_unsettled_again",
+      "killer_at": "base"
+    },
+    "1218:5 replace invoice_number_control -> Result<NumberControl, ImportLedgerCode> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `NumberControl: std::default::Default` is not satisfied"
+    },
+    "1228:19 replace += with -= in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1228:19 replace += with *= in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1248:29 replace == with != in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_number_control_is_a_verified_invoice_of_the_company",
+      "killer_at": "base"
+    },
+    "1268:34 replace == with != in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1286:39 replace && with || in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_number_control_is_a_verified_invoice_of_the_company",
+      "killer_at": "base"
+    },
+    "1286:31 replace >= with < in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_number_control_is_a_verified_invoice_of_the_company",
+      "killer_at": "base"
+    },
+    "1286:56 replace <= with > in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_number_control_is_a_verified_invoice_of_the_company",
+      "killer_at": "base"
+    },
+    "1298:17 replace match guard invoices .keys() .any(|id| sent.contains(id) && !released.contains(id)) with true in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_invoice_is_never_the_number_control",
+      "killer_at": "base"
+    },
+    "1298:17 replace match guard invoices .keys() .any(|id| sent.contains(id) && !released.contains(id)) with false in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_invoice_is_never_the_number_control",
+      "killer_at": "base"
+    },
+    "1300:41 replace && with || in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_invoice_is_never_the_number_control",
+      "killer_at": "base"
+    },
+    "1300:44 delete ! in invoice_number_control": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_invoice_is_never_the_number_control",
+      "killer_at": "base"
+    },
+    "1326:5 replace invoice_stops -> Result<Vec<String>, ImportLedgerCode> with Ok(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1326:5 replace invoice_stops -> Result<Vec<String>, ImportLedgerCode> with Ok(vec![String::new()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1326:5 replace invoice_stops -> Result<Vec<String>, ImportLedgerCode> with Ok(vec![\"xyzzy\".into()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1333:17 replace && with || in invoice_stops": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_sent_invoice_that_is_not_verified_posted_stops_its_company",
+      "killer_at": "base"
+    },
+    "1342:29 replace == with != in invoice_stops": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_sent_invoice_whose_full_record_reads_posted_verified_is_settled",
+      "killer_at": "this_commit"
+    },
+    "1350:17 delete match arm StatusKind::DispatchIntent in invoice_stops": {
+      "verdict": "unviable",
+      "reason": "does not compile: type annotations needed for `std::collections::BTreeSet<_>`"
+    },
+    "1353:17 delete match arm StatusKind::StopRelease in invoice_stops": {
+      "verdict": "unviable",
+      "reason": "does not compile: type annotations needed for `std::collections::BTreeSet<_>`"
+    },
+    "1359:34 replace == with != in invoice_stops": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1370:66 replace && with || in invoice_stops": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1370:40 replace && with || in invoice_stops": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1370:43 delete ! in invoice_stops": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1370:69 delete ! in invoice_stops": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1382:5 replace vouchers_already_posted -> Result<Option<String>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_full_record_already_marked_posted_verified_blocks_its_row",
+      "killer_at": "base"
+    },
+    "1382:5 replace vouchers_already_posted -> Result<Option<String>, ImportLedgerCode> with Ok(Some(String::new()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_whose_approval_window_is_too_large_says_so",
+      "killer_at": "base"
+    },
+    "1382:5 replace vouchers_already_posted -> Result<Option<String>, ImportLedgerCode> with Ok(Some(\"xyzzy\".into()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_whose_approval_window_is_too_large_says_so",
+      "killer_at": "base"
+    },
+    "1394:33 replace match guard Some(other.batch_id.as_str()) != own_batch_id with true in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_statement_row_another_batch_sent_or_found_posted_is_already_posted",
+      "killer_at": "base"
+    },
+    "1394:33 replace match guard Some(other.batch_id.as_str()) != own_batch_id with false in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_full_record_already_marked_posted_verified_blocks_its_row",
+      "killer_at": "base"
+    },
+    "1394:63 replace != with == in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_full_record_already_marked_posted_verified_blocks_its_row",
+      "killer_at": "base"
+    },
+    "1396:17 replace && with || in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_of_another_company_is_not_already_posted_and_a_guid_compares_without_case",
+      "killer_at": "base"
+    },
+    "1402:31 replace || with && in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1410:29 replace == with != in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_full_record_already_marked_posted_verified_blocks_its_row",
+      "killer_at": "base"
+    },
+    "1416:17 replace || with && in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1416:34 replace == with != in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_statement_row_another_batch_sent_or_found_posted_is_already_posted",
+      "killer_at": "base"
+    },
+    "1428:26 delete ! in vouchers_already_posted": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_full_record_already_marked_posted_verified_blocks_its_row",
+      "killer_at": "base"
+    },
+    "1444:5 replace rows_held_as_vouchers -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1444:5 replace rows_held_as_vouchers -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> with Ok(Some((String::new(), BTreeSet::new())))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1444:5 replace rows_held_as_vouchers -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> with Ok(Some((String::new(), BTreeSet::from_iter([String::new()]))))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1444:5 replace rows_held_as_vouchers -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> with Ok(Some((String::new(), BTreeSet::from_iter([\"xyzzy\".into()]))))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1444:5 replace rows_held_as_vouchers -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> with Ok(Some((\"xyzzy\".into(), BTreeSet::new())))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1444:5 replace rows_held_as_vouchers -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> with Ok(Some((\"xyzzy\".into(), BTreeSet::from_iter([String::new()]))))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1444:5 replace rows_held_as_vouchers -> Result<Option<(String, BTreeSet<String>)>, ImportLedgerCode> with Ok(Some((\"xyzzy\".into(), BTreeSet::from_iter([\"xyzzy\".into()]))))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1455:39 replace == with != in rows_held_as_vouchers": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_row_is_held_by_a_sent_or_found_batch_of_the_company_and_by_no_other",
+      "killer_at": "base"
+    },
+    "1458:29 replace == with != in rows_held_as_vouchers": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_row_is_held_by_a_sent_or_found_batch_of_the_company_and_by_no_other",
+      "killer_at": "base"
+    },
+    "1464:17 replace || with && in rows_held_as_vouchers": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1464:34 replace == with != in rows_held_as_vouchers": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_row_is_held_by_a_sent_or_found_batch_of_the_company_and_by_no_other",
+      "killer_at": "base"
+    },
+    "1472:52 replace && with || in rows_held_as_vouchers": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_row_is_held_by_a_sent_or_found_batch_of_the_company_and_by_no_other",
+      "killer_at": "base"
+    },
+    "1472:35 delete ! in rows_held_as_vouchers": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1472:61 replace || with && in rows_held_as_vouchers": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_no_longer_holds_its_rows",
+      "killer_at": "base"
+    },
+    "1490:5 replace transfer_facts -> Result<statement_facts::TransferFacts, statement_facts::TransferFactsError> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `TransferFacts: std::default::Default` is not satisfied"
+    },
+    "1499:37 replace match guard Some(batch.batch_id.as_str()) == subject with true in transfer_facts": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_bank_whose_only_statement_is_a_skip_only_record_counts_for_a_journal",
+      "killer_at": "base"
+    },
+    "1499:37 replace match guard Some(batch.batch_id.as_str()) == subject with false in transfer_facts": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::another_batch_that_holds_the_row_is_not_the_subject",
+      "killer_at": "base"
+    },
+    "1503:39 replace match guard Some(update.batch_id.as_str()) == subject with true in transfer_facts": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_held_elsewhere_skip_is_live_by_its_own_source_and_a_retired_skip_is_not",
+      "killer_at": "base"
+    },
+    "1503:39 replace match guard Some(update.batch_id.as_str()) == subject with false in transfer_facts": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1504:39 replace match guard update.sets_status() with true in transfer_facts": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_post_span_verdict_sets_no_status_so_a_verified_contra_stays_verified",
+      "killer_at": "base"
+    },
+    "1504:39 replace match guard update.sets_status() with false in transfer_facts": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_held_elsewhere_skip_is_live_by_its_own_source_and_a_retired_skip_is_not",
+      "killer_at": "base"
+    },
+    "1499:67 replace == with != in transfer_facts": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_bank_whose_only_statement_is_a_skip_only_record_counts_for_a_journal",
+      "killer_at": "base"
+    },
+    "1503:70 replace == with != in transfer_facts": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::statement_facts::tests::a_held_elsewhere_skip_is_live_by_its_own_source_and_a_retired_skip_is_not",
+      "killer_at": "base"
+    },
+    "1533:5 replace scan_records -> Result<(), ImportLedgerCode> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1548:5 replace scan_records_at -> Result<(), ImportLedgerCode> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1589:30 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1595:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::native_dispatch_response_must_match_its_durable_wire_commitment",
+      "killer_at": "base"
+    },
+    "1594:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1593:20 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1594:35 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1595:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1603:59 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_native_dispatch_intent_keeps_its_remoteid_and_nothing_else_may_carry_one",
+      "killer_at": "base"
+    },
+    "1603:62 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1617:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1616:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1615:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1614:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1613:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1614:41 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1615:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1616:39 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1617:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_intent_records_distinct_remoteids_that_the_journal_finds",
+      "killer_at": "base"
+    },
+    "1625:17 replace && with || in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1636:17 replace && with || in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_without_a_pre_post_mark_is_never_covered_and_carries_no_record",
+      "killer_at": "base"
+    },
+    "1636:20 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1637:21 replace && with || in scan_records_at": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_pre_post_mark_on_an_intent_with_no_native_request_refuses_the_journal",
+      "killer_at": "this_commit"
+    },
+    "1658:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1657:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1656:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1655:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1654:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1653:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1652:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha",
+      "killer_at": "base"
+    },
+    "1651:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha",
+      "killer_at": "base"
+    },
+    "1650:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha",
+      "killer_at": "base"
+    },
+    "1649:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha",
+      "killer_at": "base"
+    },
+    "1648:20 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1650:38 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_control_that_no_longer_verifies_stops_its_company_until_released",
+      "killer_at": "base"
+    },
+    "1678:25 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1693:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1692:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1691:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1690:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1689:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1688:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1687:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1686:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1685:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1684:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1683:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1682:20 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1684:38 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1685:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1693:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1707:17 replace && with || in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1712:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1711:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1710:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1709:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1708:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1707:21 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1708:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1711:38 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1712:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1726:48 replace <= with > in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_without_a_pre_post_mark_is_never_covered_and_carries_no_record",
+      "killer_at": "base"
+    },
+    "1737:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1736:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1735:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1734:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1733:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1732:21 replace || with && in scan_records_at": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "1731:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_record_is_admitted_only_in_its_one_shape",
+      "killer_at": "base"
+    },
+    "1730:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_record_is_admitted_only_in_its_one_shape",
+      "killer_at": "base"
+    },
+    "1729:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_record_with_another_status_or_no_mark_refuses_the_journal",
+      "killer_at": "this_commit"
+    },
+    "1728:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_without_a_pre_post_mark_is_never_covered_and_carries_no_record",
+      "killer_at": "base"
+    },
+    "1727:20 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_without_a_pre_post_mark_is_never_covered_and_carries_no_record",
+      "killer_at": "base"
+    },
+    "1728:38 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_without_a_pre_post_mark_is_never_covered_and_carries_no_record",
+      "killer_at": "base"
+    },
+    "1730:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_without_a_pre_post_mark_is_never_covered_and_carries_no_record",
+      "killer_at": "base"
+    },
+    "1741:50 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_record_is_admitted_only_in_its_one_shape",
+      "killer_at": "base"
+    },
+    "1757:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "1756:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_in_its_one_shape",
+      "killer_at": "base"
+    },
+    "1755:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_in_its_one_shape",
+      "killer_at": "base"
+    },
+    "1754:21 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_in_its_one_shape",
+      "killer_at": "base"
+    },
+    "1753:20 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_s_bound_guids_may_be_bound_again",
+      "killer_at": "base"
+    },
+    "1755:38 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1757:24 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_moves_from_restored_to_released_by_person",
+      "killer_at": "base"
+    },
+    "1766:17 replace && with || in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "1766:20 delete ! in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_attempted_while_approval_is_pending_is_refused_by_name",
+      "killer_at": "base"
+    },
+    "1775:58 replace && with || in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "1781:46 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1790:49 replace || with && in scan_records_at": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_binding_or_a_refusal_on_a_record_that_is_not_a_verdict_refuses_the_journal",
+      "killer_at": "this_commit"
+    },
+    "1812:46 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1820:34 replace == with != in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1832:17 replace && with || in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "1832:74 replace != with == in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1840:29 replace == with != in scan_records_at": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_settlement_voided_by_a_verified_read_can_be_made_again",
+      "killer_at": "base"
+    },
+    "1873:9 replace ContentReviews::feed with ()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1875:33 replace == with != in ContentReviews::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1889:29 replace || with && in ContentReviews::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1889:54 replace && with || in ContentReviews::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::stop_tests::content_review_tests::a_review_needs_the_person_and_is_reported_beside_the_verdict",
+      "killer_at": "base"
+    },
+    "1889:71 replace == with != in ContentReviews::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1898:9 replace ContentReviews::standing -> BTreeMap<String, ReviewedBinding> with BTreeMap::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1898:9 replace ContentReviews::standing -> BTreeMap<String, ReviewedBinding> with BTreeMap::from_iter([(String::new(), Default::default())])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ReviewedBinding: std::default::Default` is not satisfied"
+    },
+    "1898:9 replace ContentReviews::standing -> BTreeMap<String, ReviewedBinding> with BTreeMap::from_iter([(\"xyzzy\".into(), Default::default())])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ReviewedBinding: std::default::Default` is not satisfied"
+    },
+    "1900:37 delete ! in ContentReviews::standing": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1911:5 replace content_review -> Result<Option<ReviewedBinding>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "1911:5 replace content_review -> Result<Option<ReviewedBinding>, ImportLedgerCode> with Ok(Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ReviewedBinding: std::default::Default` is not satisfied"
+    },
+    "1930:5 replace content_review_after -> Result<Option<ReviewedBinding>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_writer_appends_only_a_review_the_journal_admits_and_holds_standing",
+      "killer_at": "base"
+    },
+    "1930:5 replace content_review_after -> Result<Option<ReviewedBinding>, ImportLedgerCode> with Ok(Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ReviewedBinding: std::default::Default` is not satisfied"
+    },
+    "1948:9 replace PersonSettlements::feed with ()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1950:33 replace == with != in PersonSettlements::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1964:21 replace || with && in PersonSettlements::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1963:21 replace || with && in PersonSettlements::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1964:46 replace && with || in PersonSettlements::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::settle_tests::a_rejected_voucher_is_settled_only_by_the_person_and_its_row_stays_held",
+      "killer_at": "base"
+    },
+    "1964:63 replace == with != in PersonSettlements::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "1974:9 replace PersonSettlements::standing -> BTreeSet<String> with BTreeSet::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1974:9 replace PersonSettlements::standing -> BTreeSet<String> with BTreeSet::from_iter([String::new()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1974:9 replace PersonSettlements::standing -> BTreeSet<String> with BTreeSet::from_iter([\"xyzzy\".into()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1984:5 replace person_settlement -> Result<bool, ImportLedgerCode> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "1984:5 replace person_settlement -> Result<bool, ImportLedgerCode> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_admitted_only_after_an_answer_that_created_none",
+      "killer_at": "base"
+    },
+    "2003:5 replace person_settlement_after -> Result<bool, ImportLedgerCode> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_writer_appends_only_a_settlement_the_journal_admits_and_holds_standing",
+      "killer_at": "base"
+    },
+    "2003:5 replace person_settlement_after -> Result<bool, ImportLedgerCode> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::the_writer_appends_only_a_settlement_the_journal_admits_and_holds_standing",
+      "killer_at": "base"
+    },
+    "2015:5 replace row_release -> Result<bool, ImportLedgerCode> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_in_its_one_shape",
+      "killer_at": "base"
+    },
+    "2015:5 replace row_release -> Result<bool, ImportLedgerCode> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2018:22 replace |= with &= in row_release": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2019:70 replace && with || in row_release": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2019:89 replace == with != in row_release": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2037:5 replace row_release_after -> Result<bool, ImportLedgerCode> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2037:5 replace row_release_after -> Result<bool, ImportLedgerCode> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2037:8 delete ! in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2051:17 replace && with || in row_release_after": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "2051:36 replace == with != in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2070:9 replace && with || in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2069:9 replace && with || in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2068:9 replace && with || in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2067:21 replace == with != in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2068:23 replace == with != in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2069:29 replace == with != in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2070:39 replace == with != in row_release_after": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_row_release_is_admitted_only_while_its_cover_stands",
+      "killer_at": "base"
+    },
+    "2094:9 replace RollbackCover::mark_read -> u64 with 0": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_contradicted_omission_for_a_covered_batch_records_nothing_that_covers_a_later_post",
+      "killer_at": "base"
+    },
+    "2094:9 replace RollbackCover::mark_read -> u64 with 1": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_contradicted_omission_for_a_covered_batch_records_nothing_that_covers_a_later_post",
+      "killer_at": "base"
+    },
+    "2098:9 replace RollbackCover::seen_by -> &str with \"\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_rollback_once_seen_outlasts_the_mark_rising_again",
+      "killer_at": "base"
+    },
+    "2098:9 replace RollbackCover::seen_by -> &str with \"xyzzy\"": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_cover_names_the_mark_read_and_the_batch_whose_check_read_it",
+      "killer_at": "this_commit"
+    },
+    "2123:9 replace NativePost::floor_within -> Option<u64> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2123:9 replace NativePost::floor_within -> Option<u64> with Some(0)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2123:9 replace NativePost::floor_within -> Option<u64> with Some(1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2124:46 replace >= with < in NativePost::floor_within": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2128:39 replace match guard at < prefix with true in NativePost::floor_within": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_binding_sets_the_floor_only_once_it_is_among_the_records_read",
+      "killer_at": "this_commit"
+    },
+    "2128:39 replace match guard at < prefix with false in NativePost::floor_within": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_binding_sets_the_floor_only_once_it_is_among_the_records_read",
+      "killer_at": "this_commit"
+    },
+    "2129:41 replace match guard at < prefix with true in NativePost::floor_within": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_record_covers_only_what_the_journal_held_before_its_mark_was_read",
+      "killer_at": "base"
+    },
+    "2129:41 replace match guard at < prefix with false in NativePost::floor_within": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2128:42 replace < with == in NativePost::floor_within": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_binding_sets_the_floor_only_once_it_is_among_the_records_read",
+      "killer_at": "this_commit"
+    },
+    "2128:42 replace < with > in NativePost::floor_within": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_binding_sets_the_floor_only_once_it_is_among_the_records_read",
+      "killer_at": "this_commit"
+    },
+    "2128:42 replace < with <= in NativePost::floor_within": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_binding_sets_the_floor_only_once_it_is_among_the_records_read",
+      "killer_at": "this_commit"
+    },
+    "2129:44 replace < with == in NativePost::floor_within": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2129:44 replace < with > in NativePost::floor_within": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2129:44 replace < with <= in NativePost::floor_within": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_record_covers_only_what_the_journal_held_before_its_mark_was_read",
+      "killer_at": "base"
+    },
+    "2140:5 replace landed_count -> u64 with 0": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2140:5 replace landed_count -> u64 with 1": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2140:37 replace == with != in landed_count": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2159:5 replace rollback_cover -> Result<RollbackScan, ImportLedgerCode> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `RollbackScan: std::default::Default` is not satisfied"
+    },
+    "2178:5 replace rollback_record_extends -> Result<bool, ImportLedgerCode> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2178:5 replace rollback_record_extends -> Result<bool, ImportLedgerCode> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2198:5 replace first_newly_covered -> Result<Option<String>, ImportLedgerCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_posts_reading_is_recorded_on_the_first_batch_it_covers",
+      "killer_at": "base"
+    },
+    "2198:5 replace first_newly_covered -> Result<Option<String>, ImportLedgerCode> with Ok(Some(String::new()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_posts_reading_is_recorded_on_the_first_batch_it_covers",
+      "killer_at": "base"
+    },
+    "2198:5 replace first_newly_covered -> Result<Option<String>, ImportLedgerCode> with Ok(Some(\"xyzzy\".into()))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_posts_reading_is_recorded_on_the_first_batch_it_covers",
+      "killer_at": "base"
+    },
+    "2215:5 replace covered_by_last_record -> Result<Vec<String>, ImportLedgerCode> with Ok(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2215:5 replace covered_by_last_record -> Result<Vec<String>, ImportLedgerCode> with Ok(vec![String::new()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2215:5 replace covered_by_last_record -> Result<Vec<String>, ImportLedgerCode> with Ok(vec![\"xyzzy\".into()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2219:40 replace == with != in covered_by_last_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2219:36 replace + with - in covered_by_last_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2219:36 replace + with * in covered_by_last_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2229:53 replace == with != in covered_by_last_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2233:48 replace > with == in covered_by_last_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2233:48 replace > with < in covered_by_last_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2233:48 replace > with >= in covered_by_last_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::an_answer_reporting_status_zero_raises_no_floor",
+      "killer_at": "base"
+    },
+    "2266:9 replace RollbackFacts::empty -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `RollbackFacts: std::default::Default` is not satisfied"
+    },
+    "2276:9 replace RollbackFacts::scan -> Result<Self, ImportLedgerCode> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `RollbackFacts: std::default::Default` is not satisfied"
+    },
+    "2285:9 replace RollbackFacts::feed with ()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2286:28 replace + with - in RollbackFacts::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "2286:28 replace + with * in RollbackFacts::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_rollback_seen_on_one_batch_covers_an_earlier_batch_of_the_company",
+      "killer_at": "base"
+    },
+    "2289:20 delete ! in RollbackFacts::feed": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2344:9 replace RollbackFacts::covered -> BTreeSet<String> with BTreeSet::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2344:9 replace RollbackFacts::covered -> BTreeSet<String> with BTreeSet::from_iter([String::new()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2344:9 replace RollbackFacts::covered -> BTreeSet<String> with BTreeSet::from_iter([\"xyzzy\".into()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2355:9 replace RollbackFacts::cover_of -> Option<RollbackCover> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2355:9 replace RollbackFacts::cover_of -> Option<RollbackCover> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `RollbackCover: std::default::Default` is not satisfied"
+    },
+    "2361:21 replace && with || in RollbackFacts::cover_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2360:43 replace == with != in RollbackFacts::cover_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2363:52 replace > with == in RollbackFacts::cover_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2363:52 replace > with < in RollbackFacts::cover_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2363:52 replace > with >= in RollbackFacts::cover_of": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_voided_by_a_verified_read_an_answer_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2381:9 replace RollbackFacts::newly_covered -> impl Iterator<Item =&'a String>+'a with ::std::iter::empty()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2381:9 replace RollbackFacts::newly_covered -> impl Iterator<Item =&'a String>+'a with ::std::iter::once(Box::leak(Box::new(String::new())))": {
+      "verdict": "unviable",
+      "reason": "does not compile: expected `Once<&mut String>` to be an iterator that yields `&String`, but it yields `&mut String`"
+    },
+    "2381:9 replace RollbackFacts::newly_covered -> impl Iterator<Item =&'a String>+'a with ::std::iter::once(Box::leak(Box::new(\"xyzzy\".into())))": {
+      "verdict": "unviable",
+      "reason": "does not compile: expected `Once<&mut _>` to be an iterator that yields `&String`, but it yields `&mut _`"
+    },
+    "2391:17 replace && with || in RollbackFacts::newly_covered": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2386:17 replace && with || in RollbackFacts::newly_covered": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2385:17 replace && with || in RollbackFacts::newly_covered": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2385:44 replace == with != in RollbackFacts::newly_covered": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2390:48 replace > with == in RollbackFacts::newly_covered": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2390:48 replace > with < in RollbackFacts::newly_covered": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2390:48 replace > with >= in RollbackFacts::newly_covered": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_posts_reading_is_recorded_on_the_first_batch_it_covers",
+      "killer_at": "base"
+    },
+    "2397:9 replace RollbackFacts::place_of -> Option<&Place> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_covered_posts_check_still_records_a_second_restore_that_reaches_a_later_post",
+      "killer_at": "base"
+    },
+    "2397:9 replace RollbackFacts::place_of -> Option<&Place> with Some(Box::leak(Box::new(Default::default())))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_posts_reading_is_recorded_on_the_first_batch_it_covers",
+      "killer_at": "base"
+    },
+    "2399:61 replace && with || in RollbackFacts::place_of": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_batch_naming_only_a_company_or_only_an_address_has_no_place_to_cover",
+      "killer_at": "this_commit"
+    },
+    "2413:5 replace guids_bound_elsewhere -> Result<BTreeSet<String>, ImportLedgerCode> with Ok(BTreeSet::new())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_s_bound_guids_may_be_bound_again",
+      "killer_at": "base"
+    },
+    "2413:5 replace guids_bound_elsewhere -> Result<BTreeSet<String>, ImportLedgerCode> with Ok(BTreeSet::from_iter([String::new()]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_s_bound_guids_may_be_bound_again",
+      "killer_at": "base"
+    },
+    "2413:5 replace guids_bound_elsewhere -> Result<BTreeSet<String>, ImportLedgerCode> with Ok(BTreeSet::from_iter([\"xyzzy\".into()]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_s_bound_guids_may_be_bound_again",
+      "killer_at": "base"
+    },
+    "2417:32 replace != with == in guids_bound_elsewhere": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_s_bound_guids_may_be_bound_again",
+      "killer_at": "base"
+    },
+    "2433:33 delete ! in guids_bound_elsewhere": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_released_batch_s_bound_guids_may_be_bound_again",
+      "killer_at": "base"
+    },
+    "2451:5 replace admit_post_span_verdict -> Result<(), ImportLedgerCode> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2456:9 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2455:9 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::the_verdict_check_refuses_a_remoteid_or_remoteids_on_the_verdict",
+      "killer_at": "this_commit"
+    },
+    "2454:9 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::the_verdict_check_refuses_a_remoteid_or_remoteids_on_the_verdict",
+      "killer_at": "this_commit"
+    },
+    "2453:9 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2452:9 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2451:22 replace != with == in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "2452:12 delete ! in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "2456:12 delete ! in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "2461:9 delete match arm (Some(bindings), None) in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2488:16 replace match guard (1..=64).contains(&code.len()) && code.bytes().all(|byte| { byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' }) with true in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2488:16 replace match guard (1..=64).contains(&code.len()) && code.bytes().all(|byte| { byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' }) with false in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "2469:17 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2468:17 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2467:31 replace != with == in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2468:32 replace != with == in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2469:20 delete ! in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2478:21 replace && with || in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2477:21 replace && with || in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2476:50 replace <= with > in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2477:24 delete ! in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2479:80 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2479:47 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2479:88 replace == with != in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2481:61 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::ledger::stream_tests::a_verdict_binding_two_vouchers_to_one_guid_or_one_master_id_refuses_the_journal",
+      "killer_at": "this_commit"
+    },
+    "2481:31 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2481:20 delete ! in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2481:34 delete ! in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2481:64 delete ! in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_person_settlement_is_voided_by_a_verified_read_an_answer_a_bind_or_a_rollback",
+      "killer_at": "base"
+    },
+    "2489:17 replace && with || in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::compact_ledger_tests::a_verdict_that_breaks_a_rule_makes_the_journal_invalid",
+      "killer_at": "base"
+    },
+    "2490:72 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "2490:47 replace || with && in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "2490:80 replace == with != in admit_post_span_verdict": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::a_content_review_is_admitted_only_on_a_content_only_state",
+      "killer_at": "base"
+    },
+    "2504:5 replace read_record -> Result<bool, ImportLedgerCode> with Ok(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "2504:5 replace read_record -> Result<bool, ImportLedgerCode> with Ok(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "2518:62 replace == with != in read_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "2519:68 replace + with - in read_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "2519:68 replace + with * in read_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_beside_a_second_journal_says_where_to_post_from",
+      "killer_at": "base"
+    },
+    "2520:19 replace > with == in read_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::oversized_record_stops_at_the_line_bound_without_reading_the_remaining_stream",
+      "killer_at": "base"
+    },
+    "2520:19 replace > with < in read_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::desktop_journal_tests::a_journal_naming_a_ledger_that_ends_in_a_line_break_is_refused_on_the_desktop",
+      "killer_at": "base"
+    },
+    "2520:19 replace > with >= in read_record": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::ledger::stream_tests::oversized_record_stops_at_the_line_bound_without_reading_the_remaining_stream",
+      "killer_at": "base"
+    }
+  },
+  "hand_mutations": {},
+  "accepted_survivors": {
+    "1503:39 replace match guard Some(update.batch_id.as_str()) == subject with false in transfer_facts": {
+      "reason": "equivalent: with the guard false, the subject's status records that set a status are pushed as JournalEvent::Status; its full records are still left out (line 1499). The events go only to fold_batches (agent_import_statement_facts.rs line 1209), which applies a status only to a batch already in its index (line 826) and adds a batch only from a Build event of the company (lines 784 to 818). No Build of the subject comes before its statuses: its journal records are left out, and the candidate is pushed after every journal event (line 1522). So each such status is dropped, as the original drops it, for every journal. A change that indexes a batch from a status, or pushes the candidate before the journal's events, reopens it"
+    },
+    "1658:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the stop release refusal's bindings term (line 1657) and its binding_refusal term (line 1658): it differs only for a stop release record that carries exactly one of the two, every other term of the condition false. For bindings, bindings on any record but a post-span verdict are refused at line 1790; for binding_refusal, a binding refusal on any record but a post-span verdict is refused at line 1790. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1657:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the stop release refusal's pre_post_voucher_mark term (line 1656) and its bindings term (line 1657): it differs only for a stop release record that carries exactly one of the two, every other term of the condition false. For pre_post_voucher_mark, it is always false here: a pre-POST mark on any record but a dispatch intent is refused at lines 1635 to 1640, before this condition; for bindings, bindings on any record but a post-span verdict are refused at line 1790. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1656:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the stop release refusal's native_remote_ids term (line 1655) and its pre_post_voucher_mark term (line 1656): it differs only for a stop release record that carries exactly one of the two, every other term of the condition false. For native_remote_ids, it is always false here: REMOTEIDs with no native request hash are refused at lines 1610 to 1621, and with a hash the record was refused at lines 1592 to 1598, before this condition; for pre_post_voucher_mark, it is always false here: a pre-POST mark on any record but a dispatch intent is refused at lines 1635 to 1640, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1655:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the stop release refusal's native_remote_id term (line 1654) and its native_remote_ids term (line 1655): it differs only for a stop release record that carries exactly one of the two, every other term of the condition false. For native_remote_id, it is always false here: a REMOTEID with no native request hash is refused at lines 1602 to 1606, and one with a hash was refused at lines 1592 to 1598, before this condition; for native_remote_ids, it is always false here: REMOTEIDs with no native request hash are refused at lines 1610 to 1621, and with a hash the record was refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1654:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the stop release refusal's native_request_sha256 term (line 1653) and its native_remote_id term (line 1654): it differs only for a stop release record that carries exactly one of the two, every other term of the condition false. For native_request_sha256, it is always false here: a native request hash on any record but a dispatch intent is refused at lines 1592 to 1598, before this condition; for native_remote_id, it is always false here: a REMOTEID with no native request hash is refused at lines 1602 to 1606, and one with a hash was refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1653:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the stop release refusal's response term (line 1652) and its native_request_sha256 term (line 1653): it differs only for a stop release record that carries exactly one of the two, every other term of the condition false. For response, a response on any record but a dispatch response is refused at line 1816; for native_request_sha256, it is always false here: a native request hash on any record but a dispatch intent is refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1692:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the content review refusal's bindings term (line 1691) and its binding_refusal term (line 1692): it differs only for a content review record that carries exactly one of the two, every other term of the condition false. For bindings, bindings on any record but a post-span verdict are refused at line 1790; for binding_refusal, a binding refusal on any record but a post-span verdict is refused at line 1790. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1691:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the content review refusal's pre_post_voucher_mark term (line 1690) and its bindings term (line 1691): it differs only for a content review record that carries exactly one of the two, every other term of the condition false. For pre_post_voucher_mark, it is always false here: a pre-POST mark on any record but a dispatch intent is refused at lines 1635 to 1640, before this condition; for bindings, bindings on any record but a post-span verdict are refused at line 1790. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1690:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the content review refusal's native_remote_ids term (line 1689) and its pre_post_voucher_mark term (line 1690): it differs only for a content review record that carries exactly one of the two, every other term of the condition false. For native_remote_ids, it is always false here: REMOTEIDs with no native request hash are refused at lines 1610 to 1621, and with a hash the record was refused at lines 1592 to 1598, before this condition; for pre_post_voucher_mark, it is always false here: a pre-POST mark on any record but a dispatch intent is refused at lines 1635 to 1640, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1689:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the content review refusal's native_remote_id term (line 1688) and its native_remote_ids term (line 1689): it differs only for a content review record that carries exactly one of the two, every other term of the condition false. For native_remote_id, it is always false here: a REMOTEID with no native request hash is refused at lines 1602 to 1606, and one with a hash was refused at lines 1592 to 1598, before this condition; for native_remote_ids, it is always false here: REMOTEIDs with no native request hash are refused at lines 1610 to 1621, and with a hash the record was refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1688:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the content review refusal's native_request_sha256 term (line 1687) and its native_remote_id term (line 1688): it differs only for a content review record that carries exactly one of the two, every other term of the condition false. For native_request_sha256, it is always false here: a native request hash on any record but a dispatch intent is refused at lines 1592 to 1598, before this condition; for native_remote_id, it is always false here: a REMOTEID with no native request hash is refused at lines 1602 to 1606, and one with a hash was refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1687:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the content review refusal's response term (line 1686) and its native_request_sha256 term (line 1687): it differs only for a content review record that carries exactly one of the two, every other term of the condition false. For response, a response on any record but a dispatch response is refused at line 1816; for native_request_sha256, it is always false here: a native request hash on any record but a dispatch intent is refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1737:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the rollback-seen refusal's bindings term (line 1736) and its binding_refusal term (line 1737): it differs only for a rollback-seen record that carries exactly one of the two, every other term of the condition false. For bindings, bindings on any record but a post-span verdict are refused at line 1790; for binding_refusal, a binding refusal on any record but a post-span verdict is refused at line 1790. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1736:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the rollback-seen refusal's pre_post_voucher_mark term (line 1735) and its bindings term (line 1736): it differs only for a rollback-seen record that carries exactly one of the two, every other term of the condition false. For pre_post_voucher_mark, it is always false here: a pre-POST mark on any record but a dispatch intent is refused at lines 1635 to 1640, before this condition; for bindings, bindings on any record but a post-span verdict are refused at line 1790. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1735:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the rollback-seen refusal's native_remote_ids term (line 1734) and its pre_post_voucher_mark term (line 1735): it differs only for a rollback-seen record that carries exactly one of the two, every other term of the condition false. For native_remote_ids, it is always false here: REMOTEIDs with no native request hash are refused at lines 1610 to 1621, and with a hash the record was refused at lines 1592 to 1598, before this condition; for pre_post_voucher_mark, it is always false here: a pre-POST mark on any record but a dispatch intent is refused at lines 1635 to 1640, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1734:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the rollback-seen refusal's native_remote_id term (line 1733) and its native_remote_ids term (line 1734): it differs only for a rollback-seen record that carries exactly one of the two, every other term of the condition false. For native_remote_id, it is always false here: a REMOTEID with no native request hash is refused at lines 1602 to 1606, and one with a hash was refused at lines 1592 to 1598, before this condition; for native_remote_ids, it is always false here: REMOTEIDs with no native request hash are refused at lines 1610 to 1621, and with a hash the record was refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1733:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the rollback-seen refusal's native_request_sha256 term (line 1732) and its native_remote_id term (line 1733): it differs only for a rollback-seen record that carries exactly one of the two, every other term of the condition false. For native_request_sha256, it is always false here: a native request hash on any record but a dispatch intent is refused at lines 1592 to 1598, before this condition; for native_remote_id, it is always false here: a REMOTEID with no native request hash is refused at lines 1602 to 1606, and one with a hash was refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "1732:21 replace || with && in scan_records_at": {
+      "reason": "equivalent: && binds tighter than ||, so the mutant joins only the rollback-seen refusal's response term (line 1731) and its native_request_sha256 term (line 1732): it differs only for a rollback-seen record that carries exactly one of the two, every other term of the condition false. For response, a response on any record but a dispatch response is refused at line 1816; for native_request_sha256, it is always false here: a native request hash on any record but a dispatch intent is refused at lines 1592 to 1598, before this condition. So such a record is refused with Invalid either here or later in the same pass, and the terms that pass runs in between refuse only with Invalid too; the error ends the scan and its sets are dropped, so every caller sees the same Err(Invalid) at the same line. A change that removes one of the refusals named here reopens it"
+    },
+    "2051:17 replace && with || in row_release_after": {
+      "reason": "equivalent: the mutant also records at_release on any row release of another batch and on any other status record of this batch, but each later record overwrites it, and the last record the scan visits is the appended release itself (line 2043), a row release of record.batch_id (line 2037), which both conditions take. Its values are read there, from the same rollback facts (cover_of and place_of only read them), so at_release after the scan is the same, and a scan error returns the same error from both. A change that stops appending the release last, or that reads at_release before the scan ends, reopens it"
+    }
+  }
+}

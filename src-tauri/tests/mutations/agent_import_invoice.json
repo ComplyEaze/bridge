@@ -1,0 +1,2509 @@
+{
+  "file": "src-tauri/src/agent_import_invoice.rs",
+  "base_commit": "dc4d9fc3",
+  "about": "Every mutant was applied to the file as it is at base_commit, which the change that adds this record does not change. Every mutant here is one cargo-mutants made: no hand-written mutant was measured for this file, so hand_mutations is empty and the hand counts are zero. killer is the first test nextest reported failing (it stops at the first failure, with tests running in parallel, so another failing test may be reported first on another run). killer_at says where that test function exists: base, or this_commit for a test the change that adds this record adds; every killer at base passed in the unmutated tree of the whole_set run. before_this_change gives the verdict at base where it differs. Each mutant that survived its filtered run at base was run again at base against every bridge test (the whole_set run) before it was called a survivor. 2815:45 is recorded caught by the first test that failed on it in the follow_up run; the test this change writes for it is shown to catch it alone in the name_order_alone run. Every survivor left at this_commit is listed in accepted_survivors with its reason: it is equivalent and is marked so. Every run was on macOS; the file has no code compiled for one platform only. A tool mutant is named as cargo-mutants --list names it, by line and column, and each later run selected its mutants by --re with their names as listed. The tool run was on base_commit; the later runs were on edafcb38, where the file and its six test modules (agent_import_invoice_tests.rs, agent_import_invoice_admission_tests.rs, agent_import_invoice_e_invoice_tests.rs, agent_import_invoice_hsn_tests.rs, agent_import_invoice_scope_tests.rs and agent_import_invoice_wire_tests.rs) are byte for byte as at base_commit (or as this change leaves agent_import_invoice_tests.rs and agent_import_invoice_admission_tests.rs, for follow_up, survivors_again and name_order_alone).",
+  "runs": [
+    {
+      "run": "tool",
+      "tests_at": "base",
+      "tests_matching_filter": 2756,
+      "tool": "cargo-mutants 27.1.0",
+      "command": "cargo mutants --in-place -p bridge --file src/agent_import_invoice.rs --test-tool nextest --cargo-arg=--locked --timeout 900 --no-shuffle -- -E 'test(/import|invoice|wire|gst|hsn|post|approv|read_profile/)'",
+      "time": "2026-12-02T17:40:06Z",
+      "tree": "base_commit"
+    },
+    {
+      "run": "whole_set",
+      "tests_at": "base",
+      "tests_run": 5606,
+      "command": "as the tool run with every bridge test the default nextest profile runs (no -E filter; 5606 run, 9 skipped by that profile), after the unmutated tree passed all 5606, for the sixteen mutants the tool run missed: none was caught there. cargo-mutants 27.1.0 selected only the sixteen; it added no other mutant to the --re selection",
+      "time": "2026-12-02T22:13:55Z",
+      "tree": "edafcb38, where the file and its six test modules are byte for byte as at base_commit"
+    },
+    {
+      "run": "follow_up",
+      "tests_at": "this_commit",
+      "tests_matching_filter": 2774,
+      "command": "as the tool run, filter included, for the fifteen survivors this change's tests are written to kill, after the unmutated tree passed all 2774: each was caught, by a test this change adds",
+      "time": "2026-12-02T23:12:10Z",
+      "tree": "edafcb38 with this change's two test modules, the file byte for byte as at base_commit"
+    },
+    {
+      "run": "survivors_again",
+      "tests_at": "this_commit",
+      "tests_matching_filter": 2774,
+      "command": "as the follow_up run, for the one survivor accepted as equivalent (374:41): it was not caught",
+      "time": "2026-12-02T23:25:58Z",
+      "tree": "edafcb38 with this change's two test modules, the file byte for byte as at base_commit"
+    },
+    {
+      "run": "name_order_alone",
+      "tests_at": "this_commit",
+      "tests_matching_filter": 1,
+      "command": "as the follow_up run, for 2815:45 only, with the filter -E 'test(/every_sales_ledgers_code_is_judged_in_name_order/)' in place of the tool run's, after the unmutated tree passed that one test: it was caught, by every_sales_ledgers_code_is_judged_in_name_order. In the follow_up run a_sales_ledger_deferring_to_its_group_is_admitted failed on it first, and nextest stopped before the other test ran",
+      "time": "2026-12-02T23:29:27Z",
+      "tree": "edafcb38 with this change's two test modules, the file byte for byte as at base_commit"
+    }
+  ],
+  "summary": {
+    "tool": {
+      "caught": 394,
+      "missed": 1,
+      "unviable": 110
+    },
+    "hand": {
+      "caught": 0,
+      "missed": 0,
+      "unviable": 0
+    },
+    "survived_at_base": {
+      "tool": 16,
+      "hand": 0
+    },
+    "equivalent": {
+      "tool": 1,
+      "hand": 0
+    },
+    "accepted_not_equivalent": {
+      "tool": 0,
+      "hand": 0
+    }
+  },
+  "tool_results": {
+    "170:9 replace LedgerFacts::under -> bool with true": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "170:9 replace LedgerFacts::under -> bool with false": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "172:49 replace == with != in LedgerFacts::under": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "177:5 replace normalize -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "177:5 replace normalize -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "228:9 replace ControlMissing::to_json -> serde_json::Value with Default::default()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_missing_control_refusal_says_what_the_answer_held",
+      "killer_at": "base"
+    },
+    "253:9 replace InvoiceRefusal::to_json -> serde_json::Value with Default::default()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_missing_control_refusal_says_what_the_answer_held",
+      "killer_at": "base"
+    },
+    "273:5 replace refuse -> InvoiceRefusal with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "280:5 replace refuse_ledger -> InvoiceRefusal with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "287:5 replace refuse_value -> InvoiceRefusal with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "334:5 replace state_name_for_code -> Option<&'static str> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "334:5 replace state_name_for_code -> Option<&'static str> with Some(\"\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "334:5 replace state_name_for_code -> Option<&'static str> with Some(\"xyzzy\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "336:35 replace == with != in state_name_for_code": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "341:5 replace is_state_name -> bool with true": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "341:5 replace is_state_name -> bool with false": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "341:43 replace == with != in is_state_name": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "348:5 replace gstin_valid -> bool with true": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_master_defect_is_refused_with_its_own_code",
+      "killer_at": "base"
+    },
+    "348:5 replace gstin_valid -> bool with false": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "350:9 replace || with && in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::gstin_check_digit_is_the_published_scheme",
+      "killer_at": "base"
+    },
+    "349:20 replace != with == in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "350:12 delete ! in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "352:41 replace || with && in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "358:8 delete ! in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "364:9 replace && with || in gstin_valid": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right",
+      "killer_at": "this_commit"
+    },
+    "363:9 replace && with || in gstin_valid": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right",
+      "killer_at": "this_commit"
+    },
+    "362:9 replace && with || in gstin_valid": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right",
+      "killer_at": "this_commit"
+    },
+    "361:9 replace && with || in gstin_valid": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right",
+      "killer_at": "this_commit"
+    },
+    "360:9 replace && with || in gstin_valid": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right",
+      "killer_at": "this_commit"
+    },
+    "359:9 replace && with || in gstin_valid": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right",
+      "killer_at": "this_commit"
+    },
+    "363:22 replace != with == in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "364:22 replace == with != in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "373:29 replace * with + in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "373:29 replace * with / in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "373:40 replace == with != in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "373:36 replace % with / in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "373:36 replace % with + in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "374:15 replace += with -= in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "374:15 replace += with *= in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "374:31 replace + with - in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "374:31 replace + with * in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "374:26 replace / with % in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "374:26 replace / with * in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "374:41 replace % with / in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "374:41 replace % with + in gstin_valid": {
+      "verdict": "missed",
+      "equivalent": true
+    },
+    "376:38 replace % with / in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "376:38 replace % with + in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "376:24 replace - with + in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "376:24 replace - with / in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "376:32 replace % with / in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "376:32 replace % with + in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "377:41 replace == with != in gstin_valid": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "381:5 replace gstin_state -> Option<&'static str> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "381:5 replace gstin_state -> Option<&'static str> with Some(\"\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "381:5 replace gstin_state -> Option<&'static str> with Some(\"xyzzy\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "386:5 replace paise -> Option<i128> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "386:5 replace paise -> Option<i128> with Some(0)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_hand_authored_export_of_a_registered_bill_wise_invoice_reads_back_clean",
+      "killer_at": "base"
+    },
+    "386:5 replace paise -> Option<i128> with Some(1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "386:5 replace paise -> Option<i128> with Some(-1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "387:23 replace != with == in paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "404:5 replace voucher_mark_refusal -> Option<InvoiceRefusal> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_book_size_guard_admits_at_each_bound_and_refuses_one_past_it",
+      "killer_at": "base"
+    },
+    "404:5 replace voucher_mark_refusal -> Option<InvoiceRefusal> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "405:27 replace match guard vouchers <= INVOICE_MAX_VOUCHER_MARK with true in voucher_mark_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_book_size_guard_admits_at_each_bound_and_refuses_one_past_it",
+      "killer_at": "base"
+    },
+    "405:27 replace match guard vouchers <= INVOICE_MAX_VOUCHER_MARK with false in voucher_mark_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "405:36 replace <= with > in voucher_mark_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "444:5 replace rate_milli -> Option<i128> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "444:5 replace rate_milli -> Option<i128> with Some(0)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "444:5 replace rate_milli -> Option<i128> with Some(1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "444:5 replace rate_milli -> Option<i128> with Some(-1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "448:9 replace || with && in rate_milli": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::a_rate_with_a_sign_in_its_whole_part_or_its_decimals_is_no_rate",
+      "killer_at": "this_commit"
+    },
+    "447:9 replace || with && in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "446:9 replace || with && in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "446:27 replace > with == in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "446:27 replace > with < in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "446:27 replace > with >= in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "447:12 delete ! in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "448:12 delete ! in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "458:12 replace > with == in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "458:12 replace > with < in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "458:12 replace > with >= in rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "469:5 replace no_cess -> Result<(), &'static str> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "469:28 replace && with || in no_cess": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "472:42 replace || with && in no_cess": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "472:29 replace != with == in no_cess": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "472:71 replace != with == in no_cess": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "493:5 replace sales_rate_milli -> Result<i128, &'static str> with Ok(0)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "493:5 replace sales_rate_milli -> Result<i128, &'static str> with Ok(1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "493:5 replace sales_rate_milli -> Result<i128, &'static str> with Ok(-1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "495:13 delete match arm 0 in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "499:8 delete ! in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "502:60 replace && with || in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_doubt_about_a_sales_ledgers_rate_has_its_own_code",
+      "killer_at": "base"
+    },
+    "502:68 replace <= with > in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "512:34 replace != with == in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "515:30 replace != with == in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "521:31 replace != with == in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "532:13 delete match arm \"CGST\" | \"SGST/UTGST\" | \"IGST\" in sales_rate_milli": {
+      "verdict": "unviable",
+      "reason": "does not compile: type annotations needed for `std::option::Option<_>`"
+    },
+    "556:13 delete match arm \"Cess\" in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "560:13 delete match arm \"State Cess\" in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "533:46 replace != with == in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "542:21 delete match arm \"CGST\" in sales_rate_milli": {
+      "verdict": "unviable",
+      "reason": "does not compile: type annotations needed for `std::option::Option<_>`"
+    },
+    "543:21 delete match arm \"SGST/UTGST\" in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "557:31 replace += with -= in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "557:31 replace += with *= in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "561:31 replace += with -= in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "561:31 replace += with *= in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "570:28 replace && with || in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "570:42 replace != with == in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_service_ledgers_rate_is_the_same_plain_and_zero_per_unit",
+      "killer_at": "base"
+    },
+    "576:13 replace != with == in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "579:28 replace != with == in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "582:8 delete ! in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "585:8 delete ! in sales_rate_milli": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "601:5 replace tax_ledger_refusal -> Option<&'static str> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_must_carry_the_rate_and_no_rounding",
+      "killer_at": "base"
+    },
+    "601:5 replace tax_ledger_refusal -> Option<&'static str> with Some(\"\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "601:5 replace tax_ledger_refusal -> Option<&'static str> with Some(\"xyzzy\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "602:12 replace != with == in tax_ledger_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "606:9 replace || with && in tax_ledger_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_must_carry_the_rate_and_no_rounding",
+      "killer_at": "base"
+    },
+    "605:39 replace != with == in tax_ledger_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "606:42 replace != with == in tax_ledger_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "616:13 replace || with && in tax_ledger_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_tax_ledger_whose_gst_row_carries_a_rate_is_refused",
+      "killer_at": "base"
+    },
+    "615:9 delete ! in tax_ledger_refusal": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "637:5 replace expected_tax_paise -> Result<i128, &'static str> with Ok(0)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "637:5 replace expected_tax_paise -> Result<i128, &'static str> with Ok(1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "637:5 replace expected_tax_paise -> Result<i128, &'static str> with Ok(-1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "642:34 replace && with || in expected_tax_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "642:29 replace != with == in expected_tax_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "642:19 replace % with / in expected_tax_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "642:19 replace % with + in expected_tax_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "642:48 replace != with == in expected_tax_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_line_whose_tax_is_not_a_whole_paisa_at_another_rate_than_two_and_a_half_percent_is_refused",
+      "killer_at": "base"
+    },
+    "645:79 replace / with % in expected_tax_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "645:79 replace / with * in expected_tax_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "653:5 replace paise_text -> String with String::new()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::arithmetic_must_close_and_each_head_must_be_the_per_line_tax",
+      "killer_at": "base"
+    },
+    "653:5 replace paise_text -> String with \"xyzzy\".into()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::arithmetic_must_close_and_each_head_must_be_the_per_line_tax",
+      "killer_at": "base"
+    },
+    "666:9 replace InvoiceNumber::parse -> Option<Self> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "666:9 replace InvoiceNumber::parse -> Option<Self> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceNumber: std::default::Default` is not satisfied"
+    },
+    "668:13 replace && with || in InvoiceNumber::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "667:13 replace && with || in InvoiceNumber::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "666:24 delete ! in InvoiceNumber::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "667:39 replace <= with > in InvoiceNumber::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "670:52 replace || with && in InvoiceNumber::parse": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "675:9 replace InvoiceNumber::as_str -> &str with \"\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "675:9 replace InvoiceNumber::as_str -> &str with \"xyzzy\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "685:5 replace refuse_supplied_observed -> Result<(), InvoiceInputCode> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "700:5 replace refuse_invoice_amendment -> Result<(), InvoiceInputCode> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_is_built_alone_and_never_amended",
+      "killer_at": "base"
+    },
+    "712:5 replace validate_invoice_voucher -> Result<(), InvoiceInputCode> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "726:13 replace && with || in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "725:13 replace && with || in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "724:13 replace && with || in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "723:9 delete ! in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "724:37 replace <= with > in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "725:16 delete ! in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "726:21 replace == with != in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "729:9 replace || with && in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "728:8 delete ! in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "733:8 delete ! in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "753:13 replace || with && in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "752:12 delete ! in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "753:16 delete ! in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "753:65 replace == with != in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "759:8 delete ! in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "769:53 replace != with == in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "770:52 replace == with != in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "771:45 replace == with != in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "773:20 replace || with && in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::structure_admits_the_plain_invoice_and_refuses_each_defect",
+      "killer_at": "base"
+    },
+    "773:15 replace != with == in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "773:31 replace < with == in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "773:31 replace < with > in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::several_sales_legs_share_one_pair_of_tax_heads",
+      "killer_at": "base"
+    },
+    "773:31 replace < with <= in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "778:30 replace > with == in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::several_sales_legs_share_one_pair_of_tax_heads",
+      "killer_at": "base"
+    },
+    "778:30 replace > with < in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "778:30 replace > with >= in validate_invoice_voucher": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::several_sales_legs_share_one_pair_of_tax_heads",
+      "killer_at": "base"
+    },
+    "792:5 replace classify_sales_invoice -> Result<InvoiceRoles, Vec<InvoiceRefusal>> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRoles: std::default::Default` is not satisfied"
+    },
+    "814:40 replace == with != in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "815:16 delete ! in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "815:50 replace || with && in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "840:25 delete match arm [] in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_ledger_is_admitted_only_with_the_empty_gst_row_the_lab_read",
+      "killer_at": "base"
+    },
+    "844:35 replace match guard only.empty with true in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_ledgers_gst_row_with_an_attribute_is_not_the_empty_row_the_lab_read",
+      "killer_at": "base"
+    },
+    "844:35 replace match guard only.empty with false in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "854:23 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "865:27 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "872:27 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "877:27 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "899:24 replace == with != in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "924:31 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "951:55 replace match guard !gstin_valid(gstin) with true in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "951:55 replace match guard !gstin_valid(gstin) with false in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_master_defect_is_refused_with_its_own_code",
+      "killer_at": "base"
+    },
+    "951:55 delete ! in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "955:43 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "994:8 delete ! in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1023:20 replace > with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_leg_must_sit_on_its_own_side_and_each_role_be_filled_once",
+      "killer_at": "base"
+    },
+    "1023:20 replace > with < in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1023:20 replace > with >= in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::each_leg_must_sit_on_its_own_side_and_each_role_be_filled_once",
+      "killer_at": "base"
+    },
+    "1042:8 delete ! in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1061:8 delete ! in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "1066:20 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "1077:8 delete ! in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1095:34 delete - in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_round_off_is_taken_by_side_and_bounded_under_a_rupee",
+      "killer_at": "base"
+    },
+    "1099:20 replace >= with < in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1102:32 replace != with == in classify_sales_invoice": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted",
+      "killer_at": "base"
+    },
+    "1122:9 replace <impl From<super::super::ToolFailure> for InvoiceAdmission>::from -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceAdmission: std::default::Default` is not satisfied"
+    },
+    "1127:5 replace refused -> InvoiceAdmission with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceAdmission: std::default::Default` is not satisfied"
+    },
+    "1131:5 replace failed -> InvoiceAdmission with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceAdmission: std::default::Default` is not satisfied"
+    },
+    "1136:5 replace admission_of -> InvoiceAdmission with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceAdmission: std::default::Default` is not satisfied"
+    },
+    "1144:5 replace failed_with -> InvoiceAdmission with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceAdmission: std::default::Default` is not satisfied"
+    },
+    "1169:9 replace super::super::Server::recheck_sales_invoice -> Result<(super::super::Evidence, InvoiceReadPlan), super::super::ToolFailure> with Ok((Default::default(), Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1209:9 replace super::super::Server::queued_invoice_control -> Result<Option<super::ledger::NumberControl>, FailureCode> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1209:9 replace super::super::Server::queued_invoice_control -> Result<Option<super::ledger::NumberControl>, FailureCode> with Ok(Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `NumberControl: std::default::Default` is not satisfied"
+    },
+    "1241:5 replace queued_invoice_for -> Result<Option<(&'a ImportVoucher, crate::tally::approved_import::QueuedInvoice<'a>, &'a super::ledger::NumberControl,)>, crate::tally::approved_import::ApprovedImportAdmissionError, > with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_company_registration_that_lapsed_after_the_approval_is_refused_in_the_queue",
+      "killer_at": "base"
+    },
+    "1241:5 replace queued_invoice_for -> Result<Option<(&'a ImportVoucher, crate::tally::approved_import::QueuedInvoice<'a>, &'a super::ledger::NumberControl,)>, crate::tally::approved_import::ApprovedImportAdmissionError, > with Ok(Some((Box::leak(Box::new(Default::default())), Default::default(), Box::leak(Box::new(Default::default())))))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::agent_import::ImportVoucher: std::default::Default` is not satisfied"
+    },
+    "1245:9 delete match arm (false, None, None, _) in queued_invoice_for": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_batch_attempted_while_approval_is_pending_is_refused_by_name",
+      "killer_at": "base"
+    },
+    "1246:9 delete match arm (true, Some(queued), Some(control), [voucher]) in queued_invoice_for": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1274:5 replace fit_plan -> Result<(), ApprovedImportAdmissionError> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_ledger_regrouped_since_the_plan_is_a_change_not_a_fault",
+      "killer_at": "base"
+    },
+    "1293:9 replace || with && in fit_plan": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_plan_differing_in_any_one_request_the_invoice_decides_does_not_fit_it",
+      "killer_at": "this_commit"
+    },
+    "1292:9 replace || with && in fit_plan": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_plan_differing_in_any_one_request_the_invoice_decides_does_not_fit_it",
+      "killer_at": "this_commit"
+    },
+    "1291:9 replace || with && in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_plan_that_is_not_the_invoices_does_not_fit_it",
+      "killer_at": "base"
+    },
+    "1290:9 replace || with && in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_plan_that_is_not_the_invoices_does_not_fit_it",
+      "killer_at": "base"
+    },
+    "1289:9 replace || with && in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_plan_that_is_not_the_invoices_does_not_fit_it",
+      "killer_at": "base"
+    },
+    "1288:22 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1289:27 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1290:20 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1291:26 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1292:25 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1293:23 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1297:23 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1302:24 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1309:9 replace || with && in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_ledger_regrouped_since_the_plan_is_a_change_not_a_fault",
+      "killer_at": "base"
+    },
+    "1308:9 replace || with && in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_listing_of_other_ledgers_than_the_plans_is_a_change_not_a_fault",
+      "killer_at": "base"
+    },
+    "1307:15 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1308:29 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1309:28 replace != with == in fit_plan": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "1335:5 replace admit_queued_invoice -> Result<(), ApprovedImportAdmissionError> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_company_registration_that_lapsed_after_the_approval_is_refused_in_the_queue",
+      "killer_at": "base"
+    },
+    "1361:5 replace masters_changed -> super::super::ToolFailure with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::ToolFailure: std::default::Default` is not satisfied"
+    },
+    "1378:5 replace first_difference -> Option<&'static str> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1378:5 replace first_difference -> Option<&'static str> with Some(\"\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1378:5 replace first_difference -> Option<&'static str> with Some(\"xyzzy\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1391:27 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1393:28 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1395:28 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1397:40 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1399:32 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1401:30 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1403:30 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1405:29 replace != with == in first_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_re_read_admits_only_the_observation_the_build_recorded",
+      "killer_at": "base"
+    },
+    "1417:5 replace encode_detail with ()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::the_batch_digest_of_an_invoice_is_pinned",
+      "killer_at": "base"
+    },
+    "1496:5 replace signed_paise -> Option<i128> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1496:5 replace signed_paise -> Option<i128> with Some(0)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1496:5 replace signed_paise -> Option<i128> with Some(1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1496:5 replace signed_paise -> Option<i128> with Some(-1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1501:24 delete - in signed_paise": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1512:5 replace invoice_readback_differences -> Vec<String> with vec![]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1512:5 replace invoice_readback_differences -> Vec<String> with vec![String::new()]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1512:5 replace invoice_readback_differences -> Vec<String> with vec![\"xyzzy\".into()]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1519:32 delete ! in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1533:13 replace != with == in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1532:29 delete ! in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1570:53 delete - in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1578:13 delete match arm (Some(amount), Some(\"Yes\")) in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1579:13 delete match arm (Some(amount), Some(\"No\")) in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1592:9 replace && with || in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1589:8 delete ! in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_absent_repeated_or_unreadable_voucher_is_never_a_pass",
+      "killer_at": "base"
+    },
+    "1591:20 replace == with != in invoice_readback_differences": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::legs_are_compared_beside_other_differences_and_unreadable_legs_are_named_alone",
+      "killer_at": "this_commit"
+    },
+    "1592:26 replace != with == in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1601:36 replace == with != in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1603:22 delete - in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1605:32 replace && with || in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1605:23 replace == with != in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1615:8 delete ! in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1620:45 delete ! in invoice_readback_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1645:5 replace item_line_differences -> Vec<InvoiceItemLineCode> with vec![]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_line_off_the_measured_form_is_named",
+      "killer_at": "base"
+    },
+    "1645:5 replace item_line_differences -> Vec<InvoiceItemLineCode> with vec![Default::default()]": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceItemLineCode: std::default::Default` is not satisfied"
+    },
+    "1668:13 replace || with && in item_line_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_line_off_the_measured_form_is_named",
+      "killer_at": "base"
+    },
+    "1667:13 replace || with && in item_line_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_line_off_the_measured_form_is_named",
+      "killer_at": "base"
+    },
+    "1666:13 replace || with && in item_line_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_line_off_the_measured_form_is_named",
+      "killer_at": "base"
+    },
+    "1666:23 replace != with == in item_line_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_batch_must_name_a_godown_and_a_batch_and_be_alone",
+      "killer_at": "base"
+    },
+    "1667:44 replace != with == in item_line_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_batch_must_name_a_godown_and_a_batch_and_be_alone",
+      "killer_at": "base"
+    },
+    "1676:12 delete ! in item_line_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_item_batch_must_name_a_godown_and_a_batch_and_be_alone",
+      "killer_at": "base"
+    },
+    "1709:5 replace registration_difference -> Option<InvoiceRegistrationCode> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_with_an_empty_gstin_as_tally_answered_it_reads_registration_missing",
+      "killer_at": "base"
+    },
+    "1709:5 replace registration_difference -> Option<InvoiceRegistrationCode> with Some(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRegistrationCode: std::default::Default` is not satisfied"
+    },
+    "1709:61 delete ! in registration_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1716:9 delete match arm (Some(_), Some(_)) in registration_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_registration_tally_filed_the_invoice_under_is_read_back",
+      "killer_at": "base"
+    },
+    "1712:16 replace match guard gstin_valid(gstin) && gstin_state(gstin) == Some(company_state) with true in registration_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_registration_tally_filed_the_invoice_under_is_read_back",
+      "killer_at": "base"
+    },
+    "1712:16 replace match guard gstin_valid(gstin) && gstin_state(gstin) == Some(company_state) with false in registration_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1712:35 replace && with || in registration_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_registration_tally_filed_the_invoice_under_is_read_back",
+      "killer_at": "base"
+    },
+    "1712:57 replace == with != in registration_difference": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_bill_wise_invoice_reads_back_as_built_only_where_tally_stored_its_new_ref",
+      "killer_at": "base"
+    },
+    "1759:5 replace sales_legs -> impl Iterator<Item =&'a wire::ReadLeg>+'a with ::std::iter::empty()": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "1759:5 replace sales_legs -> impl Iterator<Item =&'a wire::ReadLeg>+'a with ::std::iter::once(Box::leak(Box::new(Default::default())))": {
+      "verdict": "unviable",
+      "reason": "does not compile: expected `Once<&mut _>` to be an iterator that yields `&ReadLeg`, but it yields `&mut _`"
+    },
+    "1773:5 replace sales_line_evidence -> Vec<serde_json::Value> with vec![]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "1773:5 replace sales_line_evidence -> Vec<serde_json::Value> with vec![Default::default()]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "1804:5 replace hsn_warnings_json -> Vec<serde_json::Value> with vec![]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::w18_replay_tests::a_verification_of_the_four_digit_invoice_carries_its_warning_on_the_pilot_labs_w18_answers",
+      "killer_at": "base"
+    },
+    "1804:5 replace hsn_warnings_json -> Vec<serde_json::Value> with vec![Default::default()]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::an_invoice_built_and_posted_on_the_pilot_labs_answers_is_verified",
+      "killer_at": "base"
+    },
+    "1863:9 replace GstStatusDifference::code -> &'static str with \"\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "1863:9 replace GstStatusDifference::code -> &'static str with \"xyzzy\"": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "1877:9 replace GstStatusDifference::unread -> Self with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `GstStatusDifference: std::default::Default` is not satisfied"
+    },
+    "1877:17 replace == with != in GstStatusDifference::unread": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_state_no_capture_shows_is_read_from_a_captured_answer_edited_in_one_place",
+      "killer_at": "base"
+    },
+    "1891:5 replace gst_status_differences -> Vec<GstStatusDifference> with vec![]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "1891:5 replace gst_status_differences -> Vec<GstStatusDifference> with vec![Default::default()]": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `GstStatusDifference: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], None, None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], None, None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], None, Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], None, Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], None, Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], None, Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(String::new()), None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(String::new()), None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(String::new()), Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(String::new()), Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(String::new()), Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(String::new()), Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(\"xyzzy\".into()), None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(\"xyzzy\".into()), None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(\"xyzzy\".into()), Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(\"xyzzy\".into()), Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], None, None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], None, None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], None, Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], None, Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], None, Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], None, Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(String::new()), None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(String::new()), None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(String::new()), Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(String::new()), Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(String::new()), Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(String::new()), Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(\"xyzzy\".into()), None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(\"xyzzy\".into()), None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(\"xyzzy\".into()), Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(\"xyzzy\".into()), Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![String::new()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], None, None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], None, None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], None, Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], None, Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], None, Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], None, Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(String::new()), None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(String::new()), None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(String::new()), Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(String::new()), Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(String::new()), Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(String::new()), Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), None, vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), None, vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(String::new()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(String::new()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "1949:9 replace super::super::Server::read_back_sales_invoice -> Result<(Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>, super::super::Evidence,), super::super::ToolFailure, > with Ok((vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![Default::default()], Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "2004:13 delete match arm Ok(wire::Readback::One(read)) in super::super::Server::read_back_sales_invoice": {
+      "verdict": "unviable",
+      "reason": "does not compile: type annotations needed for `std::option::Option<_>`"
+    },
+    "2089:9 replace super::super::Server::read_back_e_invoice -> (Vec<String>, Option<super::super::Evidence>) with (vec![], None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2089:9 replace super::super::Server::read_back_e_invoice -> (Vec<String>, Option<super::super::Evidence>) with (vec![], Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "2089:9 replace super::super::Server::read_back_e_invoice -> (Vec<String>, Option<super::super::Evidence>) with (vec![String::new()], None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2089:9 replace super::super::Server::read_back_e_invoice -> (Vec<String>, Option<super::super::Evidence>) with (vec![String::new()], Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "2089:9 replace super::super::Server::read_back_e_invoice -> (Vec<String>, Option<super::super::Evidence>) with (vec![\"xyzzy\".into()], None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2089:9 replace super::super::Server::read_back_e_invoice -> (Vec<String>, Option<super::super::Evidence>) with (vec![\"xyzzy\".into()], Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], None, None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], None, None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], None, Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], None, Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], None, Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], None, Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(String::new()), None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(String::new()), None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(String::new()), Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(String::new()), Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(String::new()), Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(String::new()), Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(\"xyzzy\".into()), None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(\"xyzzy\".into()), None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(\"xyzzy\".into()), Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(\"xyzzy\".into()), Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], None, None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], None, None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], None, Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], None, Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], None, Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], None, Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(String::new()), None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(String::new()), None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(String::new()), Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(String::new()), Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(String::new()), Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(String::new()), Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(\"xyzzy\".into()), None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(\"xyzzy\".into()), None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(\"xyzzy\".into()), Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(\"xyzzy\".into()), Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_tally_filled_no_hsn_for_is_divergent_and_named",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![String::new()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], None, None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], None, None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], None, Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], None, Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], None, Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], None, Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(String::new()), None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(String::new()), None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(String::new()), Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(String::new()), Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(String::new()), Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(String::new()), Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), None, vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), None, vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(String::new()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(String::new()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_sales_line_missing_its_code_or_its_source_is_unresolved",
+      "killer_at": "base"
+    },
+    "2115:5 replace readback_outcome -> (Vec<String>, Option<String>, Option<String>, Vec<serde_json::Value>,) with (vec![\"xyzzy\".into()], Some(\"xyzzy\".into()), Some(\"xyzzy\".into()), vec![Default::default()])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2140:5 replace readback_identity_differences -> Vec<String> with vec![]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_saved_again_unchanged_reads_back_as_built_under_its_new_alter_id",
+      "killer_at": "base"
+    },
+    "2140:5 replace readback_identity_differences -> Vec<String> with vec![String::new()]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_saved_again_unchanged_reads_back_as_built_under_its_new_alter_id",
+      "killer_at": "base"
+    },
+    "2140:5 replace readback_identity_differences -> Vec<String> with vec![\"xyzzy\".into()]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_saved_again_unchanged_reads_back_as_built_under_its_new_alter_id",
+      "killer_at": "base"
+    },
+    "2142:43 replace match guard read.eq_ignore_ascii_case(attributed) with true in readback_identity_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_invoice_read_back_must_be_the_voucher_the_batch_was_attributed",
+      "killer_at": "base"
+    },
+    "2142:43 replace match guard read.eq_ignore_ascii_case(attributed) with false in readback_identity_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_saved_again_unchanged_reads_back_as_built_under_its_new_alter_id",
+      "killer_at": "base"
+    },
+    "2149:43 replace match guard read == attributed with true in readback_identity_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_saved_again_unchanged_reads_back_as_built_under_its_new_alter_id",
+      "killer_at": "base"
+    },
+    "2149:43 replace match guard read == attributed with false in readback_identity_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_saved_again_unchanged_reads_back_as_built_under_its_new_alter_id",
+      "killer_at": "base"
+    },
+    "2149:48 replace == with != in readback_identity_differences": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_invoice_saved_again_unchanged_reads_back_as_built_under_its_new_alter_id",
+      "killer_at": "base"
+    },
+    "2165:5 replace gstin_evidence -> (GstinEvidence, Option<String>) with (Default::default(), None)": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `GstinEvidence: std::default::Default` is not satisfied"
+    },
+    "2165:5 replace gstin_evidence -> (GstinEvidence, Option<String>) with (Default::default(), Some(String::new()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `GstinEvidence: std::default::Default` is not satisfied"
+    },
+    "2165:5 replace gstin_evidence -> (GstinEvidence, Option<String>) with (Default::default(), Some(\"xyzzy\".into()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `GstinEvidence: std::default::Default` is not satisfied"
+    },
+    "2166:45 replace || with && in gstin_evidence": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_registration_that_starts_after_the_invoice_date_is_not_read_as_unregistered",
+      "killer_at": "base"
+    },
+    "2166:60 replace == with != in gstin_evidence": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "2170:13 delete match arm (Some(gstin), \"in_force\") in gstin_evidence": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "2171:13 delete match arm (Some(_), \"flat_field\") in gstin_evidence": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_registration_that_starts_after_the_invoice_date_is_not_read_as_unregistered",
+      "killer_at": "base"
+    },
+    "2175:13 delete match arm (None, \"no_gstin_in_force\") in gstin_evidence": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "2172:44 replace match guard history.in_force(as_of).is_some() with true in gstin_evidence": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry",
+      "killer_at": "base"
+    },
+    "2172:44 replace match guard history.in_force(as_of).is_some() with false in gstin_evidence": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_registration_that_starts_after_the_invoice_date_is_not_read_as_unregistered",
+      "killer_at": "base"
+    },
+    "2188:5 replace party_bill_wise_in -> Option<bool> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2188:5 replace party_bill_wise_in -> Option<bool> with Some(true)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2188:5 replace party_bill_wise_in -> Option<bool> with Some(false)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::tests::the_queued_bill_wise_recheck_exempts_an_invoices_new_ref_party_and_nobody_else",
+      "killer_at": "base"
+    },
+    "2190:38 replace == with != in party_bill_wise_in": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "2191:34 replace == with != in party_bill_wise_in": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2205:5 replace new_ref_party -> Option<&str> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::an_invoices_new_ref_party_is_no_on_account_party",
+      "killer_at": "base"
+    },
+    "2205:5 replace new_ref_party -> Option<&str> with Some(\"\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::an_invoices_new_ref_party_is_no_on_account_party",
+      "killer_at": "base"
+    },
+    "2205:5 replace new_ref_party -> Option<&str> with Some(\"xyzzy\")": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::an_invoices_new_ref_party_is_no_on_account_party",
+      "killer_at": "base"
+    },
+    "2207:8 delete ! in new_ref_party": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::an_invoices_new_ref_party_is_no_on_account_party",
+      "killer_at": "base"
+    },
+    "2217:5 replace party_entry -> Option<&ImportEntry> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::an_invoices_new_ref_party_is_no_on_account_party",
+      "killer_at": "base"
+    },
+    "2217:5 replace party_entry -> Option<&ImportEntry> with Some(Box::leak(Box::new(Default::default())))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ImportEntry: std::default::Default` is not satisfied"
+    },
+    "2221:51 replace && with || in party_entry": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::invoice::tests::the_party_is_the_debit_that_is_not_the_round_off_wherever_it_stands",
+      "killer_at": "this_commit"
+    },
+    "2221:34 replace == with != in party_entry": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::an_invoices_new_ref_party_is_no_on_account_party",
+      "killer_at": "base"
+    },
+    "2221:82 replace != with == in party_entry": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::bill_wise::tests::an_invoices_new_ref_party_is_no_on_account_party",
+      "killer_at": "base"
+    },
+    "2227:5 replace month_holding -> Option<usize> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::every_month_holds_its_first_and_last_day",
+      "killer_at": "base"
+    },
+    "2227:5 replace month_holding -> Option<usize> with Some(0)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::every_month_holds_its_first_and_last_day",
+      "killer_at": "base"
+    },
+    "2227:5 replace month_holding -> Option<usize> with Some(1)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::every_month_holds_its_first_and_last_day",
+      "killer_at": "base"
+    },
+    "2229:58 replace && with || in month_holding": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::every_month_holds_its_first_and_last_day",
+      "killer_at": "base"
+    },
+    "2229:50 replace <= with > in month_holding": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::every_month_holds_its_first_and_last_day",
+      "killer_at": "base"
+    },
+    "2229:66 replace <= with > in month_holding": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::every_month_holds_its_first_and_last_day",
+      "killer_at": "base"
+    },
+    "2235:5 replace financial_year_window -> Option<(TallyDate, TallyDate)> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_failed_e_invoice_read_is_a_difference",
+      "killer_at": "base"
+    },
+    "2235:5 replace financial_year_window -> Option<(TallyDate, TallyDate)> with Some((Default::default(), Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `bridge_tally_core::TallyDate: std::default::Default` is not satisfied"
+    },
+    "2237:26 replace >= with < in financial_year_window": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_financial_year_runs_from_april_to_march",
+      "killer_at": "base"
+    },
+    "2237:52 replace - with + in financial_year_window": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_financial_year_runs_from_april_to_march",
+      "killer_at": "base"
+    },
+    "2237:52 replace - with / in financial_year_window": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::the_financial_year_runs_from_april_to_march",
+      "killer_at": "base"
+    },
+    "2269:5 replace absence_without_control -> Result<NumberAbsence, InvoiceRefusal> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `NumberAbsence: std::default::Default` is not satisfied"
+    },
+    "2277:5 replace duty_head_of -> DutyHead with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `DutyHead: std::default::Default` is not satisfied"
+    },
+    "2327:5 replace refusing -> Verdict with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `Verdict: std::default::Default` is not satisfied"
+    },
+    "2331:5 replace unusable -> Verdict with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `Verdict: std::default::Default` is not satisfied"
+    },
+    "2347:5 replace admitted -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `AgentReadRequest: std::default::Default` is not satisfied"
+    },
+    "2358:5 replace size_gate -> Result<super::PreImportMark, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::agent_import::PreImportMark: std::default::Default` is not satisfied"
+    },
+    "2380:5 replace queued_precheck -> Result<(), ApprovedImportAdmissionError> with Ok(())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2390:5 replace queued_refusal -> ApprovedImportAdmissionError with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `ApprovedImportAdmissionError: std::default::Default` is not satisfied"
+    },
+    "2406:9 replace InvoiceJudge<'_>::as_of -> Result<String, Verdict> with Ok(String::new())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2406:9 replace InvoiceJudge<'_>::as_of -> Result<String, Verdict> with Ok(\"xyzzy\".into())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2411:9 replace InvoiceJudge<'_>::named -> Vec<&str> with vec![]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2411:9 replace InvoiceJudge<'_>::named -> Vec<&str> with vec![\"\"]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2411:9 replace InvoiceJudge<'_>::named -> Vec<&str> with vec![\"xyzzy\"]": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "2422:9 replace InvoiceJudge<'_>::scope -> Result<scope::InvoiceLedgerScope, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceLedgerScope: std::default::Default` is not satisfied"
+    },
+    "2427:9 replace InvoiceJudge<'_>::year -> Result<(TallyDate, TallyDate), Verdict> with Ok((Default::default(), Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `bridge_tally_core::TallyDate: std::default::Default` is not satisfied"
+    },
+    "2438:9 replace InvoiceJudge<'_>::request -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `AgentReadRequest: std::default::Default` is not satisfied"
+    },
+    "2484:9 replace InvoiceJudge<'_>::class -> Result<super::InvoiceClass, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceClass: std::default::Default` is not satisfied"
+    },
+    "2494:9 replace InvoiceJudge<'_>::number -> Result<InvoiceNumber, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceNumber: std::default::Default` is not satisfied"
+    },
+    "2502:9 replace InvoiceJudge<'_>::months -> Result<Vec<(TallyDate, TallyDate)>, Verdict> with Ok(vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2502:9 replace InvoiceJudge<'_>::months -> Result<Vec<(TallyDate, TallyDate)>, Verdict> with Ok(vec![(Default::default(), Default::default())])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `bridge_tally_core::TallyDate: std::default::Default` is not satisfied"
+    },
+    "2514:9 replace InvoiceJudge<'_>::number_control_request -> Result<Option<crate::tally::agent_read_request::AgentReadRequest>, Verdict> with Ok(None)": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_number_control_that_moved_since_the_plan_is_a_change_not_a_fault",
+      "killer_at": "base"
+    },
+    "2514:9 replace InvoiceJudge<'_>::number_control_request -> Result<Option<crate::tally::agent_read_request::AgentReadRequest>, Verdict> with Ok(Some(Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `AgentReadRequest: std::default::Default` is not satisfied"
+    },
+    "2540:9 replace InvoiceJudge<'_>::plan -> Result<InvoiceReadPlan, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceReadPlan: std::default::Default` is not satisfied"
+    },
+    "2564:9 replace InvoiceJudge<'_>::judge -> Result<InvoiceObserved, Verdict> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceObserved: std::default::Default` is not satisfied"
+    },
+    "2608:53 replace == with != in InvoiceJudge<'_>::judge": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2717:20 delete ! in InvoiceJudge<'_>::judge": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_control_the_read_does_not_find_refuses_the_build_naming_its_batch",
+      "killer_at": "base"
+    },
+    "2785:12 delete ! in InvoiceJudge<'_>::judge": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2810:9 replace InvoiceJudge<'_>::sales_hsn_refusals -> Result<(Vec<InvoiceRefusal>, Vec<wire::HsnWarning>), Verdict> with Ok((vec![], vec![]))": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2810:9 replace InvoiceJudge<'_>::sales_hsn_refusals -> Result<(Vec<InvoiceRefusal>, Vec<wire::HsnWarning>), Verdict> with Ok((vec![], vec![Default::default()]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `HsnWarning: std::default::Default` is not satisfied"
+    },
+    "2810:9 replace InvoiceJudge<'_>::sales_hsn_refusals -> Result<(Vec<InvoiceRefusal>, Vec<wire::HsnWarning>), Verdict> with Ok((vec![Default::default()], vec![]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "2810:9 replace InvoiceJudge<'_>::sales_hsn_refusals -> Result<(Vec<InvoiceRefusal>, Vec<wire::HsnWarning>), Verdict> with Ok((vec![Default::default()], vec![Default::default()]))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "2815:45 replace == with != in InvoiceJudge<'_>::sales_hsn_refusals": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_sales_ledger_deferring_to_its_group_is_admitted",
+      "killer_at": "this_commit"
+    },
+    "2847:37 delete ! in InvoiceJudge<'_>::sales_hsn_refusals": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_sales_ledger_deferring_to_its_group_is_admitted",
+      "killer_at": "this_commit"
+    },
+    "2862:13 replace && with || in InvoiceJudge<'_>::sales_hsn_refusals": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2864:43 replace == with != in InvoiceJudge<'_>::sales_hsn_refusals": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "2890:9 replace super::super::Server::admit_sales_invoice -> Result<super::super::Evidence, InvoiceAdmission> with Ok(Default::default())": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "2903:9 replace super::super::Server::admit_sales_invoice_planned -> Result<(super::super::Evidence, InvoiceReadPlan), InvoiceAdmission> with Ok((Default::default(), Default::default()))": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `agent::Evidence: std::default::Default` is not satisfied"
+    },
+    "3001:29 delete match arm Need::Rates in super::super::Server::admit_sales_invoice_planned": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "3002:29 delete match arm Need::VoucherTypes in super::super::Server::admit_sales_invoice_planned": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_past_the_old_master_mark_is_posted_on_its_ledgers_alone",
+      "killer_at": "base"
+    },
+    "3003:29 delete match arm Need::NumberControl in super::super::Server::admit_sales_invoice_planned": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_control_from_the_year_before_is_read_in_its_own_month_and_refuses_when_missing",
+      "killer_at": "this_commit"
+    },
+    "3004:29 delete match arm Need::CompanyHsn in super::super::Server::admit_sales_invoice_planned": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::post::e2e_tests::a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_invoice_read",
+      "killer_at": "base"
+    },
+    "3005:29 delete match arm Need::GroupHsn in super::super::Server::admit_sales_invoice_planned": {
+      "verdict": "caught",
+      "before_this_change": "missed",
+      "killer": "agent::agent_import::tests::invoice_admission_tests::a_sales_ledger_deferring_to_its_group_is_admitted",
+      "killer_at": "this_commit"
+    },
+    "3030:5 replace hsn_admission -> (Vec<InvoiceRefusal>, Vec<wire::HsnWarning>) with (vec![], vec![])": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::a_resolved_code_is_warned_about_and_an_unresolved_one_refused",
+      "killer_at": "base"
+    },
+    "3030:5 replace hsn_admission -> (Vec<InvoiceRefusal>, Vec<wire::HsnWarning>) with (vec![], vec![Default::default()])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `HsnWarning: std::default::Default` is not satisfied"
+    },
+    "3030:5 replace hsn_admission -> (Vec<InvoiceRefusal>, Vec<wire::HsnWarning>) with (vec![Default::default()], vec![])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "3030:5 replace hsn_admission -> (Vec<InvoiceRefusal>, Vec<wire::HsnWarning>) with (vec![Default::default()], vec![Default::default()])": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceRefusal: std::default::Default` is not satisfied"
+    },
+    "3057:5 replace observe -> InvoiceObserved with Default::default()": {
+      "verdict": "unviable",
+      "reason": "does not compile: the trait bound `InvoiceObserved: std::default::Default` is not satisfied"
+    },
+    "3058:9 delete match arm GstinEvidence::InForce(gstin) in observe": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::what_the_build_records_follows_the_customers_evidence",
+      "killer_at": "base"
+    },
+    "3093:5 replace render_sales_invoice_xml -> Option<String> with None": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_absent_repeated_or_unreadable_voucher_is_never_a_pass",
+      "killer_at": "base"
+    },
+    "3093:5 replace render_sales_invoice_xml -> Option<String> with Some(String::new())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_empty_gstin_after_a_repeated_gstin_fails_the_read",
+      "killer_at": "base"
+    },
+    "3093:5 replace render_sales_invoice_xml -> Option<String> with Some(\"xyzzy\".into())": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_empty_gstin_after_a_repeated_gstin_fails_the_read",
+      "killer_at": "base"
+    },
+    "3117:25 delete ! in render_sales_invoice_xml": {
+      "verdict": "caught",
+      "killer": "agent::agent_import::invoice::tests::an_absent_repeated_or_unreadable_voucher_is_never_a_pass",
+      "killer_at": "base"
+    }
+  },
+  "hand_mutations": {},
+  "accepted_survivors": {
+    "374:41 replace % with + in gstin_valid": {
+      "reason": "equivalent: the loop (lines 369 to 375) adds product / 36 + product % 36 to total for each of the first 14 characters, and the mutant adds product / 36 + product + 36 instead. product + 36 and product % 36 differ by 36 * (product / 36 + 1), a multiple of 36, so every character moves total by a multiple of 36. total is read once, as total % 36 (line 376), so the expected check digit is the same for every input. product is at most 35 * 2 = 70 and there are 14 characters, so neither sum can overflow a usize. A change that reads total other than modulo 36, or makes 36 in line 374 another number, reopens it"
+    }
+  }
+}

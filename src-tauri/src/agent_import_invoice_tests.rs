@@ -174,6 +174,43 @@ fn gstin_check_digit_is_the_published_scheme() {
     assert_eq!(gstin_state(GSTIN_RJ), Some(RAJ));
 }
 
+/// Each format rule refuses a GSTIN by itself: one that breaks only that rule,
+/// its check digit computed for its own first 14 characters (by the script
+/// that gave the fixtures above), is refused, so no rule leans on the check
+/// digit to refuse it.
+#[test]
+fn a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right() {
+    for (gstin, rule) in [
+        ("Z7ZZZZZ0000Z1ZT", "the first character is a digit"),
+        ("2ZZZZZZ0000Z1Z5", "the second character is a digit"),
+        ("27ZZ1ZZ0000Z1ZO", "the third to seventh are letters"),
+        ("27ZZZZZ00Z0Z1ZR", "the eighth to eleventh are digits"),
+        ("27ZZZZZ000001ZP", "the twelfth is a letter"),
+        ("27ZZZZZ0000Z0ZR", "the thirteenth is not 0"),
+        ("27ZZZZZ0000Z1XU", "the fourteenth is Z"),
+    ] {
+        assert!(!gstin_valid(gstin), "{rule}: {gstin}");
+    }
+}
+
+/// The party is the debit that is not the round off, wherever the caller put
+/// it among the entries: a credit listed before it, or a round-off debit, is
+/// not the party.
+#[test]
+fn the_party_is_the_debit_that_is_not_the_round_off_wherever_it_stands() {
+    let party = |v: &ImportVoucher| party_entry(v).map(|entry| entry.ledger.clone());
+    let mut credit_first = voucher();
+    credit_first.entries.rotate_left(1);
+    assert_eq!(credit_first.entries[0].ledger, "Sales");
+    assert_eq!(party(&credit_first), Some("Customer A".to_string()));
+    let mut round_off_first = voucher();
+    round_off_first.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".to_string());
+    round_off_first
+        .entries
+        .insert(0, entry("Round Off", "0.40", EntrySide::Dr));
+    assert_eq!(party(&round_off_first), Some("Customer A".to_string()));
+}
+
 #[test]
 fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
     assert_eq!(validate_invoice_voucher(&voucher()), Ok(()));
@@ -1670,6 +1707,27 @@ fn an_absent_repeated_or_unreadable_voucher_is_never_a_pass() {
     assert!(differences(&v, &renamed).contains(&"legs".to_string()));
 }
 
+/// The legs are compared whatever else differs, and legs that could not be
+/// read are named as that alone, never also as legs that differ.
+#[test]
+fn legs_are_compared_beside_other_differences_and_unreadable_legs_are_named_alone() {
+    let v = observed_voucher();
+    let good = readback_xml(&v);
+    let leg = "<AMOUNT>900.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Output SGST";
+    let date = "<DATE>20260310</DATE>";
+    assert_eq!(
+        (good.matches(leg).count(), good.matches(date).count()),
+        (1, 1)
+    );
+    let both = good
+        .replace(leg, &leg.replace("900.00", "901.00"))
+        .replace(date, "<DATE>20260311</DATE>");
+    assert_eq!(differences(&v, &both), vec!["DATE", "legs"]);
+    let no_side = good.replace("<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", "");
+    assert_ne!(no_side, good);
+    assert_eq!(differences(&v, &no_side), vec!["legs_unreadable"]);
+}
+
 #[test]
 fn a_matched_invoice_whose_fields_differ_stops_being_posted_verified() {
     let mut result = json!({
@@ -3052,6 +3110,16 @@ fn each_doubt_about_a_sales_ledgers_rate_has_its_own_code() {
     let mut padded = sales_rates("2.50", "5");
     padded.gst_rows[0].states[0].heads[0].rate = Some("2.50".into());
     assert_eq!(sales_rate_milli(&padded, AS_OF), Ok(2_500));
+}
+
+/// A rate's whole part and its decimals are digits only: a sign in either is
+/// no rate, though an integer parse would take one.
+#[test]
+fn a_rate_with_a_sign_in_its_whole_part_or_its_decimals_is_no_rate() {
+    assert_eq!(rate_milli("2.50"), Some(2_500));
+    for text in ["+5", "-5", "5.+5", "5.-5", "5.+"] {
+        assert_eq!(rate_milli(text), None, "{text}");
+    }
 }
 
 /// Only the rates the lab measured on this path are admitted: 5 percent (2.5

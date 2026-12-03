@@ -9908,3 +9908,94 @@ async fn verify_and_post_refuse_a_marked_company_before_any_request_names_it() {
         );
     }
 }
+
+/// A batch post's check record, written before the POST, holds the batch's
+/// step as pending: a batch whose answer is lost is left with that record, so
+/// its step reads as pending, never as a record with no step at all.
+#[tokio::test]
+async fn a_batch_whose_answer_is_lost_keeps_its_step_pending_in_its_check_record() {
+    let mut plans = before_approval();
+    plans.extend(after_approval(
+        xml(created_one()).with_delivery(Delivery::ResetBeforeBody),
+    ));
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (line, args) = saved_batch_of_two(&server);
+    let response = SCRIPTED_APPROVAL
+        .scope(
+            ScriptedApproval::approving(),
+            server.call_tool("post_import", args),
+        )
+        .await;
+    let _ = sent_after(simulator, &response);
+    let check: Value = serde_json::from_slice(
+        &fs::read(
+            server
+                .imports_dir()
+                .unwrap()
+                .join(format!("{}.masters_check.json", line.batch_id)),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        check,
+        json!({"state":"check_pending","batch_step":{"state":"check_pending"}}),
+        "{response}"
+    );
+}
+
+/// A batch whose check record cannot be read when its masters verdict is
+/// written still has its step recorded as pending beside that verdict: the
+/// post writes the verdict as a batch's. The record is made unreadable after
+/// the step verdict, while the masters are read again after the POST.
+#[tokio::test]
+async fn a_batch_whose_check_record_is_lost_after_its_step_keeps_a_pending_step_with_its_verdict() {
+    let gate = tally_protocol_simulator::DeliveryGate::new();
+    let mut plans = before_approval();
+    plans.extend(after_approval(xml(created_one())));
+    plans.push(xml(masters_moved_to(8)));
+    let mut catalogue = paired(catalogue());
+    catalogue[0] = catalogue[0]
+        .clone()
+        .with_delivery(Delivery::Held(gate.clone()));
+    plans.extend(catalogue);
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (line, args) = saved_batch_of_two(&server);
+    let imports = server.imports_dir().unwrap();
+    let check = imports.join(format!("{}.masters_check.json", line.batch_id));
+    // Once the step verdict is in the record, and while the read after it is
+    // held, the record is replaced by bytes that do not parse.
+    let spoiled = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        let stepped =
+            || fs::read_to_string(&check).is_ok_and(|text| text.contains("target_voucher_step"));
+        while !stepped() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let stepped = stepped();
+        fs::write(&check, b"not a record").unwrap();
+        gate.open();
+        stepped
+    });
+    let response = SCRIPTED_APPROVAL
+        .scope(
+            ScriptedApproval::approving(),
+            server.call_tool("post_import", args),
+        )
+        .await;
+    assert!(spoiled.join().unwrap(), "no step verdict: {response}");
+    let _ = sent_after(simulator, &response);
+    let verdict: Value = serde_json::from_slice(
+        &fs::read(imports.join(format!("{}.masters_verdict.json", line.batch_id))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        verdict["batch_step"],
+        json!({"state":"check_pending"}),
+        "{verdict}: {response}"
+    );
+}

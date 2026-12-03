@@ -1375,4 +1375,212 @@ mod post {
         assert_eq!(sent(&observed[..first]), every_request());
         assert_eq!(imports(&observed), [create_bytes()]);
     }
+
+    /// A declined dialog: the dialog's own code, nothing sent to the queue, no
+    /// intent and nothing left held. The scripted stock dialog answers only
+    /// approve or decline, so a timed-out box is not reachable here.
+    #[tokio::test]
+    async fn a_declined_stock_item_is_refused_with_nothing_sent_recorded_or_held() {
+        let run = posting(post_reads(), Redaction::None);
+        record(run.dir(), &shape_batch(A, &run.origin));
+        let declined = ScriptedApproval::declining();
+        let outcome = run.post(&declined, id(A)).await;
+        assert_eq!(
+            refused_code(&outcome),
+            crate::tally::approved_import::StockItemDialogRefusal::Declined.code()
+        );
+        assert_eq!(refused_code(&outcome), "master_approval_declined");
+        assert_eq!(declined.stock_items().len(), 1, "asked once");
+        assert_eq!(run.records(), ["master_batch"], "no intent");
+        assert!(!run.server.post_approvals.holds(id(A)), "nothing is held");
+        let observed = run.finish();
+        assert_eq!(sent(&observed), every_request(), "no queue read");
+        assert!(imports(&observed).is_empty(), "no import");
+    }
+
+    /// The captured answer to the one Create, decoded.
+    fn captured_answer() -> String {
+        let bytes = include_bytes!(
+            "../crates/bridge-tally-protocol/tests/fixtures/agent/stock-create-lab/stock-create-lab-create-answer.utf16le.xml"
+        );
+        let units: Vec<u16> = (bytes.chunks_exact(2))
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        String::from_utf16(&units).unwrap()
+    }
+
+    /// Posts batch A, prepared from the book, with `answer` as Tally's answer
+    /// to the Create, and returns the answer's result.
+    async fn posted_with(answer_to_create: ScenarioPlan) -> Value {
+        let mut plans = post_reads();
+        plans.extend(passing_answers());
+        plans.push(answer_to_create);
+        let run = posting(plans, Redaction::None);
+        record(run.dir(), &shape_batch(A, &run.origin));
+        let outcome = run.post(&ScriptedApproval::approving(), id(A)).await;
+        let result = match outcome {
+            Ok(outcome) => outcome.payload["result"].clone(),
+            Err(failure) => panic!("the post refused: {failure:?}"),
+        };
+        assert_eq!(run.records(), ["master_batch", "master_dispatch_intent"]);
+        assert_eq!(imports(&run.finish()), [create_bytes()], "sent once");
+        result
+    }
+
+    /// Tally's answer to the Create is not one Bridge can read: the answer is
+    /// still `posted_unverified`, read back by nothing, and its counters are
+    /// null, not zeros. The body is hand-written, not captured: any answer the
+    /// import parser refuses serves, and the test checks that it refuses it.
+    #[tokio::test]
+    async fn an_unreadable_answer_to_the_create_is_posted_unverified_with_null_counters() {
+        let unreadable = "<NOTRESPONSE><CREATED>1</CREATED></NOTRESPONSE>".to_string();
+        assert!(bridge_tally_protocol::parse_import_outcome(&unreadable).is_err());
+        let result = posted_with(answer(unreadable)).await;
+        assert_eq!(result["state"], "posted_unverified", "{result}");
+        assert_eq!(result["verification"], json!({"attempted": false}));
+        assert_eq!(result.get("counters"), Some(&Value::Null), "{result}");
+        assert_eq!(result["dispatch"]["state"], "dispatched");
+        assert_eq!(result["note"], POSTED_STOCK_NOTE);
+    }
+
+    /// Tally answers the Create with an error and nothing created (a
+    /// constructed edit of the captured answer: CREATED 1 made 0 and ERRORS 0
+    /// made 1): the answer is still `posted_unverified`, read back by nothing,
+    /// and carries the counters exactly as Tally gave them.
+    #[tokio::test]
+    async fn an_answer_with_an_error_and_nothing_created_is_posted_unverified_with_its_counters() {
+        let captured = captured_answer();
+        for field in ["<CREATED>1</CREATED>", "<ERRORS>0</ERRORS>"] {
+            assert_eq!(captured.matches(field).count(), 1, "{field}");
+        }
+        let rejected = captured
+            .replacen("<CREATED>1</CREATED>", "<CREATED>0</CREATED>", 1)
+            .replacen("<ERRORS>0</ERRORS>", "<ERRORS>1</ERRORS>", 1);
+        let result = posted_with(answer(rejected)).await;
+        assert_eq!(result["state"], "posted_unverified", "{result}");
+        assert_eq!(result["verification"], json!({"attempted": false}));
+        assert_eq!(
+            result["counters"],
+            json!({
+                "created": 0, "altered": 0, "deleted": 0, "ignored": 0,
+                "errors": 1, "cancelled": 0, "exceptions": 0,
+            })
+        );
+        assert_eq!(result["dispatch"]["state"], "dispatched");
+        assert_eq!(result["note"], POSTED_STOCK_NOTE);
+    }
+
+    /// Known limit, pinned: another process holds the admission lock
+    /// exclusively from the dialog on. The queue's writer is refused busy
+    /// before any intent (nothing is sent), and the failed post's own journal
+    /// read is refused by the same lock, so the answer cannot say "not sent":
+    /// it is the conservative `reconciliation_required`, with the send not
+    /// known. The ledger post answers the same here (its test of the same
+    /// lock): its view kept under the lock is made only by a refusal decided
+    /// after the lock was taken and the journal read, and this pass keeps none.
+    #[tokio::test]
+    async fn a_lock_held_exclusively_from_the_dialog_on_answers_send_not_known() {
+        let mut plans = post_reads();
+        plans.extend(passing_answers());
+        let run = posting(plans, Redaction::None);
+        record(run.dir(), &shape_batch(A, &run.origin));
+        let held: std::sync::Arc<std::sync::Mutex<Option<ExclusiveAdmission>>> =
+            std::sync::Arc::default();
+        let (slot, dir) = (held.clone(), run.dir().to_path_buf());
+        let scripted = ScriptedApproval::approving_after(move || {
+            let lock = ExclusiveAdmission::acquire(&dir).expect("no one holds the lock yet");
+            *slot.lock().unwrap() = Some(lock);
+        });
+        let outcome = run.post(&scripted, id(A)).await;
+        let lock = held.lock().unwrap().take();
+        assert!(lock.is_some(), "the lock was held through the post");
+        drop(lock);
+        let result = match outcome {
+            Ok(outcome) => {
+                assert_eq!(outcome.evidence.state, "partial");
+                assert_eq!(
+                    outcome.evidence.reason_code.as_deref(),
+                    Some("import_admission_busy")
+                );
+                outcome.payload["result"].clone()
+            }
+            Err(failure) => panic!("the post refused: {failure:?}"),
+        };
+        assert_eq!(
+            result.get("attempt_recorded"),
+            Some(&Value::Null),
+            "{result}"
+        );
+        assert_eq!(result["dispatch"]["state"], "reconciliation_required");
+        assert_eq!(result["dispatch"]["resent"], false);
+        assert_eq!(result["error"]["code"], "import_admission_busy");
+        assert_eq!(result["error"]["message"], STOCK_UNKNOWN_NOTE);
+        assert_eq!(result["error"]["next_step"], STOCK_NEXT_STEP);
+        assert_eq!(scripted.stock_items().len(), 1, "asked once");
+        assert_eq!(run.records(), ["master_batch"], "no intent");
+        assert!(!run.server.post_approvals.holds(id(A)), "nothing is held");
+        let observed = run.finish();
+        assert_eq!(
+            sent(&observed),
+            [every_request(), QUEUE_READS.to_vec()].concat(),
+            "the queue read everything before the lock"
+        );
+        assert!(imports(&observed).is_empty(), "no import");
+    }
+
+    /// The answer for a batch this call did not send says which it is: a
+    /// recorded send, or a journal that could not say.
+    #[test]
+    fn a_batch_not_sent_now_is_answered_by_what_the_journal_said() {
+        let answer = |attempted: Option<bool>| {
+            stock_sent(id(A), SHAPE_GUID, empty_evidence(), "x_y", attempted).payload["result"]
+                .clone()
+        };
+        let recorded = answer(Some(true));
+        assert_eq!(recorded["attempt_recorded"], true);
+        assert_eq!(recorded["error"]["message"], STOCK_SENT_NOTE);
+        let unknown = answer(None);
+        assert_eq!(unknown.get("attempt_recorded"), Some(&Value::Null));
+        assert_eq!(unknown["error"]["message"], STOCK_UNKNOWN_NOTE);
+        for result in [&recorded, &unknown] {
+            assert_eq!(result["error"]["code"], "x_y");
+            assert_eq!(result["dispatch"]["state"], "reconciliation_required");
+        }
+    }
+
+    /// Each stock recheck refusal the queue gives answers the code the prepare
+    /// gives the same condition, not the queue's catch-all.
+    #[test]
+    fn a_stock_recheck_refused_in_the_queue_answers_the_prepares_code() {
+        use crate::tally::stock_item_create::{
+            DraftRefusal, NotGoodsSibling, SiblingRefusal, StockItemCatalogueError,
+        };
+        let queued = |refused: StockItemRecheckError| {
+            anyhow::Error::from(crate::tally::approved_import::PreIntentQueueRefusal {
+                source: anyhow::Error::new(refused),
+            })
+        };
+        for (refused, code) in [
+            (
+                StockItemRecheckError::Sibling(SiblingRefusal::NotFound),
+                StockItemCreateCode::SiblingNotFound,
+            ),
+            (
+                StockItemRecheckError::NotGoods(NotGoodsSibling::NotGoods),
+                StockItemCreateCode::SiblingNotGoods,
+            ),
+            (
+                StockItemRecheckError::Draft(DraftRefusal::ParentNotInBook),
+                StockItemCreateCode::ParentNotInBook,
+            ),
+            (
+                StockItemRecheckError::Catalogue(StockItemCatalogueError::NoItems),
+                StockItemCreateCode::NoItems,
+            ),
+        ] {
+            let failure = stock_post_failure(queued(refused));
+            assert_eq!(failure.code, code.as_str());
+            assert_eq!(failure.cause, None);
+        }
+    }
 }

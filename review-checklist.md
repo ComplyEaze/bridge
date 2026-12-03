@@ -63,7 +63,8 @@ item relevant to the change and mark non-applicable sections explicitly.
   that folder, for example
   `git diff --relative origin/master -- src/<name>.rs > change.diff`, then run
   `cargo mutants -p <package> --in-diff change.diff`, where `<package>` is
-  `bridge` for `src/` and the crate's own package name for a crate.
+  `bridge` for `src/`. For a crate, the path is
+  `crates/<crate>/src/<name>.rs` and `<package>` is the crate's own package name.
   A diff with paths from the repository root matches no file, and the tool
   then reports no mutants instead of an error. The pull request body states
   the result: the mutants caught and missed, and each missed one killed by a

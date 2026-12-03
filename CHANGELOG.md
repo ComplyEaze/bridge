@@ -435,6 +435,8 @@ These changes are in ComplyEaze Bridge 0.8.0. Most lines name the pull requests 
 - **Foreign-currency books:** `ledger_movement` on a book with several currencies reads only from the books' first day, and only its plain base-currency ledgers (#683).
 - **`outstandings` at a year end on a dense book:** the Bills report can take longer than the 20-second limit, and the read is refused; one party's open bills can still be read with `detail` `open_bills` (#2119, #2377).
 - **On a Microsoft Store install of Claude Desktop,** the refusal of a second import journal does not cover ledger creates, which keep their own journal (#2233).
+- **Carried from 0.7.0; no entry in this release changes them:** anything that writes to Tally, Gold, macOS, TallyPrime releases other than 7.1 and 7.2 Silver, a book of about 30,000 vouchers for posting (#1029) and the Microsoft Store install of Claude Desktop (#1584, #1459) were not run on a live TallyPrime except where the lines above say so; the approval boxes have not been seen with Claude Desktop as the server's parent (#1780); on Windows, while an approval box is open, the taskbar may show no task buttons (#2161); settling a post Tally created none of is covered by tests only (#1709); a ledger create that Tally runs after ComplyEaze Bridge stopped waiting is possible, so a create with no answer is never sent again (#1713); and `stock_summary` refuses a date other than a month's last day.
+- **The file tested is not the file that will be tagged.** The published file is built again by the release workflow.
 - What has been run against a real TallyPrime is listed in the README.
 
 ## [0.7.0] - 2026-10-30

@@ -44,6 +44,7 @@ use super::super::master_post::aim_master_marks;
 use super::super::master_post::StockItemRecheckError;
 use super::super::master_post::{recheck_stock_item_for_dispatch, stock_company_marks};
 use super::super::master_review::{show_stock_item_draft, ShownStockItem};
+use super::verify::marks_failure;
 use super::*;
 use crate::agent::failure_code::{
     create_render_refusal_code, draft_refusal_code, item_name_refusal_code, not_goods_refusal_code,
@@ -549,8 +550,16 @@ impl Server {
             }
             Err(failure) => Err(anyhow::anyhow!(failure.code)),
         };
-        let (status, judgement) =
-            judged.unwrap_or_else(|_| ("failed", read_back.judge(answer, None)));
+        // A failed read keeps its code as the ledger's read-back gives it: a
+        // busy or draining endpoint's own, else `read_failed`, the marks
+        // request that does not build among them.
+        let (status, judgement) = match judged {
+            Ok((state, judgement)) => (json!({ "state": state }), judgement),
+            Err(error) => {
+                let status = json!({ "state": "failed", "code": marks_failure(&error) });
+                (status, read_back.judge(answer, None))
+            }
+        };
         // Tally's answer first when it is still unrecorded, then the verdict.
         let verdict = MasterVerdict::stock(&state.batch, &judgement);
         let mut answer_recorded = state.response.is_some();
@@ -563,7 +572,6 @@ impl Server {
             (None, None) => None,
         };
         let moment = matches!(answer, Answer::Posted(_)).then_some("after_post");
-        let status = json!({ "state": status });
         stock_verification_result(state, &judgement, status, &recorded, moment, counters)
     }
 }

@@ -510,6 +510,8 @@ mod post {
             assert_eq!(verification["verdict_written"], true);
             assert_eq!(result["dispatch"]["state"], "dispatched");
             assert_eq!(result["counters"]["created"], 1);
+            assert_eq!(result["note"], VERIFIED_NOTE);
+            assert_eq!(result["next_step"], VERIFIED_STEP, "nothing added");
             let step = result["next_step"].as_str().unwrap();
             assert!(
                 !step.contains("post_") && !step.contains("prepare_"),
@@ -543,6 +545,8 @@ mod post {
             let again = &again.payload["result"];
             assert_eq!(again["state"], "posted_verified", "{again}");
             assert_eq!(again["journal"]["verdict"], "posted_verified");
+            assert_eq!(again["note"], VERIFIED_NOTE);
+            assert_eq!(again["next_step"], VERIFIED_STEP);
             assert_eq!(again["attempt_recorded"], true);
             assert_eq!(scripted.stock_items().len(), 1);
             let observed = run.finish();
@@ -1010,6 +1014,8 @@ mod post {
         let later = &later.payload["result"];
         assert_eq!(later["state"], "reconciliation_required", "{later}");
         assert_eq!(later["answer_recorded"], false);
+        // A later call adds nothing for the answer not on file.
+        assert_eq!(later["next_step"], OPEN_STEP);
         let verification = &later["verification"];
         assert_eq!(verification["moment"], "reconcile");
         assert_eq!(verification["read_back"]["state"], "read");
@@ -1036,8 +1042,10 @@ mod post {
 
     /// The read-back at post time fails in transport (its binding marks
     /// request reset, a constructed delivery): the verdict is unconfirmed and recorded, with
-    /// Tally's answer. A later call reads back cleanly (the marks one above the
-    /// aim read, the item found) and still cannot verify it.
+    /// Tally's answer, and the read-back keeps the failure's code,
+    /// `read_failed` as the ledger's read-back gives it. A later call reads
+    /// back cleanly (the marks one above the aim read, the item found) and
+    /// still cannot verify it.
     #[tokio::test]
     async fn a_read_back_failed_at_post_time_is_unconfirmed_and_a_reconcile_cannot_verify_it() {
         let mut plans = post_reads();
@@ -1062,7 +1070,12 @@ mod post {
             posted["state"], "masters_after_post_unconfirmed",
             "{posted}"
         );
-        assert_eq!(posted["verification"]["read_back"]["state"], "failed");
+        assert_eq!(
+            posted["verification"]["read_back"],
+            json!({"state": "failed", "code": "read_failed"})
+        );
+        assert_eq!(posted["note"], UNCONFIRMED_NOTE);
+        assert_eq!(posted["next_step"], OPEN_STEP);
         assert_eq!(
             posted["verification"]["reasons"],
             json!(["masters_unconfirmed"])
@@ -1099,6 +1112,42 @@ mod post {
         assert_eq!(sent(&observed[read_at + 4..]), every_request());
     }
 
+    /// The read-back at post time is refused before its first request because
+    /// Tally may still be draining a cut request (the drain found owed at that
+    /// send, the test configuration the import post's drain tests use): the
+    /// read-back keeps the refusal's own code, as the ledger's read-back does,
+    /// and the verdict is unconfirmed and recorded. Nothing of the read-back is
+    /// sent.
+    #[tokio::test]
+    async fn a_read_back_refused_as_draining_keeps_the_drains_code() {
+        let mut plans = post_reads();
+        plans.extend(dispatch());
+        let read_at = plans.len();
+        let mut run = posting(plans, Redaction::None);
+        let wire = (run.server.runtime.wire_gate_config().clone()).owe_at_sends(vec![read_at]);
+        run.server.runtime = crate::tally::TallyRuntime::default().with_wire_gate_config(wire);
+        record(run.dir(), &shape_batch(A, &run.origin));
+        let posted = run.post(&ScriptedApproval::approving(), id(A)).await;
+        let result = posted.expect("the answer").payload["result"].clone();
+        assert_eq!(
+            result["state"], "masters_after_post_unconfirmed",
+            "{result}"
+        );
+        assert_eq!(
+            result["verification"]["read_back"],
+            json!({"state": "failed", "code": "tally_endpoint_draining"})
+        );
+        assert_eq!(
+            result["verification"]["reasons"],
+            json!(["masters_unconfirmed"])
+        );
+        assert_eq!(result["note"], UNCONFIRMED_NOTE);
+        assert_eq!(run.records(), RECORDED);
+        let observed = run.finish();
+        assert_eq!(observed.len(), read_at, "no read-back request was sent");
+        assert_eq!(imports(&observed), [create_bytes()], "sent once");
+    }
+
     /// The read-back at post time is answered in full, but its aim marks
     /// answer does not parse (the ALTMSTID of 290 made `x`, a constructed edit
     /// of the captured marks): the verdict is unconfirmed, not open.
@@ -1127,6 +1176,39 @@ mod post {
         assert_eq!(run.records(), RECORDED);
         let observed = run.finish();
         assert_eq!(imports(&observed), [create_bytes()], "sent once");
+    }
+
+    /// Tally answered, but the journal read after the answer holds the batch
+    /// with no intent (a constructed journal: the batch alone is recorded, and
+    /// the answer is handed straight to the step that takes it, since the post
+    /// records the intent before it sends): the answer is a posted batch NOT
+    /// verified, with the batch-not-found code, and nothing is read back.
+    #[tokio::test]
+    async fn an_answer_for_a_batch_the_journal_holds_no_intent_for_reads_nothing_back() {
+        // One answer a read-back would take, so the double stays up.
+        let run = posting(vec![health()], Redaction::None);
+        let a = shape_batch(A, &run.origin);
+        record(run.dir(), &a);
+        let body = captured_answer();
+        let sha256 = bridge_tally_protocol::sha256_hex(body.as_bytes());
+        let answered = run
+            .server
+            .answer_stock_send(&a, &shape_identity(), &body, &sha256)
+            .await;
+        let result = &answered["result"];
+        assert_eq!(result["state"], "posted_unverified", "{result}");
+        // The journal refuses an answer for a batch with no intent, too.
+        assert_eq!(result["answer_recorded"], false);
+        assert_eq!(
+            result["verification"],
+            json!({
+                "attempted": false,
+                "error": {"code": "master_batch_not_found"},
+                "answer_record_error": "master_ledger_invalid",
+            })
+        );
+        assert_eq!(result["dispatch"]["state"], "dispatched");
+        assert!(run.cancelled().is_empty(), "no request reached the double");
     }
 
     /// Tally's answer cannot be recorded, after the send and again under the

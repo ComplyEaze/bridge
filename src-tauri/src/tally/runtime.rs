@@ -1942,7 +1942,8 @@ pub(crate) fn observed_opening_boundary(
 /// asked, on the marks the queue read as its binding reads began and the
 /// currencies it read: the currency and the size limit are judged, as the
 /// build judges them, before any read of the plan is sent. Then the reads, in
-/// the order the admission makes them: the compliance listing, the rates, the voucher types, the
+/// the order the admission makes them: a note's original invoice (#2346), the
+/// compliance listing, the rates, the voucher types, the
 /// number, the number's control, the company's registration, the company
 /// object's HSN/SAC fields and the groups' (always read here, though the build
 /// reads the groups only when a ledger's own row defers to them). Each goes
@@ -1978,6 +1979,9 @@ async fn read_invoice_plan(
         currencies,
         company_guid: identity.company_guid(),
     })?;
+    if let Some(request) = &plan.original_invoice {
+        answers.original_invoice = Some(paired(client, identity, request, &mut evidence).await?);
+    }
     let currency_read = read_classified_currency_with_extent(client, identity)
         .await
         .map_err(|error| with_read_evidence(error, evidence.clone()))?;

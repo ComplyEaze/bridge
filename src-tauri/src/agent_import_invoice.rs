@@ -1413,6 +1413,7 @@ pub(super) fn fit_plan(
         voucher_types,
         number,
         number_control,
+        original_invoice,
         registration,
         company_hsn,
         group_hsn,
@@ -1420,6 +1421,7 @@ pub(super) fn fit_plan(
     if *company_name != carried.company_name
         || *voucher_types != carried.voucher_types
         || *number != carried.number
+        || *original_invoice != carried.original_invoice
         || *registration != carried.registration
         || *company_hsn != carried.company_hsn
         || *group_hsn != carried.group_hsn
@@ -2463,6 +2465,8 @@ pub(super) enum Need {
     /// The read of the control's month, when the control is dated outside the
     /// invoice's financial year.
     NumberControl,
+    /// A note's original invoice: the Sales-class read of its month (#2346).
+    OriginalInvoice,
     Registration,
     /// The company object, for the HSN/SAC check (asked once the classification
     /// admits).
@@ -2633,6 +2637,10 @@ impl InvoiceJudge<'_> {
                 Some(request) => Ok(request),
                 None => Err(unusable("invoice_number_control_unreadable")),
             },
+            Need::OriginalInvoice => match self.original_invoice_request()? {
+                Some(request) => Ok(request),
+                None => Err(unusable("invoice_read_plan_inconsistent")),
+            },
             Need::Marks | Need::Listing => Err(unusable("invoice_read_plan_inconsistent")),
         }
     }
@@ -2674,20 +2682,74 @@ impl InvoiceJudge<'_> {
             return Ok(None);
         };
         let unreadable = || unusable("invoice_number_control_unreadable");
-        let window = financial_year_window(date).ok_or_else(unreadable)?;
+        financial_year_window(date).ok_or_else(unreadable)?;
         InvoiceNumber::parse(number).ok_or_else(unreadable)?;
         if month_holding(&self.months()?, date).is_some() {
             return Ok(None);
         }
-        let months = wire::calendar_months(&window.0, &window.1).ok_or_else(unreadable)?;
+        self.month_read(self.class()?, date, "invoice_number_control_unreadable")
+            .map(Some)
+    }
+
+    /// The read of the calendar month holding `date`, as the number's month
+    /// reads read a month, for the rows of `class`; `unreadable` names a date
+    /// that gives no such month.
+    fn month_read(
+        &self,
+        class: super::InvoiceClass,
+        date: &str,
+        unreadable: &'static str,
+    ) -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> {
+        let window = financial_year_window(date).ok_or_else(|| unusable(unreadable))?;
+        let months =
+            wire::calendar_months(&window.0, &window.1).ok_or_else(|| unusable(unreadable))?;
         let month = month_holding(&months, date)
             .map(|index| &months[index])
-            .ok_or_else(unreadable)?;
+            .ok_or_else(|| unusable(unreadable))?;
         admitted(super::super::invoice_window_numbers_read(
             self.identity.company_name(),
-            self.class()?,
+            class,
             (&month.0, &month.1),
         ))
+    }
+
+    /// The Sales invoice a note adjusts, `None` for a Sales invoice. A detail
+    /// that does not fit its class is refused under the code the edge gives it
+    /// (`validate_original_invoice`), never planned around.
+    fn original(&self) -> Result<Option<&OriginalInvoice>, Verdict> {
+        let detail = self
+            .voucher
+            .invoice
+            .as_ref()
+            .ok_or_else(|| refusing(refuse("invoice_detail_required")))?;
+        match (self.class()?.reference(), detail.original_invoice.as_ref()) {
+            (InvoiceReference::OwnNumber, None) => Ok(None),
+            (InvoiceReference::OriginalInvoice, Some(original)) => Ok(Some(original)),
+            (InvoiceReference::OwnNumber, Some(_)) => Err(refusing(refuse(
+                InvoiceInputCode::OriginalNotForSales.as_str(),
+            ))),
+            (InvoiceReference::OriginalInvoice, None) => Err(refusing(refuse(
+                InvoiceInputCode::NoteOriginalInvoiceRequired.as_str(),
+            ))),
+        }
+    }
+
+    /// The read of a note's original invoice (#2346): the month it is dated
+    /// in, read for its Sales-class rows. It is the request row 2162-M1 sent
+    /// for that month, unchanged, and a read of its own even when the note's
+    /// year reads the same month, because those reads carry the note's class.
+    /// None for a Sales invoice.
+    fn original_invoice_request(
+        &self,
+    ) -> Result<Option<crate::tally::agent_read_request::AgentReadRequest>, Verdict> {
+        let Some(original) = self.original()? else {
+            return Ok(None);
+        };
+        self.month_read(
+            super::InvoiceClass::Sales,
+            original.date.as_str(),
+            "invoice_date_invalid",
+        )
         .map(Some)
     }
 
@@ -2708,6 +2770,7 @@ impl InvoiceJudge<'_> {
                 .map(|index| self.request(Need::Number(index)))
                 .collect::<Result<_, _>>()?,
             number_control: self.number_control_request()?,
+            original_invoice: self.original_invoice_request()?,
             registration: self.request(Need::Registration)?,
             company_hsn: self.request(Need::CompanyHsn)?,
             group_hsn: self.request(Need::GroupHsn)?,
@@ -2736,6 +2799,34 @@ impl InvoiceJudge<'_> {
             return Err(Verdict::Need(Need::Marks));
         };
         let mark = size_gate(marks, self.identity.company_guid())?;
+
+        // 0b. A note's original invoice must be in the book: a live Sales-class
+        // voucher of its number and date in its month's read (#2346, question
+        // 3b). Read before the masters, so a note against an invoice the book
+        // does not hold costs one read.
+        if let Some(original) = self.original()? {
+            let Some(body) = answers.original_invoice.as_deref() else {
+                return Err(Verdict::Need(Need::OriginalInvoice));
+            };
+            let number = original.number.as_str();
+            match wire::original_invoice_row(body, number, original.date.as_str())
+                .map_err(|code| Verdict::Failed(code.to_string()))?
+            {
+                wire::OriginalInvoiceRow::Live => {}
+                wire::OriginalInvoiceRow::Absent => {
+                    return Err(refusing(refuse_value(
+                        "note_original_invoice_not_in_book",
+                        number,
+                    )));
+                }
+                wire::OriginalInvoiceRow::Cancelled => {
+                    return Err(refusing(refuse_value(
+                        "note_original_invoice_cancelled",
+                        number,
+                    )));
+                }
+            }
+        }
 
         // 1. The compliance listing.
         let Some(listing) = answers.listing.as_ref() else {
@@ -3153,25 +3244,31 @@ impl super::super::Server {
                     | Need::VoucherTypes
                     | Need::Number(_)
                     | Need::NumberControl
+                    | Need::OriginalInvoice
                     | Need::GroupHsn
                     | Need::Registration => {
                         let request = judge.request(need).map_err(admission_of)?;
                         let (xml, read, _) = self.post_admitted_read(identity, request).await?;
-                        if matches!(need, Need::Number(_)) {
-                            answers.number.push(xml);
-                            note(&mut evidence, read);
-                            continue;
-                        }
+                        note(&mut evidence, read);
+                        // Each need names its own slot, so a need added
+                        // without one does not compile.
                         let slot = match need {
+                            Need::Number(_) => {
+                                answers.number.push(xml);
+                                continue;
+                            }
                             Need::Rates => &mut answers.rates,
                             Need::VoucherTypes => &mut answers.voucher_types,
                             Need::NumberControl => &mut answers.number_control,
+                            Need::OriginalInvoice => &mut answers.original_invoice,
                             Need::CompanyHsn => &mut answers.company_hsn,
                             Need::GroupHsn => &mut answers.group_hsn,
-                            _ => &mut answers.registration,
+                            Need::Registration => &mut answers.registration,
+                            Need::Marks | Need::Listing => {
+                                return Err(failed("invoice_read_plan_inconsistent"));
+                            }
                         };
                         *slot = Some(xml);
-                        note(&mut evidence, read);
                     }
                 },
             }

@@ -4247,6 +4247,14 @@ const NOT_RECORDED: &[(&str, &str)] = &[
         PILOT_LAB_COMPANY_HSN,
     ),
     (
+        "tests/fixtures/agent/pilot-lab/pilot-lab-credit-note-readback.utf16le.xml",
+        PILOT_LAB_READBACK,
+    ),
+    (
+        "tests/fixtures/agent/pilot-lab/pilot-lab-credit-note-request.utf16le.xml",
+        IMPORT_REQUEST,
+    ),
+    (
         "tests/fixtures/agent/pilot-lab/pilot-lab-currencies.utf16le.xml",
         PILOT_LAB_REPLAY,
     ),

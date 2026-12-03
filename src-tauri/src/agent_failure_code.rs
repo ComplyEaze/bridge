@@ -686,8 +686,20 @@ failure_codes! {
         /// The invoice's voucher number is empty, longer than 16 characters, or holds a character
         /// other than an ASCII letter, a digit, `/` or `-`.
         NumberInvalid = "invoice_number_invalid",
-        /// A Sales invoice carries a supplier reference.
+        /// A Sales invoice or a note carries a supplier reference. A note names the invoice it
+        /// adjusts in its own field instead.
         ReferenceNotForSales = "invoice_reference_not_for_sales",
+        /// A Sales invoice names an original invoice, which only a Credit Note or Debit Note has.
+        OriginalNotForSales = "invoice_original_not_for_sales",
+        /// A Credit Note or Debit Note does not name the Sales invoice it adjusts.
+        NoteOriginalInvoiceRequired = "note_original_invoice_required",
+        /// A note's original invoice is dated after the note.
+        NoteOriginalInvoiceAfterNote = "note_original_invoice_after_note",
+        /// A note's original invoice is dated in another financial year than the note.
+        NoteOriginalInvoiceOtherYear = "note_original_invoice_other_year",
+        /// A Credit Note or Debit Note carries e-invoice details, which were never measured on a
+        /// note.
+        NoteEInvoiceNotSupported = "note_e_invoice_not_supported",
         /// The round-off ledger is not a plain name, or no entry of the invoice uses it.
         RoundOffLedgerInvalid = "invoice_round_off_ledger_invalid",
         /// Two entries of the invoice name the same ledger.
@@ -827,7 +839,9 @@ failure_codes! {
         /// trailing line break goes on, and only on the agent's post.
         LedgerHasFoldedTwin = "ledger_has_folded_twin",
         /// An invoice the post cannot review as observed: no invoice detail or none observed, no
-        /// voucher number, no party entry, or a party the batch marks On Account.
+        /// voucher number, no party entry, or a party the batch marks On Account; or a detail that
+        /// does not fit its class (a note naming no original invoice, a Sales invoice naming one),
+        /// or a note whose customer was observed bill-wise.
         InvoiceNotObserved = "import_invoice_not_observed",
         /// The review text, or a narration in it, is longer or has more or longer lines than one
         /// review shows.

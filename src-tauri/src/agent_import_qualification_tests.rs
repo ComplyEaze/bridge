@@ -393,3 +393,195 @@ async fn a_note_through_the_tool_is_refused_before_any_request_and_nothing_is_wr
         "no journal line"
     );
 }
+
+/// Test-only: the live list with both notes, as the switch-on would make it.
+const NOTES_QUALIFIED: &[VoucherType] = &[
+    VoucherType::Journal,
+    VoucherType::Payment,
+    VoucherType::Receipt,
+    VoucherType::Contra,
+    VoucherType::Sales,
+    VoucherType::CreditNote,
+    VoucherType::DebitNote,
+];
+
+/// Every refusal of a note's original invoice, of its e-invoice details and of
+/// its voucher reference reaches a caller through the tool as its own code,
+/// before any request and with nothing written, under a list that qualifies
+/// both notes; a note that passes them goes on to the first read exactly as a
+/// Sales invoice does. Under the live list a well-formed note is still refused
+/// as a type not qualified, and a Sales invoice that names an original invoice
+/// is refused for it (#2346).
+#[tokio::test]
+async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request() {
+    let directory = tempfile::tempdir().unwrap();
+    // Port 9 answers nothing: a build that sent a request would fail on the
+    // connection instead of these refusals.
+    let server = Server::new(super::super::super::Settings {
+        endpoint: TallyEndpointConfig {
+            host: "127.0.0.1".into(),
+            port: 9,
+        },
+        data_dir: directory.path().into(),
+        max_rows: 10,
+        max_bytes: 200_000,
+        redaction: super::super::super::Redaction::None,
+        import_enabled: true,
+        posting: crate::agent::Posting::On,
+        master_writes_enabled: false,
+        audit_enabled: false,
+    });
+    // A note of `voucher_type` dated 10 March 2026 against invoice 278 of
+    // 1 March: a Credit Note's customer is its credit, a Debit Note's its debit.
+    let note = |voucher_type: &str| {
+        let (party, other) = if voucher_type == "Credit Note" {
+            ("Cr", "Dr")
+        } else {
+            ("Dr", "Cr")
+        };
+        json!({"company_guid": GUID, "vouchers": [{
+            "bridge_txn_id": "note-001", "date": "2026-03-10", "voucher_type": voucher_type,
+            "narration": "Note 1", "voucher_number": "CN-1",
+            "invoice": {"voucher_type_name": "Notes Manual", "place_of_supply": "Rajasthan",
+                "original_invoice": {"number": "278", "date": "2026-03-01"}},
+            "entries": [
+                {"ledger": "Customer A", "amount": "11200.00", "side": party},
+                {"ledger": "Sales", "amount": "10000.00", "side": other},
+                {"ledger": "Output CGST", "amount": "600.00", "side": other},
+                {"ledger": "Output SGST", "amount": "600.00", "side": other}
+            ]
+        }]})
+    };
+    let sales = || {
+        let mut args = note("Sales");
+        let invoice = &mut args["vouchers"][0]["invoice"];
+        invoice.as_object_mut().unwrap().remove("original_invoice");
+        args
+    };
+    let call = |list: &'static [VoucherType], args: Value| {
+        let server = &server;
+        async move {
+            TEST_QUALIFIED_VOUCHER_TYPES
+                .scope(list, server.call_tool_response("build_import_xml", args))
+                .await
+                .value
+        }
+    };
+    type Edit = fn(&mut Value);
+    let cases: [(&str, Edit, &str); 9] = [
+        (
+            "no original invoice",
+            |args| {
+                args["vouchers"][0]["invoice"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("original_invoice");
+            },
+            "note_original_invoice_required",
+        ),
+        (
+            "an original dated after the note",
+            |args| args["vouchers"][0]["invoice"]["original_invoice"]["date"] = json!("2026-03-11"),
+            "note_original_invoice_after_note",
+        ),
+        (
+            "an original of the year before",
+            |args| args["vouchers"][0]["invoice"]["original_invoice"]["date"] = json!("2025-03-31"),
+            "note_original_invoice_other_year",
+        ),
+        (
+            "e-invoice details",
+            |args| {
+                args["vouchers"][0]["invoice"]["e_invoice"] = json!({
+                    "irn": "c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0",
+                    "ack_no": "445566", "ack_date": "2026-03-10"});
+            },
+            "note_e_invoice_not_supported",
+        ),
+        (
+            "a voucher reference",
+            |args| args["vouchers"][0]["reference"] = json!("R-1"),
+            "invoice_reference_not_for_sales",
+        ),
+        (
+            "an original number with a space",
+            |args| args["vouchers"][0]["invoice"]["original_invoice"]["number"] = json!("INV 278"),
+            "voucher_schema_invalid",
+        ),
+        (
+            "an original that is not a date",
+            |args| args["vouchers"][0]["invoice"]["original_invoice"]["date"] = json!("2026-02-30"),
+            "voucher_schema_invalid",
+        ),
+        (
+            "an original with no date",
+            |args| {
+                args["vouchers"][0]["invoice"]["original_invoice"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("date");
+            },
+            "voucher_schema_invalid",
+        ),
+        (
+            "an original with a field of its own",
+            |args| args["vouchers"][0]["invoice"]["original_invoice"]["party"] = json!("X"),
+            "voucher_schema_invalid",
+        ),
+    ];
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        for (case, edit, code) in cases {
+            let mut args = note(voucher_type);
+            edit(&mut args);
+            let response = call(NOTES_QUALIFIED, args).await;
+            assert_eq!(
+                response["structuredContent"]["result"]["error"]["code"], code,
+                "{voucher_type}, {case}: {response}"
+            );
+            assert_eq!(
+                response["structuredContent"]["evidence"]["bytes"], 0,
+                "{voucher_type}, {case}: nothing read from Tally"
+            );
+        }
+    }
+    // A Sales invoice that names an original invoice is refused for it, under
+    // the live list as under the test list.
+    let mut named = sales();
+    named["vouchers"][0]["invoice"]["original_invoice"] =
+        json!({"number": "270", "date": "2026-03-01"});
+    for list in [LIVE_QUALIFIED_VOUCHER_TYPES, NOTES_QUALIFIED] {
+        let response = call(list, named.clone()).await;
+        assert_eq!(
+            response["structuredContent"]["result"]["error"]["code"],
+            "invoice_original_not_for_sales",
+            "{response}"
+        );
+        assert_eq!(response["structuredContent"]["evidence"]["bytes"], 0);
+    }
+    // A note that passes every check before a read goes on to the first read,
+    // where the Sales invoice goes: both fail there on this server alike.
+    let first_read = call(NOTES_QUALIFIED, sales()).await["structuredContent"]["result"]["error"]
+        ["code"]
+        .clone();
+    assert!(first_read.is_string(), "{first_read}");
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        let response = call(NOTES_QUALIFIED, note(voucher_type)).await;
+        assert_eq!(
+            response["structuredContent"]["result"]["error"]["code"], first_read,
+            "{voucher_type}: {response}"
+        );
+        // The same note under the live list is not qualified.
+        let response = call(LIVE_QUALIFIED_VOUCHER_TYPES, note(voucher_type)).await;
+        assert_eq!(
+            response["structuredContent"]["result"]["error"]["code"],
+            "import_voucher_type_unqualified",
+            "{voucher_type}: {response}"
+        );
+        assert_eq!(response["structuredContent"]["evidence"]["bytes"], 0);
+    }
+    assert!(!directory.path().join("imports").exists(), "no import file");
+    assert!(
+        !directory.path().join("agent-import-ledger.jsonl").exists(),
+        "no journal line"
+    );
+}

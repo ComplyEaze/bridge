@@ -406,8 +406,8 @@ pub(super) enum InvoiceClass {
 enum InvoiceReference {
     /// Its own number and date (a Sales invoice, section 9.16).
     OwnNumber,
-    /// The number and date of the Sales invoice it adjusts (a note). Not
-    /// carried by a batch yet, so nothing renders or reads back against it.
+    /// The number and date of the Sales invoice it adjusts (a note), carried
+    /// in the detail's `original_invoice`.
     OriginalInvoice,
 }
 

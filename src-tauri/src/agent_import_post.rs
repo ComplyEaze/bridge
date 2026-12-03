@@ -33,6 +33,9 @@ impl PostScope {
     fn admits(self, voucher_type: &VoucherType) -> bool {
         match self {
             Self::JournalOnly => *voucher_type == VoucherType::Journal,
+            // A note is admitted by its shape here and refused while it is not
+            // qualified (`refuse_unqualified_types`, in the same admission),
+            // so the qualified list is the one gate a note waits on (#2346).
             Self::Vouchers => matches!(
                 voucher_type,
                 VoucherType::Journal
@@ -40,6 +43,8 @@ impl PostScope {
                     | VoucherType::Receipt
                     | VoucherType::Contra
                     | VoucherType::Sales
+                    | VoucherType::CreditNote
+                    | VoucherType::DebitNote
             ),
         }
     }
@@ -3604,10 +3609,12 @@ pub(super) fn invoice_checked_hsn_line(ledgers: usize) -> String {
     )
 }
 
-/// The approval text of one Sales invoice: what a person must see to say yes to
-/// a GST document. The party with its GSTIN and registration, the place of
-/// supply, the invoice number (which is also the reference), the bill
-/// allocation that will be written, and every leg. Same caps and same refusals
+/// The approval text of one Sales invoice, Credit Note or Debit Note: what a
+/// person must see to say yes to a GST document. The party with its GSTIN and
+/// registration, the place of supply, the invoice number (which is also a
+/// Sales invoice's reference; a note's is the Sales invoice it adjusts, shown
+/// with its date in the reference's place), the bill allocation that will be
+/// written, and every leg. Same caps and same refusals
 /// as the other single-voucher text, and sealed as it is: ledger names are
 /// written through the batch's On Account marks, and the voucher's own text
 /// (its reference, which is its number, and its narration) stands last, under
@@ -3668,8 +3675,13 @@ fn invoice_review_preview(
         Some(gstin) => format!("Regular, GSTIN {gstin}"),
         None => "Unregistered, no GSTIN".to_string(),
     };
-    let allocation = if observed.party_bill_wise {
+    // A New Ref is a Sales invoice's alone (`new_ref_party`). A note whose
+    // customer reads bill-wise was refused at the build; one saved so is
+    // refused here rather than shown as a note On Account.
+    let allocation = if super::invoice::new_ref_party(voucher).is_some() {
         format!("New Ref {}", quoted(number))
+    } else if observed.party_bill_wise {
+        return Err(ImportPostCode::InvoiceNotObserved.into());
     } else {
         "none (customer not bill-wise)".to_string()
     };
@@ -3727,31 +3739,37 @@ fn invoice_review_preview(
     } else {
         invoice_checked_hsn_line(warned)
     };
-    // The document's name and its reference by class. A note's reference is its
-    // original invoice, which no batch carries yet: the post scope refuses a
-    // note before this, and its text is refused here too rather than shown with
-    // its own number as the reference (#2346).
+    // The document's name and its reference by class (#2346): a Sales
+    // invoice's reference is its own number, a note's the Sales invoice it
+    // adjusts, shown with that invoice's date in the reference's place. A
+    // detail that does not fit its class has no text.
     let class = voucher
         .voucher_type
         .invoice_class()
         .ok_or(ImportPostCode::InvoiceNotObserved)?;
-    match class.reference() {
-        super::InvoiceReference::OwnNumber => {}
-        super::InvoiceReference::OriginalInvoice => {
-            return Err(ImportPostCode::RequiresOneVoucher.into())
-        }
-    }
+    let (reference, reference_date) =
+        super::invoice::invoice_reference(voucher, voucher.date.as_str())
+            .ok_or(ImportPostCode::InvoiceNotObserved)?;
+    let reference_line = match class.reference() {
+        super::InvoiceReference::OwnNumber => format!("Reference: {}", quoted(reference)),
+        super::InvoiceReference::OriginalInvoice => format!(
+            "Against invoice: {} dated {}",
+            quoted(reference),
+            shown_date(reference_date)
+        ),
+    };
     let preview = format!("Create ONE {} in {}\nCompany GUID: {}\nCompany number: {}  Books from: {}\nTally: {origin}  {VOUCHER_TEXT_CUE}\nVoucher type: {}  Date: {}  Number: {}\nCustomer: {}\n{registration}  Place of supply: {}\n{e_invoice_irn}Bill allocation: {allocation}{e_invoice_ack}\n{}\n{under}Total debit: {debit}  Total credit: {credit}\n{checked}\nBatch: {}\nLedgers checked by identity against the build; narrations sent as prepared, nothing added.\nDo not post a file already imported manually. Pause other edits/imports in this company.\nAfter a timeout, reconcile this batch; do not rebuild or resend it.",
         class.label(), quoted(&company.name), company.guid, company.company_number, shown_date(company.books_from.as_str()),
         quoted(&detail.voucher_type_name), shown_date(voucher.date.as_str()), quoted(number),
         quoted(party), detail.place_of_supply, entries, line.batch_id);
-    // The invoice's reference is its number. It and the narration come last,
-    // under their heading, after the footer, as in the other one-voucher text.
+    // The reference (a Sales invoice's number, a note's original invoice) and
+    // the narration come last, under their heading, after the footer, as in
+    // the other one-voucher text.
     let preview = std::iter::once(preview)
         .chain(footer.iter().cloned())
         .chain([
             VOUCHER_TEXT_HEADING.to_string(),
-            format!("Reference: {}", quoted(number)),
+            reference_line,
             format!(
                 "Narration: {}",
                 super::posted_narration(voucher)

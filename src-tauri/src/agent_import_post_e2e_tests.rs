@@ -8471,6 +8471,243 @@ async fn a_customer_holding_the_companys_own_gstin_is_refused_through_build_impo
     assert!(!directory.path().join("agent-import-ledger.jsonl").exists());
 }
 
+// ---- A note's original invoice must be in the book (#2346) ----
+//
+// A Credit Note against an invoice of the pilot lab's book, built as a tool
+// on the same answers as the Sales invoice: the build asks what the Sales
+// build asks up to its marks, then reads the original's month for its Sales
+// rows. That read is the request row 2162-M1 sent for August 2026, and its
+// answer is that row's capture (`U`, which holds BP/26-27/0010 live and
+// BP/26-27/0041 cancelled) or its DERIVED edit (`5`,
+// `lab_numbers_august_without_0010`). No note was ever built or posted on this
+// book: these runs stop before the note's own month reads, whose answers carry
+// the note's class and were never captured.
+
+/// Test-only: the pilot list with the Credit Note, as its switch-on would make it.
+const PILOT_NOTES_QUALIFIED: &[VoucherType] = &[
+    VoucherType::Journal,
+    VoucherType::Payment,
+    VoucherType::Receipt,
+    VoucherType::Contra,
+    VoucherType::Sales,
+    VoucherType::CreditNote,
+];
+
+/// What a note's build sends before its original's read: the Sales build's
+/// requests up to and including its marks (`PILOT_ORDER`).
+const PILOT_NOTE_BEFORE_ORIGINAL: &str = "seesesekskseemsmse";
+
+/// The pilot invoice as a Credit Note dated `date` into the predefined
+/// `Credit Note` type, against `number` of `original_date`: every leg on the
+/// other side.
+fn pilot_note_args(date: &str, number: &str, original_date: &str) -> Value {
+    let mut args = pilot_args("BRIDGE Walk-in", "25.02", "1051.00");
+    let voucher = &mut args["vouchers"][0];
+    voucher["date"] = json!(date);
+    voucher["voucher_type"] = json!("Credit Note");
+    voucher["voucher_number"] = json!("CN/26-27/0001");
+    voucher["invoice"]["voucher_type_name"] = json!("Credit Note");
+    voucher["invoice"]["original_invoice"] = json!({"number": number, "date": original_date});
+    for entry in voucher["entries"].as_array_mut().unwrap() {
+        let other = if entry["side"] == "Dr" { "Cr" } else { "Dr" };
+        entry["side"] = json!(other);
+    }
+    args
+}
+
+/// `build_import_xml` called as a tool on a simulator answering `plans` (and
+/// one more): its response, the requests it sent, and whether it wrote the
+/// import journal.
+async fn pilot_note_build(
+    plans: Vec<ScenarioPlan>,
+    args: Value,
+) -> (Value, Vec<tally_protocol_simulator::ObservedRequest>, bool) {
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let response = TEST_QUALIFIED_VOUCHER_TYPES
+        .scope(
+            PILOT_NOTES_QUALIFIED,
+            server.call_tool("build_import_xml", args),
+        )
+        .await;
+    let observed = sent_after(simulator, &response);
+    let journal = directory.path().join("agent-import-ledger.jsonl").exists();
+    (response, observed, journal)
+}
+
+/// Each request of `observed` that `order` names other than the status probe
+/// is the one the Sales build sends there (`pilot_request_sha256`); the
+/// original's read is row 2162-M1's August request.
+fn assert_sent_as_pilot(order: &str, observed: &[tally_protocol_simulator::ObservedRequest]) {
+    assert_eq!(observed.len(), order.len(), "{order}");
+    for (position, (letter, request)) in order.chars().zip(observed).enumerate() {
+        let letter = if letter == '5' { 'U' } else { letter };
+        if letter != 's' {
+            assert_eq!(
+                request.request_body_sha256,
+                pilot_request_sha256(letter),
+                "{letter} at {position}"
+            );
+        }
+    }
+}
+
+/// A Credit Note's original invoice is read before its masters, as the
+/// Sales-class read of its month that row 2162-M1 sent, and judged on that
+/// row's captured answer through the tool (#2346): an original the book holds
+/// live lets the note go on to its masters, one the book does not hold and one
+/// it holds cancelled each refuse the note under its own code, with nothing
+/// sent after the read and nothing written.
+#[tokio::test]
+async fn a_notes_original_invoice_is_read_as_sales_and_must_be_live_in_the_book() {
+    // Live: BP/26-27/0010 of 1 Aug 2026. The note goes on to the listing,
+    // the rates and the voucher types, each the Sales build's own request,
+    // and is refused there by the predefined type's numbering.
+    let live = concat!(
+        "seesesekskseemsmse",
+        "eUsUse",
+        "ebsbscscsbsbse",
+        "see",
+        "bsbsLsLsPsPsgsgsbsbs",
+        "ese",
+        "eQsQse",
+        "eTsTse"
+    );
+    let cases = [
+        (
+            "live",
+            live,
+            pilot_note_args("2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "invoice_voucher_type_numbering_not_manual",
+        ),
+        // Absent: the captured August with that row removed (DERIVED).
+        (
+            "absent",
+            concat!("seesesekskseemsmse", "e5s5se"),
+            pilot_note_args("2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "note_original_invoice_not_in_book",
+        ),
+        // Cancelled: BP/26-27/0041 of 20 Aug 2026, as captured.
+        (
+            "cancelled",
+            concat!("seesesekskseemsmse", "eUsUse"),
+            pilot_note_args("2026-08-20", "BP/26-27/0041", "2026-08-20"),
+            "note_original_invoice_cancelled",
+        ),
+    ];
+    for (case, order, args, code) in cases {
+        assert!(order.starts_with(PILOT_NOTE_BEFORE_ORIGINAL));
+        let (response, observed, journal) =
+            pilot_note_build(order.chars().map(pilot_plan).collect(), args).await;
+        let result = &response["structuredContent"]["result"];
+        assert_eq!(result["state"], "refused", "{case}: {response}");
+        assert_eq!(
+            result["reason"], "invoice_not_admitted",
+            "{case}: {response}"
+        );
+        let refusals = result["refusals"].as_array().unwrap();
+        assert_eq!(refusals.len(), 1, "{case}: {response}");
+        assert_eq!(refusals[0]["code"], code, "{case}: {response}");
+        assert!(
+            response["structuredContent"]["evidence"]["bytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes > 0),
+            "{case}: {response}"
+        );
+        assert_sent_as_pilot(order, &observed);
+        assert!(!journal, "{case}: no batch is saved");
+    }
+}
+
+/// A read of a note's original invoice that fails, or whose answer cannot be
+/// read, fails the build under the transport's or the parse's own code, never
+/// as an original not in the book (#2346). The first send of the read fails
+/// both ways the transport can (an HTTP error, a reset before the answer), and
+/// nothing is sent after it; the answer DERIVED from the captured August with
+/// the original's cancelled flag removed fails as unreadable.
+#[tokio::test]
+async fn a_failed_or_unreadable_original_invoice_read_fails_closed() {
+    let args = || pilot_note_args("2026-08-01", "BP/26-27/0010", "2026-08-01");
+    let before = || -> Vec<ScenarioPlan> {
+        format!("{PILOT_NOTE_BEFORE_ORIGINAL}e")
+            .chars()
+            .map(pilot_plan)
+            .collect()
+    };
+    for (how, plan, cause) in [
+        (
+            "an HTTP error",
+            ScenarioPlan::new(Fixture::SyntheticXml("<ENVELOPE/>".into())).with_http_status(500),
+            json!("http_status_failure"),
+        ),
+        // The build's admitted reads name no cause for a reset, as before.
+        (
+            "a reset",
+            pilot_plan('U').with_delivery(Delivery::ResetBeforeBody),
+            Value::Null,
+        ),
+    ] {
+        let mut plans = before();
+        plans.push(plan);
+        let (response, observed, journal) = pilot_note_build(plans, args()).await;
+        let error = &response["structuredContent"]["result"]["error"];
+        // The build's code for any admitted read that failed in transport.
+        assert_eq!(
+            error["code"], "agent_runtime_read_failed",
+            "{how}: {response}"
+        );
+        assert_eq!(error["cause"], cause, "{how}: {response}");
+        assert_eq!(
+            response["structuredContent"]["evidence"]["reason_code"], "agent_runtime_read_failed",
+            "{how}: {response}"
+        );
+        assert!(
+            response["structuredContent"]["result"]["refusals"].is_null(),
+            "{how}: {response}"
+        );
+        assert_sent_as_pilot(&format!("{PILOT_NOTE_BEFORE_ORIGINAL}eU"), &observed);
+        assert!(!journal, "{how}");
+    }
+    // DERIVED: the captured August with the one `ISCANCELLED` element of
+    // BP/26-27/0010's row removed.
+    let august = captured(super::super::tests::lab_number_months()[4].3);
+    let at = august
+        .find("<VOUCHERNUMBER>BP/26-27/0010</VOUCHERNUMBER>")
+        .unwrap();
+    let start = august[..at].rfind("<VOUCHER ").unwrap();
+    let end = at + august[at..].find("</VOUCHER>").unwrap();
+    let flag = "<ISCANCELLED TYPE=\"Logical\">No</ISCANCELLED>";
+    assert_eq!(august[start..end].matches(flag).count(), 1);
+    let unread = format!(
+        "{}{}{}",
+        &august[..start],
+        august[start..end].replacen(flag, "", 1),
+        &august[end..]
+    );
+    let order = format!("{PILOT_NOTE_BEFORE_ORIGINAL}eUsUse");
+    let plans = order
+        .chars()
+        .map(|letter| match letter {
+            'U' => pilot_answer(unread.clone()),
+            other => pilot_plan(other),
+        })
+        .collect();
+    let (response, observed, journal) = pilot_note_build(plans, args()).await;
+    assert_eq!(
+        response["structuredContent"]["result"]["error"]["code"], "invoice_read_malformed",
+        "{response}"
+    );
+    assert!(
+        response["structuredContent"]["evidence"]["bytes"]
+            .as_u64()
+            .is_some_and(|bytes| bytes > 0),
+        "{response}"
+    );
+    assert_sent_as_pilot(&order, &observed);
+    assert!(!journal);
+}
+
 // ---- The queue re-reads the invoice's masters (#1337) ----
 //
 // The build and the re-reads before the post are the pilot lab's own answers.

@@ -1979,6 +1979,164 @@ fn the_queue_refuses_a_plan_that_does_not_fit_before_judging_any_answer() {
     }
 }
 
+/// The pilot invoice as a Credit Note of 20 Aug 2026 into the predefined
+/// `Credit Note` type, against `number` of `date`: every leg on the other side.
+fn pilot_note(number: &str, date: &str) -> ImportVoucher {
+    let mut voucher = pilot_invoice("BRIDGE Walk-in", "Credit Note");
+    voucher.voucher_type = VoucherType::CreditNote;
+    voucher.date = bridge_tally_core::TallyDate::parse("20260820".to_string()).unwrap();
+    voucher.voucher_number = Some("CN/26-27/0001".to_string());
+    for entry in &mut voucher.entries {
+        entry.side = match entry.side {
+            EntrySide::Dr => EntrySide::Cr,
+            EntrySide::Cr => EntrySide::Dr,
+        };
+    }
+    voucher.invoice.as_mut().unwrap().original_invoice =
+        serde_json::from_value(json!({"number": number, "date": date})).unwrap();
+    voucher
+}
+
+/// The sha256 of a planned request as the transport sends it (UTF-16LE with
+/// its mark), the form `lab_number_months` pins.
+fn sent_sha(request: &crate::tally::agent_read_request::AgentReadRequest) -> String {
+    let sent = [0xFF, 0xFE]
+        .into_iter()
+        .chain(
+            request
+                .clone()
+                .into_xml()
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect::<Vec<u8>>();
+    crate::agent::sha256_hex(&sent)
+}
+
+/// A note's plan carries the read of its original invoice's month (#2346):
+/// the Sales-class request row 2162-M1 sent for August 2026, byte for byte. It
+/// is a read of its own beside the note's own August read, which carries the
+/// note's class. A Sales invoice's plan carries none, so its reads are the
+/// ones they were.
+#[test]
+fn a_notes_plan_reads_its_originals_month_as_sales_and_a_sales_plan_does_not() {
+    let never = ledger::NumberControl::NoneStanding;
+    let plan = plan_of(&pilot_note("BP/26-27/0010", "20260801"), &never);
+    let original = plan.original_invoice.as_ref().expect("a note's original");
+    assert_eq!(sent_sha(original), super::lab_number_months()[4].2);
+    assert_ne!(sent_sha(&plan.number[4]), super::lab_number_months()[4].2);
+    assert_ne!(original, &plan.number[4]);
+    // The month of the original's date: one of 20 or of 31 Aug 2026 is read
+    // by the same request as one of 1 Aug 2026.
+    for date in ["20260820", "20260831"] {
+        assert_eq!(
+            plan_of(&pilot_note("BP/26-27/0041", date), &never).original_invoice,
+            plan.original_invoice
+        );
+    }
+    let sales = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
+    assert!(plan_of(&sales, &never).original_invoice.is_none());
+}
+
+/// The judge asks for a note's original after the marks and before the
+/// listing, and judges it as it arrives (#2346): a live original lets it ask
+/// for the listing; one the book does not hold, or holds cancelled, refuses
+/// the note under its own code; an answer that cannot be read fails it. The
+/// queue judges the same answers by the same rule, and a plan whose original
+/// read is not the note's own is a wiring fault. Pure: nothing is sent.
+#[test]
+fn the_build_and_the_queue_judge_a_notes_original_invoice_alike() {
+    use crate::tally::approved_import::{
+        ApprovedImportAdmissionError::{
+            AdmissionInconsistent, InvoiceReadUnusable, InvoiceRefused,
+        },
+        QueuedInvoice,
+    };
+    let catalogue = pilot_catalogue();
+    let identity = crate::tally::VerifiedCompanyIdentity::test_fixture(PILOT, pilot_lab_guid());
+    let never = ledger::NumberControl::NoneStanding;
+    let august = utf16(super::lab_number_months()[4].3);
+    let without_0010 = utf16(super::lab_numbers_august_without_0010());
+    let answers = |original: Option<&str>| InvoiceAnswers {
+        marks: Some(pilot_marks(16, 223)),
+        original_invoice: original.map(str::to_string),
+        ..InvoiceAnswers::default()
+    };
+    let judged = |voucher: &ImportVoucher, original: Option<&str>| {
+        InvoiceJudge {
+            identity: &identity,
+            voucher,
+            catalogue: &catalogue,
+            control: &never,
+        }
+        .judge(&answers(original))
+    };
+    let queued = |voucher: &ImportVoucher, plan: &InvoiceReadPlan, original: Option<&str>| {
+        invoice::admit_queued_invoice(
+            voucher,
+            &identity,
+            &catalogue,
+            &never,
+            &today(),
+            &QueuedInvoice {
+                plan,
+                answers: &answers(original),
+            },
+        )
+    };
+    let refused = |code: &str| InvoiceRefused {
+        code: code.to_string(),
+    };
+    let live = pilot_note("BP/26-27/0010", "20260801");
+    let cancelled = pilot_note("BP/26-27/0041", "20260820");
+    // Asked after the marks; a live original goes on to the listing.
+    assert!(matches!(
+        judged(&live, None),
+        Err(invoice::Verdict::Need(invoice::Need::OriginalInvoice))
+    ));
+    assert!(matches!(
+        judged(&live, Some(&august)),
+        Err(invoice::Verdict::Need(invoice::Need::Listing))
+    ));
+    // A Sales invoice never asks for one.
+    assert!(matches!(
+        judged(&pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales"), None),
+        Err(invoice::Verdict::Need(invoice::Need::Listing))
+    ));
+    let plan = plan_of(&live, &never);
+    assert_eq!(
+        queued(&live, &plan, Some(&without_0010)),
+        Err(refused("note_original_invoice_not_in_book"))
+    );
+    assert_eq!(
+        queued(&cancelled, &plan_of(&cancelled, &never), Some(&august)),
+        Err(refused("note_original_invoice_cancelled"))
+    );
+    // An answer that is not a collection fails, never refuses or passes.
+    assert_eq!(
+        queued(
+            &live,
+            &plan,
+            Some("<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA></DATA></ENVELOPE>")
+        ),
+        Err(InvoiceReadUnusable {
+            code: "invoice_read_collection_absent".to_string()
+        })
+    );
+    // A plan whose original read is missing or another read is a wiring fault.
+    let mut other = plan.clone();
+    other.original_invoice = None;
+    assert_eq!(
+        queued(&live, &other, Some(&august)),
+        Err(AdmissionInconsistent)
+    );
+    other.original_invoice = Some(plan.number[4].clone());
+    assert_eq!(
+        queued(&live, &other, Some(&august)),
+        Err(AdmissionInconsistent)
+    );
+}
+
 /// DERIVED, not Tally's bytes: the pilot lab's captured marks (16 vouchers,
 /// 223 masters) with the two counts replaced, each occurring once.
 fn pilot_marks(vouchers: u64, masters: u64) -> String {

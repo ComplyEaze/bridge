@@ -714,15 +714,57 @@ pub(super) fn control_row_found(
     number: &str,
     date: &str,
 ) -> Result<bool, &'static str> {
-    let mut found = false;
-    for row in rows(xml, "VOUCHER")? {
-        let in_class = match row.one(class.reserved().tag())? {
-            Some("Yes") => true,
-            Some("No") => false,
-            _ => return Err("invoice_number_class_unread"),
-        };
-        found |=
-            in_class && row.one("VOUCHERNUMBER")? == Some(number) && row.one("DATE")? == Some(date);
+    Ok(!rows_carrying(xml, class, number, date)?.is_empty())
+}
+
+/// The rows of `class` carrying exactly `number` and `date`, as Tally wrote
+/// them (no folding: the control and a note's original are named as the book
+/// holds them). A row whose class cannot be read is an error.
+fn rows_carrying(
+    xml: &str,
+    class: InvoiceClass,
+    number: &str,
+    date: &str,
+) -> Result<Vec<Row>, &'static str> {
+    let mut carrying = Vec::new();
+    for row in class_rows(xml, class)? {
+        if row.one("VOUCHERNUMBER")? == Some(number) && row.one("DATE")? == Some(date) {
+            carrying.push(row);
+        }
+    }
+    Ok(carrying)
+}
+
+/// What the month read of a note's original invoice says of it (#2346,
+/// question 3b of the design): no Sales-class row with its number and date,
+/// only cancelled ones, or a live one.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum OriginalInvoiceRow {
+    Absent,
+    Cancelled,
+    Live,
+}
+
+/// The original invoice's row in a Sales-class month read (the request row
+/// 2162-M1 sent, unchanged), by its exact number and date. A live row wins over
+/// a cancelled one of the same number and date. Every matching row's
+/// `ISCANCELLED` must read Yes or No: a missing or other value is an error,
+/// never taken for live or cancelled (P3).
+pub(super) fn original_invoice_row(
+    xml: &str,
+    number: &str,
+    date: &str,
+) -> Result<OriginalInvoiceRow, &'static str> {
+    let mut found = OriginalInvoiceRow::Absent;
+    for row in rows_carrying(xml, InvoiceClass::Sales, number, date)? {
+        match row.one("ISCANCELLED")? {
+            Some("No") => found = OriginalInvoiceRow::Live,
+            Some("Yes") if found == OriginalInvoiceRow::Absent => {
+                found = OriginalInvoiceRow::Cancelled;
+            }
+            Some("Yes") => {}
+            _ => return Err("invoice_read_malformed"),
+        }
     }
     Ok(found)
 }

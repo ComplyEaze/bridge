@@ -1428,6 +1428,131 @@ fn the_control_row_is_the_known_invoice_with_its_date_and_class() {
     );
 }
 
+/// DERIVED, not Tally's bytes: `answer` with `from` replaced by `to` once,
+/// inside the one row carrying `number`. Nothing outside that row moves.
+fn with_row_edited(answer: &str, number: &str, from: &str, to: &str) -> String {
+    let (start, end) = row_span(answer, number);
+    let row = &answer[start..end];
+    assert_eq!(row.matches(from).count(), 1, "{number}: {from}");
+    format!(
+        "{}{}{}",
+        &answer[..start],
+        row.replacen(from, to, 1),
+        &answer[end..]
+    )
+}
+
+/// Where the one row of `answer` carrying `number` starts and ends.
+fn row_span(answer: &str, number: &str) -> (usize, usize) {
+    let marker = format!("<VOUCHERNUMBER>{number}</VOUCHERNUMBER>");
+    assert_eq!(answer.matches(&marker).count(), 1, "{number}");
+    let at = answer.find(&marker).unwrap();
+    let start = answer[..at].rfind("<VOUCHER ").unwrap();
+    (start, at + answer[at..].find("</VOUCHER>").unwrap())
+}
+
+/// A note's original invoice in the Sales-class read of its month (#2346), on
+/// the answer row 2162-M1 captured for August 2026 on the pilot lab's book
+/// (`pilot-lab-numbers-2026-08`): live, cancelled or not there, by its exact
+/// number and date.
+#[test]
+fn a_notes_original_invoice_reads_live_cancelled_or_absent() {
+    use crate::agent::agent_import::tests::{lab_number_months, lab_numbers_august_without_0010};
+    let august = captured(lab_number_months()[4].3);
+    let row = |xml: &str, number: &str, date: &str| original_invoice_row(xml, number, date);
+    // Captured: BP/26-27/0010 of 1 Aug 2026, live on BRIDGE Sales.
+    assert_eq!(
+        row(&august, "BP/26-27/0010", "20260801"),
+        Ok(OriginalInvoiceRow::Live)
+    );
+    // Captured: BP/26-27/0041 of 20 Aug 2026 on BRIDGE Sales, Sales class and
+    // cancelled.
+    let (start, end) = row_span(&august, "BP/26-27/0041");
+    let held = &august[start..end];
+    for element in [
+        "VCHTYPE=\"BRIDGE Sales\"",
+        "<DATE TYPE=\"Date\">20260820</DATE>",
+        "<ISCANCELLED TYPE=\"Logical\">Yes</ISCANCELLED>",
+        "<BRIDGEVCHISSALES TYPE=\"Logical\">Yes</BRIDGEVCHISSALES>",
+    ] {
+        assert_eq!(held.matches(element).count(), 1, "{element}");
+    }
+    assert_eq!(
+        row(&august, "BP/26-27/0041", "20260820"),
+        Ok(OriginalInvoiceRow::Cancelled)
+    );
+    // Captured: the number on another date, the number written another way
+    // (folding is the number read's rule, not the original's), and a Receipt
+    // numbered 1 on 3 Aug 2026, which is not Sales class.
+    for (number, date) in [
+        ("BP/26-27/0010", "20260802"),
+        ("bp/26-27/10", "20260801"),
+        ("1", "20260803"),
+    ] {
+        assert_eq!(
+            row(&august, number, date),
+            Ok(OriginalInvoiceRow::Absent),
+            "{number}"
+        );
+    }
+    // DERIVED (`lab_numbers_august_without_0010`): the row removed.
+    assert_eq!(
+        row(
+            &captured(lab_numbers_august_without_0010()),
+            "BP/26-27/0010",
+            "20260801"
+        ),
+        Ok(OriginalInvoiceRow::Absent)
+    );
+    // DERIVED: BP/26-27/0042, live and of the same date, renumbered as the
+    // cancelled BP/26-27/0041: a live row beside a cancelled twin is live.
+    let twins = with_row_edited(
+        &august,
+        "BP/26-27/0042",
+        "<VOUCHERNUMBER>BP/26-27/0042</VOUCHERNUMBER>",
+        "<VOUCHERNUMBER>BP/26-27/0041</VOUCHERNUMBER>",
+    );
+    assert_eq!(
+        row(&twins, "BP/26-27/0041", "20260820"),
+        Ok(OriginalInvoiceRow::Live)
+    );
+    // DERIVED: the original's row with its cancelled flag removed, or neither
+    // Yes nor No, is an error, never live or cancelled; another row's is not
+    // read.
+    for to in ["", "<ISCANCELLED TYPE=\"Logical\">Maybe</ISCANCELLED>"] {
+        let unread = with_row_edited(
+            &august,
+            "BP/26-27/0010",
+            "<ISCANCELLED TYPE=\"Logical\">No</ISCANCELLED>",
+            to,
+        );
+        assert_eq!(
+            row(&unread, "BP/26-27/0010", "20260801"),
+            Err("invoice_read_malformed"),
+            "{to}"
+        );
+        assert_eq!(
+            row(&unread, "BP/26-27/0009", "20260801"),
+            Ok(OriginalInvoiceRow::Live),
+            "{to}"
+        );
+    }
+    // A row whose class cannot be read is an error, as for the number read.
+    assert_eq!(
+        row(
+            &with_row_edited(
+                &august,
+                "BP/26-27/0041",
+                "<BRIDGEVCHISSALES TYPE=\"Logical\">Yes</BRIDGEVCHISSALES>",
+                ""
+            ),
+            "BP/26-27/0010",
+            "20260801"
+        ),
+        Err("invoice_number_class_unread")
+    );
+}
+
 /// The read-back of the invoice ComplyEaze Bridge posted on the pilot lab's
 /// book, as Tally answered after the post: every field the comparison reads
 /// comes back, and the walk-in customer's invoice carries no GSTIN and no bill

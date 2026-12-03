@@ -224,6 +224,12 @@ pub(crate) struct InvoiceReadPlan {
     /// number's control, when that invoice is dated outside the year above;
     /// one dated inside it is checked in that month's answer.
     pub(crate) number_control: Option<AgentReadRequest>,
+    /// A Credit or Debit Note's original invoice: the Sales-class read of the
+    /// month that invoice is dated in, which must hold it live (#2346). It is
+    /// its own read even when a month of the note's year is the same month,
+    /// because the note's month reads carry the note's class. `None` for a
+    /// Sales invoice.
+    pub(crate) original_invoice: Option<AgentReadRequest>,
     pub(crate) registration: AgentReadRequest,
     /// The company object the HSN/SAC check reads once the classification
     /// admits, and the groups with their HSN/SAC rows. The build sends the
@@ -262,6 +268,7 @@ pub(crate) struct InvoiceAnswers {
     /// The answers to the plan's month reads, in order, as far as read.
     pub(crate) number: Vec<String>,
     pub(crate) number_control: Option<String>,
+    pub(crate) original_invoice: Option<String>,
     pub(crate) registration: Option<String>,
     pub(crate) company_hsn: Option<String>,
     pub(crate) group_hsn: Option<String>,

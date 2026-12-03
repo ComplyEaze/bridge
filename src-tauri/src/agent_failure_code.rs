@@ -458,6 +458,15 @@ failure_codes! {
     }
 }
 
+failure_codes! {
+    /// The stock-item post's refusal, before anything is sent, of a batch whose stored company is
+    /// not the company verified now (#1381): the string the ledger post writes for the same refusal.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) enum MasterPostCode {
+        CompanyIdentityMismatch = "company_identity_mismatch",
+    }
+}
+
 #[cfg(feature = "lab-writes")]
 failure_codes! {
     /// The refusals of `lab_import_masters` that name what they refused, each before any write.

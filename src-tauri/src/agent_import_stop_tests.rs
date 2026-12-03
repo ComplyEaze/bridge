@@ -97,7 +97,7 @@ fn stop(server: &Server) -> Option<String> {
 
 fn control(server: &Server) -> ledger::NumberControl {
     server
-        .import_invoice_number_control(GUID, ("20260401", "20270331"))
+        .import_invoice_number_control(GUID, InvoiceClass::Sales, ("20260401", "20270331"))
         .unwrap()
 }
 

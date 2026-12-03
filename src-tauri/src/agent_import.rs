@@ -343,6 +343,10 @@ impl PayloadDate for TallyDate {
     }
 }
 
+/// The voucher class a voucher is built in, spelled as Tally's reserved name
+/// (`ReservedVoucherClass::name`), which is also the tool's input spelling.
+/// A variant is not a qualification: the build and the post refuse any type
+/// absent from `LIVE_QUALIFIED_VOUCHER_TYPES`, which holds neither note (#2346).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 enum VoucherType {
     Payment,
@@ -350,6 +354,10 @@ enum VoucherType {
     Journal,
     Contra,
     Sales,
+    #[serde(rename = "Credit Note")]
+    CreditNote,
+    #[serde(rename = "Debit Note")]
+    DebitNote,
 }
 
 impl VoucherType {
@@ -360,6 +368,8 @@ impl VoucherType {
             Self::Journal => "Journal",
             Self::Contra => "Contra",
             Self::Sales => "Sales",
+            Self::CreditNote => "Credit Note",
+            Self::DebitNote => "Debit Note",
         }
     }
 
@@ -371,25 +381,71 @@ impl VoucherType {
     fn invoice_class(&self) -> Option<InvoiceClass> {
         match self {
             Self::Sales => Some(InvoiceClass::Sales),
+            Self::CreditNote => Some(InvoiceClass::CreditNote),
+            Self::DebitNote => Some(InvoiceClass::DebitNote),
             Self::Payment | Self::Receipt | Self::Journal | Self::Contra => None,
         }
     }
 }
 
 /// The reserved class an invoice is built in, carried as a value from the
-/// voucher type to the type resolver and the number's month reads (#2346).
-/// Sales is the one class built today.
+/// voucher type to the type resolver, the number's month reads and its
+/// control, the party's side, the reference and the approval text (#2346).
+/// Every class here is sales-side: the party is under Sundry Debtors and the
+/// lines under Sales Accounts. Sales is the one class qualified; the two notes
+/// are refused before any request until their evidence arrives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum InvoiceClass {
     Sales,
+    CreditNote,
+    DebitNote,
+}
+
+/// What an invoice's `REFERENCE` and `REFERENCEDATE` carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InvoiceReference {
+    /// Its own number and date (a Sales invoice, section 9.16).
+    OwnNumber,
+    /// The number and date of the Sales invoice it adjusts (a note). Not
+    /// carried by a batch yet, so nothing renders or reads back against it.
+    OriginalInvoice,
 }
 
 impl InvoiceClass {
     /// The reserved voucher class whose name the type resolver walks to and
     /// whose `$$Is<Class>` compute the number reads carry (§8.2e).
     pub(super) const fn reserved(self) -> super::voucher_type_class::ReservedVoucherClass {
+        use super::voucher_type_class::ReservedVoucherClass;
         match self {
-            Self::Sales => super::voucher_type_class::ReservedVoucherClass::Sales,
+            Self::Sales => ReservedVoucherClass::Sales,
+            Self::CreditNote => ReservedVoucherClass::CreditNote,
+            Self::DebitNote => ReservedVoucherClass::DebitNote,
+        }
+    }
+
+    /// The side of the customer's entry: a Sales invoice and a Debit Note
+    /// raise what the customer owes, a Credit Note lowers it. The sales and
+    /// tax legs stand on the other side.
+    const fn party_side(self) -> EntrySide {
+        match self {
+            Self::Sales | Self::DebitNote => EntrySide::Dr,
+            Self::CreditNote => EntrySide::Cr,
+        }
+    }
+
+    const fn reference(self) -> InvoiceReference {
+        match self {
+            Self::Sales => InvoiceReference::OwnNumber,
+            Self::CreditNote | Self::DebitNote => InvoiceReference::OriginalInvoice,
+        }
+    }
+
+    /// The document's name in the approval text.
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Sales => "Sales invoice",
+            Self::CreditNote => "Credit Note",
+            Self::DebitNote => "Debit Note",
         }
     }
 }
@@ -438,7 +494,7 @@ impl VoucherType {
                     (EntrySide::Cr, LegRequirement::Money),
                 ],
             }),
-            Self::Journal | Self::Sales => None,
+            Self::Journal | Self::Sales | Self::CreditNote | Self::DebitNote => None,
         }
     }
 }
@@ -3876,16 +3932,17 @@ impl Server {
     }
 
     /// What the journal offers as the control for an invoice number read of
-    /// this company (`ledger::invoice_number_control`), read under the shared
+    /// this company in `class` (`ledger::invoice_number_control`), read under the shared
     /// admission lock and released at once.
     fn import_invoice_number_control(
         &self,
         company_guid: &str,
+        class: InvoiceClass,
         year: (&str, &str),
     ) -> Result<ledger::NumberControl, FailureCode> {
         let _lock = self.lock_import_admission_shared()?;
         match self.import_journal_while_admitted()? {
-            Some(reader) => ledger::invoice_number_control(reader, company_guid, year)
+            Some(reader) => ledger::invoice_number_control(reader, company_guid, class, year)
                 .map_err(FailureCode::from),
             None => Ok(ledger::NumberControl::NoneStanding),
         }

@@ -1179,8 +1179,8 @@ pub(super) fn unsettled_invoice_twin(
 }
 
 /// What stands as the control for a build's "this invoice number is not in
-/// use" read, from the journal of one company: a known invoice to read for
-/// alongside it, or why there is none.
+/// use" read, from the journal of one company and one invoice class: a known
+/// invoice of that class to read for alongside it, or why there is none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum NumberControl {
     /// The newest invoice of a batch whose LATEST status is `posted_verified`,
@@ -1193,8 +1193,8 @@ pub(super) enum NumberControl {
         date: String,
         guid: Option<String>,
     },
-    /// No invoice of this company stands as sent: none was sent, or every one
-    /// sent was released by a person.
+    /// No invoice of this company and class stands as sent: none was sent, or
+    /// every one sent was released by a person.
     NoneStanding,
     /// One stands as sent and none is verified posted now (an answer lost, a
     /// post declined, or a later verification that no longer finds it).
@@ -1202,7 +1202,11 @@ pub(super) enum NumberControl {
 }
 
 /// The control the journal offers for an invoice number read of this
-/// company (`NumberControl`). A batch is verified while its latest status is
+/// company in `class` (`NumberControl`). Only an invoice of the same class is
+/// a control: the read that must find it carries the build's class compute
+/// (`control_row_found`), so a Sales invoice is never found by a Credit Note's
+/// read, and a verified invoice of one class neither satisfies nor stops
+/// another's (#2346). A batch is verified while its latest status is
 /// `posted_verified` (unlike `settlement`, a recorded restore's cover is not
 /// counted yet, #1050: that waits for a ruling); a dispatch intent makes it
 /// sent. A person's release makes it neither until it next reads verified:
@@ -1212,6 +1216,7 @@ pub(super) enum NumberControl {
 pub(super) fn invoice_number_control(
     reader: impl BufRead,
     company_guid: &str,
+    class: InvoiceClass,
     (from, to): (&str, &str),
 ) -> Result<NumberControl, ImportLedgerCode> {
     // batch id -> (journal order, the batch's invoices as (date, number))
@@ -1231,7 +1236,7 @@ pub(super) fn invoice_number_control(
                     batch
                         .vouchers
                         .iter()
-                        .filter(|voucher| voucher.voucher_type.invoice_class().is_some())
+                        .filter(|voucher| voucher.voucher_type.invoice_class() == Some(class))
                         .filter_map(|voucher| {
                             let date = voucher.date.as_str().to_string();
                             Some((date, voucher.voucher_number.clone()?))

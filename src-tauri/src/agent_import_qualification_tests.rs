@@ -335,3 +335,61 @@ async fn a_sales_voucher_off_the_list_is_refused_before_any_request_and_nothing_
     assert!(next.contains("is not posted"), "{next}");
     assert!(next.contains("Do not rebuild it as a Journal"), "{next}");
 }
+
+/// A Credit Note or Debit Note is not offered and not built: through the tool
+/// it is refused as a type not qualified, before any request, and nothing is
+/// written. A spelling that is not Tally's reserved name is no voucher type
+/// and is refused as input that does not match the schema (#2346).
+#[tokio::test]
+async fn a_note_through_the_tool_is_refused_before_any_request_and_nothing_is_written() {
+    let directory = tempfile::tempdir().unwrap();
+    // Port 9 answers nothing: a build that sent a request would fail on the
+    // connection instead of this refusal.
+    let server = Server::new(super::super::super::Settings {
+        endpoint: TallyEndpointConfig {
+            host: "127.0.0.1".into(),
+            port: 9,
+        },
+        data_dir: directory.path().into(),
+        max_rows: 10,
+        max_bytes: 200_000,
+        redaction: super::super::super::Redaction::None,
+        import_enabled: true,
+        posting: crate::agent::Posting::On,
+        master_writes_enabled: false,
+        audit_enabled: false,
+    });
+    for (spelling, code) in [
+        ("Credit Note", "import_voucher_type_unqualified"),
+        ("Debit Note", "import_voucher_type_unqualified"),
+        ("CreditNote", "voucher_schema_invalid"),
+        ("DebitNote", "voucher_schema_invalid"),
+    ] {
+        let args = json!({"company_guid": GUID, "vouchers": [{
+            "bridge_txn_id": "note-001", "date": "2026-03-10", "voucher_type": spelling,
+            "narration": "Note 1", "voucher_number": "CN-1",
+            "invoice": {"voucher_type_name": spelling, "place_of_supply": "Rajasthan"},
+            "entries": [
+                {"ledger": "Customer A", "amount": "11200.00", "side": "Cr"},
+                {"ledger": "Sales", "amount": "10000.00", "side": "Dr"},
+                {"ledger": "Output CGST", "amount": "600.00", "side": "Dr"},
+                {"ledger": "Output SGST", "amount": "600.00", "side": "Dr"}
+            ]
+        }]});
+        let response = server.call_tool_response("build_import_xml", args).await;
+        let response = response.value;
+        assert_eq!(
+            response["structuredContent"]["result"]["error"]["code"], code,
+            "{spelling}: {response}"
+        );
+        assert_eq!(
+            response["structuredContent"]["evidence"]["bytes"], 0,
+            "{spelling}: nothing read from Tally"
+        );
+    }
+    assert!(!directory.path().join("imports").exists(), "no import file");
+    assert!(
+        !directory.path().join("agent-import-ledger.jsonl").exists(),
+        "no journal line"
+    );
+}

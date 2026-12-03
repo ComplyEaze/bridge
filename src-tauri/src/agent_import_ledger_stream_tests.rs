@@ -824,6 +824,7 @@ fn the_number_control_is_a_verified_invoice_of_the_company() {
         invoice_number_control(
             Cursor::new(journal.concat()),
             "synthetic-guid",
+            InvoiceClass::Sales,
             ("20260401", "20270331"),
         )
         .unwrap()
@@ -1210,6 +1211,85 @@ fn the_journal_admits_a_release_only_for_a_sent_batch_bound_to_its_sha() {
     );
 }
 
+/// The control is an invoice of the build's own class (#2346): the read that
+/// must find it carries the class's compute, so a verified Sales invoice is no
+/// note's control (it would never be found, and every note would be refused),
+/// a Sales invoice sent and not verified does not make a note's none verified,
+/// and a verified note is not the Sales invoice's control.
+#[test]
+fn the_number_control_is_an_invoice_of_the_builds_own_class() {
+    let control = |journal: &[Vec<u8>], class| {
+        invoice_number_control(
+            Cursor::new(journal.concat()),
+            "synthetic-guid",
+            class,
+            ("20260401", "20270331"),
+        )
+        .unwrap()
+    };
+    let known = |batch_id: &str, number: &str| NumberControl::Known {
+        batch_id: batch_id.to_string(),
+        number: number.to_string(),
+        date: "20260901".to_string(),
+        guid: None,
+    };
+    let notes = [InvoiceClass::CreditNote, InvoiceClass::DebitNote];
+    let sale = invoice_batch("sale", 'a', ("INV/1", "Sales Manual"), SALE);
+    let verified_sale = vec![record(&sale), sent(&sale), found(&sale)];
+    assert_eq!(
+        control(&verified_sale, InvoiceClass::Sales),
+        known("sale", "INV/1")
+    );
+    for class in notes {
+        assert_eq!(
+            control(&verified_sale, class),
+            NumberControl::NoneStanding,
+            "{class:?}"
+        );
+    }
+    let sent_sale = vec![record(&sale), sent(&sale)];
+    assert_eq!(
+        control(&sent_sale, InvoiceClass::Sales),
+        NumberControl::NoneVerified
+    );
+    for class in notes {
+        assert_eq!(
+            control(&sent_sale, class),
+            NumberControl::NoneStanding,
+            "{class:?}"
+        );
+    }
+    // A verified Credit Note, written to the journal under its own type.
+    let mut credit = invoice_batch("credit", 'b', ("CN/1", "Credit Note Manual"), SALE);
+    credit.vouchers[0].voucher_type = VoucherType::CreditNote;
+    assert!(String::from_utf8(record(&credit))
+        .unwrap()
+        .contains(r#""voucher_type":"Credit Note""#));
+    let verified_credit = vec![record(&credit), sent(&credit), found(&credit)];
+    assert_eq!(
+        control(&verified_credit, InvoiceClass::CreditNote),
+        known("credit", "CN/1")
+    );
+    for class in [InvoiceClass::Sales, InvoiceClass::DebitNote] {
+        assert_eq!(
+            control(&verified_credit, class),
+            NumberControl::NoneStanding,
+            "{class:?}"
+        );
+    }
+    // Both in one journal, the note newer: each class has its own control.
+    let both = [verified_sale, verified_credit].concat();
+    assert_eq!(control(&both, InvoiceClass::Sales), known("sale", "INV/1"));
+    assert_eq!(
+        control(&both, InvoiceClass::CreditNote),
+        known("credit", "CN/1")
+    );
+    assert_eq!(
+        control(&both, InvoiceClass::DebitNote),
+        NumberControl::NoneStanding
+    );
+}
+
 /// A released batch is never the number control and no longer counts as sent,
 /// whatever its release read saw: that read cannot show the number read works
 /// on this Tally. So a company whose only sent invoice was released stands
@@ -1221,6 +1301,7 @@ fn a_released_invoice_is_never_the_number_control() {
         invoice_number_control(
             Cursor::new(journal.concat()),
             "synthetic-guid",
+            InvoiceClass::Sales,
             ("20260401", "20270331"),
         )
         .unwrap()
@@ -1288,6 +1369,7 @@ fn a_control_that_no_longer_verifies_stops_its_company_until_released() {
         invoice_number_control(
             Cursor::new(journal.concat()),
             "synthetic-guid",
+            InvoiceClass::Sales,
             ("20260401", "20270331"),
         )
         .unwrap()

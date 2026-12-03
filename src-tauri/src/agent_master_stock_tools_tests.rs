@@ -1410,11 +1410,13 @@ mod post {
     }
 
     /// Posts batch A, prepared from the book, with `answer` as Tally's answer
-    /// to the Create, and returns the answer's result.
+    /// to the Create and the [`read_back`] showing the item created, and
+    /// returns the answer's result.
     async fn posted_with(answer_to_create: ScenarioPlan) -> Value {
         let mut plans = post_reads();
         plans.extend(passing_answers());
         plans.push(answer_to_create);
+        plans.extend(read_back());
         let run = posting(plans, Redaction::None);
         record(run.dir(), &shape_batch(A, &run.origin));
         let outcome = run.post(&ScriptedApproval::approving(), id(A)).await;
@@ -1422,33 +1424,38 @@ mod post {
             Ok(outcome) => outcome.payload["result"].clone(),
             Err(failure) => panic!("the post refused: {failure:?}"),
         };
-        assert_eq!(run.records(), ["master_batch", "master_dispatch_intent"]);
+        assert_eq!(run.records(), RECORDED);
         assert_eq!(imports(&run.finish()), [create_bytes()], "sent once");
         result
     }
 
-    /// Tally's answer to the Create is not one Bridge can read: the answer is
-    /// still `posted_unverified`, read back by nothing, and its counters are
+    /// Tally's answer to the Create is not one Bridge can read: even with the
+    /// read-back showing the item created, the batch is not verified but
+    /// `reconciliation_required` for that cause alone, and its counters are
     /// null, not zeros. The body is hand-written, not captured: any answer the
     /// import parser refuses serves, and the test checks that it refuses it.
     #[tokio::test]
-    async fn an_unreadable_answer_to_the_create_is_posted_unverified_with_null_counters() {
+    async fn an_unreadable_answer_to_the_create_is_not_verified_and_has_null_counters() {
         let unreadable = "<NOTRESPONSE><CREATED>1</CREATED></NOTRESPONSE>".to_string();
         assert!(bridge_tally_protocol::parse_import_outcome(&unreadable).is_err());
         let result = posted_with(answer(unreadable)).await;
-        assert_eq!(result["state"], "posted_unverified", "{result}");
-        assert_eq!(result["verification"], json!({"attempted": false}));
+        assert_eq!(result["state"], "reconciliation_required", "{result}");
+        let verification = &result["verification"];
+        assert_eq!(verification["reasons"], json!(["answer_not_parsed"]));
+        assert_eq!(verification["read_back"]["state"], "read");
+        assert_eq!(verification["settled"], false);
+        assert_eq!(verification["guid"], Value::Null);
         assert_eq!(result.get("counters"), Some(&Value::Null), "{result}");
         assert_eq!(result["dispatch"]["state"], "dispatched");
-        assert_eq!(result["note"], POSTED_STOCK_NOTE);
     }
 
     /// Tally answers the Create with an error and nothing created (a
     /// constructed edit of the captured answer: CREATED 1 made 0 and ERRORS 0
-    /// made 1): the answer is still `posted_unverified`, read back by nothing,
-    /// and carries the counters exactly as Tally gave them.
+    /// made 1): even with the read-back showing the item created, the batch
+    /// is not verified but `reconciliation_required` for that cause alone, and
+    /// the answer carries the counters exactly as Tally gave them.
     #[tokio::test]
-    async fn an_answer_with_an_error_and_nothing_created_is_posted_unverified_with_its_counters() {
+    async fn an_answer_with_an_error_and_nothing_created_is_not_verified_and_keeps_its_counters() {
         let captured = captured_answer();
         for field in ["<CREATED>1</CREATED>", "<ERRORS>0</ERRORS>"] {
             assert_eq!(captured.matches(field).count(), 1, "{field}");
@@ -1457,8 +1464,12 @@ mod post {
             .replacen("<CREATED>1</CREATED>", "<CREATED>0</CREATED>", 1)
             .replacen("<ERRORS>0</ERRORS>", "<ERRORS>1</ERRORS>", 1);
         let result = posted_with(answer(rejected)).await;
-        assert_eq!(result["state"], "posted_unverified", "{result}");
-        assert_eq!(result["verification"], json!({"attempted": false}));
+        assert_eq!(result["state"], "reconciliation_required", "{result}");
+        let verification = &result["verification"];
+        assert_eq!(verification["reasons"], json!(["counters_not_clean"]));
+        assert_eq!(verification["read_back"]["state"], "read");
+        assert_eq!(verification["settled"], false);
+        assert_eq!(verification["guid"], Value::Null);
         assert_eq!(
             result["counters"],
             json!({
@@ -1467,7 +1478,6 @@ mod post {
             })
         );
         assert_eq!(result["dispatch"]["state"], "dispatched");
-        assert_eq!(result["note"], POSTED_STOCK_NOTE);
     }
 
     /// Known limit, pinned: another process holds the admission lock

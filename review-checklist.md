@@ -53,3 +53,13 @@ item relevant to the change and mark non-applicable sections explicitly.
   third-party license reports.
 - [ ] New code/assets have a source, rights, license, and attribution record in
   `docs/provenance.md` or `NOTICE`.
+
+## Mutation checks
+
+- [ ] A change to a Rust source file under `src-tauri/src/` that
+  `scripts/review-tier-paths.json` classes `write-path` runs
+  `cargo mutants --in-diff` with the diff of that file (for example from
+  `git diff`) and states the result in the pull request body: the mutants
+  caught and missed, and each missed one killed by a test or kept with its
+  reason. A change with nothing there to mutate, such as one to tests only,
+  says so instead. The records under `src-tauri/tests/mutations/` show the form.

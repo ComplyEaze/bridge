@@ -6782,3 +6782,43 @@ fn a_failed_master_dispatch_keeps_its_typed_cause() {
         assert_eq!((failure.code.as_str(), failure.cause), (code, cause));
     }
 }
+
+/// Another process holds the admission lock exclusively from the dialog on:
+/// the check under the lock is refused busy before it reads the journal, so no
+/// view is kept, and the failure read is refused by the same lock. The answer
+/// is a send not known, with nothing sent, as the stock post's answer is.
+#[tokio::test]
+async fn a_lock_held_exclusively_from_the_dialog_on_keeps_no_view_and_answers_send_not_known() {
+    let mut plans = before_approval();
+    let post_at = plans.len() + after_approval(xml(created_one())).len() - 1;
+    plans.extend(after_approval(xml(created_one())));
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let held: std::sync::Arc<std::sync::Mutex<Option<ExclusiveAdmission>>> =
+        std::sync::Arc::default();
+    let (slot, dir) = (held.clone(), directory.path().to_path_buf());
+    let scripted = ScriptedApproval::approving_after(move || {
+        let lock = ExclusiveAdmission::acquire(&dir).expect("no one holds the lock yet");
+        *slot.lock().unwrap() = Some(lock);
+    });
+    let response = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let lock = held.lock().unwrap().take();
+    assert!(lock.is_some(), "the lock was held through the post");
+    drop(lock);
+    assert_eq!(error_code(&response), "import_admission_busy", "{response}");
+    let answered = result(&response);
+    assert_eq!(
+        answered.get("attempt_recorded"),
+        Some(&Value::Null),
+        "{response}"
+    );
+    assert_eq!(scripted.masters().len(), 1, "asked once");
+    assert!(
+        !journal_text(directory.path()).contains("master_dispatch_intent"),
+        "no intent for {}",
+        batch.batch_id
+    );
+    assert_eq!(sent(simulator).len(), post_at, "no POST");
+}

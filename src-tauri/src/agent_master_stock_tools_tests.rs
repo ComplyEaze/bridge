@@ -1107,8 +1107,9 @@ mod post {
     /// before any intent (nothing is sent), and the failed post's own journal
     /// read is refused by the same lock, so the answer cannot say "not sent":
     /// it is the conservative `reconciliation_required`, with the send not
-    /// known. The ledger post reads that journal under the lock it already
-    /// holds; this pass does not.
+    /// known. The ledger post answers the same here (its test of the same
+    /// lock): its view kept under the lock is made only by a refusal decided
+    /// after the lock was taken and the journal read, and this pass keeps none.
     #[tokio::test]
     async fn a_lock_held_exclusively_from_the_dialog_on_answers_send_not_known() {
         let mut plans = post_reads();

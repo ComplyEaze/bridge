@@ -325,6 +325,8 @@ test("the capabilities page names the tools the source's catalog serves, less th
   for (const name of posting) assert.ok(withPosting.includes(`<code>${name}</code>`), `${name} is missing from the posting section`);
   const withMasterWrites = region(html, "<h2>Two more, only with master writes on</h2>", "</section>");
   for (const name of masterWrites.filter((name) => !unpublished.includes(name))) assert.ok(withMasterWrites.includes(`<code>${name}</code>`), `${name} is missing from the master-writes section`);
+  // the table is held to the served list above; this holds the sections below it too, so a tool not yet published is named nowhere
+  for (const name of unpublished) assert.ok(!html.includes(`<code>${name}</code>`), `${name} is on the capabilities page, but no published build of release ${version} installs it`);
   assert.match(html, new RegExp(`The ${installed.length} tools release`), "the page's count of installed tools is not the table's");
   // every release the page names is the one it is stamped for, so a bump that moves only the stamp fails here
   const text = visibleText(html);

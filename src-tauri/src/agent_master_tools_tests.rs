@@ -588,8 +588,13 @@ async fn tools_list_serves_the_master_tools_only_when_the_setting_is_effective()
     }
 }
 
+/// With master writes off, each of the four master tools, the ledger tools and
+/// the stock-item tools, is refused `master_writes_disabled` before its
+/// arguments are read: nothing reaches Tally, and neither the ledger journal
+/// nor the stock-item journal is written.
 #[tokio::test]
-async fn with_the_setting_off_both_tools_are_refused_master_writes_disabled_before_anything() {
+async fn with_the_setting_off_every_ledger_and_stock_item_tool_is_refused_master_writes_disabled_before_anything(
+) {
     let directory = tempfile::tempdir().unwrap();
     let simulator = SequenceSimulator::spawn(with_sentinel(Vec::new())).unwrap();
     let server = server_with(simulator.address(), directory.path(), false);
@@ -614,6 +619,10 @@ async fn with_the_setting_off_both_tools_are_refused_master_writes_disabled_befo
     }
     assert_eq!(sent(simulator).len(), 0);
     assert!(!journal_path(directory.path()).exists());
+    assert!(!directory
+        .path()
+        .join("agent-master-stock-item.jsonl")
+        .exists());
 }
 
 #[tokio::test]
@@ -4548,7 +4557,7 @@ fn the_dispatch_state_a_cancellation_reads_is_the_masters_journal() {
     // (which needs a company), the answer would be an error, never `Some(false)`.
     assert!(server.recorded_post_attempt("post_import", &args).is_err());
     let cancelled = server
-        .cancelled_post_for_response("post_ledger_creates", &args)
+        .cancelled_post_for_response(PostTool::Ledger, &args)
         .unwrap();
     assert_eq!(cancelled.payload["result"]["attempt_recorded"], false);
     assert_eq!(
@@ -4568,7 +4577,7 @@ fn the_dispatch_state_a_cancellation_reads_is_the_masters_journal() {
         Some(true)
     );
     let cancelled = server
-        .cancelled_post_for_response("post_ledger_creates", &args)
+        .cancelled_post_for_response(PostTool::Ledger, &args)
         .unwrap();
     assert_eq!(cancelled.payload["result"]["attempt_recorded"], true);
     assert_eq!(
@@ -4598,7 +4607,7 @@ fn a_cancelled_post_is_answered_for_nothing_sent_a_send_recorded_and_not_known()
     let (batch, args) = saved_batch(&server, LEDGER);
     let cancelled = |args: &Value| {
         let outcome = server
-            .cancelled_post_for_response("post_ledger_creates", args)
+            .cancelled_post_for_response(PostTool::Ledger, args)
             .unwrap();
         outcome.payload["result"].clone()
     };
@@ -4630,7 +4639,7 @@ fn a_cancelled_post_is_answered_for_nothing_sent_a_send_recorded_and_not_known()
         let other_server = unit_server(other.path());
         saved_batch(&other_server, "Other Ledger");
         other_server
-            .cancelled_post_for_response("post_ledger_creates", &args)
+            .cancelled_post_for_response(PostTool::Ledger, &args)
             .unwrap()
             .payload["result"]
             .clone()

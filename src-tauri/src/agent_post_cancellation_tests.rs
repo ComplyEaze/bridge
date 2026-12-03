@@ -730,7 +730,7 @@ async fn a_cancelled_stock_post_is_answered_from_the_stock_journal() {
     server.record_stock_batch_for_test(sent, true).await;
     let cancelled = |args: &Value| {
         let outcome = server
-            .cancelled_post_for_response("post_stock_item", args)
+            .cancelled_post_for_response(PostTool::Stock, args)
             .unwrap();
         let result = outcome.payload["result"].clone();
         let text = result["error"].to_string();

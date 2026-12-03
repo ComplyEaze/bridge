@@ -151,15 +151,23 @@ where
                     .cloned()
                     .unwrap_or_else(|| json!({}));
                 if catalog::registered_tool_definitions(true, true).as_array().is_some_and(|tools| tools.iter().any(|tool| tool["name"] == name)) {
-                    let response = if is_post_tool(name) {
-                        run_named_post(
+                    let response = if let Some(tool) = PostTool::of(name) {
+                        match run_named_post(
                             &server,
                             name,
                             id.as_ref().expect("tool requests have IDs"),
                             &arguments,
                             &mut reader, &mut framer, &mut pending,
                             stdout,
-                        ).await?
+                        ).await? {
+                            ToolCallEnd::Answered(tool_response) => *tool_response,
+                            ToolCallEnd::Withdrawn { request_trail } => {
+                                let mut cancelled = server.finish_tool_response(name, &arguments, Utc::now(),
+                                    server.cancelled_post_for_response(tool, &arguments));
+                                cancelled.egress.request_trail = request_trail;
+                                cancelled
+                            }
+                        }
                     } else {
                         let cancellation = tokio_util::sync::CancellationToken::new();
                         let outcome = await_read(
@@ -181,23 +189,11 @@ where
                         )
                         .await;
                         input_failed = outcome.input_failed;
-                        ToolCallEnd::Answered(Box::new(outcome.response))
+                        outcome.response
                     };
-                    match response {
-                        ToolCallEnd::Answered(tool_response) => {
-                            recovery_batch_id = tool_response.recovery_batch_id;
-                            egress = Some(tool_response.egress);
-                            Ok(tool_response.value)
-                        }
-                        ToolCallEnd::Withdrawn { request_trail } => {
-                            let mut cancelled = server.finish_tool_response(name, &arguments, Utc::now(),
-                                server.cancelled_post_for_response(name, &arguments));
-                            cancelled.egress.request_trail = request_trail;
-                            recovery_batch_id = cancelled.recovery_batch_id;
-                            egress = Some(cancelled.egress);
-                            Ok(cancelled.value)
-                        }
-                    }
+                    recovery_batch_id = response.recovery_batch_id;
+                    egress = Some(response.egress);
+                    Ok(response.value)
                 } else {
                     egress = Some(EgressContext {
                         evidence: None,
@@ -1082,14 +1078,14 @@ async fn cancel_queued_request<W: AsyncWrite + Unpin>(
         .cloned()
         .unwrap_or_else(|| json!({}));
     let name = request["params"]["name"].as_str().unwrap_or("unknown");
-    if is_tool && is_post_tool(name) {
+    if let Some(tool) = PostTool::of(name).filter(|_| is_tool) {
         // Cancelled before it started, it holds nothing: what an earlier call
         // left for this batch belongs to that call, and is left alone (#725).
         let response = server.finish_tool_response(
             name,
             &args,
             Utc::now(),
-            server.cancelled_post_for_response(name, &args),
+            server.cancelled_post_for_response(tool, &args),
         );
         return finish_response(
             server,

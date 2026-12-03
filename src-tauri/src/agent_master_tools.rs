@@ -110,11 +110,6 @@ const CANCELLED_SEND_RECORDED_MESSAGE: &str = "The request was cancelled after a
 /// was recorded is not known.
 const CANCELLED_SEND_NOT_KNOWN_MESSAGE: &str = "The request was cancelled, and whether a send of this batch was recorded is not known: the journal could not be read just now, or holds no such batch. Check the company's ledgers in Tally.";
 
-/// The code of a tool name the catalogue does not hold.
-fn tool_not_found() -> String {
-    "tool_not_found".to_string()
-}
-
 /// The texts of a cancelled master post's three cases, by kind: the message
 /// for nothing sent, a send recorded and not known, and the step for the last
 /// two.
@@ -365,7 +360,7 @@ fn enforce_published_schema(args: &Value) -> Result<(), String> {
                 .find(|tool| tool["name"] == "prepare_ledger_creates")
         })
         .map(|tool| tool["inputSchema"].clone())
-        .ok_or_else(tool_not_found)?;
+        .ok_or_else(|| "tool_not_found".to_string())?;
     for key in ["ledger", "ledgers"] {
         if let Some(value) = args.get(key) {
             super::super::catalog::validate_against_schema(value, &schema["properties"][key], key)?;
@@ -538,12 +533,12 @@ impl Server {
     /// kinds answer it here, each from its own journal and with its own texts.
     pub(in crate::agent) fn cancelled_post_for_response(
         &self,
-        tool: &str,
+        tool: PostTool,
         args: &Value,
     ) -> Result<ToolOutcome, ToolFailure> {
-        let (attempted, company_guid, texts) = match PostTool::of(tool) {
-            Some(PostTool::Vouchers) => return self.cancelled_import_for_response(args),
-            Some(PostTool::Ledger) => {
+        let (attempted, company_guid, texts) = match tool {
+            PostTool::Vouchers => return self.cancelled_import_for_response(args),
+            PostTool::Ledger => {
                 let batch_id = required_string(args, "batch_id")?;
                 let attempted = self.recorded_master_attempt(args)?;
                 let company_guid = self.read_master_journal().ok().and_then(|journal| {
@@ -553,13 +548,9 @@ impl Server {
                 });
                 (attempted, company_guid, &LEDGER_CANCELLED)
             }
-            Some(PostTool::Stock) => {
+            PostTool::Stock => {
                 let (attempted, company_guid) = self.cancelled_stock_facts(args)?;
                 (attempted, company_guid, &stock_tools::STOCK_CANCELLED)
-            }
-            None => {
-                debug_assert!(false, "{tool} is not a post tool");
-                return Err(tool_not_found().into());
             }
         };
         let batch_id = required_string(args, "batch_id")?;

@@ -1041,8 +1041,8 @@
           "label": "Payment h15 on 2025-06-02"
         }
       ],
-      "title_sha256_16": "a38faa4d6faefc17",
-      "title_text": "Bank payment at or over the CA-set vouching threshold on 2025-06-02",
+      "title_sha256_16": "71df5bc6ec1a2cf6",
+      "title_text": "Paid from the bank at or over the CA-set vouching threshold on 2025-06-02",
       "limits_sha256_16": "b04e6193a8773abf",
       "limits_text": [
         "Bank mode is not a s.269ST test (that section is cash-only); this row is the CA-set vouching-list threshold only, not a statutory limb.",
@@ -1080,8 +1080,8 @@
           "label": "Receipt h08 on 2025-05-15"
         }
       ],
-      "title_sha256_16": "152a55093291aad1",
-      "title_text": "Bank receipt at or over the CA-set vouching threshold on 2025-05-15",
+      "title_sha256_16": "c75e8d62238cef3f",
+      "title_text": "Received into the bank at or over the CA-set vouching threshold on 2025-05-15",
       "limits_sha256_16": "6796c9644e50c60e",
       "limits_text": [
         "Bank mode is not a s.269ST test (that section is cash-only); this row is the CA-set vouching-list threshold only, not a statutory limb.",
@@ -1118,8 +1118,8 @@
           "label": "Journal h23 on 2025-08-04"
         }
       ],
-      "title_sha256_16": "7ead3fd975f2b96e",
-      "title_text": "Bank receipt at or over the CA-set vouching threshold on 2025-08-04",
+      "title_sha256_16": "3141972a79f456ac",
+      "title_text": "Received into the bank at or over the CA-set vouching threshold on 2025-08-04",
       "limits_sha256_16": "6796c9644e50c60e",
       "limits_text": [
         "Bank mode is not a s.269ST test (that section is cash-only); this row is the CA-set vouching-list threshold only, not a statutory limb.",
@@ -1156,8 +1156,8 @@
           "label": "Receipt h27 on 2025-09-04"
         }
       ],
-      "title_sha256_16": "e02ea995fd702533",
-      "title_text": "Bank receipt at or over the CA-set vouching threshold on 2025-09-04",
+      "title_sha256_16": "e853abc9f43da459",
+      "title_text": "Received into the bank at or over the CA-set vouching threshold on 2025-09-04",
       "limits_sha256_16": "6796c9644e50c60e",
       "limits_text": [
         "Bank mode is not a s.269ST test (that section is cash-only); this row is the CA-set vouching-list threshold only, not a statutory limb.",

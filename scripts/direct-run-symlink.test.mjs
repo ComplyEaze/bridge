@@ -67,6 +67,7 @@ const PROBES = [
   { script: "check-ai-attribution.mjs", status: 2, pattern: /check-ai-attribution: the input is not the expected JSON object/ },
   { script: "check-release-date-changed.mjs", status: 2, pattern: /usage: node scripts\/check-release-date-changed\.mjs/ },
   { script: "release-text-agreement.mjs", args: ["--bogus"], status: 2, pattern: /^usage\nUsage: node scripts\/release-text-agreement\.mjs --published/ },
+  { script: "check-static-runtime.mjs", status: 2, pattern: /usage: node scripts\/check-static-runtime\.mjs/ },
 ];
 
 function environment(extra = {}) {

@@ -5107,7 +5107,8 @@ fn an_original_invoice_is_parsed_at_the_edge_and_a_saved_sales_invoice_serialise
     for refused in [
         json!({"number":"BP 0010","date":"2026-08-01"}),
         json!({"number":"","date":"2026-08-01"}),
-        json!({"number":"12345678901234567","date":"2026-08-01"}),
+        // Seventeen characters, each in the alphabet: refused for its length.
+        json!({"number":"BP/26-27/00010-AB","date":"2026-08-01"}),
         json!({"number":"BP/26-27/0010","date":"2026-02-30"}),
         json!({"number":"BP/26-27/0010","date":"1-Aug-2026"}),
         json!({"number":"BP/26-27/0010"}),
@@ -5254,7 +5255,7 @@ fn row_n134s_credit_note_renders_byte_for_byte_as_the_request_tally_took() {
     let company =
         bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("BRIDGE PILOT LAB")
             .unwrap();
-    let remote_id = uuid::Uuid::parse_str("00000000-0000-4000-8000-000000000e31").unwrap();
+    let remote_id = sentinel_uuid(0x0e31);
     let note = n134_credit_note();
     assert_eq!(validate_invoice_voucher(&note), Ok(()));
     let xml = render_native_vouchers_xml(&company, std::iter::once((&note, remote_id)));

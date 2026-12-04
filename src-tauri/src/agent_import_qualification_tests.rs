@@ -809,7 +809,7 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
             "e-invoice details",
             |args| {
                 args["vouchers"][0]["invoice"]["e_invoice"] = json!({
-                    "irn": "c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0c3d4e5f6a7b8c9d0",
+                    "irn": "c3d4e5f6a7b8c9d0".repeat(4),
                     "ack_no": "445566", "ack_date": "2026-03-10"});
             },
             "purchase_e_invoice_not_supported",
@@ -829,12 +829,16 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
     for (index, side) in ["Dr", "Cr", "Cr", "Cr"].into_iter().enumerate() {
         voucher["entries"][index]["side"] = json!(side);
     }
-    let response = call(PURCHASE_QUALIFIED, sales).await;
-    before_any_request(
-        &response,
-        "invoice_supplier_bill_date_not_for_sales",
-        "Sales",
-    );
+    // Under the live list as under the test list: the field is read into the
+    // invoice detail whatever list stands, and refused on a Sales invoice.
+    for list in [PURCHASE_QUALIFIED, LIVE_QUALIFIED_VOUCHER_TYPES] {
+        let response = call(list, sales.clone()).await;
+        before_any_request(
+            &response,
+            "invoice_supplier_bill_date_not_for_sales",
+            "Sales",
+        );
+    }
     // A Purchase that passes every check before a read goes on to the first
     // read and fails there on this server, as a Sales invoice does.
     let first_read = call(PURCHASE_QUALIFIED, purchase()).await;

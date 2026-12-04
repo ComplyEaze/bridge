@@ -3070,7 +3070,7 @@ A failed profile probe remains a read failure.
 
 Safety boundary: local loopback only, bounded responses, verified company tuple
 selection, append-only receipts, and separately approved Journal, Payment, Receipt, Contra, Sales,
-Credit Note or Debit Note dispatch. Unsupported:
+Credit Note or Debit Note dispatch (no note built by ComplyEaze Bridge has yet been posted and verified on a real Tally). Unsupported:
 Tally Cloud Access, every non-loopback Tally host, and change enumeration. A
 `posted_verified` result is a readback comparison of the selected date window,
 not live-Tally qualification or a claim that every Tally configuration or
@@ -3959,7 +3959,7 @@ book, including any keyed again with other figures, `acknowledge_post_review` wi
 releases its rows (bridge#1038), in its own dialog (`--confirm-row-release`, titled to release the batch's rows),
 which the model cannot answer and which lists every voucher of the batch. It is admitted only for a batch sent
 natively with its voucher mark recorded before the POST (`ack_batch_not_posted` for a batch never sent), holding
-only Journal, Payment and Receipt vouchers (`ack_release_type_not_admitted`: a Sales invoice or a Contra is also
+only Journal, Payment and Receipt vouchers (`ack_release_type_not_admitted`: a Sales invoice, a Credit Note, a Debit Note or a Contra is also
 held by readers a release does not reach), whose vouchers the dialog can all list, at most ten, each shown within
 the dialog's limits (`ack_release_vouchers_not_listed`), while a recorded rollback covers it, as a fresh readback
 reports (`book_rolled_back`; `ack_rolled_back_not_established` otherwise; `ack_already_recorded` while one stands).

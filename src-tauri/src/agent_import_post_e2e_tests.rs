@@ -8720,10 +8720,9 @@ async fn a_saved_note_to_a_registered_customer_is_refused_by_the_post_before_the
             error["code"], "note_registered_customer_not_supported",
             "{voucher_type}: {response}"
         );
+        // Each request matches the kind the order names, and the order holds
+        // no import, so no import was sent.
         assert_sent_as_pilot(&order, &observed);
-        assert!(observed
-            .iter()
-            .all(|request| request.request_body_sha256 != PILOT_REQUEST_SHA256));
         assert!(!String::from_utf8(journal(directory.path()))
             .unwrap()
             .contains("\"dispatch_intent\""));

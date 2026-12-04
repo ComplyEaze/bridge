@@ -427,22 +427,20 @@ pub(super) fn render_agent_lab_inventory_vouchers(
     render_windowed_vouchers(company, from, to, "", AGENT_LAB_INVENTORY_VOUCHER_FETCH, "")
 }
 
-/// The candidate FETCH for a check that a supplier invoice is not already in the books (#1904):
-/// [`AGENT_VOUCHER_FETCH`] with its entry wildcard narrowed to the entry fields such a check reads
-/// and the bill allocations, nothing else changed. LAB-ONLY (feature `lab-writes`) until a lab
-/// sitting has compared it with the agent read on the same window: protocol reference §8.2a
-/// measured `ALLLEDGERENTRIES.BILLALLOCATIONS.*` on one 7.1 book only, and this exact list has never
-/// been sent to Tally.
-#[cfg(feature = "lab-writes")]
-const AGENT_LAB_PURCHASE_IDENTITY_FETCH: &str =
-    "DATE,VOUCHERNUMBER,VOUCHERTYPENAME,PARTYLEDGERNAME,\
+/// The FETCH of the check that a supplier's bill is not already in the books (#1904, #628):
+/// [`AGENT_VOUCHER_FETCH`] with its entry wildcard narrowed to the entry fields the check reads and
+/// the bill allocations, nothing else changed. The lab sent it with the class computes over a month
+/// and over a year of a 7.2 Silver book (rows 628-C0b R1 and R4, 27 Oct 2026): both answers whole,
+/// about 9.9 KB a voucher, each party allocation with its NAME, BILLTYPE, BILLDATE and BILLID.
+const SUPPLIER_BILL_FETCH: &str = "DATE,VOUCHERNUMBER,VOUCHERTYPENAME,PARTYLEDGERNAME,\
 NARRATION,GUID,ALTERID,MASTERID,ISCANCELLED,ISOPTIONAL,ISPOSTDATED,ALLLEDGERENTRIES.LEDGERNAME,\
 ALLLEDGERENTRIES.AMOUNT,ALLLEDGERENTRIES.ISDEEMEDPOSITIVE,ALLLEDGERENTRIES.BILLALLOCATIONS.*,\
 REFERENCE,ISINVOICE,PARTYGSTIN,REFERENCEDATE";
 
-/// The candidate narrow read of [`AGENT_LAB_PURCHASE_IDENTITY_FETCH`], in the window shape and with
-/// the voucher-type class computes of [`render_agent_class_vouchers_in_span`], so the FETCH list is
-/// the only difference from the agent read it is compared with.
+/// The narrow read of [`SUPPLIER_BILL_FETCH`] over any window, in the window shape and with the
+/// voucher-type class computes of [`render_agent_class_vouchers_in_span`], so the FETCH list is the
+/// only difference from the agent read it is compared with. LAB-ONLY: the build reads one month at
+/// a time ([`render_supplier_bill_vouchers`]).
 #[cfg(feature = "lab-writes")]
 pub(super) fn render_agent_lab_purchase_identity_vouchers(
     company: &ValidatedCompanyName,
@@ -454,7 +452,55 @@ pub(super) fn render_agent_lab_purchase_identity_vouchers(
         from,
         to,
         "",
-        AGENT_LAB_PURCHASE_IDENTITY_FETCH,
+        SUPPLIER_BILL_FETCH,
+        &voucher_type_class_computes(),
+    )
+}
+
+/// One calendar month, from its first day to its last. Made only from a date the month holds, so a
+/// read keyed by it never covers more than one month.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CalendarMonth {
+    first: TallyDate,
+    last: TallyDate,
+}
+
+impl CalendarMonth {
+    /// The month that holds `date`.
+    pub(super) fn holding(date: &TallyDate) -> Option<Self> {
+        let first = TallyDate::parse(format!("{}01", date.as_str().get(..6)?)).ok()?;
+        let mut last = first.clone();
+        loop {
+            let next = last.next_day().ok()?;
+            if next.as_str().get(..6) != first.as_str().get(..6) {
+                break;
+            }
+            last = next;
+        }
+        Some(Self { first, last })
+    }
+
+    pub(super) fn first(&self) -> &TallyDate {
+        &self.first
+    }
+
+    pub(super) fn last(&self) -> &TallyDate {
+        &self.last
+    }
+}
+
+/// The vouchers of one month for a Purchase's supplier-bill check (#628): the request the lab sent
+/// as row 628-C0b R1 for December 2025, keyed by the month.
+pub(super) fn render_supplier_bill_vouchers(
+    company: &ValidatedCompanyName,
+    month: &CalendarMonth,
+) -> String {
+    render_windowed_vouchers(
+        company,
+        month.first(),
+        month.last(),
+        "",
+        SUPPLIER_BILL_FETCH,
         &voucher_type_class_computes(),
     )
 }
@@ -698,6 +744,14 @@ pub(super) fn invoice_window_numbers_read(
     )
 }
 
+/// The vouchers of one month for a Purchase's supplier-bill check (#628).
+pub(super) fn supplier_bill_month_read(
+    company: &ValidatedCompanyName,
+    month: &CalendarMonth,
+) -> ReadRequest {
+    ReadRequest(render_supplier_bill_vouchers(company, month))
+}
+
 /// A posted invoice read back by type and number, every field the build wrote.
 pub(super) fn invoice_readback_read(
     company: &ValidatedCompanyName,
@@ -915,6 +969,7 @@ mod sealed_read_tests {
                 &to,
                 &GstStatusTypeName::parse("Sales").unwrap(),
             ),
+            supplier_bill_month_read(&validated, &CalendarMonth::holding(&from).unwrap()),
         ];
         let named = NamedVoucherFields {
             e_invoice: EInvoiceFields::Asked,

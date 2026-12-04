@@ -50,7 +50,7 @@ use crate::agent::read_profiles::{
     render_agent_movement_vouchers_in_span, render_agent_named_vouchers_in_span,
     render_agent_stock_line_vouchers_in_span, render_agent_voucher_census, render_agent_vouchers,
     render_agent_vouchers_in_span, render_gst_status_window, render_gst_uncertain_window,
-    GstStatusTypeName, LedgerVoucherFields,
+    render_supplier_bill_vouchers, CalendarMonth, GstStatusTypeName, LedgerVoucherFields,
 };
 use crate::agent::voucher_parse::{EInvoiceFields, NamedVoucherFields, VoucherGstFields};
 use crate::agent::voucher_window::AlterIdSpan;
@@ -168,6 +168,10 @@ const TABLE: &[(&str, &str)] = &[
     (
         "render_gst_uncertain_window",
         "005f42a1f477ebb755b9b23f5f7f96b45b2308863bf57ba1c4dbf358fce2f2f3",
+    ),
+    (
+        "render_supplier_bill_vouchers",
+        "b1576d82b2174725caa7867f3d86b562891dd5342be3bb3c7867f215e5ed1741",
     ),
     (
         "render_agent_company_high_water",
@@ -474,6 +478,13 @@ fn built_requests() -> Vec<(String, String)> {
         )),
     );
     row(
+        "render_supplier_bill_vouchers",
+        Ok(render_supplier_bill_vouchers(
+            &company,
+            &CalendarMonth::holding(&from).expect("a calendar month"),
+        )),
+    );
+    row(
         "render_agent_company_high_water",
         Ok(render_agent_company_high_water(&company)),
     );
@@ -725,6 +736,32 @@ fn assert_matches_table(table: &[(&str, &str)], built: &[(String, String)]) {
         );
     }
     assert_eq!(built.len(), table.len());
+}
+
+/// The supplier-bill month read (#628) is, byte for byte as the transport
+/// sends it (a byte order mark, then UTF-16LE), the request the lab sent as row
+/// 628-C0b R1: `requests/r1-narrow-dec.utf16le.xml` of `lab/628-c0b` on the
+/// branch `lab/628-c0-c0b-answers`, 3,330 bytes, whose SHA-256 is its line in
+/// that folder's `SHA256.txt`, copied here by a tool.
+const LAB_628_C0B_R1_SHA256: &str =
+    "55542e89a5a8584efd98727573e95a9b3a39fc6e5c515cb0b402c23e6e27bdc4";
+
+#[test]
+fn the_supplier_bill_month_read_is_the_request_the_lab_sent_as_628_c0b_r1() {
+    let company = ValidatedCompanyName::new("BRIDGE GST LEDGER LAB").expect("a company name");
+    let month = CalendarMonth::holding(&date("20251215")).expect("a calendar month");
+    assert_eq!(
+        (month.first().as_str(), month.last().as_str()),
+        ("20251201", "20251231")
+    );
+    let wire = bridge_tally_protocol::encode_tally_xml_request_utf16le(
+        &render_supplier_bill_vouchers(&company, &month),
+    );
+    assert_eq!(wire.len(), 3_330);
+    assert_eq!(
+        bridge_tally_protocol::sha256_hex(&wire),
+        LAB_628_C0B_R1_SHA256
+    );
 }
 
 #[test]

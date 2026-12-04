@@ -4182,6 +4182,9 @@ mod invoice_admission_tests;
 #[path = "agent_import_amount_pin_tests.rs"]
 mod amount_pin_tests;
 
+#[path = "agent_import_supplier_bill_answers.rs"]
+pub(super) mod supplier_bill_answers;
+
 #[test]
 fn voucher_and_import_read_filters_use_literal_dates_independently_of_static_periods() {
     // The recorded Education refusal affected ##SVFromDate/##SVToDate predicates.

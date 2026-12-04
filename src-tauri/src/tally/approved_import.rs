@@ -230,6 +230,10 @@ pub(crate) struct InvoiceReadPlan {
     /// because the note's month reads carry the note's class. `None` for a
     /// Sales invoice.
     pub(crate) original_invoice: Option<AgentReadRequest>,
+    /// A Purchase's supplier-bill reads (#628): every voucher of each calendar
+    /// month of its bill's financial year, April to March, in which a copy of
+    /// the bill is looked for. Empty for every other invoice.
+    pub(crate) supplier_bills: Vec<AgentReadRequest>,
     pub(crate) registration: AgentReadRequest,
     /// The company object the HSN/SAC check reads once the classification
     /// admits, and the groups with their HSN/SAC rows. The build sends the
@@ -269,6 +273,8 @@ pub(crate) struct InvoiceAnswers {
     pub(crate) number: Vec<String>,
     pub(crate) number_control: Option<String>,
     pub(crate) original_invoice: Option<String>,
+    /// The answers to the plan's supplier-bill reads, in order, as far as read.
+    pub(crate) supplier_bills: Vec<String>,
     pub(crate) registration: Option<String>,
     pub(crate) company_hsn: Option<String>,
     pub(crate) group_hsn: Option<String>,

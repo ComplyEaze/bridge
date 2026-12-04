@@ -1944,7 +1944,8 @@ pub(crate) fn observed_opening_boundary(
 /// build judges them, before any read of the plan is sent. Then the reads, in
 /// the order the admission makes them: a note's original invoice (#2346), the
 /// compliance listing, the rates, the voucher types, the
-/// number, the number's control, the company's registration, the company
+/// number, the number's control, a Purchase's supplier-bill months (#628),
+/// the company's registration, the company
 /// object's HSN/SAC fields and the groups' (always read here, though the build
 /// reads the groups only when a ledger's own row defers to them). Each goes
 /// through the identity-bracketed paired read, and the listing through the
@@ -2011,6 +2012,11 @@ async fn read_invoice_plan(
     }
     if let Some(request) = &plan.number_control {
         answers.number_control = Some(paired(client, identity, request, &mut evidence).await?);
+    }
+    for month in &plan.supplier_bills {
+        answers
+            .supplier_bills
+            .push(paired(client, identity, month, &mut evidence).await?);
     }
     answers.registration = Some(paired(client, identity, &plan.registration, &mut evidence).await?);
     answers.company_hsn = Some(paired(client, identity, &plan.company_hsn, &mut evidence).await?);

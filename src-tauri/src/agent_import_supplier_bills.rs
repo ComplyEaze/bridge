@@ -14,11 +14,11 @@
 //!
 //! Each row of the Purchase class that is not cancelled gives the bill its `REFERENCE` names, with
 //! its `REFERENCEDATE`, and the bill each `New Ref` or `Agst Ref` names on its party's legs (on
-//! the supplier's legs, for a row tied by a leg), with no invoice date: an allocation's `BILLDATE` is the date of the
-//! voucher that opened the bill (C0's 20251202 on K1's Agst Ref, against the supplier's
-//! 20251201), never the supplier's. Each is compared with the Purchase's bill by `compare` as
-//! written. An optional row is a booking that may yet be made real, so a match there is never
-//! more than possible.
+//! the supplier's legs, for a row whose party is blank), with no invoice date: an allocation's
+//! `BILLDATE` is the date of the voucher that opened the bill (C0's 20251202 on K1's Agst Ref,
+//! against the supplier's 20251201), never the supplier's. Each is compared with the Purchase's
+//! bill by `compare` as written. An optional row is a booking that may yet be made real, so a
+//! match there is never more than possible.
 //!
 //! An answer with no copy is believed only beside a control, as the number's is: the same
 //! month's number read (a narrower request the plan already makes) returns the GUID of each
@@ -125,13 +125,15 @@ pub(super) fn copy_in_month(
             .iter()
             .filter(|leg| same_ledger(ledger_of(leg), party))
             .collect::<Vec<_>>();
-        let billed_legs = match tie(row, party, supplier, legs) {
-            None => continue,
-            Some(Tie::Party | Tie::Gstin) => party_legs.clone(),
-            Some(Tie::Leg) => legs
+        // A row with a blank party has no party leg: its bills are named on the supplier's legs,
+        // whether it is tied by its GSTIN or by a leg.
+        let billed_legs = match (tie(row, party, supplier, legs), party.trim().is_empty()) {
+            (None, _) => continue,
+            (Some(_), true) => legs
                 .iter()
                 .filter(|leg| same_ledger(ledger_of(leg), supplier.ledger))
                 .collect(),
+            (Some(_), false) => party_legs.clone(),
         };
         for booked in booked_invoices(row, &party_legs, &billed_legs, date)? {
             let matched = match (compare(incoming, &booked), optional) {

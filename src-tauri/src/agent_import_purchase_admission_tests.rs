@@ -631,18 +631,19 @@ async fn a_month_over_the_response_cap_refuses_as_not_checked_naming_it() {
 }
 
 /// A month whose answer does not come before the per-read deadline (here cut
-/// to 1.5 s, the answer held 4 s) refuses the Purchase as not checked, naming
-/// the month as too slow this time, never as too large and never as a read
-/// failure. Nothing is sent after that read.
+/// to 2 s, April's answer alone held 6 s; every other answer is served at
+/// once) refuses the Purchase as not checked, naming the month as too slow this
+/// time, never as too large and never as a read failure. Nothing is sent after
+/// that read.
 #[tokio::test]
 async fn a_month_past_the_read_deadline_refuses_as_not_checked_naming_it_too_slow() {
     let april = answer(answer_of(&pilot_lab_guid(), &[])).with_delivery(
-        tally_protocol_simulator::Delivery::SlowHeaders(std::time::Duration::from_secs(4)),
+        tally_protocol_simulator::Delivery::SlowHeaders(std::time::Duration::from_secs(6)),
     );
     let (mut lab, order) = lab_with_april(april);
     lab.server.runtime = crate::tally::runtime::TallyRuntime::with_transport_policy(
         bridge_tally_transport::TransportPolicy {
-            request_timeout: std::time::Duration::from_millis(1_500),
+            request_timeout: std::time::Duration::from_secs(2),
             ..Default::default()
         },
     );

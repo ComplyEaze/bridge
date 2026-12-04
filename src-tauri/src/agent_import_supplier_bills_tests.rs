@@ -395,6 +395,30 @@ fn a_blank_ledger_name_is_never_the_same_ledger() {
     );
 }
 
+/// A Purchase with a blank party that holds the supplier's GSTIN is tied by the GSTIN, and its
+/// bill names are read on the supplier's legs, as it has no party leg: C0 so saved, with no
+/// REFERENCE, is found on its New Ref alone, as possibly booked.
+#[test]
+fn a_blank_party_row_tied_by_gstin_is_read_on_the_suppliers_legs() {
+    let c0 = c0b_december_rows()[0].clone();
+    // DERIVED: C0 with a blank party, its GSTIN kept, and no REFERENCE or REFERENCEDATE.
+    let row = BillRow {
+        party: "",
+        reference: "",
+        reference_date: "",
+        ..c0
+    };
+    assert_eq!(row.gstin, "08ZZZZZ0000Z2ZP");
+    assert_eq!(
+        judged(
+            &answer_of(&company(), &[row]),
+            &supplier_b(),
+            &bill("GS1/P/0001", "20251201")
+        ),
+        Ok(Some(BookedCopy::PossiblyBooked(holder("57", "20251202"))))
+    );
+}
+
 /// A Purchase of another supplier that carries a leg to this one (freight, say) is not this
 /// supplier's: its REFERENCE, equal to this supplier's bill, and its bill names are the other
 /// supplier's. The leg ties a row only when its party is blank.
@@ -621,6 +645,18 @@ fn an_answer_that_cannot_be_judged_is_not_checked() {
 #[test]
 fn a_month_too_large_or_too_slow_refuses_as_not_checked_and_another_failure_stays_a_failure() {
     use super::super::{supplier_bill_read_failed, InvoiceAdmission, RefusalDetail};
+    use bridge_tally_transport::TallyTransportError;
+    // The two codes as the transport names them: the deadline is told apart by its own.
+    assert_eq!(
+        TallyTransportError::RequestTimedOut.safe_code(),
+        "request_deadline_exceeded"
+    );
+    assert!(crate::agent::is_window_too_large_code(
+        "request_deadline_exceeded"
+    ));
+    assert!(crate::agent::is_window_too_large_code(
+        "response_size_limit_exceeded"
+    ));
     for (code, reason) in [
         (
             "response_size_limit_exceeded",

@@ -5,14 +5,16 @@
 //! here; which months are read, and in what order, is the invoice judge's.
 //!
 //! A row is the supplier's when its party ledger is the Purchase's party ledger, its
-//! `PARTYGSTIN` is the GSTIN the listing holds in force for that ledger, or any of its legs is
-//! the supplier's ledger (a row saved with a blank party). Ledger names are compared trimmed and
-//! without regard to case, as Tally holds them, everywhere here. A copy under a ledger whose GST
-//! history alone names the GSTIN is not found: #1904's full proof is not built here.
+//! `PARTYGSTIN` is the GSTIN the listing holds in force for that ledger, or, only when its party
+//! is blank, one of its legs is the supplier's ledger: a Purchase of another supplier may carry a
+//! leg to this one (freight, commission), and its bills are the other supplier's. Ledger names are
+//! compared trimmed and without regard to case, as Tally holds them, everywhere here. A copy under
+//! a ledger whose GST history alone names the GSTIN is not found: #1904's full proof is not built
+//! here.
 //!
 //! Each row of the Purchase class that is not cancelled gives the bill its `REFERENCE` names, with
-//! its `REFERENCEDATE`, and the bill each `New Ref` or `Agst Ref` of its party's or the
-//! supplier's legs names, with no invoice date: an allocation's `BILLDATE` is the date of the
+//! its `REFERENCEDATE`, and the bill each `New Ref` or `Agst Ref` names on its party's legs (on
+//! the supplier's legs, for a row tied by a leg), with no invoice date: an allocation's `BILLDATE` is the date of the
 //! voucher that opened the bill (C0's 20251202 on K1's Agst Ref, against the supplier's
 //! 20251201), never the supplier's. Each is compared with the Purchase's bill by `compare` as
 //! written. An optional row is a booking that may yet be made real, so a match there is never
@@ -116,11 +118,22 @@ pub(super) fn copy_in_month(
             continue;
         }
         let party = row["party"].as_str().unwrap_or_default();
-        let legs = supplier_legs(row, party, supplier)?;
-        if !belongs_to(row, party, supplier, &legs) {
-            continue;
-        }
-        for booked in booked_invoices(row, &legs, date)? {
+        let legs = row["amounts"]
+            .as_array()
+            .ok_or("supplier_bills_row_unreadable")?;
+        let party_legs = legs
+            .iter()
+            .filter(|leg| same_ledger(ledger_of(leg), party))
+            .collect::<Vec<_>>();
+        let billed_legs = match tie(row, party, supplier, legs) {
+            None => continue,
+            Some(Tie::Party | Tie::Gstin) => party_legs.clone(),
+            Some(Tie::Leg) => legs
+                .iter()
+                .filter(|leg| same_ledger(ledger_of(leg), supplier.ledger))
+                .collect(),
+        };
+        for booked in booked_invoices(row, &party_legs, &billed_legs, date)? {
             let matched = match (compare(incoming, &booked), optional) {
                 (InvoiceMatch::Different, _) => continue,
                 (InvoiceMatch::Booked, false) => true,
@@ -157,44 +170,53 @@ fn same_ledger(held: &str, wanted: &str) -> bool {
     !held.is_empty() && held.to_lowercase() == wanted.to_lowercase()
 }
 
-/// The legs of a row that are its party's or the supplier's ledger.
-fn supplier_legs<'row>(
-    row: &'row Value,
-    party: &str,
-    supplier: &Supplier<'_>,
-) -> Result<Vec<&'row Value>, NotChecked> {
-    Ok(row["amounts"]
-        .as_array()
-        .ok_or("supplier_bills_row_unreadable")?
-        .iter()
-        .filter(|entry| {
-            let ledger = entry["ledger"].as_str().unwrap_or_default();
-            same_ledger(ledger, party) || same_ledger(ledger, supplier.ledger)
-        })
-        .collect())
+/// A leg's ledger name, blank when it has none.
+fn ledger_of(leg: &Value) -> &str {
+    leg["ledger"].as_str().unwrap_or_default()
 }
 
-/// Whether a row is the supplier's: its party ledger is the Purchase's party ledger, its
-/// `PARTYGSTIN` is the supplier's GSTIN, or one of its legs is the supplier's ledger.
-fn belongs_to(row: &Value, party: &str, supplier: &Supplier<'_>, legs: &[&Value]) -> bool {
+/// Why a row is the supplier's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tie {
+    /// Its party ledger is the supplier's ledger.
+    Party,
+    /// Its `PARTYGSTIN` is the supplier's GSTIN.
+    Gstin,
+    /// Its party is blank and one of its legs is the supplier's ledger. Never for a row with a
+    /// party: a Purchase of another supplier may carry a leg to this one (freight, commission),
+    /// and its bills are that other supplier's.
+    Leg,
+}
+
+/// Why a row is the supplier's, if it is.
+fn tie(row: &Value, party: &str, supplier: &Supplier<'_>, legs: &[Value]) -> Option<Tie> {
     let same_gstin = match (row["party_gstin"].as_str().map(str::trim), supplier.gstin) {
         (Some(held), Some(gstin)) => !held.is_empty() && held.eq_ignore_ascii_case(gstin.trim()),
         _ => false,
     };
-    same_ledger(party, supplier.ledger)
-        || same_gstin
-        || legs
+    if same_ledger(party, supplier.ledger) {
+        Some(Tie::Party)
+    } else if same_gstin {
+        Some(Tie::Gstin)
+    } else if party.trim().is_empty()
+        && legs
             .iter()
-            .any(|leg| same_ledger(leg["ledger"].as_str().unwrap_or_default(), supplier.ledger))
+            .any(|leg| same_ledger(ledger_of(leg), supplier.ledger))
+    {
+        Some(Tie::Leg)
+    } else {
+        None
+    }
 }
 
 /// The bills a row of the supplier books: its `REFERENCE` with its `REFERENCEDATE`, and each named
-/// `New Ref` or `Agst Ref` of its party's or the supplier's legs with no invoice date. A number
-/// with nothing but separators in it names no bill. That leg's amount is each bill's value when
-/// the row has exactly one such leg.
+/// `New Ref` or `Agst Ref` of `billed_legs` with no invoice date. A number with nothing but
+/// separators in it names no bill. The party leg's amount is each bill's value when the row has
+/// exactly one party leg.
 fn booked_invoices(
     row: &Value,
     party_legs: &[&Value],
+    billed_legs: &[&Value],
     voucher_date: TallyDate,
 ) -> Result<Vec<BookedInvoice>, NotChecked> {
     let unreadable = "supplier_bills_row_unreadable";
@@ -224,7 +246,7 @@ fn booked_invoices(
             bills.push(booked(reference, invoice_date));
         }
     }
-    for leg in party_legs {
+    for leg in billed_legs {
         for allocation in leg["bill_allocations"].as_array().ok_or(unreadable)? {
             let bill_type = allocation["bill_type"].as_str().map(str::trim);
             if !matches!(bill_type, Some("New Ref" | "Agst Ref")) {

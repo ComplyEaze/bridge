@@ -355,24 +355,32 @@ fn supplier_bills_not_checked(
     )
 }
 
-/// A supplier-bill month read that failed in transport (#628). Over the
-/// response cap or past the per-leg deadline, the month holds more than one
-/// read can carry: the bill cannot be checked, which refuses the Purchase
-/// under its own code, naming the month and the limit. Any other failure
-/// stays the read's own.
+/// A supplier-bill month read that failed in transport (#628) on one of the
+/// two limits that mean the month asked for more than one read can carry
+/// (`is_window_too_large_code`): the bill cannot be checked, which refuses the
+/// Purchase under its own code, naming the month and the limit. Over the
+/// response cap the month is too large to check
+/// (`supplier_bills_month_too_large`); past the per-leg deadline it was too
+/// slow this time (`supplier_bills_month_too_slow`), which a busy Tally can
+/// also cause. Any other failure stays the read's own.
 fn supplier_bill_read_failed(
     month: &crate::agent::read_profiles::CalendarMonth,
     failure: super::super::ToolFailure,
 ) -> InvoiceAdmission {
-    match failure.code.as_str() {
-        code @ ("response_size_limit_exceeded" | "request_deadline_exceeded") => {
-            InvoiceAdmission::Refused(vec![supplier_bills_not_checked(
-                month,
-                &format!("supplier_bills_month_too_large ({code})"),
-            )])
-        }
-        _ => InvoiceAdmission::Failed(failure),
+    let code = failure.code.as_str();
+    if !super::super::is_window_too_large_code(code) {
+        return InvoiceAdmission::Failed(failure);
     }
+    let reason = if code == bridge_tally_transport::TallyTransportError::RequestTimedOut.safe_code()
+    {
+        "supplier_bills_month_too_slow"
+    } else {
+        "supplier_bills_month_too_large"
+    };
+    InvoiceAdmission::Refused(vec![supplier_bills_not_checked(
+        month,
+        &format!("{reason} ({code})"),
+    )])
 }
 
 /// GST state codes and the names Tally uses for them.

@@ -581,12 +581,10 @@ async fn an_empty_month_whose_number_read_holds_purchases_is_not_checked() {
     assert_eq!(seen, Ok(()));
 }
 
-/// A month whose answer is over the transport's response cap fails the read in
-/// transport, which refuses the Purchase as not checked, naming the month and
-/// the limit, never as a read failure that may be retried: the month is too
-/// large to check. Nothing is sent after that read.
-#[tokio::test]
-async fn a_month_over_the_response_cap_refuses_as_not_checked_naming_it() {
+/// The pilot lab answering the Purchase's admission as `purchase_answers`
+/// does, except April's supplier-bill read, which gets `april`; with the
+/// admission's order.
+fn lab_with_april(april: ScenarioPlan) -> (Lab, String) {
     let order = purchase_order_with(&[(0, 'F')]);
     let answers = purchase_answers(
         regular_supplier_listing(),
@@ -596,9 +594,7 @@ async fn a_month_over_the_response_cap_refuses_as_not_checked_naming_it() {
         order
             .chars()
             .map(|letter| match letter {
-                'F' => ScenarioPlan::new(Fixture::Oversized {
-                    minimum_bytes: bridge_tally_transport::XML_RESPONSE_MAX_BYTES + 1024,
-                }),
+                'F' => april.clone(),
                 letter => match answers.iter().find(|(kind, _)| *kind == letter) {
                     Some((_, body)) => answer(body.clone()),
                     None => pilot_plan(letter),
@@ -608,12 +604,54 @@ async fn a_month_over_the_response_cap_refuses_as_not_checked_naming_it() {
         &pilot_company_list(),
         &pilot_lab_guid(),
     );
+    (lab, order)
+}
+
+/// A month whose answer is over the transport's response cap fails the read in
+/// transport, which refuses the Purchase as not checked, naming the month and
+/// the limit, never as a read failure that may be retried: the month is too
+/// large to check. Nothing is sent after that read.
+#[tokio::test]
+async fn a_month_over_the_response_cap_refuses_as_not_checked_naming_it() {
+    let (lab, order) = lab_with_april(ScenarioPlan::new(Fixture::Oversized {
+        minimum_bytes: bridge_tally_transport::XML_RESPONSE_MAX_BYTES + 1024,
+    }));
     let (seen, voucher, sent) = admit_purchase_on(lab, pilot_purchase("BRIDGE Walk-in")).await;
     assert_eq!(
         seen,
         Err(vec![(
             "purchase_supplier_bills_not_checked",
             "20260401 to 20260430: supplier_bills_month_too_large (response_size_limit_exceeded)"
+                .to_string()
+        )])
+    );
+    let at = bill_read_at(&order, 'F');
+    assert!(sent > at && sent <= at + 6, "{sent} {at}");
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+}
+
+/// A month whose answer does not come before the per-read deadline (here cut
+/// to 1.5 s, the answer held 4 s) refuses the Purchase as not checked, naming
+/// the month as too slow this time, never as too large and never as a read
+/// failure. Nothing is sent after that read.
+#[tokio::test]
+async fn a_month_past_the_read_deadline_refuses_as_not_checked_naming_it_too_slow() {
+    let april = answer(answer_of(&pilot_lab_guid(), &[])).with_delivery(
+        tally_protocol_simulator::Delivery::SlowHeaders(std::time::Duration::from_secs(4)),
+    );
+    let (mut lab, order) = lab_with_april(april);
+    lab.server.runtime = crate::tally::runtime::TallyRuntime::with_transport_policy(
+        bridge_tally_transport::TransportPolicy {
+            request_timeout: std::time::Duration::from_millis(1_500),
+            ..Default::default()
+        },
+    );
+    let (seen, voucher, sent) = admit_purchase_on(lab, pilot_purchase("BRIDGE Walk-in")).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bills_not_checked",
+            "20260401 to 20260430: supplier_bills_month_too_slow (request_deadline_exceeded)"
                 .to_string()
         )])
     );

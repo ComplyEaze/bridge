@@ -262,42 +262,294 @@ fn a_blank_party_row_is_the_suppliers_by_its_leg() {
     );
 }
 
-/// A ledger name is one ledger whatever its case and surrounding spaces, on the party, on a leg
-/// and on the supplier alike: K1 keyed on its bill name alone, its party and its leg written in
-/// other cases, is found for a supplier whose ledger is given with spaces around it.
-#[test]
-fn ledger_names_compare_trimmed_and_without_case_on_every_side() {
+/// K1 keyed on its bill name alone (no REFERENCE, no REFERENCEDATE), so only its party leg's bill
+/// allocation can find it, with `party` as its party ledger and `leg` as that leg's ledger.
+fn k1_named_only(party: &'static str, leg: &'static str) -> String {
     let k1 = c0b_december_rows()[1].clone();
-    // DERIVED: K1 with no REFERENCE, its party upper-cased and its party leg lower-cased.
-    let recased = BillRow {
+    // DERIVED: K1 with no REFERENCE, its party and its party leg renamed.
+    let row = BillRow {
         reference: "",
         reference_date: "",
-        party: "SYN GS1 SUPPLIER B",
+        party,
         gstin: "",
         legs: k1
             .legs
             .iter()
-            .map(|leg| Leg {
-                ledger: if leg.ledger == "SYN GS1 Supplier B" {
-                    "syn gs1 supplier b"
+            .map(|entry| Leg {
+                ledger: if entry.ledger == "SYN GS1 Supplier B" {
+                    leg
                 } else {
-                    leg.ledger
+                    entry.ledger
                 },
-                ..leg.clone()
+                ..entry.clone()
             })
             .collect(),
         ..k1
     };
+    answer_of(&company(), &[row])
+}
+
+/// A ledger name is one ledger whatever its case and surrounding spaces, on the party, on a leg
+/// and on the supplier alike. The leg's comparison is shown alone: with the party written exactly
+/// as the supplier's ledger, K1 keyed on its bill name alone is found only when its leg, written in
+/// another case, is taken as the party's; with the leg written exactly and the party in another
+/// case, the party's comparison is shown alone. A supplier ledger given with spaces around it is
+/// the same ledger.
+#[test]
+fn ledger_names_compare_trimmed_and_without_case_on_every_side() {
+    let found = Ok(Some(BookedCopy::PossiblyBooked(holder("58", "20251203"))));
+    let incoming = bill("GS1/P/0001", "20251201");
+    let exact = Supplier {
+        ledger: "SYN GS1 Supplier B",
+        gstin: None,
+    };
+    // The leg alone differs in case: the party matches exactly, so only the leg's comparison can
+    // read the bill name.
     assert_eq!(
         judged(
-            &answer_of(&company(), &[recased]),
+            &k1_named_only("SYN GS1 Supplier B", " syn gs1 SUPPLIER b "),
+            &exact,
+            &incoming
+        ),
+        found
+    );
+    // The party alone differs in case: the leg is written exactly.
+    assert_eq!(
+        judged(
+            &k1_named_only(" syn gs1 supplier B", "SYN GS1 Supplier B"),
+            &exact,
+            &incoming
+        ),
+        found
+    );
+    // The supplier alone carries spaces.
+    assert_eq!(
+        judged(
+            &k1_named_only("SYN GS1 Supplier B", "SYN GS1 Supplier B"),
             &Supplier {
                 ledger: "  SYN GS1 Supplier B ",
                 gstin: None,
             },
+            &incoming
+        ),
+        found
+    );
+    // Another ledger on the leg is not the party's leg: nothing names the bill.
+    assert_eq!(
+        judged(
+            &k1_named_only("SYN GS1 Supplier B", "SYN GS1 Supplier B Old"),
+            &exact,
+            &incoming
+        ),
+        Ok(None)
+    );
+}
+
+/// A blank name is no ledger, on either side (`same_ledger`): a blank leg is not a blank party's
+/// leg, a blank party is not a blank supplier's, and a blank supplier ledger ties no row by its
+/// party or its legs. In an answer a leg with a blank ledger is refused by the parse before any
+/// comparison.
+#[test]
+fn a_blank_ledger_name_is_never_the_same_ledger() {
+    use super::same_ledger;
+    assert!(!same_ledger("", ""));
+    assert!(!same_ledger("  ", " "));
+    assert!(!same_ledger("", "SYN GS1 Supplier B"));
+    assert!(!same_ledger("SYN GS1 Supplier B", ""));
+    assert!(same_ledger(" syn gs1 supplier b", "SYN GS1 Supplier B "));
+    let incoming = bill("GS1/P/0001", "20251201");
+    let blank_supplier = Supplier {
+        ledger: " ",
+        gstin: None,
+    };
+    // A leg with a blank ledger never reaches a comparison: the answer's parse refuses it, so the
+    // month is not checked, under a blank party and the supplier's own party alike.
+    assert_eq!(
+        judged(&k1_named_only("", ""), &blank_supplier, &incoming),
+        Err("agent_read_protocol_invalid")
+    );
+    assert_eq!(
+        judged(
+            &k1_named_only("SYN GS1 Supplier B", ""),
+            &supplier_b(),
+            &incoming
+        ),
+        Err("agent_read_protocol_invalid")
+    );
+    // C0 with its reference and a blank party, against a blank supplier: not the supplier's.
+    let c0 = c0b_december_rows()[0].clone();
+    assert_eq!(
+        judged(
+            &answer_of(
+                &company(),
+                &[BillRow {
+                    party: "",
+                    gstin: "",
+                    ..c0
+                }]
+            ),
+            &blank_supplier,
+            &incoming
+        ),
+        Ok(None)
+    );
+}
+
+/// A Purchase of another supplier that carries a leg to this one (freight, say) is not this
+/// supplier's: its REFERENCE, equal to this supplier's bill, and its bill names are the other
+/// supplier's. The leg ties a row only when its party is blank.
+#[test]
+fn a_leg_to_the_supplier_on_another_suppliers_purchase_does_not_tie_it() {
+    let c0 = c0b_december_rows()[0].clone();
+    // DERIVED: C0 as a Purchase of SYN GS1 Supplier C (its party, GSTIN and party leg), carrying
+    // a freight leg to SYN GS1 Supplier B with a New Ref of the same bill name.
+    let mut legs = c0
+        .legs
+        .iter()
+        .map(|leg| Leg {
+            ledger: if leg.ledger == "SYN GS1 Supplier B" {
+                "SYN GS1 Supplier C"
+            } else {
+                leg.ledger
+            },
+            ..leg.clone()
+        })
+        .collect::<Vec<_>>();
+    legs.push(Leg {
+        ledger: "SYN GS1 Supplier B",
+        positive: false,
+        amount: "500.00",
+        bill: Some(("20251202", "GS1/P/0001", "New Ref")),
+    });
+    let other = BillRow {
+        party: "SYN GS1 Supplier C",
+        gstin: "08ZZZZZ0000Z3ZO",
+        legs,
+        ..c0
+    };
+    assert_eq!(
+        judged(
+            &answer_of(&company(), std::slice::from_ref(&other)),
+            &supplier_b(),
             &bill("GS1/P/0001", "20251201")
         ),
-        Ok(Some(BookedCopy::PossiblyBooked(holder("58", "20251203"))))
+        Ok(None)
+    );
+    // The same row with its party blank is tied by the leg.
+    let blank = BillRow {
+        party: "",
+        gstin: "",
+        ..other
+    };
+    assert_eq!(
+        judged(
+            &answer_of(&company(), &[blank]),
+            &supplier_b(),
+            &bill("GS1/P/0001", "20251201")
+        ),
+        Ok(Some(BookedCopy::Booked(holder("57", "20251202"))))
+    );
+}
+
+/// A number read's minimal row: its GUID (none when `guid` is empty), whether it is cancelled,
+/// and whether its voucher type is of the Purchase class.
+fn number_row(guid: &str, cancelled: bool, purchase: bool, optional: bool) -> String {
+    let yes = |value: bool| if value { "Yes" } else { "No" };
+    let guid = if guid.is_empty() {
+        String::new()
+    } else {
+        format!("<GUID>{guid}</GUID>")
+    };
+    format!(
+        "<VOUCHER><DATE TYPE=\"Date\">20251202</DATE>{guid}<VOUCHERNUMBER>1</VOUCHERNUMBER><ISCANCELLED TYPE=\"Logical\">{}</ISCANCELLED><ISOPTIONAL TYPE=\"Logical\">{}</ISOPTIONAL><BRIDGEVCHISPURCHASE TYPE=\"Logical\">{}</BRIDGEVCHISPURCHASE></VOUCHER>",
+        yes(cancelled),
+        yes(optional),
+        yes(purchase),
+    )
+}
+
+fn number_answer(rows: &[String]) -> String {
+    format!(
+        "<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION>{}</COLLECTION></DATA></BODY></ENVELOPE>",
+        rows.concat()
+    )
+}
+
+/// The control a number read gives: the GUID of each Purchase-class row, a cancelled and an
+/// optional one included, and no row of another class (a Sales, Journal or Payment voucher
+/// answers No to the Purchase compute). A Purchase-class row with no GUID is an error.
+#[test]
+fn the_control_is_every_purchase_class_guid_of_the_number_read() {
+    use super::super::wire::class_guids;
+    use crate::agent::agent_import::InvoiceClass;
+    let answer = number_answer(&[
+        number_row(&guid(1), false, true, false),
+        number_row(&guid(2), true, true, false),
+        number_row(&guid(3), false, true, true),
+        // A Sales, a Journal and a Payment voucher: each answers No to the Purchase compute.
+        number_row(&guid(4), false, false, false),
+        number_row(&guid(5), false, false, false),
+        number_row(&guid(6), true, false, false),
+    ]);
+    assert_eq!(
+        class_guids(&answer, InvoiceClass::Purchase),
+        Ok(vec![guid(1), guid(2), guid(3)])
+    );
+    assert_eq!(
+        class_guids(&number_answer(&[]), InvoiceClass::Purchase),
+        Ok(vec![])
+    );
+    assert_eq!(
+        class_guids(
+            &number_answer(&[
+                number_row(&guid(1), false, true, false),
+                number_row("", false, true, false),
+            ]),
+            InvoiceClass::Purchase
+        ),
+        Err("invoice_number_row_guid_missing")
+    );
+    // A row of another class needs no GUID: it is no part of the control.
+    assert_eq!(
+        class_guids(
+            &number_answer(&[number_row("", false, false, false)]),
+            InvoiceClass::Purchase
+        ),
+        Ok(vec![])
+    );
+}
+
+/// On a captured number read (the pilot lab's August, row 2162-M1, `lab_number_months`), the
+/// control is the GUID of each of its 34 Sales-class rows, the cancelled one included, and none
+/// of its six rows of other classes. The capture answers the Sales compute only, so asked for the
+/// Purchase class it cannot be read: a class element missing is never a No.
+#[test]
+fn the_control_of_a_captured_number_read_is_its_class_rows_guids() {
+    use super::super::wire::class_guids;
+    use crate::agent::agent_import::InvoiceClass;
+    let bytes = crate::agent::agent_import::tests::lab_number_months()[4].3;
+    let units = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect::<Vec<_>>();
+    let xml = String::from_utf16(&units).unwrap();
+    let xml = xml.trim_start_matches('\u{feff}');
+    let pilot = crate::agent::agent_import::tests::pilot_lab_guid();
+    let suffixes = [
+        0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x10, 0x11, 0x12, 0x13,
+        0x14, 0x15, 0x16, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x28,
+        0x29, 0x2a, 0x2b, 0x2c,
+    ];
+    assert_eq!(
+        class_guids(xml, InvoiceClass::Sales),
+        Ok(suffixes
+            .iter()
+            .map(|suffix| format!("{pilot}-{suffix:08x}"))
+            .collect::<Vec<_>>())
+    );
+    assert_eq!(
+        class_guids(xml, InvoiceClass::Purchase),
+        Err("invoice_number_class_unread")
     );
 }
 
@@ -363,13 +615,19 @@ fn an_answer_that_cannot_be_judged_is_not_checked() {
     );
 }
 
-/// A month read that fails over the transport's response cap or past its per-leg deadline holds
-/// more than one read can carry: the Purchase is refused as not checked, naming the month and the
-/// limit. Any other failure of the read stays the read's own failure.
+/// A month read that fails over the transport's response cap is too large to check, and one past
+/// its per-leg deadline too slow this time: either refuses the Purchase as not checked, naming the
+/// month, the reason and the limit. Any other failure of the read stays the read's own failure.
 #[test]
-fn a_month_too_large_to_read_refuses_as_not_checked_and_another_failure_stays_a_failure() {
+fn a_month_too_large_or_too_slow_refuses_as_not_checked_and_another_failure_stays_a_failure() {
     use super::super::{supplier_bill_read_failed, InvoiceAdmission, RefusalDetail};
-    for code in ["response_size_limit_exceeded", "request_deadline_exceeded"] {
+    for (code, reason) in [
+        (
+            "response_size_limit_exceeded",
+            "supplier_bills_month_too_large",
+        ),
+        ("request_deadline_exceeded", "supplier_bills_month_too_slow"),
+    ] {
         match supplier_bill_read_failed(
             &december(),
             crate::agent::ToolFailure::from(code.to_string()),
@@ -379,9 +637,7 @@ fn a_month_too_large_to_read_refuses_as_not_checked_and_another_failure_stays_a_
                 assert_eq!(refusals[0].code, "purchase_supplier_bills_not_checked");
                 assert_eq!(
                     refusals[0].detail,
-                    RefusalDetail::Value(format!(
-                        "20251201 to 20251231: supplier_bills_month_too_large ({code})"
-                    ))
+                    RefusalDetail::Value(format!("20251201 to 20251231: {reason} ({code})"))
                 );
             }
             InvoiceAdmission::Failed(failure) => panic!("{code}: failed {}", failure.code),

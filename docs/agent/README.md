@@ -4694,6 +4694,9 @@ refused.
 
 The published 0.8.0 file has not yet been run against TallyPrime.
 
+This record moved here from the root README. The package and program SHA-256 values, commit ids, workflow run ids and
+lab-record commits it named are recorded in the git history of `README.md`.
+
 Each line below is recorded in the repository or on the linked issue or pull
 request, unless marked as reported by the owner. Each ran on licensed
 TallyPrime Silver 7.1 and synthetic companies unless stated. This
@@ -4707,9 +4710,9 @@ guide and
   does not name the Tally release or licence tier). Not every read has its own
   recorded live run.
 - Posting one Journal, on a development build from 22 September 2026
-  ([issue #579](https://github.com/ComplyEaze/bridge/issues/579#issuecomment-5773745569)),
+  ([issue #579](https://github.com/ComplyEaze/bridge/issues/579)),
   and a Payment, a Contra and two Receipts (one of three entries) with the
-  approval dialog on macOS ([PR #600](https://github.com/ComplyEaze/bridge/pull/600#issuecomment-5781144386)),
+  approval dialog on macOS ([PR #600](https://github.com/ComplyEaze/bridge/pull/600)),
   each read back as posted. These builds predate the release published on
   26 September 2026 (version 0.3.0).
 - Native posts of ten batches on licensed TallyPrime Gold 7.1, in one session
@@ -4800,19 +4803,14 @@ guide and
   or Claude Desktop builds. The record is the contributor's reports on #1413.
 - Builds of 0.6.0 on a Windows computer, on 16 October 2026 (#1148). One Windows 10 Home 22H2 computer, Claude Desktop
   2.37337.1.0 from the Microsoft Store, TallyPrime 7.1 Silver on port 9001, one new synthetic company. What was run: the CI package
-  of the release pull request (commit `a3b7316947cdf3c5ce46615c8b89e45d538345f3`, `bridge-tally.mcpb` SHA-256
-  `6b83ca74377d7ed86a2b524f4d53bd2e9753b3318bfa6634078d5f5645184022`, `bridge_mcp.exe` SHA-256
-  `e9780806594e60afabdb83d35bb751f0aeefba708b2b63c33b11452bbf0e5a84`) with the one posting setting on: a Journal, a Receipt,
+  of the release pull request with the one posting setting on: a Journal, a Receipt,
   a Contra and a Payment posted once each with no voucher number, and one batch of three (a Payment, a Receipt and a Contra)
   posted after one approval. Every post created what it sent, and every voucher read `posted_verified` in the post's own
   readback and again in `verify_import`. The approval window showed in front of a full-screen Tally and of Claude Desktop (one screen, one run), with No as the
   default, and took keyboard focus (a Down arrow meant for Tally moved the selection inside the window; Enter alone refuses,
   arrow keys then Enter can reach Yes; a typed letter was not tried in that run; later that day, on the published file, a typed n declined the window and a typed y approved it: [#1780](https://github.com/ComplyEaze/bridge/issues/1780)). Then a package built by the release
-  workflow's own steps (rehearsal run 38885882661, `bridge_mcp.exe` SHA-256
-  `10e4614f74eab975897834ec1c9750edbe9fc7ad91584b802e5cde57a8180899`) was installed over it, kept its port and posting settings (the same version, not an upgrade), and posted one more
-  Journal the same way. The published file (`bridge-tally-mcp-v0.6.0-windows-x64.mcpb` SHA-256
-  `7bf81f08e058fc7ae00ccc51b3dceec10dc50d45dca8477a0438fd9b5a2852ca`, `bridge_mcp.exe` SHA-256
-  `1e41e039fbf3daaf6be5a3c8e2f5e0bd1245a745abc5e78349fd83ce678224c1`) is neither of those: its exe differs from the rehearsal's in
+  workflow's own steps (a rehearsal run of the release workflow on 16 October 2026) was installed over it, kept its port and posting settings (the same version, not an upgrade), and posted one more
+  Journal the same way. The published file (`bridge-tally-mcp-v0.6.0-windows-x64.mcpb`) is neither of those: its exe differs from the rehearsal's in
   77 of 26,503,168 bytes, and on a live TallyPrime it was run only in the probes of 16 October 2026 ([#1780](https://github.com/ComplyEaze/bridge/issues/1780)) noted above: a typed n declined; a typed y approved a post that came too late in the call to be sent; the call made again 27 minutes later, after that approval had expired, opened a new window; answered with a mouse click on Yes, it posted one Contra, read back `posted_verified`. What was not run on any of these builds, among others: a batch of Journals, a batch of
   more than 3, a refused or partly landed post, amendments, the review window, an On Account approval, the retired batch
   variable, the voucher-numbering rows (#724, #1668), `voucher_read_cost` against a real `vouchers` call, the Store-install
@@ -4820,30 +4818,24 @@ guide and
   Sales invoice posting (not offered in 0.6.0), Gold, macOS, other Windows or Tally releases, and an upgrade from 0.5.1. The
   record of the pass is in the 0.6.0 entry of the changelog; the comparison with the published file was made from the release
   assets after the release.
-- The published 0.6.1 file for Windows, on 27 October 2026. `bridge-tally-mcp-v0.6.1-windows-x64.mcpb` (SHA-256
-  `7812d8ad7b0ff6a07eac20828dfedaef4d50104bd5d679db3fc03c26e784c47a`, equal to its `.sha256` file, smoke report and provenance
-  record; `bridge_mcp.exe` SHA-256 `bdd428e4806bdbf70925956f90d410df48a0470b1a2f78c746c4c18088471d8d`), unpacked and started
+- The published 0.6.1 file for Windows, on 27 October 2026. `bridge-tally-mcp-v0.6.1-windows-x64.mcpb` (its SHA-256 equal to its `.sha256` file, smoke report and provenance
+  record), unpacked and started
   directly by our test client (not installed in Claude Desktop; the posting and import settings unset, so it listed 29 tools),
   against licensed TallyPrime 7.2 Silver with one synthetic company: it reported version 0.6.1, and `tally_status`,
   `list_companies` and `ledger_masters` answered. Nothing was posted. Not run: the macOS file, Claude Desktop, posting,
   `audit_test_run` with its setting on, any other read. Record:
-  [`lab/061-post-publish-answers`](https://github.com/ComplyEaze/bridge/tree/647a64014ce7369acc611b7adc3de63bd80df708/lab/061-post-publish-answers)
-  at commit `647a64014ce7369acc611b7adc3de63bd80df708`.
-- The release-candidate package of 0.7.0 for Windows, on 30 October 2026: the CI package of master commit
-  `026ba163dfcbf75d515a24d0dbbf14c5245534ec`, which holds every code change of 0.7.0 (`bridge-tally.mcpb` SHA-256
-  `ec689fd7a664c9d36146648f5839c9d1487cc2d18ba3d5bcd14681e0b8a33bb8`, `bridge_mcp.exe` SHA-256
-  `576cc0c5aab4e72c43c05799116d76a29429c595a86dd54834d841c551f50d7c`; it reports version 0.6.1, because the version change
+  `lab/061-post-publish-answers`, in the repository history.
+- The release-candidate package of 0.7.0 for Windows, on 30 October 2026: the CI package of a master commit
+  that holds every code change of 0.7.0 (it reports version 0.6.1, because the version change
   merges after it), started directly by our test client (not installed in Claude Desktop), against licensed TallyPrime 7.2
   Silver, each row on its own synthetic company. The live pass of writes (one approved post, posted and verified, and a batch
   refused before its approval box), one ledger create (declined with nothing sent, then created and read back as
   `posted_verified`), the cost-centre summary of `vouchers` and a ledger asked for by its alias all passed. Not run: the
   settle dialog on a whole refusal (Tally's period lock needs user security), the approval boxes with Claude Desktop as the
   server's parent, the macOS package, and the published 0.7.0 file. Record:
-  [`lab/0.7.0-rc-sitting-answers`](https://github.com/ComplyEaze/bridge/tree/ed05b6ff200e4a8f5390b9482d4e73af1cf3b160/lab/0.7.0-rc-sitting-answers)
-  at commit `ed05b6ff200e4a8f5390b9482d4e73af1cf3b160`.
-- The published 0.7.0 file for Windows, on 30 October 2026. `bridge-tally-mcp-v0.7.0-windows-x64.mcpb` (SHA-256
-  `291a4ed95c758fad9fa04cd21a66be889e90a2fd03960fbceeec2c2a7242d4ec`, equal to its `.sha256` file, smoke report and provenance
-  record; `bridge_mcp.exe` SHA-256 `48d2f7430b26da0d8f670eb74a27df46b99b7d45e05e102504482ddf24c8ba2d`), unpacked and started
+  `lab/0.7.0-rc-sitting-answers`, in the repository history.
+- The published 0.7.0 file for Windows, on 30 October 2026. `bridge-tally-mcp-v0.7.0-windows-x64.mcpb` (its SHA-256 equal to its `.sha256` file, smoke report and provenance
+  record), unpacked and started
   directly by our test client (not installed in Claude Desktop), against licensed TallyPrime 7.2 Silver with one synthetic
   company: it reported version 0.7.0, and `tally_status`, `list_companies` and `ledger_masters` answered; a second launch read
   the ledger masters again, and the company's marks had not moved. Nothing was posted. The import, posting, ledger-create and
@@ -4851,8 +4843,7 @@ guide and
   data-folder ones), so it listed 30 tools; the Claude Desktop extension always turns import on, which adds
   `build_import_xml`, `parse_bank_statement` and `parse_bank_statement_csv`, the 33 of the release's smoke report. Not run:
   the macOS file, Claude Desktop, posting, ledger creation, `audit_test_run` with its setting on, any other read. Record:
-  [`lab/0.7.0-post-publish-answers`](https://github.com/ComplyEaze/bridge/tree/89ef968dd482eabcb32d225b373838b84732c512/lab/0.7.0-post-publish-answers)
-  at commit `89ef968dd482eabcb32d225b373838b84732c512`.
+  `lab/0.7.0-post-publish-answers`, in the repository history.
 - The bank-statement path through its fourth step, on a Mac, on 4 and 5 October
   2026, with that same CI-built 0.4.2 candidate (installed on 3 October; not the
   published file), against licensed TallyPrime Silver 7.1 holding the lab's own

@@ -440,6 +440,28 @@ async fn a_copy_of_the_bill_in_any_month_of_the_year_is_refused_at_that_month() 
         assert_eq!(sent, order.find("eHsHse").unwrap() + 6, "{party}");
         assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
     }
+    // DERIVED: the same copy saved as optional, as the lab's K2 was.
+    let optional = vec![(
+        6,
+        'H',
+        answer_of(
+            &pilot_lab_guid(),
+            &[BillRow {
+                optional: true,
+                ..pilot_bill_row("20261010", "BRIDGE Walk-in", "08ZZZZZ0000Z3ZO")
+            }],
+        ),
+    )];
+    let (seen, voucher, sent, order) = admit_purchase_with_months(&optional).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bill_possibly_booked",
+            "Purchase No. P-9 dated 20261010".to_string()
+        )])
+    );
+    assert_eq!(sent, order.find("eHsHse").unwrap() + 6);
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
     let (seen, voucher, _, _) =
         admit_purchase_with_months(&october("BRIDGE Other Supplier", "08ZZZZZ0000Z4ZN")).await;
     assert_eq!(seen, Ok(()));
@@ -478,5 +500,51 @@ async fn a_failed_or_truncated_month_refuses_as_not_checked_with_nothing_sent_af
         );
         assert_eq!(sent, order.find("eFsFse").unwrap() + 6, "{case}");
         assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+    }
+}
+
+/// A Purchase's plan carries its bill's twelve month reads, April to March, in
+/// order, each the read the build sends; a Sales invoice's carries none. A
+/// carried plan whose months are missing, one short or one swapped for
+/// another read does not fit the Purchase: a wiring fault.
+#[test]
+fn a_purchases_plan_carries_its_years_months_and_a_plan_without_them_does_not_fit() {
+    use crate::tally::approved_import::ApprovedImportAdmissionError::AdmissionInconsistent;
+    let never = ledger::NumberControl::NoneStanding;
+    let purchase = pilot_purchase("BRIDGE Walk-in");
+    let plan = plan_of_in(&purchase, &never, &purchase_catalogue());
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new(PILOT).unwrap();
+    let mut first = TallyDate::parse("20260401".to_string()).unwrap();
+    let mut wanted = Vec::new();
+    for _ in 0..12 {
+        let month = crate::agent::read_profiles::CalendarMonth::holding(&first).unwrap();
+        wanted.push(
+            crate::tally::agent_read_request::AgentReadRequest::parse(
+                crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
+            )
+            .unwrap(),
+        );
+        first = month.last().next_day().unwrap();
+    }
+    assert_eq!(plan.supplier_bills, wanted);
+    assert!(
+        plan_of(&pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales"), &never)
+            .supplier_bills
+            .is_empty()
+    );
+    assert_eq!(invoice::fit_plan(&plan, &plan), Ok(()));
+    let mut none = plan.clone();
+    none.supplier_bills.clear();
+    let mut short = plan.clone();
+    short.supplier_bills.pop();
+    let mut swapped = plan.clone();
+    swapped.supplier_bills[3] = plan.supplier_bills[4].clone();
+    for (case, carried) in [("none", none), ("short", short), ("swapped", swapped)] {
+        assert_eq!(
+            invoice::fit_plan(&plan, &carried),
+            Err(AdmissionInconsistent),
+            "{case}"
+        );
     }
 }

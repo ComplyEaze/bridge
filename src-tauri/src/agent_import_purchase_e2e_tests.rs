@@ -4,10 +4,11 @@
 //! counted edits standing for a book set up for a purchase (the party under
 //! Sundry Creditors and made Regular, the service ledgers under Purchase
 //! Accounts, the voucher type `BRIDGE Sales` a child of Purchase, the month
-//! reads' class compute answered as the Purchase class's). The supplier-bill
-//! month reads (`B`) are answered with no row (`supplier_bill_answers`,
-//! DERIVED from the lab's answer to row 628-C0b R1): the pilot book was never
-//! sent them.
+//! reads' class compute answered as the Purchase class's). Each supplier-bill
+//! month read (`a` for April to `r` for March) is answered in the shape of the
+//! lab's answer to row 628-C0b R1 with a row for each Purchase its month's
+//! number read returns, of another supplier (`supplier_bill_answers`,
+//! DERIVED): the pilot book was never sent them.
 use super::*;
 
 /// The build's reads of `PILOT_ORDER`, up to the post, with the Purchase's
@@ -16,7 +17,7 @@ const PURCHASE_BUILD_ORDER: &str = concat!(
     "seesesekskseemsmseebsbscscsbsbseseebsbsLsLsPsPsgsgsbsbseseeQsQse",
     "eTsTse",
     pilot_number_months!(),
-    "eBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBse",
+    "easaseedsdseefsfseehshseeisiseejsjseelslseensnseeososeepspseeqsqseersrse",
     "eCsCseeOsOseemsmseseeXsXsYsYseseekskseewswseseseeses",
 );
 
@@ -94,6 +95,17 @@ fn regrouped(text: String) -> String {
     )
 }
 
+/// The letter of each supplier-bill month read, April to March.
+const BILL_MONTHS: &str = "adfhijlnopqr";
+
+/// The number read of the month `letter` as the Purchase build is served it:
+/// the capture with its class compute answered as the Purchase class's.
+fn purchase_number_month(letter: char) -> String {
+    let body = captured(pilot_bytes(letter).unwrap());
+    let times = body.matches("BRIDGEVCHISSALES").count();
+    edited(body, &[("BRIDGEVCHISSALES", "BRIDGEVCHISPURCHASE", times)])
+}
+
 fn purchase_plan(letter: char) -> ScenarioPlan {
     let typed = |text: String, parent: &str, purchase: &str| {
         row_edited(text, "<VOUCHERTYPE NAME=\"BRIDGE Sales\"", parent, purchase)
@@ -139,17 +151,17 @@ fn purchase_plan(letter: char) -> ScenarioPlan {
             "<PARENT TYPE=\"String\">Sales</PARENT>",
             "<PARENT TYPE=\"String\">Purchase</PARENT>",
         )),
-        '1'..='9' | 'x' | 'y' | 'z' => {
-            let body = captured(pilot_bytes(letter).unwrap());
-            let times = body.matches("BRIDGEVCHISSALES").count();
-            pilot_answer(edited(
-                body,
-                &[("BRIDGEVCHISSALES", "BRIDGEVCHISPURCHASE", times)],
-            ))
+        '1'..='9' | 'x' | 'y' | 'z' => pilot_answer(purchase_number_month(letter)),
+        month if BILL_MONTHS.contains(month) => {
+            let index = BILL_MONTHS.find(month).unwrap();
+            let number = "123456789xyz".chars().nth(index).unwrap();
+            pilot_answer(
+                crate::agent::agent_import::tests::supplier_bill_answers::mirroring(
+                    PILOT_GUID,
+                    &purchase_number_month(number),
+                ),
+            )
         }
-        'B' => pilot_answer(
-            crate::agent::agent_import::tests::supplier_bill_answers::answer_of(PILOT_GUID, &[]),
-        ),
         other => pilot_plan(other),
     }
 }
@@ -217,7 +229,7 @@ async fn a_purchase_is_built_through_the_tool_on_the_pilot_answers_turned_round(
     let months = PURCHASE_BUILD_ORDER
         .chars()
         .zip(&observed)
-        .filter(|(letter, _)| *letter == 'B')
+        .filter(|(letter, _)| BILL_MONTHS.contains(*letter))
         .map(|(_, request)| request.request_body_sha256.clone())
         .collect::<Vec<_>>();
     assert_eq!(
@@ -228,7 +240,7 @@ async fn a_purchase_is_built_through_the_tool_on_the_pilot_answers_turned_round(
             .collect::<Vec<_>>()
     );
     let last_number_month = PURCHASE_BUILD_ORDER.rfind('z').unwrap();
-    assert!(PURCHASE_BUILD_ORDER.find('B').unwrap() > last_number_month);
+    assert!(PURCHASE_BUILD_ORDER.find('a').unwrap() > last_number_month);
     let saved = server.import_ledger().unwrap();
     let line = saved.last().unwrap();
     let voucher = &line.vouchers[0];

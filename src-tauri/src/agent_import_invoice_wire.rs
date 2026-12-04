@@ -554,6 +554,23 @@ fn class_rows(xml: &str, class: InvoiceClass) -> Result<Vec<Row>, &'static str> 
     Ok(sales)
 }
 
+/// The GUID of each voucher of `class` a window read of the invoice's number
+/// returned, cancelled ones included: the control of a Purchase's supplier-bill
+/// read of the same month (#628), which must return each of them. A row of
+/// the class with no GUID is an error, never a voucher left out of the control.
+pub(super) fn class_guids(xml: &str, class: InvoiceClass) -> Result<Vec<String>, &'static str> {
+    class_rows(xml, class)?
+        .iter()
+        .map(|row| {
+            row.one("GUID")?
+                .map(str::trim)
+                .filter(|guid| !guid.is_empty())
+                .map(str::to_string)
+                .ok_or("invoice_number_row_guid_missing")
+        })
+        .collect()
+}
+
 /// What a window answer that did not show the control holds instead (#2162
 /// item 13): its Sales-class row count, and the row of either class carrying
 /// the control's voucher GUID, if one does, as that row reads. `None` for the

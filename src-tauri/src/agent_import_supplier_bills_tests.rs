@@ -36,12 +36,18 @@ fn bill(number: &str, bill_date: &str) -> IncomingInvoice {
     }
 }
 
+/// The judgement of `xml` beside a number read of December that holds no Purchase.
 fn judged(
     xml: &str,
     supplier: &Supplier<'_>,
     incoming: &IncomingInvoice,
 ) -> Result<Option<BookedCopy>, NotChecked> {
-    copy_in_month(xml, &company(), &december(), supplier, incoming)
+    copy_in_month(xml, &company(), &december(), supplier, incoming, &[])
+}
+
+/// The GUID the answers give the row of `serial`.
+fn guid(serial: u32) -> String {
+    format!("{}-{serial:08x}", company())
 }
 
 fn holder(number: &str, date: &str) -> Holder {
@@ -175,16 +181,123 @@ fn a_row_is_the_suppliers_by_ledger_or_gstin_and_another_suppliers_bill_passes()
     );
 }
 
-/// A month with no voucher holds no copy.
+/// A month with no voucher holds no copy only when the number read of the month holds no Purchase
+/// either. An answer that leaves out a Purchase the number read returned, an empty one included,
+/// is not checked, whatever else it holds. The control counts a cancelled Purchase (K3) and an
+/// optional one (K2), and its GUIDs are compared without regard to case; a Journal or Payment of
+/// the month is no part of it.
 #[test]
-fn an_empty_month_holds_no_copy() {
+fn an_empty_month_holds_no_copy_only_beside_a_number_read_with_no_purchase() {
+    let incoming = bill("GS1/P/0004", "20251201");
+    let beside = |xml: &str, control: &[String]| {
+        copy_in_month(
+            xml,
+            &company(),
+            &december(),
+            &supplier_b(),
+            &incoming,
+            control,
+        )
+    };
+    let empty = answer_of(&company(), &[]);
+    assert_eq!(beside(&empty, &[]), Ok(None));
+    assert_eq!(
+        beside(&empty, &[guid(0x41)]),
+        Err("supplier_bills_control_missing")
+    );
+    let whole = c0b_december(&company());
+    let purchases = [0x41, 0x42, 0x43, 0x44].map(guid);
+    assert_eq!(beside(&whole, &purchases), Ok(None));
+    let shouted = purchases.clone().map(|guid| guid.to_uppercase());
+    assert_eq!(beside(&whole, &shouted), Ok(None));
+    // DERIVED: a fifth Purchase the number read returned and this answer does not hold.
+    let mut more = purchases.to_vec();
+    more.push(guid(0x47));
+    assert_eq!(beside(&whole, &more), Err("supplier_bills_control_missing"));
+    // Without K3, the cancelled Purchase the control names.
+    let rows = c0b_december_rows();
+    let without_k3 = answer_of(
+        &company(),
+        &[rows[0].clone(), rows[1].clone(), rows[2].clone()],
+    );
+    assert_eq!(
+        beside(&without_k3, &purchases),
+        Err("supplier_bills_control_missing")
+    );
+}
+
+/// A Purchase saved with a blank party (no `PARTYLEDGERNAME`, no `PARTYGSTIN`) is the supplier's
+/// when one of its legs is the supplier's ledger, and that leg's bill allocations are read: C0 so
+/// saved is booked on its reference, and on its bill name alone is possibly booked.
+#[test]
+fn a_blank_party_row_is_the_suppliers_by_its_leg() {
+    let c0 = c0b_december_rows()[0].clone();
+    let incoming = bill("GS1/P/0001", "20251201");
+    // DERIVED: C0 with its party and GSTIN emptied.
+    let blank = BillRow {
+        party: "",
+        gstin: "",
+        ..c0
+    };
     assert_eq!(
         judged(
-            &answer_of(&company(), &[]),
+            &answer_of(&company(), std::slice::from_ref(&blank)),
             &supplier_b(),
+            &incoming
+        ),
+        Ok(Some(BookedCopy::Booked(holder("57", "20251202"))))
+    );
+    let named_only = BillRow {
+        reference: "",
+        reference_date: "",
+        ..blank
+    };
+    assert_eq!(
+        judged(
+            &answer_of(&company(), &[named_only]),
+            &supplier_b(),
+            &incoming
+        ),
+        Ok(Some(BookedCopy::PossiblyBooked(holder("57", "20251202"))))
+    );
+}
+
+/// A ledger name is one ledger whatever its case and surrounding spaces, on the party, on a leg
+/// and on the supplier alike: K1 keyed on its bill name alone, its party and its leg written in
+/// other cases, is found for a supplier whose ledger is given with spaces around it.
+#[test]
+fn ledger_names_compare_trimmed_and_without_case_on_every_side() {
+    let k1 = c0b_december_rows()[1].clone();
+    // DERIVED: K1 with no REFERENCE, its party upper-cased and its party leg lower-cased.
+    let recased = BillRow {
+        reference: "",
+        reference_date: "",
+        party: "SYN GS1 SUPPLIER B",
+        gstin: "",
+        legs: k1
+            .legs
+            .iter()
+            .map(|leg| Leg {
+                ledger: if leg.ledger == "SYN GS1 Supplier B" {
+                    "syn gs1 supplier b"
+                } else {
+                    leg.ledger
+                },
+                ..leg.clone()
+            })
+            .collect(),
+        ..k1
+    };
+    assert_eq!(
+        judged(
+            &answer_of(&company(), &[recased]),
+            &Supplier {
+                ledger: "  SYN GS1 Supplier B ",
+                gstin: None,
+            },
             &bill("GS1/P/0001", "20251201")
         ),
-        Ok(None)
+        Ok(Some(BookedCopy::PossiblyBooked(holder("58", "20251203"))))
     );
 }
 
@@ -248,4 +361,37 @@ fn an_answer_that_cannot_be_judged_is_not_checked() {
         ),
         Err("supplier_bills_window_not_honoured")
     );
+}
+
+/// A month read that fails over the transport's response cap or past its per-leg deadline holds
+/// more than one read can carry: the Purchase is refused as not checked, naming the month and the
+/// limit. Any other failure of the read stays the read's own failure.
+#[test]
+fn a_month_too_large_to_read_refuses_as_not_checked_and_another_failure_stays_a_failure() {
+    use super::super::{supplier_bill_read_failed, InvoiceAdmission, RefusalDetail};
+    for code in ["response_size_limit_exceeded", "request_deadline_exceeded"] {
+        match supplier_bill_read_failed(
+            &december(),
+            crate::agent::ToolFailure::from(code.to_string()),
+        ) {
+            InvoiceAdmission::Refused(refusals) => {
+                assert_eq!(refusals.len(), 1, "{code}");
+                assert_eq!(refusals[0].code, "purchase_supplier_bills_not_checked");
+                assert_eq!(
+                    refusals[0].detail,
+                    RefusalDetail::Value(format!(
+                        "20251201 to 20251231: supplier_bills_month_too_large ({code})"
+                    ))
+                );
+            }
+            InvoiceAdmission::Failed(failure) => panic!("{code}: failed {}", failure.code),
+        }
+    }
+    match supplier_bill_read_failed(
+        &december(),
+        crate::agent::ToolFailure::from("agent_runtime_read_failed".to_string()),
+    ) {
+        InvoiceAdmission::Failed(failure) => assert_eq!(failure.code, "agent_runtime_read_failed"),
+        InvoiceAdmission::Refused(refusals) => panic!("refused {refusals:?}"),
+    }
 }

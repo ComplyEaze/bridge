@@ -2551,10 +2551,14 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         "purchase_supplier_bills_not_checked" => Some(
             "ComplyEaze Bridge reads this financial year's vouchers one month at a time to \
              check that the supplier's bill is not already in the book, and the answer for \
-             the month the detail names could not be read whole, so the bill was not checked \
-             and the Purchase was refused. Nothing was posted. Build it again once; if it is \
-             refused the same way, tell the user the bill could not be checked and that this \
-             Purchase has to be entered in Tally itself.",
+             the month the detail names could not be read whole or did not hold every Purchase \
+             of that month, so the bill was not checked and the Purchase was refused. Nothing \
+             was posted. If the detail says supplier_bills_month_too_large, that month holds \
+             too many vouchers to check in one read: tell the user the month is too large to \
+             check and that this Purchase must be entered in Tally itself, and do not build it \
+             again. Otherwise build it again once; if it is refused the same way, tell the user \
+             the bill could not be checked and that this Purchase has to be entered in Tally \
+             itself.",
         ),
         "purchase_ledger_hsn_unresolved" => Some(
             "The named purchase ledger has no HSN/SAC code on the Purchase date: not on the \

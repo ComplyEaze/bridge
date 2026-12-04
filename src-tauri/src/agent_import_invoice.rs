@@ -339,6 +339,42 @@ fn refuse_value(code: &'static str, value: impl Into<String>) -> InvoiceRefusal 
     }
 }
 
+/// A Purchase refused because its bill could not be checked against `month`'s
+/// answer (#628), naming the month and why.
+fn supplier_bills_not_checked(
+    month: &crate::agent::read_profiles::CalendarMonth,
+    reason: &str,
+) -> InvoiceRefusal {
+    refuse_value(
+        "purchase_supplier_bills_not_checked",
+        format!(
+            "{} to {}: {reason}",
+            month.first().as_str(),
+            month.last().as_str()
+        ),
+    )
+}
+
+/// A supplier-bill month read that failed in transport (#628). Over the
+/// response cap or past the per-leg deadline, the month holds more than one
+/// read can carry: the bill cannot be checked, which refuses the Purchase
+/// under its own code, naming the month and the limit. Any other failure
+/// stays the read's own.
+fn supplier_bill_read_failed(
+    month: &crate::agent::read_profiles::CalendarMonth,
+    failure: super::super::ToolFailure,
+) -> InvoiceAdmission {
+    match failure.code.as_str() {
+        code @ ("response_size_limit_exceeded" | "request_deadline_exceeded") => {
+            InvoiceAdmission::Refused(vec![supplier_bills_not_checked(
+                month,
+                &format!("supplier_bills_month_too_large ({code})"),
+            )])
+        }
+        _ => InvoiceAdmission::Failed(failure),
+    }
+}
+
 /// GST state codes and the names Tally uses for them.
 const STATES: &[(&str, &str)] = &[
     ("01", "Jammu & Kashmir"),
@@ -3418,13 +3454,24 @@ impl InvoiceJudge<'_> {
                 gstin,
             };
             for (month, body) in bill_months.iter().zip(&answers.supplier_bills) {
-                match supplier_bills::copy_in_month(
-                    body,
-                    self.identity.company_guid(),
-                    month,
-                    &supplier,
-                    &incoming,
-                ) {
+                // The control: the number read of the same month, which the
+                // plan always holds (a Purchase's bill is in its own year).
+                let control = months
+                    .iter()
+                    .position(|(first, last)| first == month.first() && last == month.last())
+                    .ok_or("supplier_bills_control_unavailable")
+                    .and_then(|index| wire::class_guids(&answers.number[index], class));
+                let judged = control.and_then(|control| {
+                    supplier_bills::copy_in_month(
+                        body,
+                        self.identity.company_guid(),
+                        month,
+                        &supplier,
+                        &incoming,
+                        &control,
+                    )
+                });
+                match judged {
                     Ok(None) => {}
                     Ok(Some(supplier_bills::BookedCopy::Booked(holder))) => {
                         return Err(refusing(refuse_value(
@@ -3439,14 +3486,7 @@ impl InvoiceJudge<'_> {
                         )));
                     }
                     Err(reason) => {
-                        return Err(refusing(refuse_value(
-                            "purchase_supplier_bills_not_checked",
-                            format!(
-                                "{} to {}: {reason}",
-                                month.first().as_str(),
-                                month.last().as_str()
-                            ),
-                        )));
+                        return Err(refusing(supplier_bills_not_checked(month, reason)));
                     }
                 }
             }
@@ -3721,7 +3761,19 @@ impl super::super::Server {
                     | Need::GroupHsn
                     | Need::Registration => {
                         let request = judge.request(need).map_err(admission_of)?;
-                        let (xml, read, _) = self.post_admitted_read(identity, request).await?;
+                        let (xml, read, _) =
+                            match (need, self.post_admitted_read(identity, request).await) {
+                                (_, Ok(answer)) => answer,
+                                (Need::SupplierBills(index), Err(failure)) => {
+                                    let months =
+                                        judge.supplier_bill_months().map_err(admission_of)?;
+                                    let month = months
+                                        .get(index)
+                                        .ok_or_else(|| failed("invoice_read_plan_inconsistent"))?;
+                                    return Err(supplier_bill_read_failed(month, failure));
+                                }
+                                (_, Err(failure)) => return Err(failure.into()),
+                            };
                         note(&mut evidence, read);
                         // Each need names its own slot, so a need added
                         // without one does not compile.

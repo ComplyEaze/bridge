@@ -298,6 +298,59 @@ pub(in crate::agent) fn answer_of(company_guid: &str, rows: &[BillRow]) -> Strin
     )
 }
 
+/// The text of the one `<{tag}>` element directly in `block`, attributes skipped.
+fn element<'a>(block: &'a str, tag: &str) -> &'a str {
+    let open = block
+        .find(&format!("<{tag}"))
+        .unwrap_or_else(|| panic!("{tag}"));
+    let from = open + block[open..].find('>').unwrap() + 1;
+    &block[from..from + block[from..].find(&format!("</{tag}>")).unwrap()]
+}
+
+/// DERIVED: the supplier-bill answer of a month whose number read (as served to the test, its
+/// class compute turned to the Purchase class) is `number_xml`. Each Purchase-class voucher the
+/// number read returns is a row here, with its GUID, date, number and cancelled flag, of another
+/// supplier (`BRIDGE Other Supplier`, no bill): the number read's own book, read wider. A month
+/// whose number read holds no Purchase gives an answer with no row. Rows are leaked for the test's
+/// life, as `BillRow` holds static text.
+pub(in crate::agent) fn mirroring(company_guid: &str, number_xml: &str) -> String {
+    let mut rows = Vec::new();
+    for block in number_xml.split("<VOUCHER ").skip(1) {
+        let block = &block[..block.find("</VOUCHER>").expect("a whole voucher")];
+        match element(block, "BRIDGEVCHISPURCHASE") {
+            "Yes" => {}
+            "No" => continue,
+            other => panic!("class {other}"),
+        }
+        let guid = element(block, "GUID").trim();
+        let serial = guid
+            .strip_prefix(&format!("{company_guid}-"))
+            .and_then(|suffix| u32::from_str_radix(suffix, 16).ok())
+            .unwrap_or_else(|| panic!("{guid}"));
+        let leak =
+            |text: &str| -> &'static str { Box::leak(text.trim().to_string().into_boxed_str()) };
+        rows.push(BillRow {
+            serial,
+            date: leak(element(block, "DATE")),
+            reference_date: "",
+            gstin: "08ZZZZZ0000Z4ZN",
+            kind: Kind::Purchase,
+            party: "BRIDGE Other Supplier",
+            number: leak(element(block, "VOUCHERNUMBER")),
+            reference: "",
+            optional: false,
+            cancelled: element(block, "ISCANCELLED") == "Yes",
+            legs: vec![Leg {
+                ledger: "BRIDGE Other Supplier",
+                positive: false,
+                amount: "100.00",
+                bill: None,
+            }],
+        });
+    }
+    answer_of(company_guid, &rows)
+}
+
 /// R1's December under `company_guid`.
 pub(in crate::agent) fn c0b_december(company_guid: &str) -> String {
     answer_of(company_guid, &c0b_december_rows())

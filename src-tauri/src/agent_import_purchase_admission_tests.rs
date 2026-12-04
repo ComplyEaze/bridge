@@ -10,12 +10,23 @@
 //! class's. Each edit asserts how many times its text occurs before it is made.
 //!
 //! A Purchase also reads every month of its bill's financial year for a copy of
-//! the bill (#628): `B` in `purchase_order`, answered by the lab's December
-//! answer to row 628-C0b R1 with no row (`supplier_bill_answers`, DERIVED: the
-//! pilot book was never sent that read), so no month holds a copy unless a test
-//! serves one.
+//! the bill (#628): `BILL_MONTHS` in `purchase_order`, each answered in the
+//! shape of the lab's answer to row 628-C0b R1 with a row for each Purchase its
+//! month's number read returns, of another supplier (`supplier_bill_answers`,
+//! DERIVED: the pilot book was never sent that read), so no month holds a copy
+//! unless a test serves one, and each month's control holds.
 use super::*;
-use crate::agent::agent_import::tests::supplier_bill_answers::{answer_of, BillRow, Kind, Leg};
+use crate::agent::agent_import::tests::supplier_bill_answers::{
+    answer_of, mirroring, BillRow, Kind, Leg,
+};
+
+/// The letter of each supplier-bill month read, April to March.
+const BILL_MONTHS: [char; 12] = ['a', 'd', 'f', 'h', 'i', 'j', 'l', 'n', 'o', 'p', 'q', 'r'];
+
+/// The first request of the supplier-bill month read `letter` in `order`.
+fn bill_read_at(order: &str, letter: char) -> usize {
+    order.find(&format!("e{letter}s{letter}se")).unwrap()
+}
 
 /// The Purchase's admission: `ADMISSION_ORDER` with its twelve supplier-bill
 /// month reads, April to March, after the number's months and before the
@@ -25,14 +36,14 @@ fn purchase_order() -> String {
 }
 
 /// [`purchase_order`] with the supplier-bill month at each index answered by
-/// its letter instead of `B`.
+/// its letter instead of its own in `BILL_MONTHS`.
 fn purchase_order_with(months: &[(usize, char)]) -> String {
     let bills = (0..12)
         .map(|index| {
             let letter = months
                 .iter()
                 .find(|(month, _)| *month == index)
-                .map_or('B', |(_, letter)| *letter);
+                .map_or(BILL_MONTHS[index], |(_, letter)| *letter);
             format!("e{letter}s{letter}se")
         })
         .collect::<String>();
@@ -119,17 +130,15 @@ fn purchase_answers(listing: String, august: &[u8]) -> Vec<(char, String)> {
         &[("<PARENT>Sales</PARENT>", "<PARENT>Purchase</PARENT>", 1)],
     );
     types.replace_range(start..end, &row);
-    bodies.push(('B', answer_of(&pilot_lab_guid(), &[])));
-    for month in "123456789xyz".chars() {
+    for (index, month) in "123456789xyz".chars().enumerate() {
         let body = match month {
             '5' => utf16(august),
             other => utf16(super::lab_number_months()[month_index(other)].3),
         };
         let times = body.matches("BRIDGEVCHISSALES").count();
-        bodies.push((
-            month,
-            edited(body, &[("BRIDGEVCHISSALES", "BRIDGEVCHISPURCHASE", times)]),
-        ));
+        let body = edited(body, &[("BRIDGEVCHISSALES", "BRIDGEVCHISPURCHASE", times)]);
+        bodies.push((BILL_MONTHS[index], mirroring(&pilot_lab_guid(), &body)));
+        bodies.push((month, body));
     }
     bodies
 }
@@ -341,7 +350,7 @@ async fn a_purchase_control_the_purchase_months_do_not_show_refuses_naming_its_b
             sentinel_batch_id(1)
         )])
     );
-    assert_eq!(sent, purchase_order().find("eBsBse").unwrap());
+    assert_eq!(sent, bill_read_at(&purchase_order(), BILL_MONTHS[0]));
     assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
 }
 
@@ -546,5 +555,104 @@ fn a_purchases_plan_carries_its_years_months_and_a_plan_without_them_does_not_fi
             Err(AdmissionInconsistent),
             "{case}"
         );
+    }
+}
+
+/// August's number read returns the Purchases of August (the pilot's August
+/// with BP/26-27/0010 left out, turned round). A supplier-bill answer for
+/// August with no row, well formed and saying nothing is booked, does not hold
+/// them: the Purchase is refused as not checked, naming August and the missing
+/// control, and nothing is sent after August's read. The same answer for a
+/// month whose number read holds no Purchase (April) passes the check.
+#[tokio::test]
+async fn an_empty_month_whose_number_read_holds_purchases_is_not_checked() {
+    let empty = answer_of(&pilot_lab_guid(), &[]);
+    let (seen, voucher, sent, order) = admit_purchase_with_months(&[(4, 'F', empty.clone())]).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bills_not_checked",
+            "20260801 to 20260831: supplier_bills_control_missing".to_string()
+        )])
+    );
+    assert_eq!(sent, bill_read_at(&order, 'F') + 6);
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+    let (seen, _, _, _) = admit_purchase_with_months(&[(0, 'F', empty)]).await;
+    assert_eq!(seen, Ok(()));
+}
+
+/// A month whose answer is over the transport's response cap fails the read in
+/// transport, which refuses the Purchase as not checked, naming the month and
+/// the limit, never as a read failure that may be retried: the month is too
+/// large to check. Nothing is sent after that read.
+#[tokio::test]
+async fn a_month_over_the_response_cap_refuses_as_not_checked_naming_it() {
+    let order = purchase_order_with(&[(0, 'F')]);
+    let answers = purchase_answers(
+        regular_supplier_listing(),
+        super::lab_numbers_august_without_0010(),
+    );
+    let lab = server_over(
+        order
+            .chars()
+            .map(|letter| match letter {
+                'F' => ScenarioPlan::new(Fixture::Oversized {
+                    minimum_bytes: bridge_tally_transport::XML_RESPONSE_MAX_BYTES + 1024,
+                }),
+                letter => match answers.iter().find(|(kind, _)| *kind == letter) {
+                    Some((_, body)) => answer(body.clone()),
+                    None => pilot_plan(letter),
+                },
+            })
+            .collect(),
+        &pilot_company_list(),
+        &pilot_lab_guid(),
+    );
+    let (seen, voucher, sent) = admit_purchase_on(lab, pilot_purchase("BRIDGE Walk-in")).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bills_not_checked",
+            "20260401 to 20260430: supplier_bills_month_too_large (response_size_limit_exceeded)"
+                .to_string()
+        )])
+    );
+    let at = bill_read_at(&order, 'F');
+    assert!(sent > at && sent <= at + 6, "{sent} {at}");
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+}
+
+/// A bill dated in March is read from the April that opens its year to that
+/// March; a bill dated 1 April from that April to the next March. The
+/// Purchase is dated in the bill's own year, as the edge requires.
+#[test]
+fn the_months_read_are_the_financial_year_of_the_bill() {
+    let never = ledger::NumberControl::NoneStanding;
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new(PILOT).unwrap();
+    for (voucher_date, bill_date, first) in [
+        ("20260315", "20260310", "20250401"),
+        ("20260402", "20260401", "20260401"),
+    ] {
+        let mut purchase = pilot_purchase("BRIDGE Walk-in");
+        purchase.date = TallyDate::parse(voucher_date.to_string()).unwrap();
+        purchase.invoice.as_mut().unwrap().supplier_bill_date =
+            Some(TallyDate::parse(bill_date.to_string()).unwrap());
+        let plan = plan_of_in(&purchase, &never, &purchase_catalogue());
+        let mut month_first = TallyDate::parse(first.to_string()).unwrap();
+        let mut wanted = Vec::new();
+        for _ in 0..12 {
+            let month = crate::agent::read_profiles::CalendarMonth::holding(&month_first).unwrap();
+            wanted.push(
+                crate::tally::agent_read_request::AgentReadRequest::parse(
+                    crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
+                )
+                .unwrap(),
+            );
+            month_first = month.last().next_day().unwrap();
+        }
+        assert_eq!(plan.supplier_bills, wanted, "{bill_date}");
+        // The last month read is the March that closes the year.
+        assert_eq!(&month_first.as_str()[4..], "0401", "{bill_date}");
     }
 }

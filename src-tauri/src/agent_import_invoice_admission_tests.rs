@@ -2724,3 +2724,6 @@ async fn a_parent_the_listing_did_not_return_is_not_a_group_called_not_observed(
         other => panic!("{other:?}"),
     }
 }
+
+#[path = "agent_import_purchase_admission_tests.rs"]
+mod purchase_admission_tests;

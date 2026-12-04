@@ -5013,6 +5013,25 @@ fn a_purchases_approval_names_the_supplier_and_the_bill_and_fits_the_dialog() {
         review_preview_for(&broken, &endpoint, PostScope::Vouchers).unwrap_err(),
         FailureCode::from(StockItemCreateCode::ReviewLayoutText)
     );
+    // A saved Purchase is never posted while the live list does not hold the
+    // type, however the batch came to be saved; under a list that names it,
+    // the same saved line is admitted.
+    assert!(!super::super::LIVE_QUALIFIED_VOUCHER_TYPES.contains(&VoucherType::Purchase));
+    assert_eq!(
+        admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1).unwrap_err(),
+        FailureCode::from(ImportPayloadCode::VoucherTypeUnqualified)
+    );
+    let with_purchase = [
+        super::super::LIVE_QUALIFIED_VOUCHER_TYPES,
+        &[VoucherType::Purchase],
+    ]
+    .concat()
+    .leak();
+    assert!(super::super::TEST_QUALIFIED_VOUCHER_TYPES
+        .sync_scope(with_purchase, || {
+            admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1)
+        })
+        .is_ok());
 }
 
 /// The approval a person gives to a GST invoice shows what they are agreeing to,

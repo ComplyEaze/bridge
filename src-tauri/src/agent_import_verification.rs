@@ -742,8 +742,18 @@ impl EInvoiceDetailsSent {
 }
 
 fn e_invoice_details_sent(expected: &ImportVoucher) -> Option<EInvoiceDetailsSent> {
-    if expected.voucher_type != VoucherType::Sales {
-        return None;
+    // Only a Sales invoice is e-invoiced by its own company. A note is
+    // refused e-invoice details at the build; a Purchase's IRN, if any, is
+    // the supplier's, so the note's words do not apply to it (#628).
+    match expected.voucher_type {
+        VoucherType::Sales => {}
+        VoucherType::CreditNote
+        | VoucherType::DebitNote
+        | VoucherType::Purchase
+        | VoucherType::Journal
+        | VoucherType::Payment
+        | VoucherType::Receipt
+        | VoucherType::Contra => return None,
     }
     let detail = expected.invoice.as_ref()?;
     // A new field must be looked at here, because it may be e-invoice details.
@@ -752,6 +762,7 @@ fn e_invoice_details_sent(expected: &ImportVoucher) -> Option<EInvoiceDetailsSen
         place_of_supply: _,
         round_off_ledger: _,
         original_invoice: _,
+        supplier_bill_date: _,
         observed: _,
         e_invoice,
     } = detail;

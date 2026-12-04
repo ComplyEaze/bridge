@@ -35,6 +35,7 @@ fn detail() -> InvoiceDetail {
         round_off_ledger: None,
         e_invoice: None,
         original_invoice: None,
+        supplier_bill_date: None,
         observed: None,
     }
 }
@@ -3961,6 +3962,7 @@ fn pilot_invoice(
                 .map(|(ledger, _)| ledger.to_string()),
             e_invoice: None,
             original_invoice: None,
+            supplier_bill_date: None,
             observed: Some(InvoiceObserved {
                 voucher_type_guid: "6b43e498-430c-4d5c-bfef-d32e2ab93c85-000000ce".to_string(),
                 party_gstin: None,
@@ -5450,3 +5452,6 @@ fn row_n134s_read_back_of_its_credit_note_has_no_difference() {
         vec!["bill_allocation"]
     );
 }
+
+#[path = "agent_import_purchase_tests.rs"]
+mod purchase_tests;

@@ -700,6 +700,22 @@ failure_codes! {
         /// A Credit Note or Debit Note carries e-invoice details, which were never measured on a
         /// note.
         NoteEInvoiceNotSupported = "note_e_invoice_not_supported",
+        /// A Sales invoice or a note carries a supplier's bill date, which only a Purchase has.
+        SupplierBillDateNotForSales = "invoice_supplier_bill_date_not_for_sales",
+        /// A Purchase does not carry the supplier's bill number in `reference`.
+        PurchaseBillRequired = "purchase_supplier_bill_required",
+        /// A Purchase's supplier bill number holds nothing but separators and spaces.
+        PurchaseBillInvalid = "purchase_supplier_bill_invalid",
+        /// A Purchase does not carry the supplier's bill date.
+        PurchaseBillDateRequired = "purchase_supplier_bill_date_required",
+        /// A Purchase's supplier bill is dated after the Purchase.
+        PurchaseBillAfterVoucher = "purchase_supplier_bill_after_voucher",
+        /// A Purchase's supplier bill is dated in another financial year than the Purchase.
+        PurchaseBillOtherYear = "purchase_supplier_bill_other_year",
+        /// A Purchase names an original invoice, which only a Credit Note or Debit Note has.
+        PurchaseOriginalInvoiceNotSupported = "purchase_original_invoice_not_supported",
+        /// A Purchase carries e-invoice details, which Bridge does not write on a Purchase.
+        PurchaseEInvoiceNotSupported = "purchase_e_invoice_not_supported",
         /// The round-off ledger is not a plain name, or no entry of the invoice uses it.
         RoundOffLedgerInvalid = "invoice_round_off_ledger_invalid",
         /// Two entries of the invoice name the same ledger.
@@ -1008,6 +1024,9 @@ failure_codes! {
         InvoiceReviewFormatText = "invoice_review_format_text",
         /// `post_import` would refuse the saved invoice's approval text as too large.
         InvoiceReviewTooLarge = "invoice_review_too_large",
+        /// `post_import` would refuse the saved Purchase's approval text as too large
+        /// (#628): its reference is the supplier's bill number, which is not shortened.
+        PurchaseReviewTooLarge = "purchase_review_too_large",
         /// The company's voucher mark could not be observed: the company read has no GUID, the
         /// mark read did not parse for a reason other than a book with no voucher, or the build's
         /// mark gave no master value. A verification's read of the mark refuses the same way.

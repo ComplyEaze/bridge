@@ -3041,6 +3041,7 @@ fn a_saved_batch_holds_exactly_these_records() {
                 round_off_ledger: _,
                 e_invoice: _,
                 original_invoice: _,
+                supplier_bill_date: _,
                 observed:
                     Some(super::super::invoice::InvoiceObserved {
                         voucher_type_guid: _,
@@ -4935,6 +4936,102 @@ fn an_hsn_warning_changes_the_checked_line_and_never_the_windows_size() {
     );
     assert_ne!(warned, clean);
     assert!(warned.lines().count() <= 24 && warned.chars().count() <= 1_600);
+}
+
+/// A Purchase's approval (#628) names the supplier and the supplier's bill
+/// with its date, says what was checked without claiming any check of the
+/// bill number against the book, and fits the dialog: every line at most 100
+/// characters, and its HSN/SAC line no longer than its plain one.
+#[test]
+fn a_purchases_approval_names_the_supplier_and_the_bill_and_fits_the_dialog() {
+    assert_eq!(super::PURCHASE_CHECKED_LINE.chars().count(), 100);
+    assert!(
+        super::purchase_checked_hsn_line(9).chars().count()
+            <= super::PURCHASE_CHECKED_LINE.chars().count()
+    );
+    for line in [
+        super::PURCHASE_CHECKED_LINE.to_string(),
+        super::purchase_checked_hsn_line(9),
+    ] {
+        assert!(!line.contains("number"), "{line}");
+        assert!(!line.contains("duplicate"), "{line}");
+    }
+    let (mut line, endpoint) = batch();
+    line.vouchers = serde_json::from_value(json!([{
+        "bridge_txn_id":"purchase-test","date":"20260901","voucher_type":"Purchase",
+        "narration":"Synthetic test only","reference":"SB/77","voucher_number":"P-1",
+        "invoice":{"voucher_type_name":"Purchase Acc","place_of_supply":"Rajasthan",
+            "round_off_ledger":"Round Off","supplier_bill_date":"20260828",
+            "observed":{"voucher_type_guid":"g-type","party_gstin":"08ZZZZZ0000Z1ZQ",
+                "party_state":"Rajasthan","party_registration_type":"Regular",
+                "party_bill_wise":false,"company_state":"Rajasthan"}},
+        "entries":[
+            {"ledger":"Supplier A","amount":"11200.40","side":"Cr"},
+            {"ledger":"Purchase","amount":"10000.00","side":"Dr"},
+            {"ledger":"Input CGST","amount":"600.00","side":"Dr"},
+            {"ledger":"Input SGST","amount":"600.00","side":"Dr"},
+            {"ledger":"Round Off","amount":"0.40","side":"Dr"}
+        ]
+    }]))
+    .unwrap();
+    line.sha256 = sha256_hex(
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
+    );
+    let preview = review_preview_for(&line, &endpoint, PostScope::Vouchers)
+        .expect("a five-leg Purchase fits the dialog");
+    for needed in [
+        "Create ONE Purchase invoice in \"Synthetic Accounts\"\n",
+        "Voucher type: \"Purchase Acc\"  Date: 1-Sep-2026  Number: \"P-1\"\n",
+        "\nSupplier: \"Supplier A\"\n",
+        "Regular, GSTIN 08ZZZZZ0000Z1ZQ  Place of supply: Rajasthan\n",
+        "Bill allocation: none (supplier not bill-wise)\n",
+        "Cr 11200.40  \"Supplier A\"\n",
+        "Dr 10000.00  \"Purchase\"\n",
+        "\nChecked: supplier, Purchase Accounts ledgers, CGST and state tax per line at ledger rate, bill date.\n",
+        "\nSupplier bill: \"SB/77\" dated 28-Aug-2026\nNarration: \"Synthetic test only\"",
+    ] {
+        assert!(
+            preview.contains(needed),
+            "the dialog lacks {needed:?}:\n{preview}"
+        );
+    }
+    assert!(!preview.contains("Customer"), "{preview}");
+    assert!(
+        preview.lines().count() <= 24 && preview.lines().all(|l| l.chars().count() <= 100),
+        "{preview}"
+    );
+    // The supplier's bill number is text of the caller's own: one that would
+    // break the dialog's layout is refused, never shown.
+    let mut broken = line.clone();
+    broken.vouchers[0].reference = Some("SB\u{2028}77".to_string());
+    assert_eq!(
+        review_preview_for(&broken, &endpoint, PostScope::Vouchers).unwrap_err(),
+        FailureCode::from(StockItemCreateCode::ReviewLayoutText)
+    );
+    // A saved Purchase is never posted while the live list does not hold the
+    // type, however the batch came to be saved; under a list that names it,
+    // the same saved line is admitted.
+    assert!(!super::super::LIVE_QUALIFIED_VOUCHER_TYPES.contains(&VoucherType::Purchase));
+    assert_eq!(
+        admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1).unwrap_err(),
+        FailureCode::from(ImportPayloadCode::VoucherTypeUnqualified)
+    );
+    let with_purchase = [
+        super::super::LIVE_QUALIFIED_VOUCHER_TYPES,
+        &[VoucherType::Purchase],
+    ]
+    .concat()
+    .leak();
+    assert!(super::super::TEST_QUALIFIED_VOUCHER_TYPES
+        .sync_scope(with_purchase, || {
+            admit_saved_voucher(&line, &endpoint, PostScope::Vouchers, 1)
+        })
+        .is_ok());
 }
 
 /// The approval a person gives to a GST invoice shows what they are agreeing to,

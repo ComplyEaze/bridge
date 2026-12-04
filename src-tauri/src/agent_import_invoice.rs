@@ -75,6 +75,17 @@ pub(super) struct InvoiceDetail {
     /// serialises exactly as before it existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) original_invoice: Option<OriginalInvoice>,
+    /// The date of the supplier's bill a Purchase records, whose number is the
+    /// voucher's `reference` (section 9.19: `REFERENCEDATE`): required on a
+    /// Purchase and refused on every other invoice. Taken as a voucher's own
+    /// date is and kept as `YYYYMMDD`. An invoice without one serialises
+    /// exactly as before it existed (#628).
+    #[serde(
+        default,
+        deserialize_with = "caller_date_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) supplier_bill_date: Option<TallyDate>,
     /// Filled by the build from what Tally returned; refused when supplied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) observed: Option<InvoiceObserved>,
@@ -99,6 +110,16 @@ fn caller_date<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Tall
     let text = String::deserialize(deserializer)?;
     super::super::normalized_date(&text)
         .map_err(|_| serde::de::Error::custom("the original invoice's date is not a date"))
+}
+
+/// A date as a caller writes a voucher's date, when the field is present.
+fn caller_date_opt<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<TallyDate>, D::Error> {
+    let text = String::deserialize(deserializer)?;
+    super::super::normalized_date(&text)
+        .map(Some)
+        .map_err(|_| serde::de::Error::custom("the supplier's bill date is not a date"))
 }
 
 /// What the build observed in Tally for this invoice, saved so a post
@@ -783,11 +804,10 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), In
     if InvoiceNumber::parse(number).is_none() {
         return Err(InvoiceInputCode::NumberInvalid);
     }
-    // The supplier reference is a purchase notion; a Sales invoice has none,
-    // and a note carries the invoice it adjusts in its own typed field.
-    if voucher.reference.is_some() {
-        return Err(InvoiceInputCode::ReferenceNotForSales);
-    }
+    // The supplier reference is a purchase notion: a Purchase must carry its
+    // supplier's bill, a Sales invoice has none, and a note carries the
+    // invoice it adjusts in its own typed field.
+    validate_supplier_bill(voucher, class, detail)?;
     validate_original_invoice(voucher, class, detail)?;
     let round_off = detail.round_off_ledger.as_deref();
     if let Some(name) = round_off {
@@ -825,6 +845,58 @@ pub(super) fn validate_invoice_voucher(voucher: &ImportVoucher) -> Result<(), In
     Ok(())
 }
 
+/// A Purchase's reference is its supplier's bill (section 9.19): its number in
+/// the voucher's `reference`, parsed as the duplicate rule reads a supplier's
+/// number (`SupplierInvoiceRef`, #1904), and its date in `supplier_bill_date`,
+/// on or before the Purchase and in the Purchase's financial year (a later
+/// duplicate read covers only that year). Its number must read back as sent:
+/// the read-back compares it. A Purchase carries no e-invoice details. Every
+/// other invoice carries neither a reference nor a bill date.
+fn validate_supplier_bill(
+    voucher: &ImportVoucher,
+    class: InvoiceClass,
+    detail: &InvoiceDetail,
+) -> Result<(), InvoiceInputCode> {
+    use bridge_tally_core::supplier_invoice::{FinancialYear, SupplierInvoiceRef};
+    match class.reference() {
+        InvoiceReference::OwnNumber | InvoiceReference::OriginalInvoice => {
+            if voucher.reference.is_some() {
+                return Err(InvoiceInputCode::ReferenceNotForSales);
+            }
+            if detail.supplier_bill_date.is_some() {
+                return Err(InvoiceInputCode::SupplierBillDateNotForSales);
+            }
+            Ok(())
+        }
+        InvoiceReference::SupplierBill => {
+            let Some(bill) = voucher.reference.as_deref() else {
+                return Err(InvoiceInputCode::PurchaseBillRequired);
+            };
+            if SupplierInvoiceRef::parse(bill).is_err()
+                || bill != bill.trim()
+                || bill.chars().any(char::is_control)
+                || bill.chars().any(bridge_tally_core::text::draws_nothing)
+                || super::reads_back_as_other_text(bill)
+            {
+                return Err(InvoiceInputCode::PurchaseBillInvalid);
+            }
+            let Some(bill_date) = detail.supplier_bill_date.as_ref() else {
+                return Err(InvoiceInputCode::PurchaseBillDateRequired);
+            };
+            if *bill_date > voucher.date {
+                return Err(InvoiceInputCode::PurchaseBillAfterVoucher);
+            }
+            if FinancialYear::of(bill_date) != FinancialYear::of(&voucher.date) {
+                return Err(InvoiceInputCode::PurchaseBillOtherYear);
+            }
+            if detail.e_invoice.is_some() {
+                return Err(InvoiceInputCode::PurchaseEInvoiceNotSupported);
+            }
+            Ok(())
+        }
+    }
+}
+
 /// A Sales invoice's reference is its own number and date; a note's is the
 /// Sales invoice it adjusts, which it must name, dated on or before the note
 /// and in the note's financial year (a reference into an earlier year, row N6
@@ -836,8 +908,11 @@ fn validate_original_invoice(
     detail: &InvoiceDetail,
 ) -> Result<(), InvoiceInputCode> {
     match (class.reference(), detail.original_invoice.as_ref()) {
-        (InvoiceReference::OwnNumber, None) => Ok(()),
+        (InvoiceReference::OwnNumber | InvoiceReference::SupplierBill, None) => Ok(()),
         (InvoiceReference::OwnNumber, Some(_)) => Err(InvoiceInputCode::OriginalNotForSales),
+        (InvoiceReference::SupplierBill, Some(_)) => {
+            Err(InvoiceInputCode::PurchaseOriginalInvoiceNotSupported)
+        }
         (InvoiceReference::OriginalInvoice, None) => {
             Err(InvoiceInputCode::NoteOriginalInvoiceRequired)
         }
@@ -860,8 +935,9 @@ fn validate_original_invoice(
 
 /// What an invoice's `REFERENCE` and `REFERENCEDATE` carry, by its class: a
 /// Sales invoice's own number and `date`, a note's original invoice's number
-/// and date. `None` when the voucher is not an invoice or its detail does not
-/// fit its class (a note with no original invoice, a Sales invoice with one),
+/// and date, a Purchase's supplier bill number and date. `None` when the
+/// voucher is not an invoice or its detail does not fit its class (a note with
+/// no original invoice, a Sales invoice with one, a Purchase with no bill),
 /// which the edge refuses: the render, the read-back and the approval text
 /// then fail closed rather than guess.
 pub(super) fn invoice_reference<'a>(
@@ -877,13 +953,213 @@ pub(super) fn invoice_reference<'a>(
         (InvoiceReference::OriginalInvoice, Some(original)) => {
             Some((original.number.as_str(), original.date.as_str()))
         }
-        (InvoiceReference::OwnNumber, Some(_)) | (InvoiceReference::OriginalInvoice, None) => None,
+        (InvoiceReference::SupplierBill, None) => Some((
+            voucher.reference.as_deref()?,
+            detail.supplier_bill_date.as_ref()?.as_str(),
+        )),
+        (InvoiceReference::OwnNumber | InvoiceReference::SupplierBill, Some(_))
+        | (InvoiceReference::OriginalInvoice, None) => None,
     }
 }
 
 /// Classify every entry of a Sales invoice from what the masters say, and
-/// check the arithmetic. `facts` is keyed by ledger name.
+/// check the arithmetic. `facts` is keyed by ledger name. A Sales invoice, a
+/// note and a Purchase are classified by this one rule, read through their
+/// class (`ClassRoles`), and each refusal carries its class's code
+/// (`code_for_class`).
 pub(super) fn classify_sales_invoice(
+    voucher: &ImportVoucher,
+    facts: &BTreeMap<String, LedgerFacts>,
+    company_state: &str,
+    as_of: &str,
+) -> Result<InvoiceRoles, Vec<InvoiceRefusal>> {
+    classify_in_class(voucher, facts, company_state, as_of).map_err(|refusals| {
+        match voucher.voucher_type.invoice_class() {
+            Some(class) => for_class(class, refusals),
+            None => refusals,
+        }
+    })
+}
+
+/// What an invoice class reads each leg's role from, and the codes it refuses
+/// a leg on the wrong side with. Sales keeps its codes; a note's and a
+/// Purchase's are their own, so no code changes meaning between classes.
+struct ClassRoles {
+    /// The reserved group the party's ledger stands under.
+    party_group: &'static str,
+    /// The reserved group each sales or purchase line's ledger stands under.
+    line_group: &'static str,
+    party_code: &'static str,
+    line_code: &'static str,
+    tax_code: &'static str,
+}
+
+const fn class_roles(class: InvoiceClass) -> ClassRoles {
+    match class {
+        InvoiceClass::Sales => ClassRoles {
+            party_group: "Sundry Debtors",
+            line_group: "Sales Accounts",
+            party_code: "invoice_party_must_be_debit",
+            line_code: "invoice_sales_must_be_credit",
+            tax_code: "invoice_tax_must_be_credit",
+        },
+        InvoiceClass::CreditNote => ClassRoles {
+            party_group: "Sundry Debtors",
+            line_group: "Sales Accounts",
+            party_code: "note_party_must_be_credit",
+            line_code: "note_sales_must_be_debit",
+            tax_code: "note_tax_must_be_debit",
+        },
+        InvoiceClass::DebitNote => ClassRoles {
+            party_group: "Sundry Debtors",
+            line_group: "Sales Accounts",
+            party_code: "note_party_must_be_debit",
+            line_code: "note_sales_must_be_credit",
+            tax_code: "note_tax_must_be_credit",
+        },
+        // Section 9.19: the supplier's leg is a credit, the purchase and the
+        // input tax legs debits.
+        InvoiceClass::Purchase => ClassRoles {
+            party_group: "Sundry Creditors",
+            line_group: "Purchase Accounts",
+            party_code: "purchase_party_must_be_credit",
+            line_code: "purchase_line_must_be_debit",
+            tax_code: "purchase_tax_must_be_debit",
+        },
+    }
+}
+
+/// Each Sales code whose name or next step speaks of a customer, a sale or
+/// Sales vouchers, and the code a Purchase is refused with in its place (#628).
+/// A code not listed here means the same for both and is kept.
+pub(super) const PURCHASE_CODES: &[(&str, &str)] = &[
+    ("invoice_party_missing", "purchase_supplier_missing"),
+    (
+        "invoice_needs_a_sales_ledger",
+        "purchase_needs_a_purchase_ledger",
+    ),
+    (
+        "invoice_too_many_sales_lines",
+        "purchase_too_many_purchase_lines",
+    ),
+    ("invoice_party_not_regular", "purchase_supplier_not_regular"),
+    (
+        "invoice_party_bill_wise_not_supported",
+        "purchase_supplier_bill_wise_not_supported",
+    ),
+    (
+        "invoice_party_bill_wise_unknown",
+        "purchase_supplier_bill_wise_unknown",
+    ),
+    (
+        "invoice_party_gstin_is_company_own",
+        "purchase_supplier_gstin_is_company_own",
+    ),
+    (
+        "invoice_party_registration_not_in_force",
+        "purchase_supplier_registration_not_in_force",
+    ),
+    (
+        "invoice_party_registration_type_not_reported",
+        "purchase_supplier_registration_type_not_reported",
+    ),
+    ("invoice_company_gst_off", "purchase_company_gst_off"),
+    (
+        "invoice_number_already_used",
+        "purchase_number_already_used",
+    ),
+    (
+        "invoice_number_already_used_with_irn",
+        "purchase_number_already_used_with_irn",
+    ),
+    (
+        "invoice_number_control_missing",
+        "purchase_number_control_missing",
+    ),
+    (
+        "invoice_sales_ledger_rate_unknown",
+        "purchase_ledger_rate_unknown",
+    ),
+    (
+        "invoice_sales_ledger_rate_history_unmeasured",
+        "purchase_ledger_rate_history_unmeasured",
+    ),
+    (
+        "invoice_sales_ledger_rate_not_in_force",
+        "purchase_ledger_rate_not_in_force",
+    ),
+    (
+        "invoice_sales_ledger_rate_shape_unmeasured",
+        "purchase_ledger_rate_shape_unmeasured",
+    ),
+    (
+        "invoice_sales_ledger_not_taxable",
+        "purchase_ledger_not_taxable",
+    ),
+    (
+        "invoice_sales_ledger_rate_not_ledger_specified",
+        "purchase_ledger_rate_not_ledger_specified",
+    ),
+    (
+        "invoice_sales_ledger_rate_state_wise_unmeasured",
+        "purchase_ledger_rate_state_wise_unmeasured",
+    ),
+    (
+        "invoice_sales_ledger_rate_heads_unreadable",
+        "purchase_ledger_rate_heads_unreadable",
+    ),
+    (
+        "invoice_sales_ledger_rate_heads_unequal",
+        "purchase_ledger_rate_heads_unequal",
+    ),
+    (
+        "invoice_sales_ledger_rate_igst_not_twice_state",
+        "purchase_ledger_rate_igst_not_twice_state",
+    ),
+    (
+        "invoice_sales_ledger_rate_not_a_slab",
+        "purchase_ledger_rate_not_a_slab",
+    ),
+    (
+        "invoice_sales_ledger_rate_not_measured",
+        "purchase_ledger_rate_not_measured",
+    ),
+    (
+        "invoice_sales_ledgers_rates_differ",
+        "purchase_ledgers_rates_differ",
+    ),
+    (
+        "invoice_sales_ledger_hsn_unresolved",
+        "purchase_ledger_hsn_unresolved",
+    ),
+    (
+        "invoice_sales_ledger_hsn_source_not_measured",
+        "purchase_ledger_hsn_source_not_measured",
+    ),
+];
+
+/// The code a refusal of an invoice of `class` carries: a Purchase's own in
+/// place of each Sales code `PURCHASE_CODES` lists, and every other code as it
+/// is. Sales and the notes keep every code.
+pub(super) fn code_for_class(class: InvoiceClass, code: &'static str) -> &'static str {
+    match class {
+        InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote => code,
+        InvoiceClass::Purchase => PURCHASE_CODES
+            .iter()
+            .find(|(sales, _)| *sales == code)
+            .map_or(code, |(_, purchase)| purchase),
+    }
+}
+
+/// `refusals` with each code its class's (`code_for_class`).
+fn for_class(class: InvoiceClass, mut refusals: Vec<InvoiceRefusal>) -> Vec<InvoiceRefusal> {
+    for refusal in &mut refusals {
+        refusal.code = code_for_class(class, refusal.code);
+    }
+    refusals
+}
+
+fn classify_in_class(
     voucher: &ImportVoucher,
     facts: &BTreeMap<String, LedgerFacts>,
     company_state: &str,
@@ -895,27 +1171,16 @@ pub(super) fn classify_sales_invoice(
     let Some(class) = voucher.voucher_type.invoice_class() else {
         return Err(vec![refuse(InvoiceInputCode::DetailOnNonInvoice.as_str())]);
     };
-    // The party stands on its class's side and every sales and tax leg on the
-    // other. Sales keeps its codes; a note's are its own, so no code changes
-    // meaning between classes.
+    // The party stands on its class's side and every sales or purchase line
+    // and tax leg on the other.
     let party_side = class.party_side();
-    let (party_code, sales_code, tax_code) = match class {
-        InvoiceClass::Sales => (
-            "invoice_party_must_be_debit",
-            "invoice_sales_must_be_credit",
-            "invoice_tax_must_be_credit",
-        ),
-        InvoiceClass::CreditNote => (
-            "note_party_must_be_credit",
-            "note_sales_must_be_debit",
-            "note_tax_must_be_debit",
-        ),
-        InvoiceClass::DebitNote => (
-            "note_party_must_be_debit",
-            "note_sales_must_be_credit",
-            "note_tax_must_be_credit",
-        ),
-    };
+    let ClassRoles {
+        party_group,
+        line_group,
+        party_code,
+        line_code: sales_code,
+        tax_code,
+    } = class_roles(class);
     let round_off_name = detail.round_off_ledger.as_deref();
     let mut refusals = Vec::new();
     let mut party = None;
@@ -985,14 +1250,14 @@ pub(super) fn classify_sales_invoice(
                 }
             }
             round_off = Some(index);
-        } else if fact.under("Sundry Debtors") {
+        } else if fact.under(party_group) {
             if entry.side != party_side {
                 refusals.push(refuse_ledger(party_code, &entry.ledger));
             }
             if party.replace(index).is_some() {
                 refusals.push(refuse_ledger("invoice_more_than_one_party", &entry.ledger));
             }
-        } else if fact.under("Sales Accounts") {
+        } else if fact.under(line_group) {
             if entry.side == party_side {
                 refusals.push(refuse_ledger(sales_code, &entry.ledger));
             }
@@ -1076,11 +1341,27 @@ pub(super) fn classify_sales_invoice(
                     refusals.push(refuse_ledger("invoice_party_gstin_invalid", name))
                 }
                 (GstinEvidence::InForce(gstin), kind) => {
-                    if gstin_state(gstin) != Some(detail.place_of_supply.as_str()) {
-                        refusals.push(refuse_ledger(
-                            "invoice_place_of_supply_not_party_state",
-                            name,
-                        ));
+                    // A customer's GSTIN must be of the place of supply; a
+                    // supplier's of the company's own state, since a supplier
+                    // in another state charges IGST, which is not built (#628).
+                    match class {
+                        InvoiceClass::Sales
+                        | InvoiceClass::CreditNote
+                        | InvoiceClass::DebitNote
+                            if gstin_state(gstin) != Some(detail.place_of_supply.as_str()) =>
+                        {
+                            refusals.push(refuse_ledger(
+                                "invoice_place_of_supply_not_party_state",
+                                name,
+                            ));
+                        }
+                        InvoiceClass::Purchase if gstin_state(gstin) != Some(company_state) => {
+                            refusals.push(refuse_ledger("purchase_supplier_other_state", name));
+                        }
+                        InvoiceClass::Sales
+                        | InvoiceClass::CreditNote
+                        | InvoiceClass::DebitNote
+                        | InvoiceClass::Purchase => {}
                     }
                     match kind {
                         Some("Regular") => {}
@@ -1090,8 +1371,19 @@ pub(super) fn classify_sales_invoice(
                 }
                 // An entry in force that names no GSTIN: an unregistered
                 // customer only when the entry says so. One that says it is
-                // registered has its number missing.
-                (GstinEvidence::NoneInForce, Some("Unregistered/Consumer" | "Unregistered")) => {}
+                // registered has its number missing. An unregistered supplier
+                // is refused: its purchase would be under reverse charge,
+                // which is not built (#628).
+                (GstinEvidence::NoneInForce, Some("Unregistered/Consumer" | "Unregistered")) => {
+                    match class {
+                        InvoiceClass::Sales
+                        | InvoiceClass::CreditNote
+                        | InvoiceClass::DebitNote => {}
+                        InvoiceClass::Purchase => {
+                            refusals.push(refuse_ledger("purchase_supplier_unregistered", name));
+                        }
+                    }
+                }
                 (GstinEvidence::NoneInForce, None) => {
                     refusals.push(refuse_ledger(type_not_reported, name))
                 }
@@ -1554,6 +1846,7 @@ pub(super) fn encode_detail(field: &mut dyn FnMut(&[u8]), detail: &InvoiceDetail
         round_off_ledger,
         e_invoice,
         original_invoice,
+        supplier_bill_date,
         observed,
     } = detail;
     field(voucher_type_name.as_bytes());
@@ -1578,6 +1871,13 @@ pub(super) fn encode_detail(field: &mut dyn FnMut(&[u8]), detail: &InvoiceDetail
     if let Some(OriginalInvoice { number, date }) = original_invoice {
         field(b"original_invoice");
         field(number.as_str().as_bytes());
+        field(date.as_str().as_bytes());
+    }
+    // Nothing for an invoice without one (every Sales invoice and note), so its
+    // digest is unchanged; the tag is one no field after it starts with. The
+    // bill's number is the voucher's reference, which the digest binds apart.
+    if let Some(date) = supplier_bill_date {
+        field(b"supplier_bill_date");
         field(date.as_str().as_bytes());
     }
     match observed {
@@ -2357,10 +2657,12 @@ pub(super) fn new_ref_party(voucher: &ImportVoucher) -> Option<&str> {
     // A note never writes a bill allocation: `classify_sales_invoice` refuses
     // a bill-wise customer for every class (`invoice_party_bill_wise_not_supported`),
     // and a saved note whose customer reads bill-wise renders nothing and has
-    // no approval text, rather than a note On Account.
+    // no approval text, rather than a note On Account. A Purchase is the same:
+    // its supplier's bill-wise flag is refused for it too, and no bill
+    // allocation on a Purchase was measured (#628).
     match voucher.voucher_type.invoice_class()? {
         InvoiceClass::Sales => {}
-        InvoiceClass::CreditNote | InvoiceClass::DebitNote => return None,
+        InvoiceClass::CreditNote | InvoiceClass::DebitNote | InvoiceClass::Purchase => return None,
     }
     let detail = voucher.invoice.as_ref()?;
     if !detail.observed.as_ref()?.party_bill_wise {
@@ -2723,10 +3025,13 @@ impl InvoiceJudge<'_> {
             .as_ref()
             .ok_or_else(|| refusing(refuse("invoice_detail_required")))?;
         match (self.class()?.reference(), detail.original_invoice.as_ref()) {
-            (InvoiceReference::OwnNumber, None) => Ok(None),
+            (InvoiceReference::OwnNumber | InvoiceReference::SupplierBill, None) => Ok(None),
             (InvoiceReference::OriginalInvoice, Some(original)) => Ok(Some(original)),
             (InvoiceReference::OwnNumber, Some(_)) => Err(refusing(refuse(
                 InvoiceInputCode::OriginalNotForSales.as_str(),
+            ))),
+            (InvoiceReference::SupplierBill, Some(_)) => Err(refusing(refuse(
+                InvoiceInputCode::PurchaseOriginalInvoiceNotSupported.as_str(),
             ))),
             (InvoiceReference::OriginalInvoice, None) => Err(refusing(refuse(
                 InvoiceInputCode::NoteOriginalInvoiceRequired.as_str(),
@@ -2781,8 +3086,18 @@ impl InvoiceJudge<'_> {
     /// build records, a refusal, or the next answer needed. The same function
     /// runs in the build, in the re-read before the dialog and after it, and in
     /// the queue (#1337); each answer is judged as it arrives, in this order,
-    /// so a refusal needs none of the reads after it.
+    /// so a refusal needs none of the reads after it. Each refusal carries its
+    /// class's code (`code_for_class`).
     pub(super) fn judge(&self, answers: &InvoiceAnswers) -> Result<InvoiceObserved, Verdict> {
+        let class = self.class()?;
+        self.judge_answers(answers)
+            .map_err(|verdict| match verdict {
+                Verdict::Refused(refusals) => Verdict::Refused(for_class(class, refusals)),
+                other => other,
+            })
+    }
+
+    fn judge_answers(&self, answers: &InvoiceAnswers) -> Result<InvoiceObserved, Verdict> {
         let voucher = self.voucher;
         let Some(detail) = voucher.invoice.as_ref() else {
             return Err(refusing(refuse("invoice_detail_required")));
@@ -2908,17 +3223,22 @@ impl InvoiceJudge<'_> {
         // 2b. A note is built only for a customer with no GSTIN in force on its
         // date: no note to a registered customer has been measured (#2346).
         // Judged from the listing already read, before the voucher type, so it
-        // costs no read; a Sales invoice is classified as before.
+        // costs no read; a Sales invoice and a Purchase are classified as
+        // before (a Purchase's supplier must be registered, #628).
         let class = self.class()?;
-        if class != InvoiceClass::Sales
-            && facts
-                .get(&party_name)
-                .is_some_and(|fact| matches!(fact.gstin, GstinEvidence::InForce(_)))
-        {
-            return Err(refusing(refuse_ledger(
-                "note_registered_customer_not_supported",
-                &party_name,
-            )));
+        match class {
+            InvoiceClass::Sales | InvoiceClass::Purchase => {}
+            InvoiceClass::CreditNote | InvoiceClass::DebitNote => {
+                if facts
+                    .get(&party_name)
+                    .is_some_and(|fact| matches!(fact.gstin, GstinEvidence::InForce(_)))
+                {
+                    return Err(refusing(refuse_ledger(
+                        "note_registered_customer_not_supported",
+                        &party_name,
+                    )));
+                }
+            }
         }
 
         // 3. The voucher type: named by the caller, never chosen.
@@ -3363,6 +3683,14 @@ fn observe(
 /// (section 9.16): the three names are the party ledger's name, because its
 /// mailing name is not read; the consignee's state is the party's state; the
 /// dealer type is the value the keyed invoices read.
+///
+/// A Purchase (#628) is the same voucher with its class's sides (section
+/// 9.19: the supplier's leg a credit, the purchase and input tax legs debits),
+/// its supplier's bill as its reference, the supplier's GSTIN and state, and
+/// the company's state as the place of supply. It carries no buyer or
+/// consignee block: on a keyed Purchase the buyer is the company (section
+/// 9.19), whose name the render is not given, and no import of a Purchase
+/// carrying or omitting that block has been measured. No e-invoice details.
 pub(super) fn render_sales_invoice_xml(
     voucher: &ImportVoucher,
     remote_id: Uuid,
@@ -3379,12 +3707,26 @@ pub(super) fn render_sales_invoice_xml(
     // The New Ref is a Sales invoice's alone. A note to a bill-wise customer
     // is refused at the build; one saved so renders nothing rather than a note
     // On Account, which no lab row measured.
-    let new_ref = match voucher.voucher_type.invoice_class()? {
+    // A Purchase is the same: a bill-wise supplier is refused at the build.
+    let class = voucher.voucher_type.invoice_class()?;
+    let new_ref = match class {
         InvoiceClass::Sales => observed.party_bill_wise,
-        InvoiceClass::CreditNote | InvoiceClass::DebitNote if observed.party_bill_wise => {
+        InvoiceClass::CreditNote | InvoiceClass::DebitNote | InvoiceClass::Purchase
+            if observed.party_bill_wise =>
+        {
             return None
         }
-        InvoiceClass::CreditNote | InvoiceClass::DebitNote => false,
+        InvoiceClass::CreditNote | InvoiceClass::DebitNote | InvoiceClass::Purchase => false,
+    };
+    // A Purchase writes no e-invoice details (`validate_supplier_bill`); one
+    // saved with them renders nothing rather than drop them.
+    let e_invoice = match (class, detail.e_invoice.as_ref()) {
+        (_, None) => String::new(),
+        (InvoiceClass::Purchase, Some(_)) => return None,
+        (
+            InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote,
+            Some(details),
+        ) => details.render(),
     };
     let party_entry = party_entry(voucher)?;
     let leg = |entry: &ImportEntry, bill: bool| {
@@ -3419,20 +3761,24 @@ pub(super) fn render_sales_invoice_xml(
         .as_deref()
         .map(|gstin| format!("<PARTYGSTIN>{}</PARTYGSTIN>", xml_escape(gstin)))
         .unwrap_or_default();
-    let e_invoice = detail
-        .e_invoice
-        .as_ref()
-        .map(EInvoiceDetails::render)
-        .unwrap_or_default();
+    let state = xml_escape(&observed.party_state);
+    // The buyer and consignee block of a sales-side invoice, in its three
+    // places; a Purchase has none (see above).
+    let (buyer, consignee_state, consignee_country) = match class {
+        InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote => (
+            format!("<BASICBUYERNAME>{party}</BASICBUYERNAME><CONSIGNEEMAILINGNAME>{party}</CONSIGNEEMAILINGNAME>"),
+            format!("<CONSIGNEESTATENAME>{state}</CONSIGNEESTATENAME>"),
+            "<CONSIGNEECOUNTRYNAME>India</CONSIGNEECOUNTRYNAME>",
+        ),
+        InvoiceClass::Purchase => (String::new(), String::new(), ""),
+    };
     Some(format!(
-        "<TALLYMESSAGE xmlns:UDF=\"TallyUDF\"><VOUCHER REMOTEID=\"{remote_id}\" VCHTYPE=\"{type_name}\" ACTION=\"{action}\" OBJVIEW=\"Invoice Voucher View\"><DATE>{date}</DATE><EFFECTIVEDATE>{date}</EFFECTIVEDATE><REFERENCEDATE>{}</REFERENCEDATE><REFERENCE>{}</REFERENCE><VOUCHERTYPENAME>{type_name}</VOUCHERTYPENAME><VOUCHERNUMBER>{}</VOUCHERNUMBER><PARTYLEDGERNAME>{party}</PARTYLEDGERNAME><PARTYNAME>{party}</PARTYNAME><BASICBASEPARTYNAME>{party}</BASICBASEPARTYNAME><PARTYMAILINGNAME>{party}</PARTYMAILINGNAME><BASICBUYERNAME>{party}</BASICBUYERNAME><CONSIGNEEMAILINGNAME>{party}</CONSIGNEEMAILINGNAME>{gstin}<STATENAME>{}</STATENAME><CONSIGNEESTATENAME>{consignee_state}</CONSIGNEESTATENAME><PLACEOFSUPPLY>{}</PLACEOFSUPPLY><GSTREGISTRATIONTYPE>{}</GSTREGISTRATIONTYPE><VATDEALERTYPE>Regular</VATDEALERTYPE><COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE><CONSIGNEECOUNTRYNAME>India</CONSIGNEECOUNTRYNAME><PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW><VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE><ISINVOICE>Yes</ISINVOICE>{e_invoice}{narration}{legs}</VOUCHER></TALLYMESSAGE>",
+        "<TALLYMESSAGE xmlns:UDF=\"TallyUDF\"><VOUCHER REMOTEID=\"{remote_id}\" VCHTYPE=\"{type_name}\" ACTION=\"{action}\" OBJVIEW=\"Invoice Voucher View\"><DATE>{date}</DATE><EFFECTIVEDATE>{date}</EFFECTIVEDATE><REFERENCEDATE>{}</REFERENCEDATE><REFERENCE>{}</REFERENCE><VOUCHERTYPENAME>{type_name}</VOUCHERTYPENAME><VOUCHERNUMBER>{}</VOUCHERNUMBER><PARTYLEDGERNAME>{party}</PARTYLEDGERNAME><PARTYNAME>{party}</PARTYNAME><BASICBASEPARTYNAME>{party}</BASICBASEPARTYNAME><PARTYMAILINGNAME>{party}</PARTYMAILINGNAME>{buyer}{gstin}<STATENAME>{state}</STATENAME>{consignee_state}<PLACEOFSUPPLY>{}</PLACEOFSUPPLY><GSTREGISTRATIONTYPE>{}</GSTREGISTRATIONTYPE><VATDEALERTYPE>Regular</VATDEALERTYPE><COUNTRYOFRESIDENCE>India</COUNTRYOFRESIDENCE>{consignee_country}<PERSISTEDVIEW>Invoice Voucher View</PERSISTEDVIEW><VCHENTRYMODE>Accounting Invoice</VCHENTRYMODE><ISINVOICE>Yes</ISINVOICE>{e_invoice}{narration}{legs}</VOUCHER></TALLYMESSAGE>",
         xml_escape(reference_date),
         xml_escape(reference),
         xml_escape(number),
-        xml_escape(&observed.party_state),
         xml_escape(&detail.place_of_supply),
         xml_escape(&observed.party_registration_type),
-        consignee_state = xml_escape(&observed.party_state),
     ))
 }
 

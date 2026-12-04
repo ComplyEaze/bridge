@@ -1157,6 +1157,7 @@ fn invoice_voucher() -> ImportVoucher {
         }),
         e_invoice: None,
         original_invoice: None,
+        supplier_bill_date: None,
     });
     sale
 }

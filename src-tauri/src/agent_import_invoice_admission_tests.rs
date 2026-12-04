@@ -1316,9 +1316,17 @@ fn lab_after_a_sent_invoice(then: Then, order: &str) -> Lab {
 fn lab_after_a_sent_invoice_of(then: Then, order: &str, number: &str, date: &str) -> Lab {
     let lab = pilot_lab_over(order);
     let mut first = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
-    first.bridge_txn_id = "t0".to_string();
     first.voucher_number = Some(number.to_string());
     first.date = bridge_tally_core::TallyDate::parse(date.to_string()).unwrap();
+    journal_a_sent_invoice(&lab, first, then);
+    lab
+}
+
+/// `lab`'s journal holding `first` (as transaction `t0`, dated as it is)
+/// sent, then `then` appended after it.
+fn journal_a_sent_invoice(lab: &Lab, mut first: ImportVoucher, then: Then) {
+    first.bridge_txn_id = "t0".to_string();
+    let date = first.date.as_str().to_string();
     let line: ImportLedgerLine = serde_json::from_value(json!({
         "batch_id":sentinel_batch_id(1),"identity_scheme":"batch_v1",
         "company_guid":pilot_lab_guid(),"endpoint_origin":"http://127.0.0.1:9000",
@@ -1359,7 +1367,6 @@ fn lab_after_a_sent_invoice_of(then: Then, order: &str, number: &str, date: &str
                 .unwrap();
         }
     }
-    lab
 }
 
 /// A company with an invoice sent and not verified posted is refused before
@@ -2724,3 +2731,6 @@ async fn a_parent_the_listing_did_not_return_is_not_a_group_called_not_observed(
         other => panic!("{other:?}"),
     }
 }
+
+#[path = "agent_import_purchase_admission_tests.rs"]
+mod purchase_admission_tests;

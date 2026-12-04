@@ -33,19 +33,21 @@ impl PostScope {
     fn admits(self, voucher_type: &VoucherType) -> bool {
         match self {
             Self::JournalOnly => *voucher_type == VoucherType::Journal,
-            // A note is admitted by its shape here and refused while it is not
-            // qualified (`refuse_unqualified_types`, in the same admission),
-            // so the qualified list is the one gate a note waits on (#2346).
-            Self::Vouchers => matches!(
-                voucher_type,
+            // A note or a Purchase is admitted by its shape here and refused
+            // while it is not qualified (`refuse_unqualified_types`, in the
+            // same admission), so the qualified list is the one gate each
+            // waits on (#2346, #628). The match names every type, so a type
+            // added later is placed here by the compiler.
+            Self::Vouchers => match voucher_type {
                 VoucherType::Journal
-                    | VoucherType::Payment
-                    | VoucherType::Receipt
-                    | VoucherType::Contra
-                    | VoucherType::Sales
-                    | VoucherType::CreditNote
-                    | VoucherType::DebitNote
-            ),
+                | VoucherType::Payment
+                | VoucherType::Receipt
+                | VoucherType::Contra
+                | VoucherType::Sales
+                | VoucherType::CreditNote
+                | VoucherType::DebitNote
+                | VoucherType::Purchase => true,
+            },
         }
     }
 
@@ -3306,6 +3308,7 @@ fn classification_review_line(voucher_type: &VoucherType) -> Option<&'static str
         VoucherType::Sales | VoucherType::CreditNote | VoucherType::DebitNote => {
             Some(INVOICE_CHECKED_LINE)
         }
+        VoucherType::Purchase => Some(PURCHASE_CHECKED_LINE),
     }
 }
 
@@ -3609,6 +3612,25 @@ pub(super) fn invoice_checked_hsn_line(ledgers: usize) -> String {
     )
 }
 
+/// The line of a Purchase's window that says what was checked (#628): the
+/// supplier (registered Regular in the company's state, under Sundry
+/// Creditors), the purchase ledgers, each tax head against the tax worked out
+/// per line at the purchase ledger's own rate, and the supplier's bill date
+/// (on or before the Purchase, in its financial year). It claims no check of
+/// the supplier's bill number against the book: none is made. At most a
+/// dialog line's 100 characters.
+const PURCHASE_CHECKED_LINE: &str =
+    "Checked: supplier, Purchase Accounts ledgers, CGST and state tax per line at ledger rate, bill date.";
+
+/// `PURCHASE_CHECKED_LINE` for a Purchase with an HSN/SAC warning, as
+/// `invoice_checked_hsn_line` is for a Sales invoice: 98 characters while the
+/// number has one digit, inside a dialog line's 100.
+fn purchase_checked_hsn_line(ledgers: usize) -> String {
+    format!(
+        "Checked: supplier, Purchase Accounts, tax per line at ledger rate, bill date. HSN/SAC: {ledgers} to check."
+    )
+}
+
 /// The approval text of one Sales invoice, Credit Note or Debit Note: what a
 /// person must see to say yes to a GST document. The party with its GSTIN and
 /// registration, the place of supply, the invoice number (which is also a
@@ -3649,9 +3671,12 @@ fn invoice_review_preview(
         .voucher_number
         .as_deref()
         .ok_or(ImportPostCode::InvoiceNotObserved)?;
+    // A Purchase's reference is the supplier's bill number, text of the
+    // caller's own (#628); a Sales invoice or a note carries none.
     let mut review_text = std::iter::once(company.name.as_str())
         .chain(std::iter::once(number))
         .chain(std::iter::once(detail.voucher_type_name.as_str()))
+        .chain(voucher.reference.iter().map(String::as_str))
         .chain(voucher.narration.iter().map(String::as_str))
         .chain(voucher.entries.iter().map(|entry| entry.ledger.as_str()));
     if review_text.clone().any(has_unsafe_review_layout_character) {
@@ -3663,6 +3688,10 @@ fn invoice_review_preview(
     if super::invoice::InvoiceNumber::parse(number).is_none() {
         return Err(StockItemCreateCode::ReviewLayoutText.into());
     }
+    let class = voucher
+        .voucher_type
+        .invoice_class()
+        .ok_or(ImportPostCode::InvoiceNotObserved)?;
     let marks = OnAccountMarks::of(line);
     let quoted = |text: &str| serde_json::to_string(text).expect("string serialization");
     let party = super::invoice::party_entry(voucher)
@@ -3683,7 +3712,10 @@ fn invoice_review_preview(
     } else if observed.party_bill_wise {
         return Err(ImportPostCode::InvoiceNotObserved.into());
     } else {
-        "none (customer not bill-wise)".to_string()
+        format!(
+            "none ({} not bill-wise)",
+            class.party_label().to_ascii_lowercase()
+        )
     };
     let entries = voucher
         .entries
@@ -3734,19 +3766,21 @@ fn invoice_review_preview(
         .map(|warning| warning.ledger.as_str())
         .collect::<std::collections::BTreeSet<_>>()
         .len();
-    let checked = if warned == 0 {
-        INVOICE_CHECKED_LINE.to_string()
-    } else {
-        invoice_checked_hsn_line(warned)
+    let checked = match (class, warned) {
+        (InvoiceClass::Purchase, 0) => PURCHASE_CHECKED_LINE.to_string(),
+        (InvoiceClass::Purchase, _) => purchase_checked_hsn_line(warned),
+        (InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote, 0) => {
+            INVOICE_CHECKED_LINE.to_string()
+        }
+        (InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote, _) => {
+            invoice_checked_hsn_line(warned)
+        }
     };
     // The document's name and its reference by class (#2346): a Sales
     // invoice's reference is its own number, a note's the Sales invoice it
-    // adjusts, shown with that invoice's date in the reference's place. A
-    // detail that does not fit its class has no text.
-    let class = voucher
-        .voucher_type
-        .invoice_class()
-        .ok_or(ImportPostCode::InvoiceNotObserved)?;
+    // adjusts, shown with that invoice's date in the reference's place, a
+    // Purchase's the supplier's bill with its date (#628). A detail that does
+    // not fit its class has no text.
     let (reference, reference_date) =
         super::invoice::invoice_reference(voucher, voucher.date.as_str())
             .ok_or(ImportPostCode::InvoiceNotObserved)?;
@@ -3757,8 +3791,14 @@ fn invoice_review_preview(
             quoted(reference),
             shown_date(reference_date)
         ),
+        super::InvoiceReference::SupplierBill => format!(
+            "Supplier bill: {} dated {}",
+            quoted(reference),
+            shown_date(reference_date)
+        ),
     };
-    let preview = format!("Create ONE {} in {}\nCompany GUID: {}\nCompany number: {}  Books from: {}\nTally: {origin}  {VOUCHER_TEXT_CUE}\nVoucher type: {}  Date: {}  Number: {}\nCustomer: {}\n{registration}  Place of supply: {}\n{e_invoice_irn}Bill allocation: {allocation}{e_invoice_ack}\n{}\n{under}Total debit: {debit}  Total credit: {credit}\n{checked}\nBatch: {}\nLedgers checked by identity against the build; narrations sent as prepared, nothing added.\nDo not post a file already imported manually. Pause other edits/imports in this company.\nAfter a timeout, reconcile this batch; do not rebuild or resend it.",
+    let party_label = class.party_label();
+    let preview = format!("Create ONE {} in {}\nCompany GUID: {}\nCompany number: {}  Books from: {}\nTally: {origin}  {VOUCHER_TEXT_CUE}\nVoucher type: {}  Date: {}  Number: {}\n{party_label}: {}\n{registration}  Place of supply: {}\n{e_invoice_irn}Bill allocation: {allocation}{e_invoice_ack}\n{}\n{under}Total debit: {debit}  Total credit: {credit}\n{checked}\nBatch: {}\nLedgers checked by identity against the build; narrations sent as prepared, nothing added.\nDo not post a file already imported manually. Pause other edits/imports in this company.\nAfter a timeout, reconcile this batch; do not rebuild or resend it.",
         class.label(), quoted(&company.name), company.guid, company.company_number, shown_date(company.books_from.as_str()),
         quoted(&detail.voucher_type_name), shown_date(voucher.date.as_str()), quoted(number),
         quoted(party), detail.place_of_supply, entries, line.batch_id);

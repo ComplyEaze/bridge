@@ -1,7 +1,7 @@
 //! Structural payload admission; live identity, masters and balance remain runtime checks.
 use super::{
-    VoucherType, LIVE_QUALIFIED_VOUCHER_TYPES, MAX_MASTER_NAMES, MAX_MASTER_NAME_CHARS,
-    MAX_TEXT_CHARS, MAX_VOUCHERS,
+    InvoiceReference, VoucherType, LIVE_QUALIFIED_VOUCHER_TYPES, MAX_MASTER_NAMES,
+    MAX_MASTER_NAME_CHARS, MAX_TEXT_CHARS, MAX_VOUCHERS,
 };
 use serde_json::{json, Value};
 
@@ -72,7 +72,7 @@ pub(super) fn voucher_input_schema_for(types: &[VoucherType]) -> Value {
             },
             "voucher_type":{
                 "enum":types,
-                "description":format!("{}{}", "Journal takes any balanced set of entries and may carry voucher_number and reference. Sales is a GST invoice within the company's own state: it needs invoice and voucher_number, and is the only voucher of its batch. Payment, Receipt and Contra take two or more entries (for more than two, one three-entry Receipt built by ComplyEaze Bridge has been imported over the gateway and verified; no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu), at least one debit and one credit and no ledger on both sides, and neither of those fields, and are refused unless every money-side entry names a ledger whose live group ancestry reaches Bank Accounts or Cash-in-Hand: every credit on a Payment, every debit on a Receipt, every leg on a Contra. Every remaining leg of a Payment or Receipt must be established as holding no money: any money group there means the voucher is really a Contra, and a ledger whose group ancestry cannot be resolved is refused as well. These rules span fields and live masters, so the server enforces them after admission rather than here.", notes_sentence(types))
+                "description":format!("{}{}{}", "Journal takes any balanced set of entries and may carry voucher_number and reference. Sales is a GST invoice within the company's own state: it needs invoice and voucher_number, and is the only voucher of its batch. Payment, Receipt and Contra take two or more entries (for more than two, one three-entry Receipt built by ComplyEaze Bridge has been imported over the gateway and verified; no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu), at least one debit and one credit and no ledger on both sides, and neither of those fields, and are refused unless every money-side entry names a ledger whose live group ancestry reaches Bank Accounts or Cash-in-Hand: every credit on a Payment, every debit on a Receipt, every leg on a Contra. Every remaining leg of a Payment or Receipt must be established as holding no money: any money group there means the voucher is really a Contra, and a ledger whose group ancestry cannot be resolved is refused as well. These rules span fields and live masters, so the server enforces them after admission rather than here.", notes_sentence(types), purchase_sentence(types))
             },
             "narration":text, "reference":text,
             "voucher_number":{
@@ -82,7 +82,7 @@ pub(super) fn voucher_input_schema_for(types: &[VoucherType]) -> Value {
             "entries":{"type":"array", "minItems":2, "items":entry}
         }
     });
-    if types.contains(&VoucherType::Sales) {
+    if types.contains(&VoucherType::Sales) || types.contains(&VoucherType::Purchase) {
         voucher["properties"]["invoice"] = invoice_schema(types);
     }
     json!({
@@ -130,15 +130,34 @@ pub(super) fn voucher_input_schema_for(types: &[VoucherType]) -> Value {
 }
 
 /// The notes among `types` (#2346), by their input spelling: every invoice
-/// class other than Sales.
+/// class whose reference is the Sales invoice it adjusts.
 fn offered_notes(types: &[VoucherType]) -> Vec<&'static str> {
     types
         .iter()
         .filter(|voucher_type| {
-            voucher_type.invoice_class().is_some() && **voucher_type != VoucherType::Sales
+            voucher_type
+                .invoice_class()
+                .is_some_and(|class| matches!(class.reference(), InvoiceReference::OriginalInvoice))
         })
         .map(VoucherType::as_str)
         .collect()
+}
+
+/// What the `voucher_type` description says of a Purchase (#628); empty while
+/// `types` does not offer one, as the live list does not.
+pub(super) fn purchase_sentence(types: &[VoucherType]) -> String {
+    if !types.contains(&VoucherType::Purchase) {
+        return String::new();
+    }
+    " A Purchase is a GST purchase from a supplier registered Regular in the company's own state: it needs invoice, naming a type of its own class and the supplier's bill date (supplier_bill_date), reference, the supplier's bill number, and voucher_number, and is alone in its batch.".to_string()
+}
+
+/// The `voucher_schema` rule for a Purchase, or none while `types` does not
+/// offer one.
+pub(super) fn purchase_rule(types: &[VoucherType]) -> Option<String> {
+    types.contains(&VoucherType::Purchase).then(|| {
+        "a Purchase is a GST purchase from a supplier under Sundry Creditors registered Regular in the company's own state (purchase_supplier_other_state, purchase_supplier_unregistered), with its lines under Purchase Accounts and CGST and state tax debited: it carries invoice with supplier_bill_date, reference (the supplier's bill number) and voucher_number, is built only while posting is on (invoice_post_not_enabled), is the only voucher of its batch, and must be posted only through post_import, never by importing its file in Tally; no Purchase built by ComplyEaze Bridge has yet been posted on a real Tally".to_string()
+    })
 }
 
 /// What the `voucher_type` description says of the notes `types` offers; empty
@@ -219,6 +238,23 @@ fn invoice_schema(types: &[VoucherType]) -> Value {
                 "number":{"type":"string","pattern":"^[A-Za-z0-9/-]{1,16}$"},
                 "date":{"type":"string","pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"}
             }
+        });
+    }
+    // A Purchase's own field and words (#628), only while it is offered, so
+    // a list without it keeps the object above unchanged.
+    if types.contains(&VoucherType::Purchase) {
+        let holders = types
+            .iter()
+            .filter(|voucher_type| voucher_type.invoice_class().is_some())
+            .map(VoucherType::as_str)
+            .collect::<Vec<_>>()
+            .join(" or ");
+        invoice["description"] = json!(format!(
+            "Required on a {holders} voucher and refused on any other voucher. Each also needs voucher_number: 1 to 16 ASCII letters, digits, / or -, with no space. A Sales invoice or a note takes no reference (invoice_reference_not_for_sales). A Purchase needs reference, the supplier's bill number as the bill shows it (purchase_supplier_bill_required, purchase_supplier_bill_invalid), and supplier_bill_date, and takes no original_invoice or e_invoice. The build fills in what it read from Tally; an observed object supplied here is refused."
+        ));
+        invoice["properties"]["supplier_bill_date"] = json!({
+            "type":"string", "pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+            "description":"Required on a Purchase, refused on any other voucher (purchase_supplier_bill_date_required, invoice_supplier_bill_date_not_for_sales): the date of the supplier's bill, on or before the Purchase (purchase_supplier_bill_after_voucher) and in its financial year (purchase_supplier_bill_other_year)."
         });
     }
     invoice

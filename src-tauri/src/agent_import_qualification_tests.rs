@@ -669,3 +669,209 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
         "no journal line"
     );
 }
+
+/// Test-only: the live list with a Purchase (#628), which the live list does
+/// not yet hold.
+const PURCHASE_QUALIFIED: &[VoucherType] = &[
+    VoucherType::Journal,
+    VoucherType::Payment,
+    VoucherType::Receipt,
+    VoucherType::Contra,
+    VoucherType::Sales,
+    VoucherType::CreditNote,
+    VoucherType::DebitNote,
+    VoucherType::Purchase,
+];
+
+/// A Purchase through the tool (#628). Under the live list it is refused as a
+/// type not qualified, before any request and with nothing written. Under a
+/// list that names it, each refusal of its supplier's bill, its original
+/// invoice and its e-invoice details reaches the caller as its own code, with
+/// its next step, before any request; a Purchase that passes them goes on to
+/// the first read, as a Sales invoice does. The schema for that list offers
+/// the Purchase and its bill date; the live schema offers neither.
+#[tokio::test]
+async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_request() {
+    let directory = tempfile::tempdir().unwrap();
+    // Port 9 answers nothing: a build that sent a request would fail on the
+    // connection instead of these refusals.
+    let server = Server::new(super::super::super::Settings {
+        endpoint: TallyEndpointConfig {
+            host: "127.0.0.1".into(),
+            port: 9,
+        },
+        data_dir: directory.path().into(),
+        max_rows: 10,
+        max_bytes: 200_000,
+        redaction: super::super::super::Redaction::None,
+        import_enabled: true,
+        posting: crate::agent::Posting::On,
+        master_writes_enabled: false,
+        audit_enabled: false,
+    });
+    // A Purchase dated 10 March 2026 recording supplier bill SB/77 of 5 March.
+    let purchase = || {
+        json!({"company_guid": GUID, "vouchers": [{
+            "bridge_txn_id": "pur-001", "date": "2026-03-10", "voucher_type": "Purchase",
+            "narration": "Bill SB/77", "voucher_number": "P-1", "reference": "SB/77",
+            "invoice": {"voucher_type_name": "Purchase", "place_of_supply": "Rajasthan",
+                "supplier_bill_date": "2026-03-05"},
+            "entries": [
+                {"ledger": "Supplier A", "amount": "11200.00", "side": "Cr"},
+                {"ledger": "Purchase", "amount": "10000.00", "side": "Dr"},
+                {"ledger": "Input CGST", "amount": "600.00", "side": "Dr"},
+                {"ledger": "Input SGST", "amount": "600.00", "side": "Dr"}
+            ]
+        }]})
+    };
+    let call = |list: &'static [VoucherType], args: Value| {
+        let server = &server;
+        async move {
+            TEST_QUALIFIED_VOUCHER_TYPES
+                .scope(list, server.call_tool_response("build_import_xml", args))
+                .await
+                .value
+        }
+    };
+    let before_any_request = |response: &Value, code: &str, case: &str| {
+        let error = &response["structuredContent"]["result"]["error"];
+        assert_eq!(error["code"], code, "{case}: {response}");
+        assert_eq!(
+            error["remediation"].as_str(),
+            crate::agent::refusal_remediation(code),
+            "{case}: {response}"
+        );
+        assert_eq!(
+            response["structuredContent"]["evidence"]["bytes"], 0,
+            "{case}: nothing read from Tally"
+        );
+        assert!(
+            error["cause"].is_null() && error["endpoint"].is_null(),
+            "{case}: no request attempted: {response}"
+        );
+    };
+    // Off the live list: refused as not qualified, whatever else it carries.
+    let mut without_bill = purchase();
+    without_bill["vouchers"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("reference");
+    for args in [purchase(), without_bill] {
+        let response = call(LIVE_QUALIFIED_VOUCHER_TYPES, args).await;
+        before_any_request(&response, "import_voucher_type_unqualified", "live list");
+    }
+    type Edit = fn(&mut Value);
+    let cases: [(&str, Edit, &str); 7] = [
+        (
+            "no supplier's bill number",
+            |args| {
+                args["vouchers"][0]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("reference");
+            },
+            "purchase_supplier_bill_required",
+        ),
+        (
+            "a bill number of separators only",
+            |args| args["vouchers"][0]["reference"] = json!("-/-"),
+            "purchase_supplier_bill_invalid",
+        ),
+        (
+            "no bill date",
+            |args| {
+                args["vouchers"][0]["invoice"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("supplier_bill_date");
+            },
+            "purchase_supplier_bill_date_required",
+        ),
+        (
+            "a bill dated after the Purchase",
+            |args| args["vouchers"][0]["invoice"]["supplier_bill_date"] = json!("2026-03-11"),
+            "purchase_supplier_bill_after_voucher",
+        ),
+        (
+            "a bill of the year before",
+            |args| args["vouchers"][0]["invoice"]["supplier_bill_date"] = json!("2025-03-31"),
+            "purchase_supplier_bill_other_year",
+        ),
+        (
+            "an original invoice",
+            |args| {
+                args["vouchers"][0]["invoice"]["original_invoice"] =
+                    json!({"number": "270", "date": "2026-03-01"});
+            },
+            "purchase_original_invoice_not_supported",
+        ),
+        (
+            "e-invoice details",
+            |args| {
+                args["vouchers"][0]["invoice"]["e_invoice"] = json!({
+                    "irn": "c3d4e5f6a7b8c9d0".repeat(4),
+                    "ack_no": "445566", "ack_date": "2026-03-10"});
+            },
+            "purchase_e_invoice_not_supported",
+        ),
+    ];
+    for (case, edit, code) in cases {
+        let mut args = purchase();
+        edit(&mut args);
+        let response = call(PURCHASE_QUALIFIED, args).await;
+        before_any_request(&response, code, case);
+    }
+    // A Sales invoice carries no bill date.
+    let mut sales = purchase();
+    let voucher = &mut sales["vouchers"][0];
+    voucher["voucher_type"] = json!("Sales");
+    voucher.as_object_mut().unwrap().remove("reference");
+    for (index, side) in ["Dr", "Cr", "Cr", "Cr"].into_iter().enumerate() {
+        voucher["entries"][index]["side"] = json!(side);
+    }
+    // Under the live list as under the test list: the field is read into the
+    // invoice detail whatever list stands, and refused on a Sales invoice.
+    for list in [PURCHASE_QUALIFIED, LIVE_QUALIFIED_VOUCHER_TYPES] {
+        let response = call(list, sales.clone()).await;
+        before_any_request(
+            &response,
+            "invoice_supplier_bill_date_not_for_sales",
+            "Sales",
+        );
+    }
+    // A Purchase that passes every check before a read goes on to the first
+    // read and fails there on this server, as a Sales invoice does.
+    let first_read = call(PURCHASE_QUALIFIED, purchase()).await;
+    let error = &first_read["structuredContent"]["result"]["error"];
+    assert_eq!(error["code"], "import_mode_probe_failed", "{first_read}");
+    assert_eq!(error["cause"], "endpoint_unreachable", "{first_read}");
+    assert_eq!(error["endpoint"], "http://127.0.0.1:9", "{first_read}");
+    assert!(!directory.path().join("imports").exists(), "no import file");
+    assert!(
+        !directory.path().join("agent-import-ledger.jsonl").exists(),
+        "no journal line"
+    );
+    // The schema offers a Purchase and its bill date only with the type.
+    let live = schema::voucher_input_schema_for(LIVE_QUALIFIED_VOUCHER_TYPES);
+    assert!(!live.to_string().contains("Purchase"));
+    assert!(!live.to_string().contains("supplier_bill_date"));
+    assert_eq!(schema::purchase_rule(LIVE_QUALIFIED_VOUCHER_TYPES), None);
+    let with = schema::voucher_input_schema_for(PURCHASE_QUALIFIED);
+    let offered = &with["properties"]["vouchers"]["items"]["properties"];
+    assert!(offered["voucher_type"]["enum"]
+        .as_array()
+        .unwrap()
+        .contains(&json!("Purchase")));
+    assert_eq!(
+        offered["invoice"]["properties"]["supplier_bill_date"]["pattern"],
+        json!(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+    );
+    for prose in [
+        offered["voucher_type"]["description"].as_str().unwrap(),
+        offered["invoice"]["description"].as_str().unwrap(),
+    ] {
+        assert!(prose.contains("Purchase"), "{prose}");
+    }
+    assert!(schema::purchase_rule(PURCHASE_QUALIFIED)
+        .is_some_and(|rule| rule.contains("purchase_supplier_other_state")));
+}

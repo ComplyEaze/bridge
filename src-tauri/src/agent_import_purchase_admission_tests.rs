@@ -66,8 +66,10 @@ fn purchase_catalogue() -> bridge_tally_protocol::StandardLedgerCatalogV2 {
 }
 
 /// Every answer of the Purchase's admission that differs from the Sales
-/// admission's, with `listing` as the compliance listing before its regroup.
-fn purchase_answers(listing: String) -> Vec<(char, String)> {
+/// admission's, with `listing` as the compliance listing before its regroup
+/// and `august` as August's number read before its class compute is turned
+/// round.
+fn purchase_answers(listing: String, august: &[u8]) -> Vec<(char, String)> {
     let mut bodies = vec![
         ('L', regrouped(listing)),
         ('P', regrouped(utf16(super::lab_invoice_balances()))),
@@ -89,7 +91,7 @@ fn purchase_answers(listing: String) -> Vec<(char, String)> {
     types.replace_range(start..end, &row);
     for month in "123456789xyz".chars() {
         let body = match month {
-            '5' => utf16(super::lab_numbers_august_without_0010()),
+            '5' => utf16(august),
             other => utf16(super::lab_number_months()[month_index(other)].3),
         };
         let times = body.matches("BRIDGEVCHISSALES").count();
@@ -125,13 +127,28 @@ fn pilot_purchase(party: &str) -> ImportVoucher {
 /// the compliance listing before its regroup, and the requests it sent.
 async fn admit_purchase(
     listing: String,
+    voucher: ImportVoucher,
+) -> (
+    Result<(), Vec<(&'static str, String)>>,
+    ImportVoucher,
+    usize,
+) {
+    let lab = pilot_lab_replacing_each(&purchase_answers(
+        listing,
+        super::lab_numbers_august_without_0010(),
+    ));
+    admit_purchase_on(lab, voucher).await
+}
+
+/// The admission of `voucher` on `lab`, and the requests it sent.
+async fn admit_purchase_on(
+    lab: Lab,
     mut voucher: ImportVoucher,
 ) -> (
     Result<(), Vec<(&'static str, String)>>,
     ImportVoucher,
     usize,
 ) {
-    let lab = pilot_lab_replacing_each(&purchase_answers(listing));
     let outcome = match lab
         .server
         .admit_sales_invoice(&lab.identity, &mut voucher, &purchase_catalogue())
@@ -144,9 +161,10 @@ async fn admit_purchase(
                 (
                     refusal.code,
                     match refusal.detail {
+                        invoice::RefusalDetail::Nothing => String::new(),
                         invoice::RefusalDetail::Ledger(name) => name,
                         invoice::RefusalDetail::Value(value) => value,
-                        _ => String::new(),
+                        invoice::RefusalDetail::ControlMissing(missing) => missing.batch_id,
                     },
                 )
             })
@@ -229,4 +247,66 @@ async fn a_supplier_holding_the_companys_own_gstin_is_refused_and_another_regist
     ] {
         assert!(xml.contains(element), "{element}: {xml}");
     }
+}
+
+/// The listing with the supplier registered Regular in the company's state.
+fn regular_supplier_listing() -> String {
+    super::lab_invoice_listing_with_walk_in_gstin("08ZZZZZ0000Z3ZO")
+}
+
+/// A number the turned-round August answer holds as a Purchase's
+/// (`BP/26-27/0001`, its class compute answered as the Purchase class's) is
+/// refused under the Purchase's own code at that answer, and no later month
+/// is read.
+#[tokio::test]
+async fn a_purchase_number_the_purchase_months_hold_is_refused_at_that_month() {
+    let mut voucher = pilot_purchase("BRIDGE Walk-in");
+    voucher.voucher_number = Some("BP/26-27/0001".to_string());
+    let (seen, voucher, sent) = admit_purchase(regular_supplier_listing(), voucher).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_number_already_used",
+            "BP/26-27/0001".to_string()
+        )])
+    );
+    assert_eq!(sent, ADMISSION_ORDER.find("e5s5se").unwrap() + 6);
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+}
+
+/// A verified Purchase in the journal is the Purchase's number control. The
+/// turned-round August answer holds it (`BP/26-27/0001`), and the Purchase is
+/// admitted. Served the empty month at August (SYNTHETIC pairing), the
+/// answer does not show the control, and the build is refused under the
+/// Purchase's own code naming the control's batch, before the company's tax
+/// units are read.
+#[tokio::test]
+async fn a_purchase_control_the_purchase_months_do_not_show_refuses_naming_its_batch() {
+    let controlled = |august: &[u8]| {
+        let lab = pilot_lab_replacing_each(&purchase_answers(regular_supplier_listing(), august));
+        let mut first = pilot_purchase("BRIDGE Walk-in");
+        first.voucher_number = Some("BP/26-27/0001".to_string());
+        journal_a_sent_invoice(&lab, first, Then::Status("posted_verified"));
+        lab
+    };
+    let (seen, _, _) = admit_purchase_on(
+        controlled(super::lab_numbers_august_without_0010()),
+        pilot_purchase("BRIDGE Walk-in"),
+    )
+    .await;
+    assert_eq!(seen, Ok(()));
+    let (seen, voucher, sent) = admit_purchase_on(
+        controlled(super::lab_number_months()[0].3),
+        pilot_purchase("BRIDGE Walk-in"),
+    )
+    .await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_number_control_missing",
+            sentinel_batch_id(1)
+        )])
+    );
+    assert_eq!(sent, ADMISSION_ORDER.find("eCsCse").unwrap());
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
 }

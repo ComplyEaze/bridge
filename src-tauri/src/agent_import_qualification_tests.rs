@@ -8,11 +8,27 @@ fn the_admitted_schema_offers_exactly_the_qualified_voucher_types() {
     assert_eq!(
         voucher_input_schema()["properties"]["vouchers"]["items"]["properties"]["voucher_type"]
             ["enum"],
-        json!(["Journal", "Payment", "Receipt", "Contra", "Sales"])
+        json!([
+            "Journal",
+            "Payment",
+            "Receipt",
+            "Contra",
+            "Sales",
+            "Credit Note",
+            "Debit Note"
+        ])
     );
     assert_eq!(
         serde_json::to_value(LIVE_QUALIFIED_VOUCHER_TYPES).unwrap(),
-        json!(["Journal", "Payment", "Receipt", "Contra", "Sales"])
+        json!([
+            "Journal",
+            "Payment",
+            "Receipt",
+            "Contra",
+            "Sales",
+            "Credit Note",
+            "Debit Note"
+        ])
     );
 }
 
@@ -336,10 +352,11 @@ async fn a_sales_voucher_off_the_list_is_refused_before_any_request_and_nothing_
     assert!(next.contains("Do not rebuild it as a Journal"), "{next}");
 }
 
-/// A Credit Note or Debit Note is not offered and not built: through the tool
-/// it is refused as a type not qualified, before any request, and nothing is
-/// written. A spelling that is not Tally's reserved name is no voucher type
-/// and is refused as input that does not match the schema (#2346).
+/// Under the list as it stood before the notes qualified, a Credit Note or
+/// Debit Note is refused through the tool as a type not qualified, before any
+/// request, and nothing is written. A spelling that is not Tally's reserved
+/// name is no voucher type and is refused as input that does not match the
+/// schema under any list (#2346).
 #[tokio::test]
 async fn a_note_through_the_tool_is_refused_before_any_request_and_nothing_is_written() {
     let directory = tempfile::tempdir().unwrap();
@@ -376,7 +393,12 @@ async fn a_note_through_the_tool_is_refused_before_any_request_and_nothing_is_wr
                 {"ledger": "Output SGST", "amount": "600.00", "side": "Dr"}
             ]
         }]});
-        let response = server.call_tool_response("build_import_xml", args).await;
+        let response = TEST_QUALIFIED_VOUCHER_TYPES
+            .scope(
+                PRE_NOTES_QUALIFIED_VOUCHER_TYPES,
+                server.call_tool_response("build_import_xml", args),
+            )
+            .await;
         let response = response.value;
         assert_eq!(
             response["structuredContent"]["result"]["error"]["code"], code,
@@ -394,7 +416,7 @@ async fn a_note_through_the_tool_is_refused_before_any_request_and_nothing_is_wr
     );
 }
 
-/// Test-only: the live list with both notes, as the switch-on would make it.
+/// Test-only: the live list with both notes, as it holds them since the switch-on.
 const NOTES_QUALIFIED: &[VoucherType] = &[
     VoucherType::Journal,
     VoucherType::Payment,
@@ -409,9 +431,9 @@ const NOTES_QUALIFIED: &[VoucherType] = &[
 /// its voucher reference reaches a caller through the tool as its own code,
 /// before any request and with nothing written, under a list that qualifies
 /// both notes; a note that passes them goes on to the first read exactly as a
-/// Sales invoice does. Under the live list a well-formed note is still refused
-/// as a type not qualified, and a Sales invoice that names an original invoice
-/// is refused for it (#2346).
+/// Sales invoice does. Under the list before the notes a well-formed note is
+/// refused as a type not qualified, and a Sales invoice that names an original
+/// invoice is refused for it (#2346).
 #[tokio::test]
 async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request() {
     let directory = tempfile::tempdir().unwrap();
@@ -538,6 +560,12 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
                 response["structuredContent"]["result"]["error"]["code"], code,
                 "{voucher_type}, {case}: {response}"
             );
+            // The code's own next step, where it has one, reaches the caller.
+            assert_eq!(
+                response["structuredContent"]["result"]["error"]["remediation"].as_str(),
+                crate::agent::refusal_remediation(code),
+                "{voucher_type}, {case}: {response}"
+            );
             assert_eq!(
                 response["structuredContent"]["evidence"]["bytes"], 0,
                 "{voucher_type}, {case}: nothing read from Tally"
@@ -559,6 +587,12 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
         assert_eq!(
             response["structuredContent"]["result"]["error"]["code"],
             "invoice_original_not_for_sales",
+            "{response}"
+        );
+        assert!(
+            response["structuredContent"]["result"]["error"]["remediation"]
+                .as_str()
+                .is_some_and(|step| step.contains("Remove original_invoice")),
             "{response}"
         );
         assert_eq!(response["structuredContent"]["evidence"]["bytes"], 0);
@@ -615,8 +649,8 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
             response["structuredContent"]["result"]["error"]["cause"], "endpoint_unreachable",
             "{voucher_type}: a request was attempted: {response}"
         );
-        // The same note under the live list is not qualified.
-        let response = call(LIVE_QUALIFIED_VOUCHER_TYPES, note(voucher_type)).await;
+        // The same note under the list before the notes is not qualified.
+        let response = call(PRE_NOTES_QUALIFIED_VOUCHER_TYPES, note(voucher_type)).await;
         assert_eq!(
             response["structuredContent"]["result"]["error"]["code"],
             "import_voucher_type_unqualified",

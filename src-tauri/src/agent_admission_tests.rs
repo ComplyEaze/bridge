@@ -1890,9 +1890,18 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// comma each, 3,588 in all. The lists measured 214,930, 241,098, 243,607 and 248,984
 /// before and 214,930, 241,098, 243,607 and 252,572 after. Only the fourth budget went up,
 /// by those 3,588 bytes, so its margin stayed 525.
+/// On 4 Dec 2026 the two notes (#2346) entered the voucher type enum, with the
+/// sentence that describes them, the invoice object's `original_invoice` and
+/// their names in the `build_import_xml` text (and in `post_import`'s, which the
+/// first list does not carry). On master at d54f394f with this change but
+/// without the notes on the list or in the tool text, the lists measured
+/// 215,293, 241,461, 243,970 and 252,935, and with them 215,905, 242,100,
+/// 244,609 and 253,574: 612 bytes more in the first and 639 in each other.
+/// Each budget went up by its list's growth, so the margins stayed 216, 48, 39
+/// and 162.
 /// A budget is a ceiling, not a size: the lists grow only as changes merge, and
 /// the next change that needs more says so in its own pull request.
-const TOOL_LIST_BUDGETS: [usize; 4] = [215_509, 241_509, 244_009, 253_097];
+const TOOL_LIST_BUDGETS: [usize; 4] = [216_121, 242_148, 244_648, 253_736];
 const _: () = {
     let ceiling = super::super::agent_protocol::CONTROL_RESPONSE_MAX_BYTES;
     assert!(TOOL_LIST_BUDGETS[0] < ceiling);

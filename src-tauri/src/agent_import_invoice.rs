@@ -2905,13 +2905,28 @@ impl InvoiceJudge<'_> {
             fact.bill_wise = Some(bill_wise);
         }
 
+        // 2b. A note is built only for a customer with no GSTIN in force on its
+        // date: no note to a registered customer has been measured (#2346).
+        // Judged from the listing already read, before the voucher type, so it
+        // costs no read; a Sales invoice is classified as before.
+        let class = self.class()?;
+        if class != InvoiceClass::Sales
+            && facts
+                .get(&party_name)
+                .is_some_and(|fact| matches!(fact.gstin, GstinEvidence::InForce(_)))
+        {
+            return Err(refusing(refuse_ledger(
+                "note_registered_customer_not_supported",
+                &party_name,
+            )));
+        }
+
         // 3. The voucher type: named by the caller, never chosen.
         let Some(types_body) = answers.voucher_types.as_deref() else {
             return Err(Verdict::Need(Need::VoucherTypes));
         };
         let types = wire::parse_voucher_types(types_body)
             .map_err(|code| Verdict::Failed(code.to_string()))?;
-        let class = self.class()?;
         let resolved = wire::resolve_voucher_type(&types, &type_name, class.reserved())
             .map_err(|code| refusing(refuse_value(code, &type_name)))?;
 

@@ -17,7 +17,7 @@ with stock items is read only when Tally's own closing stock closes every gap). 
 names before you post, and prepares Journal, Payment, Receipt and Contra
 vouchers as an import file that you review and import into TallyPrime yourself.
 With posting on, it also prepares Sales invoices and sales Credit and Debit Notes, and posts each one itself after
-you approve it.
+you approve it. No note has yet been posted to a real TallyPrime and verified end to end.
 Posting is off by default in a new install, so as installed it never posts to
 TallyPrime: it reads from it and prepares files on your computer. If you turn
 posting on in the extension, it posts one voucher at a time, or a saved batch
@@ -64,7 +64,7 @@ update itself, so look for a newer version on the
 
 - **You can ask for** outstanding receivables and payables with ageing, the trial balance, the vouchers in a date range (found by number, reference, narration or amount, and added up by ledger, month, voucher type, group or primary group; checked on one synthetic book, not a large one), Tally's own Cash Flow for whole months (shown only when its net total ties to the trial balance; not a cash flow statement under AS 3; tried on two synthetic books), one ledger's movement, Tally's own month-wise Sales or Purchase Register for whole months (not tied to the vouchers; read on one synthetic book), Tally's own Negative Stock and Negative Ledgers lists for a window (being listed is not a finding; synthetic books only), and the vouchers of one type that Tally marks Uncertain in its GSTR-1 (a Sales type, measured on one synthetic book).
 - **Partly:** profit and loss and the balance sheet (a book with stock items is read only when Tally's own closing stock closes every gap, measured on one synthetic book; a book with several currencies is refused); closing stock value at a month's last day, and its closing quantity (compared with Tally's own Stock Summary for an item on a line of its own, the item list's own for an item inside a stock group), on small books, checked on two lab books; and a file of Payment, Receipt and Contra vouchers from a password-protected SBI, HDFC, Union Bank of India or Bank of Baroda PDF statement, which you check and import in Tally yourself. It creates no ledger, it cannot build onto a Cash-in-Hand ledger, and it has not yet been run on a real bank statement.
-- **Not in this release:** GST returns or GSTR-2B matching, making purchase invoices or GST entries (a GST Sales invoice is made and posted only with posting on, one at a time), tax-audit flags (one test, the cash share of receipts and payments against the s.44AB(a) limit, is off by default and not yet run against a live TallyPrime), and Tally's Funds Flow and Ratio Analysis reports.
+- **Not in this release:** GST returns or GSTR-2B matching, making purchase invoices or GST entries (a GST Sales invoice, Credit Note or Debit Note is made and posted only with posting on, one at a time), tax-audit flags (one test, the cash share of receipts and payments against the s.44AB(a) limit, is off by default and not yet run against a live TallyPrime), and Tally's Funds Flow and Ratio Analysis reports.
 
 "You can ask" means it answered on the books and builds we ran it on; we have not yet run the published 0.8.0 file against TallyPrime (the program inside the published Windows x64 0.7.0 file (checked against its `.sha256` file) had one read-only run against a live TallyPrime 7.2 Silver, on one Windows computer on 30 October 2026, started directly by our test client rather than installed in Claude Desktop; it reported version 0.7.0, read Tally's status, the company list and the ledger masters of one synthetic company; nothing was posted); the macOS file has not been run against TallyPrime; our one recorded run of the published 0.6.0 file against a live TallyPrime posted one Contra to a synthetic company on one Windows computer on 16 October 2026 ([#1780](https://github.com/ComplyEaze/bridge/issues/1780)) and read it back; the other 0.6.0 posts ran on a release-candidate build and a rehearsal build. Very large books can fail or take longer than the assistant waits, and a book with several currencies is read only in part. Check any figure you rely on against Tally. The [Questions page](https://bridge.complyeaze.com/faq.html#what-can-i-ask) has the full table and its limits.
 
@@ -428,8 +428,8 @@ With writing on:
 
 - **Prepares vouchers as a local file** — Journal, Payment, Receipt and
   Contra, and with posting on a Sales invoice, Credit Note or Debit Note. ComplyEaze Bridge writes the
-  file; it does not send it. A Sales invoice must be posted only by approval,
-  never by importing its file.
+  file; it does not send it. A Sales invoice, Credit Note or Debit Note must be posted only by approval,
+  never by importing its file. No note has yet been posted to a real Tally and verified.
 - **Posts one saved Journal, Payment, Receipt, Contra, Sales invoice, Credit Note or Debit Note per
   approval, or a saved batch of 2 to 50 (no invoice) after one approval of its
   summary**, and only after you

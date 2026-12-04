@@ -23,8 +23,8 @@
 //! difference: the fresh post's book check matches by fingerprint and does
 //! not see it. So the dialog lists every voucher, and a batch whose vouchers
 //! cannot all be listed is never released. Only a batch of Journal, Payment
-//! and Receipt vouchers is released: a Sales invoice or a Contra is also held
-//! by readers a release does not reach.
+//! and Receipt vouchers is released: a Sales invoice, a Credit Note, a Debit
+//! Note or a Contra is also held by readers a release does not reach.
 use super::super::failure_code::ImportAckCode;
 use super::*;
 use crate::tally::approved_import::{ReviewAcknowledged, ReviewKind, VoucherCount};

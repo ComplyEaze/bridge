@@ -31,6 +31,8 @@ use uuid::Uuid;
 mod e_invoice;
 #[path = "agent_import_invoice_scope.rs"]
 mod scope;
+#[path = "agent_import_supplier_bills.rs"]
+mod supplier_bills;
 #[path = "agent_import_invoice_wire.rs"]
 mod wire;
 
@@ -1706,6 +1708,7 @@ pub(super) fn fit_plan(
         number,
         number_control,
         original_invoice,
+        supplier_bills,
         registration,
         company_hsn,
         group_hsn,
@@ -1714,6 +1717,7 @@ pub(super) fn fit_plan(
         || *voucher_types != carried.voucher_types
         || *number != carried.number
         || *original_invoice != carried.original_invoice
+        || *supplier_bills != carried.supplier_bills
         || *registration != carried.registration
         || *company_hsn != carried.company_hsn
         || *group_hsn != carried.group_hsn
@@ -2769,6 +2773,9 @@ pub(super) enum Need {
     NumberControl,
     /// A note's original invoice: the Sales-class read of its month (#2346).
     OriginalInvoice,
+    /// The supplier-bill read of the month at this index of a Purchase's
+    /// bill's financial year, in order from April (#628).
+    SupplierBills(usize),
     Registration,
     /// The company object, for the HSN/SAC check (asked once the classification
     /// admits).
@@ -2943,6 +2950,13 @@ impl InvoiceJudge<'_> {
                 Some(request) => Ok(request),
                 None => Err(unusable("invoice_read_plan_inconsistent")),
             },
+            Need::SupplierBills(index) => {
+                let months = self.supplier_bill_months()?;
+                let month = months
+                    .get(index)
+                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                admitted(super::super::supplier_bill_month_read(company, month))
+            }
             Need::Marks | Need::Listing => Err(unusable("invoice_read_plan_inconsistent")),
         }
     }
@@ -3058,6 +3072,65 @@ impl InvoiceJudge<'_> {
         .map(Some)
     }
 
+    /// The months a Purchase's supplier-bill reads cover (#628): every
+    /// calendar month of its bill's financial year, April to March, which is
+    /// also the Purchase's (`validate_supplier_bill`). A later month can hold
+    /// an entry dated ahead of the bill's Purchase, and its read is the same
+    /// request as an earlier month's. None for any other invoice.
+    fn supplier_bill_months(
+        &self,
+    ) -> Result<Vec<crate::agent::read_profiles::CalendarMonth>, Verdict> {
+        if self.class()? != InvoiceClass::Purchase {
+            return Ok(Vec::new());
+        }
+        let bill_date = self.incoming_bill()?.invoice_date;
+        let unreadable = || unusable("invoice_read_plan_inconsistent");
+        let year = financial_year_window(bill_date.as_str()).ok_or_else(unreadable)?;
+        wire::calendar_months(&year.0, &year.1)
+            .ok_or_else(unreadable)?
+            .iter()
+            .map(|month| {
+                crate::agent::read_profiles::CalendarMonth::holding(&month.0).ok_or_else(unreadable)
+            })
+            .collect()
+    }
+
+    /// A Purchase's supplier bill as the duplicate rule reads it (#1904):
+    /// its number, its date, an invoice, and the supplier's leg as its value.
+    /// A bill the edge would refuse is refused under the edge's code.
+    fn incoming_bill(
+        &self,
+    ) -> Result<bridge_tally_core::supplier_invoice::IncomingInvoice, Verdict> {
+        use bridge_tally_core::supplier_invoice::{
+            IncomingInvoice, SupplierDocument, SupplierInvoiceRef,
+        };
+        let detail = self
+            .voucher
+            .invoice
+            .as_ref()
+            .ok_or_else(|| refusing(refuse("invoice_detail_required")))?;
+        let reference = self
+            .voucher
+            .reference
+            .as_deref()
+            .ok_or_else(|| refusing(refuse(InvoiceInputCode::PurchaseBillRequired.as_str())))?;
+        let reference = SupplierInvoiceRef::parse(reference)
+            .map_err(|_| refusing(refuse(InvoiceInputCode::PurchaseBillInvalid.as_str())))?;
+        let invoice_date = detail
+            .supplier_bill_date
+            .clone()
+            .ok_or_else(|| refusing(refuse(InvoiceInputCode::PurchaseBillDateRequired.as_str())))?;
+        let value = party_entry(self.voucher).and_then(|entry| {
+            bridge_tally_core::ExactDecimal::parse(entry.amount.as_str().to_string()).ok()
+        });
+        Ok(IncomingInvoice {
+            reference,
+            invoice_date,
+            document: SupplierDocument::Invoice,
+            value,
+        })
+    }
+
     /// The plan of an admission: every request fixed from the invoice.
     pub(super) fn plan(
         &self,
@@ -3076,6 +3149,9 @@ impl InvoiceJudge<'_> {
                 .collect::<Result<_, _>>()?,
             number_control: self.number_control_request()?,
             original_invoice: self.original_invoice_request()?,
+            supplier_bills: (0..self.supplier_bill_months()?.len())
+                .map(|index| self.request(Need::SupplierBills(index)))
+                .collect::<Result<_, _>>()?,
             registration: self.request(Need::Registration)?,
             company_hsn: self.request(Need::CompanyHsn)?,
             group_hsn: self.request(Need::GroupHsn)?,
@@ -3323,6 +3399,67 @@ impl InvoiceJudge<'_> {
                 absence_without_control(true, mark.value).map_err(refusing)?
             }
         };
+
+        // 3d. A Purchase's supplier bill must not already be booked in its
+        // financial year's Purchases of this supplier, by ledger or GSTIN
+        // (#628). Each month's answer is judged as it arrives, as the number's
+        // are; the first that holds a copy refuses, naming its voucher, and an
+        // answer that cannot be judged refuses as not checked, so no later
+        // month is read. Every other invoice reads no month here.
+        let bill_months = self.supplier_bill_months()?;
+        if !bill_months.is_empty() {
+            let incoming = self.incoming_bill()?;
+            let gstin = match facts.get(&party_name).map(|fact| &fact.gstin) {
+                Some(GstinEvidence::InForce(gstin)) => Some(gstin.as_str()),
+                _ => None,
+            };
+            let supplier = supplier_bills::Supplier {
+                ledger: &party_name,
+                gstin,
+            };
+            for (month, body) in bill_months.iter().zip(&answers.supplier_bills) {
+                match supplier_bills::copy_in_month(
+                    body,
+                    self.identity.company_guid(),
+                    month,
+                    &supplier,
+                    &incoming,
+                ) {
+                    Ok(None) => {}
+                    Ok(Some(supplier_bills::BookedCopy::Booked(holder))) => {
+                        return Err(refusing(refuse_value(
+                            "purchase_supplier_bill_already_booked",
+                            holder.named(),
+                        )));
+                    }
+                    Ok(Some(supplier_bills::BookedCopy::PossiblyBooked(holder))) => {
+                        return Err(refusing(refuse_value(
+                            "purchase_supplier_bill_possibly_booked",
+                            holder.named(),
+                        )));
+                    }
+                    Err(reason) => {
+                        return Err(refusing(refuse_value(
+                            "purchase_supplier_bills_not_checked",
+                            format!(
+                                "{} to {}: {reason}",
+                                month.first().as_str(),
+                                month.last().as_str()
+                            ),
+                        )));
+                    }
+                }
+            }
+        }
+        match answers.supplier_bills.len().cmp(&bill_months.len()) {
+            std::cmp::Ordering::Less => {
+                return Err(Verdict::Need(Need::SupplierBills(
+                    answers.supplier_bills.len(),
+                )));
+            }
+            std::cmp::Ordering::Greater => return Err(unusable("invoice_read_plan_inconsistent")),
+            std::cmp::Ordering::Equal => {}
+        }
 
         // 4. The company's own GST registration in force on the invoice date
         // (ADR 0004, slice 1); its state is the supplier's state.
@@ -3580,6 +3717,7 @@ impl super::super::Server {
                     | Need::Number(_)
                     | Need::NumberControl
                     | Need::OriginalInvoice
+                    | Need::SupplierBills(_)
                     | Need::GroupHsn
                     | Need::Registration => {
                         let request = judge.request(need).map_err(admission_of)?;
@@ -3590,6 +3728,10 @@ impl super::super::Server {
                         let slot = match need {
                             Need::Number(_) => {
                                 answers.number.push(xml);
+                                continue;
+                            }
+                            Need::SupplierBills(_) => {
+                                answers.supplier_bills.push(xml);
                                 continue;
                             }
                             Need::Rates => &mut answers.rates,

@@ -4939,11 +4939,18 @@ fn an_hsn_warning_changes_the_checked_line_and_never_the_windows_size() {
 }
 
 /// A Purchase's approval (#628) names the supplier and the supplier's bill
-/// with its date, says what was checked without claiming any check of the
-/// bill number against the book, and fits the dialog: every line at most 100
-/// characters, and its HSN/SAC line no longer than its plain one.
+/// with its date, says what was checked, and fits the dialog: every line at
+/// most 100 characters, and its HSN/SAC line no longer than its plain one.
+/// Both lines say the bill was looked for in the financial year's Purchases
+/// of the supplier's ledger or GSTIN, which is what the build reads, and
+/// claim no wider check: not a duplicate check, and not the bill number
+/// checked in every ledger.
 #[test]
 fn a_purchases_approval_names_the_supplier_and_the_bill_and_fits_the_dialog() {
+    assert_eq!(
+        super::PURCHASE_CHECKED_LINE,
+        "Checked: supplier, ledgers, tax at ledger rate, bill date; bill not in FY Purchases of ledger/GSTIN."
+    );
     assert_eq!(super::PURCHASE_CHECKED_LINE.chars().count(), 100);
     assert!(
         super::purchase_checked_hsn_line(9).chars().count()
@@ -4953,6 +4960,10 @@ fn a_purchases_approval_names_the_supplier_and_the_bill_and_fits_the_dialog() {
         super::PURCHASE_CHECKED_LINE.to_string(),
         super::purchase_checked_hsn_line(9),
     ] {
+        assert!(
+            line.contains("; bill not in FY Purchases of ledger/GSTIN"),
+            "{line}"
+        );
         assert!(!line.contains("number"), "{line}");
         assert!(!line.contains("duplicate"), "{line}");
     }
@@ -4992,7 +5003,7 @@ fn a_purchases_approval_names_the_supplier_and_the_bill_and_fits_the_dialog() {
         "Bill allocation: none (supplier not bill-wise)\n",
         "Cr 11200.40  \"Supplier A\"\n",
         "Dr 10000.00  \"Purchase\"\n",
-        "\nChecked: supplier, Purchase Accounts ledgers, CGST and state tax per line at ledger rate, bill date.\n",
+        "\nChecked: supplier, ledgers, tax at ledger rate, bill date; bill not in FY Purchases of ledger/GSTIN.\n",
         "\nSupplier bill: \"SB/77\" dated 28-Aug-2026\nNarration: \"Synthetic test only\"",
     ] {
         assert!(

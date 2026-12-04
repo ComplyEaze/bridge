@@ -3615,19 +3615,21 @@ pub(super) fn invoice_checked_hsn_line(ledgers: usize) -> String {
 /// The line of a Purchase's window that says what was checked (#628): the
 /// supplier (registered Regular in the company's state, under Sundry
 /// Creditors), the purchase ledgers, each tax head against the tax worked out
-/// per line at the purchase ledger's own rate, and the supplier's bill date
-/// (on or before the Purchase, in its financial year). It claims no check of
-/// the supplier's bill number against the book: none is made. At most a
-/// dialog line's 100 characters.
+/// at the purchase ledger's own rate, the supplier's bill date (on or before
+/// the Purchase, in its financial year), and that the bill is not in that
+/// financial year's Purchases of the supplier's ledger or GSTIN: every month,
+/// April to March, was read. A copy under a ledger whose GST history alone
+/// names the GSTIN, or in another year, is not looked for, so the line names
+/// only the ledger and the GSTIN. At most a dialog line's 100 characters.
 const PURCHASE_CHECKED_LINE: &str =
-    "Checked: supplier, Purchase Accounts ledgers, CGST and state tax per line at ledger rate, bill date.";
+    "Checked: supplier, ledgers, tax at ledger rate, bill date; bill not in FY Purchases of ledger/GSTIN.";
 
 /// `PURCHASE_CHECKED_LINE` for a Purchase with an HSN/SAC warning, as
-/// `invoice_checked_hsn_line` is for a Sales invoice: 98 characters while the
+/// `invoice_checked_hsn_line` is for a Sales invoice: 97 characters while the
 /// number has one digit, inside a dialog line's 100.
 fn purchase_checked_hsn_line(ledgers: usize) -> String {
     format!(
-        "Checked: supplier, Purchase Accounts, tax per line at ledger rate, bill date. HSN/SAC: {ledgers} to check."
+        "Checked: supplier, tax, bill date; bill not in FY Purchases of ledger/GSTIN. HSN/SAC: {ledgers} to check."
     )
 }
 

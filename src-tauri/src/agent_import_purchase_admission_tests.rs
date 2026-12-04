@@ -8,7 +8,37 @@
 //! catalogue), the voucher type `BRIDGE Sales` made a child of Purchase, and
 //! the class compute of each month's number read answered as the Purchase
 //! class's. Each edit asserts how many times its text occurs before it is made.
+//!
+//! A Purchase also reads every month of its bill's financial year for a copy of
+//! the bill (#628): `B` in `purchase_order`, answered by the lab's December
+//! answer to row 628-C0b R1 with no row (`supplier_bill_answers`, DERIVED: the
+//! pilot book was never sent that read), so no month holds a copy unless a test
+//! serves one.
 use super::*;
+use crate::agent::agent_import::tests::supplier_bill_answers::{answer_of, BillRow, Kind, Leg};
+
+/// The Purchase's admission: `ADMISSION_ORDER` with its twelve supplier-bill
+/// month reads, April to March, after the number's months and before the
+/// company's tax units.
+fn purchase_order() -> String {
+    purchase_order_with(&[])
+}
+
+/// [`purchase_order`] with the supplier-bill month at each index answered by
+/// its letter instead of `B`.
+fn purchase_order_with(months: &[(usize, char)]) -> String {
+    let bills = (0..12)
+        .map(|index| {
+            let letter = months
+                .iter()
+                .find(|(month, _)| *month == index)
+                .map_or('B', |(_, letter)| *letter);
+            format!("e{letter}s{letter}se")
+        })
+        .collect::<String>();
+    assert_eq!(ADMISSION_ORDER.matches("eCsCse").count(), 1);
+    ADMISSION_ORDER.replace("eCsCse", &format!("{bills}eCsCse"))
+}
 
 /// `text` with each `(from, to, times)` applied, `from` occurring exactly
 /// `times` times.
@@ -89,6 +119,7 @@ fn purchase_answers(listing: String, august: &[u8]) -> Vec<(char, String)> {
         &[("<PARENT>Sales</PARENT>", "<PARENT>Purchase</PARENT>", 1)],
     );
     types.replace_range(start..end, &row);
+    bodies.push(('B', answer_of(&pilot_lab_guid(), &[])));
     for month in "123456789xyz".chars() {
         let body = match month {
             '5' => utf16(august),
@@ -133,10 +164,10 @@ async fn admit_purchase(
     ImportVoucher,
     usize,
 ) {
-    let lab = pilot_lab_replacing_each(&purchase_answers(
-        listing,
-        super::lab_numbers_august_without_0010(),
-    ));
+    let lab = pilot_lab_over_replacing(
+        &purchase_order(),
+        &purchase_answers(listing, super::lab_numbers_august_without_0010()),
+    );
     admit_purchase_on(lab, voucher).await
 }
 
@@ -283,7 +314,10 @@ async fn a_purchase_number_the_purchase_months_hold_is_refused_at_that_month() {
 #[tokio::test]
 async fn a_purchase_control_the_purchase_months_do_not_show_refuses_naming_its_batch() {
     let controlled = |august: &[u8]| {
-        let lab = pilot_lab_replacing_each(&purchase_answers(regular_supplier_listing(), august));
+        let lab = pilot_lab_over_replacing(
+            &purchase_order(),
+            &purchase_answers(regular_supplier_listing(), august),
+        );
         let mut first = pilot_purchase("BRIDGE Walk-in");
         first.voucher_number = Some("BP/26-27/0001".to_string());
         journal_a_sent_invoice(&lab, first, Then::Status("posted_verified"));
@@ -307,6 +341,142 @@ async fn a_purchase_control_the_purchase_months_do_not_show_refuses_naming_its_b
             sentinel_batch_id(1)
         )])
     );
-    assert_eq!(sent, ADMISSION_ORDER.find("eCsCse").unwrap());
+    assert_eq!(sent, purchase_order().find("eBsBse").unwrap());
     assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+}
+
+/// The admission of the pilot Purchase on the turned-round answers, with the
+/// supplier-bill month at each index answered by its body.
+async fn admit_purchase_with_months(
+    months: &[(usize, char, String)],
+) -> (
+    Result<(), Vec<(&'static str, String)>>,
+    ImportVoucher,
+    usize,
+    String,
+) {
+    let order = purchase_order_with(
+        &months
+            .iter()
+            .map(|(index, letter, _)| (*index, *letter))
+            .collect::<Vec<_>>(),
+    );
+    let mut answers = purchase_answers(
+        regular_supplier_listing(),
+        super::lab_numbers_august_without_0010(),
+    );
+    answers.extend(
+        months
+            .iter()
+            .map(|(_, letter, body)| (*letter, body.clone())),
+    );
+    let lab = pilot_lab_over_replacing(&order, &answers);
+    let (seen, voucher, sent) = admit_purchase_on(lab, pilot_purchase("BRIDGE Walk-in")).await;
+    (seen, voucher, sent, order)
+}
+
+/// DERIVED: a Purchase of the pilot book in the shape of the lab's C0 row
+/// (`supplier_bill_answers`), dated `date` in the month it is served for,
+/// carrying the pilot Purchase's bill SB/77 of 30 July 2026, of `party` with
+/// `gstin`, its supplier's leg the pilot Purchase's 1,051.00.
+fn pilot_bill_row(date: &'static str, party: &'static str, gstin: &'static str) -> BillRow {
+    BillRow {
+        serial: 0x2a,
+        date,
+        reference_date: "20260730",
+        gstin,
+        kind: Kind::Purchase,
+        party,
+        number: "P-9",
+        reference: "SB/77",
+        optional: false,
+        cancelled: false,
+        legs: vec![
+            Leg {
+                ledger: party,
+                positive: false,
+                amount: "1051.00",
+                bill: Some((date, "SB/77", "New Ref")),
+            },
+            Leg {
+                ledger: "BRIDGE Svc 998313 5%",
+                positive: true,
+                amount: "-1051.00",
+                bill: None,
+            },
+        ],
+    }
+}
+
+/// A copy of the supplier's bill SB/77 booked in October, after the Purchase's
+/// own August date, is found: the reads cover the bill's whole financial year.
+/// It is refused as already booked, naming the voucher, at October's read, and
+/// no later month and none of the reads after the months is sent. A copy under
+/// another ledger holding the supplier's GSTIN is refused the same way; a copy
+/// of another supplier (another ledger and GSTIN) does not stop the Purchase.
+#[tokio::test]
+async fn a_copy_of_the_bill_in_any_month_of_the_year_is_refused_at_that_month() {
+    let october = |party, gstin| {
+        vec![(
+            6,
+            'H',
+            answer_of(
+                &pilot_lab_guid(),
+                &[pilot_bill_row("20261010", party, gstin)],
+            ),
+        )]
+    };
+    for party in ["BRIDGE Walk-in", "BRIDGE Walk-in Old"] {
+        let (seen, voucher, sent, order) =
+            admit_purchase_with_months(&october(party, "08ZZZZZ0000Z3ZO")).await;
+        assert_eq!(
+            seen,
+            Err(vec![(
+                "purchase_supplier_bill_already_booked",
+                "Purchase No. P-9 dated 20261010".to_string()
+            )]),
+            "{party}"
+        );
+        assert_eq!(sent, order.find("eHsHse").unwrap() + 6, "{party}");
+        assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+    }
+    let (seen, voucher, _, _) =
+        admit_purchase_with_months(&october("BRIDGE Other Supplier", "08ZZZZZ0000Z4ZN")).await;
+    assert_eq!(seen, Ok(()));
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_some());
+}
+
+/// An April answer that is a failed answer (Tally's line error) or is cut
+/// short refuses the Purchase as not checked, naming the month, and nothing is
+/// sent after April's read. A copy is never taken as absent from an answer
+/// that cannot be read.
+#[tokio::test]
+async fn a_failed_or_truncated_month_refuses_as_not_checked_with_nothing_sent_after() {
+    let whole = answer_of(
+        &pilot_lab_guid(),
+        &[pilot_bill_row(
+            "20260410",
+            "BRIDGE Other Supplier",
+            "08ZZZZZ0000Z4ZN",
+        )],
+    );
+    let failed = "<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>0</STATUS></HEADER><BODY><DATA><LINEERROR>Could not find Report</LINEERROR></DATA></BODY></ENVELOPE>".to_string();
+    let truncated = whole[..whole.len() / 2].to_string();
+    for (case, body) in [("failed", failed), ("truncated", truncated)] {
+        let (seen, voucher, sent, order) = admit_purchase_with_months(&[(0, 'F', body)]).await;
+        let Err(refusals) = &seen else {
+            panic!("{case}: admitted");
+        };
+        assert_eq!(refusals.len(), 1, "{case}: {seen:?}");
+        assert_eq!(
+            refusals[0].0, "purchase_supplier_bills_not_checked",
+            "{case}: {seen:?}"
+        );
+        assert!(
+            refusals[0].1.starts_with("20260401 to 20260430: "),
+            "{case}: {seen:?}"
+        );
+        assert_eq!(sent, order.find("eFsFse").unwrap() + 6, "{case}");
+        assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+    }
 }

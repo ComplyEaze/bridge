@@ -1,0 +1,199 @@
+//! Whether a Purchase's supplier bill is already in the books (#628, the core of #1904 narrowed
+//! to one supplier). Tally accepts a supplier bill keyed twice: it warns on screen, then saves the
+//! copy as an Agst Ref of the first (row 628-C0b K1, 27 Oct 2026), so a second Purchase of one bill
+//! would claim its input tax credit twice. One month's answer of the supplier-bill read is judged
+//! here; which months are read, and in what order, is the invoice judge's.
+//!
+//! A row is the supplier's when its party ledger is the Purchase's party ledger, or its
+//! `PARTYGSTIN` is the GSTIN the listing holds in force for that ledger. A copy under a ledger
+//! whose GST history alone names the GSTIN is not found: #1904's full proof is not built here.
+//!
+//! Each row of the Purchase class that is not cancelled gives the bill its `REFERENCE` names, with
+//! its `REFERENCEDATE`, and the bill each `New Ref` or `Agst Ref` of its party leg names, with no
+//! invoice date: an allocation's `BILLDATE` is the date of the voucher that opened the bill (C0's
+//! 20251202 on K1's Agst Ref, against the supplier's 20251201), never the supplier's. Each is
+//! compared with the Purchase's bill by `compare` as written. An optional row is a booking that
+//! may yet be made real, so a match there is never more than possible.
+use crate::agent::read_profiles::CalendarMonth;
+use crate::agent::voucher_parse::parse_agent_rows;
+use bridge_tally_core::supplier_invoice::{
+    compare, BookedInvoice, IncomingInvoice, InvoiceMatch, SupplierDocument, SupplierInvoiceRef,
+};
+use bridge_tally_core::{ExactDecimal, TallyDate};
+use serde_json::Value;
+
+/// The supplier a booked row must belong to: the Purchase's party ledger, and the GSTIN the
+/// listing holds in force for it on the Purchase's date, if it holds one.
+pub(super) struct Supplier<'a> {
+    pub(super) ledger: &'a str,
+    pub(super) gstin: Option<&'a str>,
+}
+
+/// The voucher that holds a copy of the bill, as its row reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Holder {
+    number: Option<String>,
+    date: String,
+}
+
+impl Holder {
+    /// The voucher's number and date, for the refusal to name.
+    pub(super) fn named(&self) -> String {
+        match &self.number {
+            Some(number) => format!("Purchase No. {number} dated {}", self.date),
+            None => format!("Purchase with no number dated {}", self.date),
+        }
+    }
+}
+
+/// A copy of the bill in one month's answer: the first row `compare` calls `Booked`, else the
+/// first it calls `PossiblyBooked`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum BookedCopy {
+    Booked(Holder),
+    PossiblyBooked(Holder),
+}
+
+/// Why a month's answer could not be judged. Never read as "no copy".
+pub(super) type NotChecked = &'static str;
+
+/// The copy of `incoming` that `xml`, the supplier-bill read of `month`, holds for `supplier`, if
+/// any. Refused, never passed: an answer that does not parse whole (a truncated or failed answer,
+/// a row whose GUID is missing or another company's), a row without the class computes, a row
+/// dated outside the month, or a row the check cannot read.
+pub(super) fn copy_in_month(
+    xml: &str,
+    company_guid: &str,
+    month: &CalendarMonth,
+    supplier: &Supplier<'_>,
+    incoming: &IncomingInvoice,
+) -> Result<Option<BookedCopy>, NotChecked> {
+    let rows = parse_agent_rows(xml, company_guid).map_err(|code| code.as_str())?;
+    let mut found = None;
+    for row in &rows {
+        let date = row["date"]
+            .as_str()
+            .and_then(|date| TallyDate::parse(date.trim().to_string()).ok())
+            .ok_or("supplier_bills_row_date_unread")?;
+        if date < *month.first() || date > *month.last() {
+            return Err("supplier_bills_window_not_honoured");
+        }
+        if row["guid"]
+            .as_str()
+            .is_none_or(|guid| guid.trim().is_empty())
+        {
+            return Err("supplier_bills_row_guid_missing");
+        }
+        // Present only when the class computes came back: a row without them is not a row of
+        // another class.
+        if row.get("voucher_type_guid").is_none() {
+            return Err("supplier_bills_row_class_unread");
+        }
+        let cancelled = row["cancelled"]
+            .as_bool()
+            .ok_or("supplier_bills_row_unreadable")?;
+        let optional = row["optional"]
+            .as_bool()
+            .ok_or("supplier_bills_row_unreadable")?;
+        if row["voucher_class"].as_str() != Some("Purchase") || cancelled {
+            continue;
+        }
+        let party = row["party"].as_str().map(str::trim).unwrap_or_default();
+        if !belongs_to(row, party, supplier) {
+            continue;
+        }
+        for booked in booked_invoices(row, party, date)? {
+            let matched = match (compare(incoming, &booked), optional) {
+                (InvoiceMatch::Different, _) => continue,
+                (InvoiceMatch::Booked, false) => true,
+                (InvoiceMatch::Booked | InvoiceMatch::PossiblyBooked, _) => false,
+            };
+            let holder = Holder {
+                number: row["voucher_number"]
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|number| !number.is_empty())
+                    .map(str::to_string),
+                date: booked.voucher_date.as_str().to_string(),
+            };
+            match (&found, matched) {
+                (_, true) => return Ok(Some(BookedCopy::Booked(holder))),
+                (None, false) => found = Some(BookedCopy::PossiblyBooked(holder)),
+                (Some(_), false) => {}
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Whether a row is the supplier's: its party ledger is the Purchase's party ledger (Tally holds a
+/// ledger's name without regard to case), or its `PARTYGSTIN` is the supplier's GSTIN.
+fn belongs_to(row: &Value, party: &str, supplier: &Supplier<'_>) -> bool {
+    let same_ledger = !party.is_empty() && party.to_lowercase() == supplier.ledger.to_lowercase();
+    let same_gstin = match (row["party_gstin"].as_str().map(str::trim), supplier.gstin) {
+        (Some(held), Some(gstin)) => !held.is_empty() && held.eq_ignore_ascii_case(gstin.trim()),
+        _ => false,
+    };
+    same_ledger || same_gstin
+}
+
+/// The bills a row of the supplier books: its `REFERENCE` with its `REFERENCEDATE`, and each named
+/// `New Ref` or `Agst Ref` of its party leg with no invoice date. A number with nothing but
+/// separators in it names no bill. The party leg's amount is each bill's value when the row has
+/// exactly one party leg.
+fn booked_invoices(
+    row: &Value,
+    party: &str,
+    voucher_date: TallyDate,
+) -> Result<Vec<BookedInvoice>, NotChecked> {
+    let unreadable = "supplier_bills_row_unreadable";
+    let party_legs = row["amounts"]
+        .as_array()
+        .ok_or(unreadable)?
+        .iter()
+        .filter(|entry| entry["ledger"].as_str().map(str::trim) == Some(party))
+        .collect::<Vec<_>>();
+    let value = match party_legs.as_slice() {
+        [leg] => Some(
+            leg["amount"]
+                .as_str()
+                .and_then(|amount| ExactDecimal::parse(amount.trim().to_string()).ok())
+                .ok_or(unreadable)?,
+        ),
+        _ => None,
+    };
+    let booked = |reference: SupplierInvoiceRef, invoice_date: Option<TallyDate>| BookedInvoice {
+        reference,
+        invoice_date,
+        voucher_date: voucher_date.clone(),
+        document: Some(SupplierDocument::Invoice),
+        value: value.clone(),
+    };
+    let mut bills = Vec::new();
+    if let Some(reference) = row["reference"].as_str() {
+        let invoice_date = match row["reference_date"].as_str() {
+            Some(date) => Some(TallyDate::parse(date.trim().to_string()).map_err(|_| unreadable)?),
+            None => None,
+        };
+        if let Ok(reference) = SupplierInvoiceRef::parse(reference) {
+            bills.push(booked(reference, invoice_date));
+        }
+    }
+    for leg in &party_legs {
+        for allocation in leg["bill_allocations"].as_array().ok_or(unreadable)? {
+            let bill_type = allocation["bill_type"].as_str().map(str::trim);
+            if !matches!(bill_type, Some("New Ref" | "Agst Ref")) {
+                continue;
+            }
+            let name = allocation["reference"]["name"].as_str().ok_or(unreadable)?;
+            if let Ok(reference) = SupplierInvoiceRef::parse(name) {
+                bills.push(booked(reference, None));
+            }
+        }
+    }
+    Ok(bills)
+}
+
+#[cfg(test)]
+#[path = "agent_import_supplier_bills_tests.rs"]
+mod tests;

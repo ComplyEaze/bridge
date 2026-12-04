@@ -2531,6 +2531,31 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              reads posted and verified, tell the user that ComplyEaze Bridge cannot check \
              Purchase numbers on this company at present.",
         ),
+        "purchase_supplier_bill_already_booked" => Some(
+            "This supplier's bill is already in the book: a Purchase of the same supplier, by \
+             its ledger or its GSTIN, in the same financial year carries the same bill \
+             number and bill date, and the detail names that voucher. Posting it again would \
+             claim its input tax credit twice, so it was refused and nothing was posted. Ask \
+             the user to open that voucher in Tally. Do not change the bill number or date to \
+             get past this.",
+        ),
+        "purchase_supplier_bill_possibly_booked" => Some(
+            "This supplier's bill may already be in the book: a Purchase of the same supplier, \
+             by its ledger or its GSTIN, in the same financial year carries a bill that may \
+             be this one (the same number written another way, a bill named only in its bill \
+             allocation, a voucher with no bill date, or an optional voucher), and the detail \
+             names that voucher. It was refused and nothing was posted. A person must check \
+             that voucher in Tally; ComplyEaze Bridge cannot release this yet. Do not change \
+             the bill number or date to get past this.",
+        ),
+        "purchase_supplier_bills_not_checked" => Some(
+            "ComplyEaze Bridge reads this financial year's vouchers one month at a time to \
+             check that the supplier's bill is not already in the book, and the answer for \
+             the month the detail names could not be read whole, so the bill was not checked \
+             and the Purchase was refused. Nothing was posted. Build it again once; if it is \
+             refused the same way, tell the user the bill could not be checked and that this \
+             Purchase has to be entered in Tally itself.",
+        ),
         "purchase_ledger_hsn_unresolved" => Some(
             "The named purchase ledger has no HSN/SAC code on the Purchase date: not on the \
              ledger, not on any group above it, and not at company level. Nothing was \

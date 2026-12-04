@@ -4,16 +4,41 @@
 //! counted edits standing for a book set up for a purchase (the party under
 //! Sundry Creditors and made Regular, the service ledgers under Purchase
 //! Accounts, the voucher type `BRIDGE Sales` a child of Purchase, the month
-//! reads' class compute answered as the Purchase class's).
+//! reads' class compute answered as the Purchase class's). The supplier-bill
+//! month reads (`B`) are answered with no row (`supplier_bill_answers`,
+//! DERIVED from the lab's answer to row 628-C0b R1): the pilot book was never
+//! sent them.
 use super::*;
 
-/// The build's reads of `PILOT_ORDER`, up to the post.
+/// The build's reads of `PILOT_ORDER`, up to the post, with the Purchase's
+/// twelve supplier-bill month reads after the number's months.
 const PURCHASE_BUILD_ORDER: &str = concat!(
     "seesesekskseemsmseebsbscscsbsbseseebsbsLsLsPsPsgsgsbsbseseeQsQse",
     "eTsTse",
     pilot_number_months!(),
+    "eBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBseeBsBse",
     "eCsCseeOsOseemsmseseeXsXsYsYseseekskseewswseseseeses",
 );
+
+/// The supplier-bill month reads the Purchase of 1 August 2026 sends to
+/// BRIDGE PILOT LAB, April 2026 to March 2027, as the request bytes' SHA-256.
+fn supplier_bill_month_shas() -> Vec<String> {
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("BRIDGE PILOT LAB")
+            .unwrap();
+    let mut first = TallyDate::parse("20260401".to_string()).unwrap();
+    let mut out = Vec::new();
+    for _ in 0..12 {
+        let month = crate::agent::read_profiles::CalendarMonth::holding(&first).unwrap();
+        out.push(sha256_hex(
+            &bridge_tally_protocol::encode_tally_xml_request_utf16le(
+                &crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
+            ),
+        ));
+        first = month.last().next_day().unwrap();
+    }
+    out
+}
 
 const PURCHASE_QUALIFIED: &[VoucherType] = &[
     VoucherType::Journal,
@@ -122,6 +147,9 @@ fn purchase_plan(letter: char) -> ScenarioPlan {
                 &[("BRIDGEVCHISSALES", "BRIDGEVCHISPURCHASE", times)],
             ))
         }
+        'B' => pilot_answer(
+            crate::agent::agent_import::tests::supplier_bill_answers::answer_of(PILOT_GUID, &[]),
+        ),
         other => pilot_plan(other),
     }
 }
@@ -144,8 +172,9 @@ fn purchase_args() -> Value {
 }
 
 /// Through `build_import_xml`, on the turned-round answers, a Purchase is
-/// built: every read of the Sales build is asked in the same order and none
-/// more, the saved line holds what the build observed, and the file carries
+/// built: every read of the Sales build is asked in the same order, and the
+/// twelve months of the supplier's bill's year after the number's months, none
+/// more; the saved line holds what the build observed, and the file carries
 /// the supplier's bill. Not posted: no answer to a Purchase's post exists.
 #[tokio::test]
 async fn a_purchase_is_built_through_the_tool_on_the_pilot_answers_turned_round() {
@@ -173,7 +202,8 @@ async fn a_purchase_is_built_through_the_tool_on_the_pilot_answers_turned_round(
     // The build asks a prefix of the order (the rest of it is the post's
     // opening reads), each status probe where the order has one.
     let observed = sent(simulator);
-    assert_eq!(observed.len(), 188);
+    // The Sales build's 188 requests and six for each of the twelve months.
+    assert_eq!(observed.len(), 188 + 12 * 6);
     for (position, (letter, request)) in PURCHASE_BUILD_ORDER.chars().zip(&observed).enumerate() {
         assert_eq!(
             letter == 's',
@@ -182,6 +212,23 @@ async fn a_purchase_is_built_through_the_tool_on_the_pilot_answers_turned_round(
             request.path
         );
     }
+    // Each month is the request row 628-C0b R1 sent, for its own month: each
+    // paired read sends its request twice.
+    let months = PURCHASE_BUILD_ORDER
+        .chars()
+        .zip(&observed)
+        .filter(|(letter, _)| *letter == 'B')
+        .map(|(_, request)| request.request_body_sha256.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        months,
+        supplier_bill_month_shas()
+            .into_iter()
+            .flat_map(|sha| [sha.clone(), sha])
+            .collect::<Vec<_>>()
+    );
+    let last_number_month = PURCHASE_BUILD_ORDER.rfind('z').unwrap();
+    assert!(PURCHASE_BUILD_ORDER.find('B').unwrap() > last_number_month);
     let saved = server.import_ledger().unwrap();
     let line = saved.last().unwrap();
     let voucher = &line.vouchers[0];

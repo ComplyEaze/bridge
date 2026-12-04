@@ -346,7 +346,8 @@ impl PayloadDate for TallyDate {
 /// The voucher class a voucher is built in, spelled as Tally's reserved name
 /// (`ReservedVoucherClass::name`), which is also the tool's input spelling.
 /// A variant is not a qualification: the build and the post refuse any type
-/// absent from `LIVE_QUALIFIED_VOUCHER_TYPES`.
+/// absent from `LIVE_QUALIFIED_VOUCHER_TYPES`, which does not hold Purchase
+/// (#628): a Purchase is built and posted only under a test's list.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 enum VoucherType {
     Payment,
@@ -358,6 +359,7 @@ enum VoucherType {
     CreditNote,
     #[serde(rename = "Debit Note")]
     DebitNote,
+    Purchase,
 }
 
 impl VoucherType {
@@ -370,6 +372,7 @@ impl VoucherType {
             Self::Sales => "Sales",
             Self::CreditNote => "Credit Note",
             Self::DebitNote => "Debit Note",
+            Self::Purchase => "Purchase",
         }
     }
 
@@ -383,6 +386,7 @@ impl VoucherType {
             Self::Sales => Some(InvoiceClass::Sales),
             Self::CreditNote => Some(InvoiceClass::CreditNote),
             Self::DebitNote => Some(InvoiceClass::DebitNote),
+            Self::Purchase => Some(InvoiceClass::Purchase),
             Self::Payment | Self::Receipt | Self::Journal | Self::Contra => None,
         }
     }
@@ -391,14 +395,17 @@ impl VoucherType {
 /// The reserved class an invoice is built in, carried as a value from the
 /// voucher type to the type resolver, the number's month reads and its
 /// control, the party's side, the reference and the approval text (#2346).
-/// Every class here is sales-side: the party is under Sundry Debtors and the
-/// lines under Sales Accounts. All three are qualified; a note rests on
-/// narrower evidence than Sales (see `LIVE_QUALIFIED_VOUCHER_TYPES`).
+/// Sales and the two notes are sales-side: the party is under Sundry Debtors
+/// and the lines under Sales Accounts, and all three are qualified; a note
+/// rests on narrower evidence than Sales (see `LIVE_QUALIFIED_VOUCHER_TYPES`).
+/// Purchase is the purchase side (#628): the supplier under Sundry Creditors
+/// and the lines under Purchase Accounts. It is not qualified.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum InvoiceClass {
     Sales,
     CreditNote,
     DebitNote,
+    Purchase,
 }
 
 /// What an invoice's `REFERENCE` and `REFERENCEDATE` carry.
@@ -409,6 +416,9 @@ enum InvoiceReference {
     /// The number and date of the Sales invoice it adjusts (a note), carried
     /// in the detail's `original_invoice`.
     OriginalInvoice,
+    /// The supplier's bill number and date (a Purchase, section 9.19): the
+    /// voucher's `reference` and the detail's `supplier_bill_date`.
+    SupplierBill,
 }
 
 impl InvoiceClass {
@@ -420,16 +430,18 @@ impl InvoiceClass {
             Self::Sales => ReservedVoucherClass::Sales,
             Self::CreditNote => ReservedVoucherClass::CreditNote,
             Self::DebitNote => ReservedVoucherClass::DebitNote,
+            Self::Purchase => ReservedVoucherClass::Purchase,
         }
     }
 
-    /// The side of the customer's entry: a Sales invoice and a Debit Note
-    /// raise what the customer owes, a Credit Note lowers it. The sales and
-    /// tax legs stand on the other side.
+    /// The side of the party's entry: a Sales invoice and a Debit Note raise
+    /// what the customer owes, a Credit Note lowers it, and a Purchase raises
+    /// what is owed to the supplier (its credit, section 9.19). The sales or
+    /// purchase legs and the tax legs stand on the other side.
     const fn party_side(self) -> EntrySide {
         match self {
             Self::Sales | Self::DebitNote => EntrySide::Dr,
-            Self::CreditNote => EntrySide::Cr,
+            Self::CreditNote | Self::Purchase => EntrySide::Cr,
         }
     }
 
@@ -437,6 +449,7 @@ impl InvoiceClass {
         match self {
             Self::Sales => InvoiceReference::OwnNumber,
             Self::CreditNote | Self::DebitNote => InvoiceReference::OriginalInvoice,
+            Self::Purchase => InvoiceReference::SupplierBill,
         }
     }
 
@@ -446,6 +459,15 @@ impl InvoiceClass {
             Self::Sales => "Sales invoice",
             Self::CreditNote => "Credit Note",
             Self::DebitNote => "Debit Note",
+            Self::Purchase => "Purchase invoice",
+        }
+    }
+
+    /// What the approval text calls the party.
+    const fn party_label(self) -> &'static str {
+        match self {
+            Self::Sales | Self::CreditNote | Self::DebitNote => "Customer",
+            Self::Purchase => "Supplier",
         }
     }
 }
@@ -494,7 +516,9 @@ impl VoucherType {
                     (EntrySide::Cr, LegRequirement::Money),
                 ],
             }),
-            Self::Journal | Self::Sales | Self::CreditNote | Self::DebitNote => None,
+            Self::Journal | Self::Sales | Self::CreditNote | Self::DebitNote | Self::Purchase => {
+                None
+            }
         }
     }
 }
@@ -511,6 +535,8 @@ impl VoucherType {
 // post_import. A note is built only into a type numbered Manual with
 // duplicates prevented (`resolve_voucher_type`), against a live Sales invoice
 // of its year, for a customer with no GSTIN in force, each refused otherwise.
+// Purchase (#628) is absent on purpose: no Purchase this module built has been
+// imported, so it is built and posted only under `TEST_QUALIFIED_VOUCHER_TYPES`.
 // Adding a `VoucherType` variant does not qualify it; the build refuses any
 // type absent from this list before its first request, and a post refuses a
 // saved one, so evidence has to arrive before the file can.
@@ -1435,6 +1461,14 @@ impl Server {
         // (#2346), beside the Sales rule.
         if let (Some(rule), Some(list)) = (
             schema::notes_rule(LIVE_QUALIFIED_VOUCHER_TYPES),
+            rules.as_array_mut(),
+        ) {
+            list.insert(4, json!(rule));
+        }
+        // A Purchase's rule likewise, only while the live list offers it
+        // (#628): it does not yet.
+        if let (Some(rule), Some(list)) = (
+            schema::purchase_rule(LIVE_QUALIFIED_VOUCHER_TYPES),
             rules.as_array_mut(),
         ) {
             list.insert(4, json!(rule));
@@ -4748,12 +4782,24 @@ fn native_post_route(code: &str, writes_enabled: bool) -> String {
 fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
     let mut sources = BTreeMap::<(&str, &str), BTreeSet<&str>>::new();
     for voucher in vouchers {
-        let source = match voucher.voucher_type.bank_shape() {
-            None if voucher.voucher_type.invoice_class().is_some() => (
+        let source = match (
+            voucher.voucher_type.bank_shape(),
+            voucher.voucher_type.invoice_class(),
+        ) {
+            // §9.19 read two Purchases keyed by hand; no Purchase was imported,
+            // by hand or by Bridge (#628).
+            (None, Some(InvoiceClass::Purchase)) => (
+                "hand_keyed_reads_only_no_import",
+                "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
+            ),
+            (
+                None,
+                Some(InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote),
+            ) => (
                 "hand_keyed_reads_and_hand_imports_not_bridge_posted",
                 "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
             ),
-            None => (
+            (None, None) => (
                 "synthetic_lab_readback",
                 "docs/agent/ASSESSMENT-2026-09-06.md",
             ),
@@ -4763,11 +4809,11 @@ fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
             // over the gateway and verified: that is one type, one sample, and
             // not Tally's Import menu. §9.3's correction table records hand-built
             // XML of this shape imported and read back over the gateway.
-            Some(_) if voucher.entries.len() > 2 => (
+            (Some(_), _) if voucher.entries.len() > 2 => (
                 "hand_built_gateway_readback",
                 "docs/tally/TALLY_PROTOCOL_REFERENCE_WRITE_RESPONSES_AND_MASTERS.md",
             ),
-            Some(_) => (
+            (Some(_), _) => (
                 "licensed_bank_voucher_import",
                 "docs/tally/TALLY_PROTOCOL_REFERENCE.md",
             ),

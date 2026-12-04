@@ -397,6 +397,38 @@ const INVOICE_INPUT: &[(InvoiceInputCode, &str)] = &[
         "note_e_invoice_not_supported",
     ),
     (
+        InvoiceInputCode::SupplierBillDateNotForSales,
+        "invoice_supplier_bill_date_not_for_sales",
+    ),
+    (
+        InvoiceInputCode::PurchaseBillRequired,
+        "purchase_supplier_bill_required",
+    ),
+    (
+        InvoiceInputCode::PurchaseBillInvalid,
+        "purchase_supplier_bill_invalid",
+    ),
+    (
+        InvoiceInputCode::PurchaseBillDateRequired,
+        "purchase_supplier_bill_date_required",
+    ),
+    (
+        InvoiceInputCode::PurchaseBillAfterVoucher,
+        "purchase_supplier_bill_after_voucher",
+    ),
+    (
+        InvoiceInputCode::PurchaseBillOtherYear,
+        "purchase_supplier_bill_other_year",
+    ),
+    (
+        InvoiceInputCode::PurchaseOriginalInvoiceNotSupported,
+        "purchase_original_invoice_not_supported",
+    ),
+    (
+        InvoiceInputCode::PurchaseEInvoiceNotSupported,
+        "purchase_e_invoice_not_supported",
+    ),
+    (
         InvoiceInputCode::RoundOffLedgerInvalid,
         "invoice_round_off_ledger_invalid",
     ),
@@ -2124,14 +2156,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 19, 21, 2, 26, 8, 11, 19, 14, 4, 17,
+        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 19, 14, 4, 17,
         10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 19, 21, 2, 26, 8, 11, 21, 19, 14, 4,
+        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 21, 19, 14, 4,
         17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
     ]
     .iter()

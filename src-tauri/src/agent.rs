@@ -2404,6 +2404,147 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              refused and nothing was posted. Tell the user this note has to be entered in \
              Tally itself.",
         ),
+        // A Purchase's own refusals (#628), and the Purchase spellings of the
+        // invoice judge's codes whose Sales text speaks of a customer or a
+        // sale (`PURCHASE_CODES`). A Purchase is not yet offered by
+        // voucher_schema, so these reach only a test build.
+        "invoice_supplier_bill_date_not_for_sales" => Some(
+            "Only a Purchase carries invoice.supplier_bill_date, the date of the supplier's \
+             bill. This voucher is not a Purchase and names one, so it was refused and \
+             nothing was posted. Remove supplier_bill_date and build it again; if the user \
+             meant a Purchase, ask them, and do not change the voucher type yourself.",
+        ),
+        "purchase_supplier_bill_required" => Some(
+            "A Purchase must carry the supplier's bill number in reference, exactly as the \
+             supplier's bill shows it. This Purchase has none, so it was refused and nothing \
+             was posted. Ask the user for the bill number; do not make one up.",
+        ),
+        "purchase_supplier_bill_invalid" => Some(
+            "The supplier's bill number in this Purchase's reference is not one ComplyEaze \
+             Bridge can carry: it has no letter or digit, has a space at either end, or holds \
+             a character Tally would not keep as written. It was refused and nothing was \
+             posted. Ask the user for the bill number exactly as the supplier's bill shows \
+             it.",
+        ),
+        "purchase_supplier_bill_date_required" => Some(
+            "A Purchase must carry the date of the supplier's bill in \
+             invoice.supplier_bill_date. This Purchase has none, so it was refused and \
+             nothing was posted. Ask the user for the bill's date; do not use the voucher \
+             date in its place.",
+        ),
+        "purchase_supplier_bill_after_voucher" => Some(
+            "The supplier's bill must be dated on or before the Purchase that records it. \
+             This Purchase's supplier_bill_date is after the voucher date, so it was refused \
+             and nothing was posted. Ask the user to check both dates; do not change either \
+             yourself.",
+        ),
+        "purchase_supplier_bill_other_year" => Some(
+            "ComplyEaze Bridge builds a Purchase only for a supplier's bill of the same \
+             financial year (1 April to 31 March). This Purchase's supplier_bill_date is in \
+             another financial year, so it was refused and nothing was posted. Ask the user \
+             to check the bill's date. If it is right, tell the user this Purchase has to be \
+             entered in Tally itself.",
+        ),
+        "purchase_original_invoice_not_supported" => Some(
+            "A Purchase does not name an original invoice: original_invoice is only for a \
+             Credit Note or Debit Note. This Purchase names one, so it was refused and nothing \
+             was posted. Remove original_invoice and build it again; if the user meant \
+             another voucher type, ask them.",
+        ),
+        "purchase_e_invoice_not_supported" => Some(
+            "ComplyEaze Bridge does not send e-invoice details on a Purchase: an IRN on a \
+             purchase is the supplier's, and none has been checked against Tally on a \
+             Purchase. This Purchase carries e_invoice, so it was refused and nothing was \
+             posted. Ask the user whether to build it again without e_invoice.",
+        ),
+        "purchase_supplier_other_state" => Some(
+            "ComplyEaze Bridge builds a Purchase only from a supplier registered in the \
+             company's own state, with CGST and state tax: a supplier in another state \
+             charges IGST, which it does not build. This supplier's GSTIN is of another \
+             state, so the Purchase was refused and nothing was posted. Tell the user this \
+             Purchase has to be entered in Tally itself.",
+        ),
+        "purchase_supplier_unregistered" => Some(
+            "ComplyEaze Bridge builds a Purchase only from a supplier registered Regular: a \
+             purchase from an unregistered supplier may fall under reverse charge, which it \
+             does not build. This supplier's ledger says it is unregistered, so the Purchase \
+             was refused and nothing was posted. Tell the user this Purchase has to be \
+             entered in Tally itself.",
+        ),
+        "purchase_supplier_not_regular" => Some(
+            "ComplyEaze Bridge builds a Purchase only from a supplier registered Regular. \
+             This supplier's GST registration in Tally is of another type, such as \
+             Composition, so the Purchase was refused and nothing was posted. Tell the user \
+             this Purchase has to be entered in Tally itself.",
+        ),
+        "purchase_supplier_gstin_is_company_own" => Some(
+            "This supplier's ledger in Tally holds the company's own GSTIN, so ComplyEaze \
+             Bridge does not post the Purchase. Nothing was posted. Ask the user to check the \
+             GSTIN in the supplier's GST registration details in Tally: if the supplier has \
+             its own GSTIN, correct it there and build again; if the purchase is from the \
+             company itself, it is not a Purchase to post here.",
+        ),
+        "purchase_supplier_bill_wise_not_supported" => Some(
+            "This supplier keeps its balance bill by bill in Tally, and ComplyEaze Bridge does \
+             not post a Purchase to such a supplier yet. Nothing was posted. Ask the user to \
+             enter this Purchase in Tally, or, if the supplier's bills are not tracked, to \
+             turn off its bill-by-bill setting in Tally and build again.",
+        ),
+        "purchase_supplier_bill_wise_unknown" => Some(
+            "Tally's ledger list did not name this supplier's ledger exactly once, so whether \
+             it keeps its balance bill by bill is not known and the Purchase was not built. \
+             Nothing was posted. Check that the supplier's ledger name matches Tally's \
+             exactly, then build again.",
+        ),
+        "purchase_supplier_registration_not_in_force" => Some(
+            "This supplier's GST registration details in Tally apply from a date after the \
+             Purchase date, so nothing says what the supplier was on that day. Ask the user \
+             to check the Purchase date and the date the supplier's GST registration applies \
+             from in Tally. Then build again.",
+        ),
+        "purchase_supplier_registration_type_not_reported" => Some(
+            "Tally's ledger for this supplier does not say what kind of GST registration it \
+             holds on the Purchase date, so it is read neither as Regular nor as \
+             unregistered. Ask the user to check the supplier's GST registration details in \
+             Tally: the registration type, the GSTIN and the date they apply from. Then \
+             build again.",
+        ),
+        "purchase_company_gst_off" => Some(
+            "GST is turned off for this company in Tally, and ComplyEaze Bridge does not post \
+             a GST Purchase into a company with GST off. Nothing was posted. Tell the user, \
+             and ask them to confirm that this is the right company. Whether GST should be on \
+             for it is the user's decision, made in Tally, not yours.",
+        ),
+        "purchase_number_already_used" | "purchase_number_already_used_with_irn" => Some(
+            "The read of this financial year's Purchase vouchers found this voucher number \
+             already in use, so ComplyEaze Bridge refuses it. The voucher that has the number \
+             may be this same Purchase, already in the book: open it in Tally first, and if an \
+             earlier batch for it was sent, run verify_import on it. Only if it is another \
+             voucher, tell the user the number is in use and ask which number to use. Do not \
+             pick another number yourself.",
+        ),
+        "purchase_number_control_missing" => Some(
+            "Before trusting that this Purchase's number is not in use, ComplyEaze Bridge read \
+             the month holding an earlier Purchase it posted in this company and verified, \
+             and that month's answer did not show it, so the read cannot be trusted and the \
+             build is refused. Run verify_import on the batch the detail names. If it still \
+             reads posted and verified, tell the user that ComplyEaze Bridge cannot check \
+             Purchase numbers on this company at present.",
+        ),
+        "purchase_ledger_hsn_unresolved" => Some(
+            "The named purchase ledger has no HSN/SAC code on the Purchase date: not on the \
+             ledger, not on any group above it, and not at company level. Nothing was \
+             posted. Ask the user to set the code in Tally on the ledger, a group or the \
+             company, dated on or before the Purchase date, then build again. ComplyEaze \
+             Bridge does not choose or suggest the code.",
+        ),
+        "purchase_ledger_hsn_source_not_measured" => Some(
+            "The HSN/SAC code of the named purchase ledger, or the company's GST settings for \
+             it, are set up in a way ComplyEaze Bridge has not checked against Tally, so it \
+             cannot confirm that Tally will accept the code. Nothing was posted. Tell the user \
+             which ledger it is and ask them to check its HSN/SAC details and the company's \
+             GST details in Tally. Do not change the Purchase to get past this.",
+        ),
         // The qualified list (`LIVE_QUALIFIED_VOUCHER_TYPES`) is what
         // `voucher_schema` offers. The text names no type, so it stays true as
         // the list grows.

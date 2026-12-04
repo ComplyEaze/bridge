@@ -194,6 +194,10 @@ const TABLE: &[(&str, &str)] = &[
         "7d7f77e685616e550b3bc0c70e19901418cfdea1e2527213c68e65b70e2566cd",
     ),
     (
+        "render_invoice_window_numbers_request/Purchase",
+        "f9a3c3b0e791a9e9f6d1e74dd3cb4c4ec5b04977ec2f4b6829f6bfe54a9ff466",
+    ),
+    (
         "render_invoice_readback_request",
         "aa8ebaaf2d0f229bea484c67eb68135afc98c77fe587d9fb2a16a4172cb479cc",
     ),
@@ -493,11 +497,12 @@ fn built_requests() -> Vec<(String, String)> {
             (&from, &to),
         )),
     );
-    for class in every!(InvoiceClass: Sales, CreditNote, DebitNote) {
+    for class in every!(InvoiceClass: Sales, CreditNote, DebitNote, Purchase) {
         let name = match class {
             InvoiceClass::Sales => "Sales",
             InvoiceClass::CreditNote => "CreditNote",
             InvoiceClass::DebitNote => "DebitNote",
+            InvoiceClass::Purchase => "Purchase",
         };
         row(
             &format!("render_invoice_window_numbers_request/{name}"),

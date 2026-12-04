@@ -777,6 +777,10 @@ const IMPORT_BUILD: &[(ImportBuildCode, &str)] = &[
         "invoice_review_too_large",
     ),
     (
+        ImportBuildCode::PurchaseReviewTooLarge,
+        "purchase_review_too_large",
+    ),
+    (
         ImportBuildCode::MarkUnobserved,
         "pre_import_mark_unobserved",
     ),
@@ -2156,14 +2160,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 19, 14, 4, 17,
+        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
         10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 21, 19, 14, 4,
+        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
         17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
     ]
     .iter()

@@ -2217,7 +2217,11 @@ impl Server {
                                 .into(),
                         );
                     }
-                    return Err(invoice_route_refusal(code).into());
+                    let purchase = line
+                        .vouchers
+                        .iter()
+                        .any(|voucher| voucher.voucher_type == VoucherType::Purchase);
+                    return Err(invoice_route_refusal(code, purchase).into());
                 }
             }
             let rows_in_book = rows_in_book_of_build(&line, &preflight, amendment.is_some());
@@ -4299,12 +4303,15 @@ const INVOICE_POST_NOT_ENABLED: &str = "invoice_post_not_enabled";
 /// The code an invoice build gives when `post_import` would refuse the saved
 /// invoice: the post's own code, except for the refusals of the approval text,
 /// which also refuse the other voucher types and so carry a code of their own
-/// here, with advice about an invoice.
-fn invoice_route_refusal(code: FailureCode) -> FailureCode {
-    match code.as_str() {
-        "import_review_layout_text" => ImportBuildCode::InvoiceReviewLayoutText.into(),
-        "import_review_format_text" => ImportBuildCode::InvoiceReviewFormatText.into(),
-        "import_review_too_large" => ImportBuildCode::InvoiceReviewTooLarge.into(),
+/// here, with advice about an invoice. A Purchase's text too large has its
+/// own code (#628): its reference is the supplier's bill number, which the
+/// advice for the other invoices would have the user shorten.
+fn invoice_route_refusal(code: FailureCode, purchase: bool) -> FailureCode {
+    match (code.as_str(), purchase) {
+        ("import_review_layout_text", _) => ImportBuildCode::InvoiceReviewLayoutText.into(),
+        ("import_review_format_text", _) => ImportBuildCode::InvoiceReviewFormatText.into(),
+        ("import_review_too_large", false) => ImportBuildCode::InvoiceReviewTooLarge.into(),
+        ("import_review_too_large", true) => ImportBuildCode::PurchaseReviewTooLarge.into(),
         _ => code,
     }
 }

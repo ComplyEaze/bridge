@@ -2561,7 +2561,7 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         // (`import_review_*`) also refuse a Journal, Payment, Receipt or
         // Contra, whose advice is not this one.
         "invoice_review_layout_text" | "invoice_review_format_text" => Some(
-            "A name or text in this invoice (the company, a ledger, the customer, the narration \
+            "A name or text in this invoice (the company, a ledger, the party, the narration \
              or the reference) holds a line break or a character the approval dialog cannot \
              show faithfully, so it cannot be approved or posted, and no file was written. \
              Ask the user to correct that text, then build the invoice again; do not offer to \
@@ -2572,6 +2572,17 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              cannot be approved or posted, and no file was written. Ask the user to shorten \
              the narration or reference, then build the invoice again; do not offer to import \
              it by hand.",
+        ),
+        // A Purchase's reference is the supplier's bill number (#628), which the
+        // user must not shorten to make the approval text fit.
+        "purchase_review_too_large" => Some(
+            "The approval text for this Purchase does not fit in one native dialog, so it \
+             cannot be approved or posted, and no file was written. Its reference is the \
+             supplier's bill number, which must stay exactly as the bill shows it: do not ask \
+             the user to shorten or change it. If the Purchase has a narration, ask the user \
+             whether to shorten the narration, then build the Purchase again. If it has none, \
+             or it still does not fit, tell the user this Purchase has to be entered in Tally \
+             itself. Do not offer to import it by hand.",
         ),
         // The details' route in Tally is the one TALLY_PROTOCOL_REFERENCE section 8.2j measured
         // on invoices keyed there, not on one posted from here (#2574).
@@ -2595,8 +2606,8 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         ),
         "import_invoice_masters_changed" => Some(
             "Since this invoice was built, what Tally says about it has changed: the \
-             customer's GSTIN, state, registration type or bill-wise setting, the voucher \
-             type, the sales ledgers or the HSN/SAC warnings on their codes, or the state of \
+             party's GSTIN, state, registration type or bill-wise setting, the voucher type, \
+             the ledgers of its lines or the HSN/SAC warnings on their codes, or the state of \
              the company's GST registration. Nothing was posted. Build the invoice again, so it \
              is checked against the book as it is now, and show the user the new approval \
              text.",

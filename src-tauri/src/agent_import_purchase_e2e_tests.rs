@@ -215,3 +215,59 @@ async fn a_purchase_is_built_through_the_tool_on_the_pilot_answers_turned_round(
         assert!(xml.contains(element), "{element}: {xml}");
     }
 }
+
+/// A Purchase whose approval text does not fit is refused under the
+/// Purchase's own code, whose next step keeps the supplier's bill number as
+/// the bill shows it and never asks to shorten the reference. Either line may
+/// be the one longer than the window's 100 characters: a long narration, or a
+/// long bill number on the `Supplier bill:` line with no narration. No batch
+/// is saved.
+#[tokio::test]
+async fn a_purchase_over_the_window_is_refused_keeping_the_suppliers_bill_number() {
+    for (case, field, value) in [
+        ("narration", "narration", "n".repeat(120)),
+        (
+            "bill number",
+            "reference",
+            format!("SB-{}", "AB".repeat(45)),
+        ),
+    ] {
+        let simulator = SequenceSimulator::spawn(with_sentinel(
+            PURCHASE_BUILD_ORDER.chars().map(purchase_plan).collect(),
+        ))
+        .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let server = server_at(simulator.address(), directory.path());
+        let mut args = purchase_args();
+        args["vouchers"][0][field] = json!(value);
+        let response = TEST_QUALIFIED_VOUCHER_TYPES
+            .scope(
+                PURCHASE_QUALIFIED,
+                server.call_tool("build_import_xml", args),
+            )
+            .await;
+        let error = &response["structuredContent"]["result"]["error"];
+        assert_eq!(
+            error["code"], "purchase_review_too_large",
+            "{case}: {response}"
+        );
+        let remediation = error["remediation"].as_str().expect("a next step");
+        for needed in [
+            "supplier's bill number, which must stay exactly as the bill shows it",
+            "do not ask the user to shorten or change it",
+            "whether to shorten the narration",
+            "If it has none, or it still does not fit",
+            "entered in Tally itself",
+        ] {
+            assert!(remediation.contains(needed), "{needed:?}: {remediation}");
+        }
+        let lower = remediation.to_lowercase();
+        for word in ["narration or reference", "sales", "customer"] {
+            assert!(!lower.contains(word), "{word:?}: {remediation}");
+        }
+        assert!(
+            !directory.path().join("agent-import-ledger.jsonl").exists(),
+            "{case}"
+        );
+    }
+}

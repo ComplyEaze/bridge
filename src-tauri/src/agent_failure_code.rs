@@ -1024,6 +1024,9 @@ failure_codes! {
         InvoiceReviewFormatText = "invoice_review_format_text",
         /// `post_import` would refuse the saved invoice's approval text as too large.
         InvoiceReviewTooLarge = "invoice_review_too_large",
+        /// `post_import` would refuse the saved Purchase's approval text as too large
+        /// (#628): its reference is the supplier's bill number, which is not shortened.
+        PurchaseReviewTooLarge = "purchase_review_too_large",
         /// The company's voucher mark could not be observed: the company read has no GUID, the
         /// mark read did not parse for a reason other than a book with no voucher, or the build's
         /// mark gave no master value. A verification's read of the mark refuses the same way.

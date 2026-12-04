@@ -144,6 +144,19 @@ fn a_purchases_supplier_bill_is_required_dated_on_or_before_it_in_its_year() {
     ] {
         assert_eq!(judged(&dated(date)), expected, "{date}");
     }
+    // A Purchase on the year's first day: a bill of the day before is of the
+    // year before, and a bill of the same day is of its year.
+    let first_day = |v: &mut ImportVoucher| v.date = TallyDate::parse("20260401").unwrap();
+    for (date, expected) in [
+        ("20260331", Err(InvoiceInputCode::PurchaseBillOtherYear)),
+        ("20260401", Ok(())),
+    ] {
+        let both = |v: &mut ImportVoucher| {
+            first_day(v);
+            dated(date)(v);
+        };
+        assert_eq!(judged(&both), expected, "1 April, bill {date}");
+    }
     assert_eq!(
         judged(&|v| v.reference = None),
         Err(InvoiceInputCode::PurchaseBillRequired)
@@ -192,13 +205,16 @@ fn a_purchases_supplier_bill_is_required_dated_on_or_before_it_in_its_year() {
         validate_invoice_voucher(&sales),
         Err(InvoiceInputCode::SupplierBillDateNotForSales)
     );
-    let mut credit = note(VoucherType::CreditNote);
-    credit.invoice.as_mut().unwrap().supplier_bill_date =
-        Some(TallyDate::parse(BILL_DATE).unwrap());
-    assert_eq!(
-        validate_invoice_voucher(&credit),
-        Err(InvoiceInputCode::SupplierBillDateNotForSales)
-    );
+    for kind in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let mut dated_note = note(kind.clone());
+        dated_note.invoice.as_mut().unwrap().supplier_bill_date =
+            Some(TallyDate::parse(BILL_DATE).unwrap());
+        assert_eq!(
+            validate_invoice_voucher(&dated_note),
+            Err(InvoiceInputCode::SupplierBillDateNotForSales),
+            "{kind:?}"
+        );
+    }
     // The field is read at the edge as a voucher's date is.
     let read: InvoiceDetail = serde_json::from_value(json!({
         "voucher_type_name": "Purchase",
@@ -312,6 +328,19 @@ fn a_purchase_is_classified_by_its_own_groups_under_its_own_codes() {
         classify(&elsewhere, &facts),
         vec!["invoice_place_of_supply_not_company_state"]
     );
+    // A supplier in Maharashtra with Maharashtra as the place of supply, for
+    // a company in Rajasthan: both are refused, neither standing for the
+    // other.
+    let mut supplier_elsewhere = facts.clone();
+    supplier_elsewhere.get_mut("Supplier A").unwrap().gstin =
+        GstinEvidence::InForce(GSTIN_MH.to_string());
+    assert_eq!(
+        classify(&elsewhere, &supplier_elsewhere),
+        vec![
+            "invoice_place_of_supply_not_company_state",
+            "purchase_supplier_other_state"
+        ]
+    );
     // The Sales invoice keeps its own codes.
     let mut customer_as_creditor = good_facts();
     customer_as_creditor
@@ -350,15 +379,64 @@ fn each_purchase_code_is_the_tables_and_says_what_to_do_where_the_sales_code_doe
             );
         }
         if let Some(step) = crate::agent::refusal_remediation(purchase) {
-            for word in ["customer", "Sales invoice", "a sale"] {
-                assert!(!step.contains(word), "{purchase}: {word}");
-            }
+            assert_names_no_sale(purchase, step);
         }
+    }
+    // A Purchase's own codes, and the codes it shares with every invoice,
+    // name no customer or sale either.
+    for code in [
+        "purchase_supplier_bill_required",
+        "purchase_supplier_bill_invalid",
+        "purchase_supplier_bill_date_required",
+        "purchase_supplier_bill_after_voucher",
+        "purchase_supplier_bill_other_year",
+        "purchase_original_invoice_not_supported",
+        "purchase_e_invoice_not_supported",
+        "purchase_review_too_large",
+        "invoice_review_layout_text",
+        "invoice_review_format_text",
+        "import_invoice_masters_changed",
+    ] {
+        let step = crate::agent::refusal_remediation(code).expect(code);
+        assert_names_no_sale(code, step);
     }
     assert_eq!(
         code_for_class(InvoiceClass::Purchase, "invoice_igst_not_supported"),
         "invoice_igst_not_supported"
     );
+}
+
+/// `step`, the next step of `code`, which a Purchase can reach, names no
+/// customer or sale in any case.
+fn assert_names_no_sale(code: &str, step: &str) {
+    let step = step.to_lowercase();
+    for word in ["customer", "sales", "a sale"] {
+        assert!(!step.contains(word), "{code}: {word}");
+    }
+}
+
+/// The next steps a Purchase shares with every invoice name its party and
+/// ledgers for either side: the text a Purchase cannot show names the party,
+/// and a change since the build names the party and the ledgers of its lines.
+/// The Purchase's text too large keeps the supplier's bill number as the bill
+/// shows it; the other invoices' asks to shorten the narration or reference.
+#[test]
+fn the_next_steps_a_purchase_shares_name_either_side() {
+    let step = |code: &str| crate::agent::refusal_remediation(code).expect(code);
+    for code in ["invoice_review_layout_text", "invoice_review_format_text"] {
+        assert!(
+            step(code).contains("(the company, a ledger, the party, the narration"),
+            "{code}"
+        );
+    }
+    let changed = step("import_invoice_masters_changed");
+    for needed in ["the party's GSTIN", "the ledgers of its lines"] {
+        assert!(changed.contains(needed), "{needed}");
+    }
+    let purchase = step("purchase_review_too_large");
+    assert!(purchase.contains("do not ask the user to shorten or change it"));
+    assert!(!purchase.contains("narration or reference"));
+    assert!(step("invoice_review_too_large").contains("shorten the narration or reference"));
 }
 
 /// A Purchase renders as the invoice view the core writes for every class,

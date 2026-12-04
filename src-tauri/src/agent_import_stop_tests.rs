@@ -1011,7 +1011,7 @@ fn an_invoice_without_a_native_post_route_is_refused_before_a_read_and_before_a_
         .find("persistence::persist_build(")
         .expect("the file is written");
     let refusal = build[eligible..]
-        .find("return Err(invoice_route_refusal(code).into())")
+        .find("return Err(invoice_route_refusal(code, purchase).into())")
         .expect("with the post's own code");
     assert!(invoice_batch < eligible && eligible + refusal < file);
 
@@ -1110,7 +1110,21 @@ fn the_approval_text_refusals_of_an_invoice_build_do_not_reach_other_vouchers() 
         ),
     ] {
         assert_eq!(code.as_str(), post_code);
-        assert_eq!(invoice_route_refusal(code).as_str(), invoice_code);
+        assert_eq!(invoice_route_refusal(code, false).as_str(), invoice_code);
+        // A Purchase's text too large has its own code (#628), whose advice
+        // keeps the supplier's bill number; its other refusals are the
+        // invoice's.
+        let purchase_code = match post_code {
+            "import_review_too_large" => "purchase_review_too_large",
+            _ => invoice_code,
+        };
+        assert_eq!(invoice_route_refusal(code, true).as_str(), purchase_code);
+        let purchase_advice = crate::agent::refusal_remediation(purchase_code)
+            .unwrap_or_else(|| panic!("{purchase_code} has advice"));
+        assert!(
+            purchase_advice.contains("no file was written"),
+            "{purchase_advice}"
+        );
         let advice = crate::agent::refusal_remediation(invoice_code)
             .unwrap_or_else(|| panic!("{invoice_code} has advice"));
         assert!(advice.contains("invoice"), "{advice}");
@@ -1133,7 +1147,9 @@ fn the_approval_text_refusals_of_an_invoice_build_do_not_reach_other_vouchers() 
             "import_invoice_not_observed",
         ),
     ] {
-        assert_eq!(invoice_route_refusal(code), code);
+        for purchase in [false, true] {
+            assert_eq!(invoice_route_refusal(code, purchase), code);
+        }
         assert_eq!(code.as_str(), text);
     }
 }

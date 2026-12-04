@@ -5452,3 +5452,6 @@ fn row_n134s_read_back_of_its_credit_note_has_no_difference() {
         vec!["bill_allocation"]
     );
 }
+
+#[path = "agent_import_purchase_tests.rs"]
+mod purchase_tests;

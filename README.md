@@ -10,14 +10,14 @@ question in the chat, and Bridge reads the answer from your books. It can also p
 Contra vouchers as a file that you check and import into TallyPrime yourself. It is built for chartered accountants,
 CA firms and accountants, and it is open source (Apache-2.0).
 
-Posting straight into Tally is off by default in a new install. With posting on, Bridge posts one voucher, or a saved
-batch of up to 50, and also prepares and posts GST Sales invoices, one at a time; each post waits for your approval.
-The current source also takes sales Credit and Debit Notes with posting on. No note has yet been posted to a real
-TallyPrime and verified end to end, and notes are not in release 0.8.0.
+As installed, Bridge only reads your books and prepares files; it never posts to Tally. If you turn posting on, it
+can post vouchers and GST Sales invoices into Tally, each only after you approve it.
 
 **Current release:** <!-- managed:current-release -->[`mcp-v0.8.0`](https://github.com/ComplyEaze/bridge/releases/latest) (3 December 2026)<!-- /managed:current-release -->,
-a Claude Desktop extension (an .mcpb file) for Windows x64 and Apple Silicon Macs. Not yet code-signed. It has not been
-run in other MCP clients.
+a Claude Desktop extension for Windows x64 and Apple Silicon Macs. You download one `.mcpb` file and add it in
+Claude Desktop's settings. It is not yet code-signed, so your computer cannot confirm who made it: download it only
+from the page below. MCP (Model Context Protocol) is the standard way AI apps such as Claude Desktop connect to other
+programs; Bridge has not been run in other MCP clients.
 
 **[Download](https://bridge.complyeaze.com/download.html)** · [Install guide](./docs/agent/INSTALL.md) ·
 [Security and privacy](./docs/security-and-privacy.md) · [What changed](./CHANGELOG.md) ·
@@ -42,7 +42,8 @@ Try these on a test company first. Give the dates in your question.
 **At a glance, release 0.8.0.** It also reads Tally's own Cash Flow, month-wise Sales and Purchase Registers, Negative
 Stock and Negative Ledgers lists, GSTR-1 status flags and closing stock (small books only). From a password-protected
 SBI, HDFC, Union Bank of India or Bank of Baroda PDF statement it proposes Payment, Receipt and Contra vouchers as a
-file you check and import yourself; it has not yet been run on a real bank statement. Not in this release: GST returns
+file you check and import yourself; it has not yet been run on a real bank statement. It also reads a bank's own CSV
+statement export, in the one layout measured. Not in this release: GST returns
 or GSTR-2B matching, making purchase invoices or GST entries other than a GST Sales invoice with posting on, and Tally's
 Funds Flow and Ratio Analysis reports. Every tool that
 release 0.8.0 installs, and the limits of each, is in [the agent guide](./docs/agent/README.md#tools-at-a-glance).
@@ -81,6 +82,8 @@ after the file is prepared. It is not a Tally replacement, a reporting suite or 
 - **Posting is off by default in a new install.** An update can keep an older setting, so
   [check it after updating](./docs/agent/INSTALL.md#remove-or-update-it). If you turn it on, each post waits for your
   approval in a separate ComplyEaze Bridge window. No Bridge tool lets the assistant approve it.
+- **Creating ledgers and stock items is a second setting, also off by default**, and it works only with posting on.
+  Each create waits for your approval in its own window.
 - **Every tool call leaves a receipt** in a log on your computer, with no figures, whether the call succeeds or is
   refused.
 - **You accept the Terms of Use first.** Until you tick that setting, every tool refuses.
@@ -122,6 +125,11 @@ a batch). Four known limits remain:
 3. A ledger renamed and replaced in that same moment could receive the entry, and not every such change is noticed.
 4. The approval window covers only ComplyEaze Bridge. Another Tally connector in the same Claude Desktop that can
    change entries can do so without it.
+
+A second setting, **Allow creating ledgers and stock items in Tally (needs voucher posting on)**, is also off by
+default. With it and posting on, Bridge can create new ledgers (one at a time, or 2 to 10 together) and one new stock
+item at a time, copied from an existing one, each after you approve it in its own window. Bridge cannot undo a create
+either: correct a wrong ledger or stock item by hand in Tally. This setting has not yet been tried in Claude Desktop.
 
 On Windows the approval window also takes the keyboard, so stop typing in Tally until you have answered it with the
 mouse. Batches have two more limits. Read [the limits of posting](./docs/agent/INSTALL.md#the-limits-of-posting)

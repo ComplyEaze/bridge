@@ -528,12 +528,14 @@ fn a_purchases_plan_carries_its_years_months_and_a_plan_without_them_does_not_fi
     let mut wanted = Vec::new();
     for _ in 0..12 {
         let month = crate::agent::read_profiles::CalendarMonth::holding(&first).unwrap();
-        wanted.push(
-            crate::tally::agent_read_request::AgentReadRequest::parse(
+        wanted.push(crate::tally::approved_import::SupplierBillRead {
+            first: month.first().clone(),
+            last: month.last().clone(),
+            request: crate::tally::agent_read_request::AgentReadRequest::parse(
                 crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
             )
             .unwrap(),
-        );
+        });
         first = month.last().next_day().unwrap();
     }
     assert_eq!(plan.supplier_bills, wanted);
@@ -682,16 +684,60 @@ fn the_months_read_are_the_financial_year_of_the_bill() {
         let mut wanted = Vec::new();
         for _ in 0..12 {
             let month = crate::agent::read_profiles::CalendarMonth::holding(&month_first).unwrap();
-            wanted.push(
-                crate::tally::agent_read_request::AgentReadRequest::parse(
+            wanted.push(crate::tally::approved_import::SupplierBillRead {
+                first: month.first().clone(),
+                last: month.last().clone(),
+                request: crate::tally::agent_read_request::AgentReadRequest::parse(
                     crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
                 )
                 .unwrap(),
-            );
+            });
             month_first = month.last().next_day().unwrap();
         }
         assert_eq!(plan.supplier_bills, wanted, "{bill_date}");
         // The last month read is the March that closes the year.
         assert_eq!(&month_first.as_str()[4..], "0401", "{bill_date}");
     }
+}
+
+/// June's number read answered with one voucher more than the window read
+/// budget allows at the supplier-bill read's cost per voucher (`with_vouchers`,
+/// DERIVED: one Purchase and the rest Journals, generated here). The Purchase
+/// is refused as not checked at June, naming the month and the predicted count
+/// and size. April's and May's supplier-bill reads are sent; June's is not, and
+/// nothing after it.
+#[tokio::test]
+async fn a_month_its_number_read_predicts_over_the_budget_is_refused_before_its_read() {
+    use crate::agent::agent_import::tests::supplier_bill_answers::with_vouchers;
+    let budget = crate::agent::voucher_window::WINDOW_READ_BUDGET_BYTES
+        / crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER;
+    let over = usize::try_from(budget).unwrap() + 1;
+    let order = purchase_order();
+    let mut answers = purchase_answers(
+        regular_supplier_listing(),
+        super::lab_numbers_august_without_0010(),
+    );
+    let june = answers.iter_mut().find(|(kind, _)| *kind == '3').unwrap();
+    june.1 = with_vouchers(
+        &june.1,
+        (&pilot_lab_guid(), "BRIDGEVCHISPURCHASE", "20260610"),
+        over,
+        1,
+    );
+    let lab = pilot_lab_over_replacing(&order, &answers);
+    let (seen, voucher, sent) = admit_purchase_on(lab, pilot_purchase("BRIDGE Walk-in")).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bills_not_checked",
+            format!(
+                "20260601 to 20260630: supplier_bills_month_too_large (predicted: {over} vouchers, about 16 MiB)"
+            )
+        )])
+    );
+    // Every request up to June's supplier-bill read, May's included, and none
+    // from it on.
+    assert_eq!(sent, bill_read_at(&order, 'f'));
+    assert!(bill_read_at(&order, 'd') + 6 <= sent);
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
 }

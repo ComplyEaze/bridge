@@ -1488,6 +1488,20 @@ impl Server {
                             ApprovedImportAdmissionError::InvoiceRefused { code }
                             | ApprovedImportAdmissionError::InvoiceReadUnusable { code },
                         ) => Some(code.clone()),
+                        Some(
+                            refusal @ ApprovedImportAdmissionError::SupplierBillsNotChecked {
+                                ..
+                            },
+                        ) => Some(refusal.to_string()),
+                        _ => None,
+                    }
+                });
+                // The month and why of a supplier bill not checked (#628).
+                let supplier_bills = error.chain().find_map(|cause| {
+                    match cause.downcast_ref::<ApprovedImportAdmissionError>() {
+                        Some(ApprovedImportAdmissionError::SupplierBillsNotChecked { detail }) => {
+                            Some(detail.clone())
+                        }
                         _ => None,
                     }
                 });
@@ -1544,7 +1558,10 @@ impl Server {
                         transport,
                     );
                 }
-                failure
+                match supplier_bills {
+                    Some(detail) => failure.with_supplier_bills(detail),
+                    None => failure,
+                }
             })?;
             accumulated = combine_evidence(
                 accumulated.clone(),
@@ -1702,6 +1719,10 @@ impl Server {
                     received_response.as_ref(),
                 );
                 let cause = failure.cause;
+                let supplier_bills = failure
+                    .read_detail
+                    .as_ref()
+                    .and_then(|detail| detail.supplier_bills.clone());
                 let mut outcome = post_failure_outcome(
                     batch_id,
                     guid,
@@ -1716,6 +1737,13 @@ impl Server {
                 if let Some(cause) = cause {
                     if self.settings.max_bytes >= crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET {
                         outcome.payload["result"]["error"]["cause"] = json!(cause);
+                    }
+                }
+                // The month and why of a supplier bill not checked (#628),
+                // under the key the build's refusal gives them.
+                if let Some(detail) = supplier_bills {
+                    if self.settings.max_bytes >= crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET {
+                        outcome.payload["result"]["error"]["detail"] = json!(detail);
                     }
                 }
                 // A second journal (#2233) refuses every post from this copy, so the

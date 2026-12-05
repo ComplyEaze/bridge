@@ -233,7 +233,10 @@ pub(crate) struct InvoiceReadPlan {
     /// A Purchase's supplier-bill reads (#628): every voucher of each calendar
     /// month of its bill's financial year, April to March, in which a copy of
     /// the bill is looked for. Empty for every other invoice.
-    pub(crate) supplier_bills: Vec<AgentReadRequest>,
+    pub(crate) supplier_bills: Vec<SupplierBillRead>,
+    /// What the queue asks of each supplier-bill month before it is sent, and
+    /// of one whose read failed in transport: the admission's own rule.
+    pub(crate) supplier_bill_rule: SupplierBillRule,
     pub(crate) registration: AgentReadRequest,
     /// The company object the HSN/SAC check reads once the classification
     /// admits, and the groups with their HSN/SAC rows. The build sends the
@@ -258,6 +261,29 @@ pub(crate) struct InvoicePrecheckInput<'a> {
 /// reads, so that this layer does not call that one.
 pub(crate) type InvoicePrechecker =
     fn(&InvoicePrecheckInput<'_>) -> Result<(), ApprovedImportAdmissionError>;
+
+/// One month of a Purchase's supplier-bill reads (#628): its first and last
+/// day, and its read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SupplierBillRead {
+    pub(crate) first: TallyDate,
+    pub(crate) last: TallyDate,
+    pub(crate) request: AgentReadRequest,
+}
+
+/// Where the queue is with a supplier-bill month when it asks the rule.
+pub(crate) enum SupplierBillStep<'a> {
+    /// Not yet sent: the answer to the same month's number read, if read.
+    Unsent(Option<&'a str>),
+    /// Its read failed in transport, with this safe code.
+    Failed(&'static str),
+}
+
+/// A function of the invoice module that the queue runs for each supplier-bill
+/// month. A refusal stops the reads; `Ok` after a failed read leaves that
+/// failure as it was.
+pub(crate) type SupplierBillRule =
+    fn(&SupplierBillRead, SupplierBillStep<'_>) -> Result<(), ApprovedImportAdmissionError>;
 
 /// What the queue read for an [`InvoiceReadPlan`], or what the build has read
 /// of one so far: each answer is `None` until it is read. The admission's judge
@@ -1182,6 +1208,10 @@ pub(crate) enum ApprovedImportAdmissionError {
     /// invoice (#1337).
     #[error("{code}")]
     InvoiceReadUnusable { code: String },
+    /// A Purchase's supplier bill could not be checked in the month `detail`
+    /// names, and why, as the build words it (#628).
+    #[error("purchase_supplier_bills_not_checked")]
+    SupplierBillsNotChecked { detail: String },
 }
 
 /// The data-free code a group snapshot refusal carries as its `cause`, for

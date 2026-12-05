@@ -95,6 +95,53 @@ fn regrouped(text: String) -> String {
     )
 }
 
+/// `text` with the one voucher row numbered BP/26-27/0010 turned round from
+/// the Sales invoice the lab posted into the Purchase `purchase_args` builds:
+/// every side flipped (each `ISDEEMEDPOSITIVE` and `ISLASTDEEMEDPOSITIVE`, the
+/// header's included) and every leg's `AMOUNT` negated, then each `(from, to)`
+/// of `edits` made once inside that row. DERIVED, not Tally's bytes: no
+/// Purchase has been read back on the lab book.
+fn turned_round(mut text: String, edits: &[(&str, &str)]) -> String {
+    const NUMBER: &str = "<VOUCHERNUMBER>BP/26-27/0010</VOUCHERNUMBER>";
+    assert_eq!(text.matches(NUMBER).count(), 1);
+    let at = text.find(NUMBER).unwrap();
+    let start = text[..at].rfind("<VOUCHER ").unwrap();
+    let end = at + text[at..].find("</VOUCHER>").unwrap();
+    let mut row = text[start..end].to_string();
+    for tag in ["ISDEEMEDPOSITIVE", "ISLASTDEEMEDPOSITIVE"] {
+        let (yes, no) = (format!(">Yes</{tag}>"), format!(">No</{tag}>"));
+        let flipped = row.matches(&yes).count() + row.matches(&no).count();
+        assert!(flipped > 0, "{tag}");
+        row = row
+            .replace(&yes, "\u{1}")
+            .replace(&no, &yes)
+            .replace('\u{1}', &no);
+    }
+    let mut out = String::new();
+    let mut rest = row.as_str();
+    let mut amounts = 0;
+    while let Some(open) = rest.find("<AMOUNT") {
+        let value_at = open + rest[open..].find('>').unwrap() + 1;
+        let close = value_at + rest[value_at..].find("</AMOUNT>").unwrap();
+        let value = rest[value_at..close].trim();
+        out.push_str(&rest[..value_at]);
+        match value.strip_prefix('-') {
+            Some(positive) => out.push_str(positive),
+            None => out.push_str(&format!("-{value}")),
+        }
+        amounts += 1;
+        rest = &rest[close..];
+    }
+    out.push_str(rest);
+    assert_eq!(amounts, 6, "the invoice's six legs");
+    for (from, to) in edits {
+        assert_eq!(out.matches(from).count(), 1, "{from}");
+        out = out.replacen(from, to, 1);
+    }
+    text.replace_range(start..end, &out);
+    text
+}
+
 /// The letter of each supplier-bill month read, April to March.
 const BILL_MONTHS: &str = "adfhijlnopqr";
 
@@ -151,7 +198,31 @@ fn purchase_plan(letter: char) -> ScenarioPlan {
             "<PARENT TYPE=\"String\">Sales</PARENT>",
             "<PARENT TYPE=\"String\">Purchase</PARENT>",
         )),
-        '1'..='9' | 'x' | 'y' | 'z' => pilot_answer(purchase_number_month(letter)),
+        '1'..='9' | 'x' | 'y' | 'z' | 'U' => pilot_answer(purchase_number_month(letter)),
+        'W' => pilot_answer(turned_round(captured(pilot_bytes('W').unwrap()), &[])),
+        'R' => pilot_answer(turned_round(
+            crate::agent::agent_import::invoice::with_registration(&captured(
+                pilot_bytes('R').unwrap(),
+            )),
+            &[
+                (
+                    "<REFERENCE TYPE=\"String\">BP/26-27/0010</REFERENCE>",
+                    "<REFERENCE TYPE=\"String\">SB/77</REFERENCE>",
+                ),
+                (
+                    "<REFERENCEDATE TYPE=\"Date\">20260801</REFERENCEDATE>",
+                    "<REFERENCEDATE TYPE=\"Date\">20260730</REFERENCEDATE>",
+                ),
+                (
+                    "<GSTREGISTRATIONTYPE TYPE=\"String\">Unregistered/Consumer</GSTREGISTRATIONTYPE>",
+                    "<GSTREGISTRATIONTYPE TYPE=\"String\">Regular</GSTREGISTRATIONTYPE>",
+                ),
+                (
+                    "<PARTYGSTIN TYPE=\"String\"></PARTYGSTIN>",
+                    "<PARTYGSTIN TYPE=\"String\">08ZZZZZ0000Z3ZO</PARTYGSTIN>",
+                ),
+            ],
+        )),
         month if BILL_MONTHS.contains(month) => {
             let index = BILL_MONTHS.find(month).unwrap();
             let number = "123456789xyz".chars().nth(index).unwrap();
@@ -329,4 +400,364 @@ async fn a_purchase_over_the_window_is_refused_keeping_the_suppliers_bill_number
             "{case}"
         );
     }
+}
+
+// ---- The Purchase posted end to end on the turned-round answers ----
+//
+// The order is `PILOT_ORDER` with the Purchase's twelve supplier-bill months
+// after the number's months each time the admission reads them: at the build,
+// at the re-reads before and after the approval, and in the endpoint queue.
+// The read-back `R` and the window after the post `W` are the Sales captures
+// turned round (`turned_round`, DERIVED), and the number's months sent again
+// after the read-back are the captures with their class compute turned round
+// (`purchase_number_month`, DERIVED, `U` included). Tally's answer to the
+// import `Z` is the Sales post's own: no Purchase has been posted on the lab.
+
+/// The supplier-bill months' paired reads, April to March, as an order writes
+/// them.
+const BILL_READS: &str = "easaseedsdseefsfseehshseeisiseejsjseelslseensnseeososeepspseeqsqseersrse";
+
+/// `PILOT_ORDER` as a Purchase's build and post ask it.
+fn purchase_post_order() -> String {
+    let months = pilot_number_months!();
+    assert_eq!(PILOT_ORDER.matches(months).count(), 4);
+    PILOT_ORDER.replace(months, &format!("{months}{BILL_READS}"))
+}
+
+/// Where the endpoint queue's number months begin in `order`: the fourth
+/// time the admission reads them, after the build and the two re-reads.
+fn queue_at(order: &str) -> usize {
+    let months = pilot_number_months!();
+    assert_eq!(order.matches(months).count(), 4);
+    order.match_indices(months).nth(3).unwrap().0
+}
+
+/// The first request of the paired read `letter` in `order` at or after `from`.
+fn paired_at(order: &str, from: usize, letter: char) -> usize {
+    from + order[from..]
+        .find(&format!("e{letter}s{letter}se"))
+        .unwrap()
+}
+
+/// `order` answered as the turned-round Purchase is, except that each
+/// `(position, plan)` of `served` answers its position instead.
+fn purchase_plans(order: &str, served: Vec<(usize, ScenarioPlan)>) -> Vec<ScenarioPlan> {
+    let mut plans: Vec<ScenarioPlan> = order.chars().map(purchase_plan).collect();
+    for (position, plan) in served {
+        plans[position] = plan;
+    }
+    plans
+}
+
+/// The Purchase built and then posted with an approving dialog, on a
+/// simulator answering `plans` and one more, with each request given
+/// `request_timeout` when one is named: the post's response, the requests sent
+/// and the `record_type` of each record of the journal.
+async fn post_purchase(
+    plans: Vec<ScenarioPlan>,
+    request_timeout: Option<Duration>,
+) -> (
+    Value,
+    Vec<tally_protocol_simulator::ObservedRequest>,
+    Vec<String>,
+) {
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut server = server_at(simulator.address(), directory.path());
+    if let Some(request_timeout) = request_timeout {
+        server.runtime = crate::tally::runtime::TallyRuntime::with_transport_policy(
+            bridge_tally_transport::TransportPolicy {
+                request_timeout,
+                ..Default::default()
+            },
+        );
+    }
+    let remote_id = crate::agent::agent_import::tests::sentinel_uuid(0x628);
+    // The journal as the build left it: the post's records are what follows.
+    let before = std::sync::Mutex::new(Vec::new());
+    let response = TEST_QUALIFIED_VOUCHER_TYPES
+        .scope(PURCHASE_QUALIFIED, async {
+            let built = built_or_panic(server.build_import_xml(&purchase_args()).await);
+            let batch_id = built.payload["result"]["batch_id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("not built: {}", built.payload))
+                .to_string();
+            *before.lock().unwrap() = journal(directory.path());
+            SCRIPTED_REMOTE_IDS
+                .scope(
+                    vec![remote_id],
+                    SCRIPTED_APPROVAL.scope(
+                        ScriptedApproval::approving(),
+                        server.call_tool(
+                            "post_import",
+                            json!({"company_guid":PILOT_GUID,"batch_id":batch_id}),
+                        ),
+                    ),
+                )
+                .await
+        })
+        .await;
+    let observed = sent_after(simulator, &response);
+    let kinds = appended_kinds(&before.into_inner().unwrap(), &journal(directory.path()));
+    (response, observed, kinds)
+}
+
+/// Each request of `observed` is a status probe exactly where `order` has one,
+/// and there are `count` of them.
+fn assert_sent_as(
+    order: &str,
+    observed: &[tally_protocol_simulator::ObservedRequest],
+    count: usize,
+) {
+    assert_eq!(
+        observed.len(),
+        count,
+        "{}",
+        &order[..count.min(order.len())]
+    );
+    for (position, (letter, request)) in order.chars().zip(observed).enumerate() {
+        assert_eq!(
+            letter == 's',
+            request.path == "/status",
+            "{position} {letter} {}",
+            request.path
+        );
+    }
+}
+
+/// A post refused before any write: under `code`, with `detail` where the
+/// refusal carries one; the requests sent are the first `count` of `order`,
+/// none of them the import; and the journal holds no dispatch intent.
+fn assert_refused_before_any_write(
+    (response, observed, kinds): &(
+        Value,
+        Vec<tally_protocol_simulator::ObservedRequest>,
+        Vec<String>,
+    ),
+    order: &str,
+    count: usize,
+    (code, detail): (&str, Option<&str>),
+) {
+    let error = &response["structuredContent"]["result"]["error"];
+    assert_eq!(error["code"], code, "{response}");
+    assert_eq!(error["detail"].as_str(), detail, "{response}");
+    assert_sent_as(order, observed, count);
+    assert!(!order[..count].contains('Z'));
+    assert!(
+        !kinds.iter().any(|kind| kind == "dispatch_intent"),
+        "{kinds:?}"
+    );
+}
+
+/// The Purchase is built and posted on the turned-round answers, and its own
+/// read-back verifies it: every request of the order is asked, none more; the
+/// one import is answered created; and the read-back is the request the lab
+/// answered for BP/26-27/0010 in the type `BRIDGE Sales` (the Purchase's type
+/// here, made a child of Purchase), which finds the posted Purchase by its own
+/// number in its own type.
+#[tokio::test]
+async fn a_purchase_is_posted_and_verified_by_its_own_number_in_its_own_type() {
+    let order = purchase_post_order();
+    let (response, observed, kinds) = post_purchase(purchase_plans(&order, Vec::new()), None).await;
+    let result = &response["structuredContent"]["result"];
+    assert_eq!(
+        result["verification_status"], "posted_verified",
+        "{response}"
+    );
+    assert_eq!(result["counts"]["posted_verified"], 1);
+    assert_eq!(result["vouchers"][0]["status"], "posted_verified");
+    assert_eq!(result["vouchers"][0]["voucher_number"], "BP/26-27/0010");
+    assert_eq!(result["vouchers"][0]["alter_id"], 17);
+    assert_eq!(result["dispatch"]["counters"]["created"], 1);
+    assert_sent_as(&order, &observed, order.len());
+    assert_eq!(order.matches('Z').count(), 1);
+    let readback = order.find('R').unwrap();
+    assert_eq!(
+        observed[readback].request_body_sha256,
+        pilot_request_sha256('R')
+    );
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| *kind == "dispatch_intent")
+            .count(),
+        1,
+        "{kinds:?}"
+    );
+}
+
+/// A copy of the bill booked after the build passed (here served to the
+/// queue's October read, DERIVED in the shape of the lab's C0 row) refuses the
+/// post as already booked, through the queue's judge, before any write.
+#[tokio::test]
+async fn a_bill_found_booked_at_the_post_refuses_it_before_any_write() {
+    use crate::agent::agent_import::tests::supplier_bill_answers::{answer_of, BillRow, Kind, Leg};
+    let order = purchase_post_order();
+    let october = paired_at(&order, queue_at(&order), 'l');
+    let party = "BRIDGE Walk-in";
+    let booked = answer_of(
+        PILOT_GUID,
+        &[BillRow {
+            serial: 0x2a,
+            date: "20261010",
+            reference_date: "20260730",
+            gstin: "08ZZZZZ0000Z3ZO",
+            kind: Kind::Purchase,
+            party,
+            number: "P-9",
+            reference: "SB/77",
+            optional: false,
+            cancelled: false,
+            legs: vec![
+                Leg {
+                    ledger: party,
+                    positive: false,
+                    amount: "1051.00",
+                    bill: Some(("20261010", "SB/77", "New Ref")),
+                },
+                Leg {
+                    ledger: "BRIDGE Svc 998313 5%",
+                    positive: true,
+                    amount: "-1051.00",
+                    bill: None,
+                },
+            ],
+        }],
+    );
+    let plans = purchase_plans(
+        &order,
+        vec![
+            (october + 1, pilot_answer(booked.clone())),
+            (october + 3, pilot_answer(booked)),
+        ],
+    );
+    let posted = post_purchase(plans, None).await;
+    // The queue judges its reads after its last read before the import, the
+    // marks: every request up to the import is sent, and the import is not.
+    assert_refused_before_any_write(
+        &posted,
+        &order,
+        order.find('Z').unwrap(),
+        ("purchase_supplier_bill_already_booked", None),
+    );
+}
+
+/// The queue's April read answered over the transport's response cap refuses
+/// the post as not checked, naming April and the limit as the build does,
+/// before any write and with nothing sent after that read.
+#[tokio::test]
+async fn a_bill_month_over_the_cap_at_the_post_refuses_it_naming_the_month() {
+    let order = purchase_post_order();
+    let april = paired_at(&order, queue_at(&order), 'a');
+    let plans = purchase_plans(
+        &order,
+        vec![(
+            april + 1,
+            ScenarioPlan::new(Fixture::Oversized {
+                minimum_bytes: bridge_tally_transport::XML_RESPONSE_MAX_BYTES + 1024,
+            }),
+        )],
+    );
+    let posted = post_purchase(plans, None).await;
+    assert_refused_before_any_write(
+        &posted,
+        &order,
+        april + 2,
+        (
+            "purchase_supplier_bills_not_checked",
+            Some("20260401 to 20260430: supplier_bills_month_too_large (response_size_limit_exceeded)"),
+        ),
+    );
+}
+
+/// The queue's April read answered after the per-read deadline (here cut to
+/// 2 s, April's answer alone held 6 s) refuses the post as not checked, naming
+/// April as too slow, before any write and with nothing sent after that read.
+#[tokio::test]
+async fn a_bill_month_past_the_deadline_at_the_post_refuses_it_naming_the_month() {
+    let order = purchase_post_order();
+    let april = paired_at(&order, queue_at(&order), 'a');
+    let slow = purchase_plan('a').with_delivery(Delivery::SlowHeaders(Duration::from_secs(6)));
+    let plans = purchase_plans(&order, vec![(april + 1, slow)]);
+    let posted = post_purchase(plans, Some(Duration::from_secs(2))).await;
+    assert_refused_before_any_write(
+        &posted,
+        &order,
+        april + 2,
+        (
+            "purchase_supplier_bills_not_checked",
+            Some("20260401 to 20260430: supplier_bills_month_too_slow (request_deadline_exceeded)"),
+        ),
+    );
+}
+
+/// June's number read in the queue answered with one voucher more than the
+/// read budget allows (`with_vouchers`, DERIVED, generated here), after the
+/// build and both re-reads read June small: the post is refused as not
+/// checked, naming June and the predicted count, before June's supplier-bill
+/// read is sent and before any write.
+#[tokio::test]
+async fn a_number_month_grown_over_the_budget_by_the_post_refuses_it_before_its_bill_read() {
+    use crate::agent::agent_import::tests::supplier_bill_answers::with_vouchers;
+    let budget = crate::agent::voucher_window::WINDOW_READ_BUDGET_BYTES
+        / crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER;
+    let over = usize::try_from(budget).unwrap() + 1;
+    let order = purchase_post_order();
+    let queue = queue_at(&order);
+    let june = paired_at(&order, queue, '3');
+    let grown = with_vouchers(
+        &purchase_number_month('3'),
+        (PILOT_GUID, "BRIDGEVCHISPURCHASE", "20260610"),
+        over,
+        1,
+    );
+    let plans = purchase_plans(
+        &order,
+        vec![
+            (june + 1, pilot_answer(grown.clone())),
+            (june + 3, pilot_answer(grown)),
+        ],
+    );
+    let posted = post_purchase(plans, None).await;
+    assert_refused_before_any_write(
+        &posted,
+        &order,
+        paired_at(&order, queue, 'f'),
+        (
+            "purchase_supplier_bills_not_checked",
+            Some(
+                format!(
+                    "20260601 to 20260630: supplier_bills_month_too_large (predicted: {over} vouchers, about 16 MiB)"
+                )
+                .as_str(),
+            ),
+        ),
+    );
+}
+
+/// Any other read of the queue failing in transport keeps its own failure:
+/// the company's tax units read after the supplier-bill months, answered over
+/// the response cap, fails the post as the queue's read failure, naming the
+/// limit as its cause, never as a supplier bill not checked.
+#[tokio::test]
+async fn another_read_failing_at_the_post_keeps_its_own_failure() {
+    let order = purchase_post_order();
+    let units = paired_at(&order, queue_at(&order), 'C');
+    let plans = purchase_plans(
+        &order,
+        vec![(
+            units + 1,
+            ScenarioPlan::new(Fixture::Oversized {
+                minimum_bytes: bridge_tally_transport::XML_RESPONSE_MAX_BYTES + 1024,
+            }),
+        )],
+    );
+    let posted = post_purchase(plans, None).await;
+    assert_refused_before_any_write(&posted, &order, units + 2, ("post_queue_read_failed", None));
+    let error = &posted.0["structuredContent"]["result"]["error"];
+    assert_eq!(
+        error["cause"], "response_size_limit_exceeded",
+        "{}",
+        posted.0
+    );
 }

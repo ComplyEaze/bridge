@@ -930,6 +930,9 @@ struct ReadDetail {
     /// The named ledger a several-currency movement set aside, and the rule's code (#683). The
     /// ledger is shown as a party name, so `mask_parties` masks it; no figure is carried.
     set_aside: Option<(String, &'static str)>,
+    /// The month a Purchase's supplier bill could not be checked in, and why (#628): dates,
+    /// codes and counts only, as the build's refusal words it.
+    supplier_bills: Option<String>,
 }
 
 /// See [`ReadDetail::window_scope`]: whether the refusal is that of the read by the party's ledger
@@ -987,6 +990,14 @@ impl ToolFailure {
                 .get_or_insert_with(Box::default)
                 .inconsistent_row = Some(row);
         }
+        self
+    }
+
+    /// A `purchase_supplier_bills_not_checked` refusal with the month and why.
+    fn with_supplier_bills(mut self, detail: String) -> Self {
+        self.read_detail
+            .get_or_insert_with(Box::default)
+            .supplier_bills = Some(detail);
         self
     }
 
@@ -2551,8 +2562,9 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         "purchase_supplier_bills_not_checked" => Some(
             "ComplyEaze Bridge reads this financial year's vouchers one month at a time to \
              check that the supplier's bill is not already in the book, and the answer for \
-             the month the detail names could not be read whole or did not hold every Purchase \
-             of that month, so the bill was not checked and the Purchase was refused. Nothing \
+             the month the detail names was not asked for, could not be read whole or did not \
+             hold every Purchase of that month, so the bill was not checked and the Purchase \
+             was refused. Nothing \
              was posted. If the detail says supplier_bills_month_too_large, that month holds \
              too many vouchers to check in one read: tell the user the month is too large to \
              check and that this Purchase must be entered in Tally itself, and do not build it \

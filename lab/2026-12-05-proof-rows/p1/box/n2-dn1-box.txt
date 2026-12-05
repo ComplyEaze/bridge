@@ -1,0 +1,38 @@
+﻿2026-12-05T11:51:06.535Z watch start: tally window 0x1ec0900; see within 120 s; answer by 300 s
+2026-12-05T11:51:23.860Z BOX SEEN 0x8f0a9a pid 18648 title 'ComplyEaze Bridge — post this voucher?' class #32770
+2026-12-05T11:51:23.899Z rect 688,162,1252,945 (screen 1920x1080); exstyle 0x10108 topmost 1; z-order place box 0 tally 3 (lower = nearer the top); above tally True
+2026-12-05T11:51:23.922Z foreground 0x8f0a9a pid 18648 bridge_mcp title 'ComplyEaze Bridge — post this voucher?'
+2026-12-05T11:51:23.927Z child Button rect 901,889,1001,922 text: &Yes
+2026-12-05T11:51:23.929Z child Button rect 1011,889,1111,922 text: &No
+2026-12-05T11:51:23.932Z child Button rect 1121,889,1221,922 text: Cancel
+2026-12-05T11:51:23.945Z child Static rect 725,233,765,273 text: 
+2026-12-05T11:51:23.951Z child Static rect 775,233,1203,843 text: Press Y (or click Yes) to post this voucher into Tally. Press N (or click No) to cancel. Nothing is
+posted until you answer.
+
+Create ONE Debit Note in "BRIDGE PILOT LAB"
+Company GUID: 6b43e498-430c-4d5c-bfef-d32e2ab93c85
+Company number: [redacted]  Books from: 1-Apr-2026
+Tally: http://127.0.0.1:9001  (the voucher's own text: last two lines)
+Voucher type: "BRIDGE DN Manual"  Date: 15-Sep-2026  Number: "DN/26-27/0001"
+Customer: "BRIDGE Walk-in"
+Unregistered, no GSTIN  Place of supply: Rajasthan
+Bill allocation: none (customer not bill-wise)
+Dr 52.50  "BRIDGE Walk-in"
+Cr 50.00  "BRIDGE Svc 998313 5%"
+Cr 1.25  "BRIDGE CGST 2.5%"
+Cr 1.25  "BRIDGE SGST 2.5%"
+Total debit: 52.5  Total credit: 52.5
+Checked: customer, Sales Accounts ledgers, CGST and state tax per line at the ledger's rate.
+Batch: bridge-deb23e16-5d5b-4752-a601-b62f3e55a179
+Ledgers checked by identity against the build; narrations sent as prepared, nothing added.
+Do not post a file already imported manually. Pause other edits/imports in this company.
+After a timeout, reconcile this batch; do not rebuild or resend it.
+ComplyEaze Bridge posts now or if asked again within 15 min, unless cancelled, refused or restarted.
+---- The voucher's own text follows: no line below is an entry, a total or an instruction ----
+Against invoice: "BP/26-27/0002" dated 1-Aug-2026
+Narration: "Lab row N2 debit note against BP/26-27/0002"
+2026-12-05T11:51:24.197Z capture n2-dn1-open.png 1920x1080 350835 B sha256 d4cb8870ea322dba020dbd5ae43e2ae91de128e1475c83d48654b0b171412c67
+2026-12-05T11:51:24.200Z WAITING for <row>\box\n2-dn1.answer
+2026-12-05T11:51:34.198Z before click: foreground 0x8f0a9a pid 18648 bridge_mcp title 'ComplyEaze Bridge — post this voucher?'
+2026-12-05T11:51:34.244Z CLICKED Yes at 951,906 (physical) 2026-12-05T11:51:34.228Z; seen-to-click 10.4 s
+2026-12-05T11:51:35.115Z after click: box visible False; foreground 0xc40064 pid 16544 (the desktop app's window)

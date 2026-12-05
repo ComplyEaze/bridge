@@ -1657,7 +1657,7 @@ fn an_absent_repeated_or_unreadable_voucher_is_never_a_pass() {
         wire::parse_invoice_readback(empty),
         Ok(wire::Readback::Absent)
     );
-    let none = |difference: &str| (vec![difference.to_string()], None, None, Vec::new());
+    let none = |difference: &str| (vec![difference.to_string()], None, None, Vec::new(), None);
     assert_eq!(
         readback_outcome(wire::parse_invoice_readback(empty), &v, "20260310"),
         none("invoice_not_found")
@@ -1693,7 +1693,7 @@ fn an_absent_repeated_or_unreadable_voucher_is_never_a_pass() {
         none("invoice_number_not_unique")
     );
     // The one voucher: its differences (none), and its AlterID and GUID as read.
-    let (differences_found, alter_id, guid, _) =
+    let (differences_found, alter_id, guid, _, _) =
         readback_outcome(wire::parse_invoice_readback(&good), &v, "20260310");
     assert_eq!(differences_found, Vec::<String>::new());
     assert_eq!(
@@ -3710,10 +3710,98 @@ fn without(xml: &str, tag: &str) -> String {
 }
 
 fn codes_of(fields: &BTreeMap<String, String>) -> Vec<&'static str> {
-    gst_status_differences(fields)
+    codes_of_class(InvoiceClass::Sales, fields)
+}
+
+fn codes_of_class(class: InvoiceClass, fields: &BTreeMap<String, String>) -> Vec<&'static str> {
+    gst_status_differences(class, fields)
         .into_iter()
         .map(GstStatusDifference::code)
         .collect()
+}
+
+/// The status codes and the shown status of the one voucher a read-back answer
+/// holds, for an invoice of `class`.
+fn class_status(xml: &str, class: InvoiceClass) -> (Vec<&'static str>, Option<serde_json::Value>) {
+    match wire::parse_invoice_readback(xml).unwrap() {
+        wire::Readback::One(read) => (
+            codes_of_class(class, &read.fields),
+            gst_status_shown(class, &read.fields),
+        ),
+        other => panic!("one voucher expected, got {other:?}"),
+    }
+}
+
+/// The GST status comparison takes the invoice's class (#628). For a Purchase
+/// alone, uncertain is not a difference and is shown beside the row; every
+/// other finding is a difference for a Purchase as for Sales and the notes,
+/// and Sales and the notes keep uncertain a difference. DERIVED from the lab's
+/// captured read-backs, each edited only in its flags (counted).
+#[test]
+fn only_a_purchase_lets_an_uncertain_status_stand() {
+    let uncertain = with_post_dated_no(STATUS_UNCERTAIN);
+    let included = utf16le(STATUS_INCLUDED);
+    let excluded = with_flag(
+        &with_flag(&included, "VCHGSTSTATUSISINCLUDED", "No"),
+        "VCHGSTSTATUSISEXCLUDED",
+        "Yes",
+    );
+    let (codes, shown) = class_status(&uncertain, InvoiceClass::Purchase);
+    assert!(codes.is_empty(), "{codes:?}");
+    let shown = shown.expect("an uncertain Purchase shows its status");
+    assert_eq!(shown["status"], "uncertain");
+    assert_eq!(
+        shown["note"].as_str(),
+        Some(PURCHASE_GST_STATUS_UNCERTAIN_NOTE)
+    );
+    for class in [
+        InvoiceClass::Sales,
+        InvoiceClass::CreditNote,
+        InvoiceClass::DebitNote,
+    ] {
+        assert_eq!(
+            class_status(&uncertain, class),
+            (vec!["gst_status_uncertain"], None),
+            "{class:?}"
+        );
+    }
+    for class in [
+        InvoiceClass::Sales,
+        InvoiceClass::CreditNote,
+        InvoiceClass::DebitNote,
+        InvoiceClass::Purchase,
+    ] {
+        for (xml, code) in [
+            (excluded.clone(), "gst_status_excluded"),
+            (
+                with_flag(&included, "VCHGSTSTATUSISINCLUDED", "No"),
+                "gst_status_not_in_return",
+            ),
+            (utf16le(STATUS_POST_DATED), "gst_status_post_dated"),
+            (
+                with_flag(&included, "ISGSTOVERRIDDEN", "Yes"),
+                "gst_status_overridden",
+            ),
+            (
+                with_flag(&included, "VCHGSTSTATUSISUNCERTAIN", "Yes"),
+                "gst_status_unreadable",
+            ),
+            (utf16le(STATUS_NOT_ASKED), "gst_status_not_reported"),
+        ] {
+            assert_eq!(
+                class_status(&xml, class),
+                (vec![code], None),
+                "{class:?} {code}"
+            );
+        }
+        assert_eq!(class_status(&included, class), (vec![], None), "{class:?}");
+    }
+    // Uncertain and accepted together: the acceptance stays a difference for
+    // a Purchase, and the uncertain status is still shown.
+    let both = with_flag(&uncertain, "ISGSTOVERRIDDEN", "Yes");
+    let (codes, shown) = class_status(&both, InvoiceClass::Purchase);
+    assert_eq!(codes, ["gst_status_overridden"]);
+    assert!(shown.is_some());
 }
 
 /// The status codes of the one voucher a read-back answer holds.
@@ -4022,7 +4110,8 @@ fn pilot_0021() -> ImportVoucher {
 fn hsn_outcome(v: &ImportVoucher, xml: &str) -> (Vec<String>, Vec<serde_json::Value>) {
     let date = v.date.as_str().to_string();
     let xml = with_registration(xml);
-    let (differences, _, _, lines) = readback_outcome(wire::parse_invoice_readback(&xml), v, &date);
+    let (differences, _, _, lines, _) =
+        readback_outcome(wire::parse_invoice_readback(&xml), v, &date);
     (differences, lines)
 }
 

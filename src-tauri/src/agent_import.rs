@@ -2884,7 +2884,7 @@ impl Server {
                 &line.vouchers,
                 qualified_voucher_types(),
             ) {
-                let (mut differences, alter_id, guid, lines, evidence) = self
+                let (mut differences, alter_id, guid, lines, gst_status, evidence) = self
                     .read_back_sales_invoice(&identity, &company, invoice_voucher)
                     .await?;
                 accumulated = combine_evidence(accumulated.clone(), evidence);
@@ -2902,6 +2902,11 @@ impl Server {
                     &invoice_voucher.bridge_txn_id,
                     &differences,
                     &lines,
+                );
+                verification::mark_invoice_gst_status(
+                    &mut result,
+                    &invoice_voucher.bridge_txn_id,
+                    gst_status.as_ref(),
                 );
             }
             if span.rolled_back {

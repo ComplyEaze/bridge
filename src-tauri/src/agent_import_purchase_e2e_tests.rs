@@ -191,29 +191,7 @@ fn purchase_plan(letter: char) -> ScenarioPlan {
         )),
         '1'..='9' | 'x' | 'y' | 'z' | 'U' => pilot_answer(purchase_number_month(letter)),
         'W' => pilot_answer(turned_round(captured(pilot_bytes('W').unwrap()), &[])),
-        'R' => pilot_answer(turned_round(
-            crate::agent::agent_import::invoice::with_registration(&captured(
-                pilot_bytes('R').unwrap(),
-            )),
-            &[
-                (
-                    "<REFERENCE TYPE=\"String\">BP/26-27/0010</REFERENCE>",
-                    "<REFERENCE TYPE=\"String\">SB/77</REFERENCE>",
-                ),
-                (
-                    "<REFERENCEDATE TYPE=\"Date\">20260801</REFERENCEDATE>",
-                    "<REFERENCEDATE TYPE=\"Date\">20260730</REFERENCEDATE>",
-                ),
-                (
-                    "<GSTREGISTRATIONTYPE TYPE=\"String\">Unregistered/Consumer</GSTREGISTRATIONTYPE>",
-                    "<GSTREGISTRATIONTYPE TYPE=\"String\">Regular</GSTREGISTRATIONTYPE>",
-                ),
-                (
-                    "<PARTYGSTIN TYPE=\"String\"></PARTYGSTIN>",
-                    "<PARTYGSTIN TYPE=\"String\">08ZZZZZ0000Z3ZO</PARTYGSTIN>",
-                ),
-            ],
-        )),
+        'R' => pilot_answer(purchase_readback()),
         month if BILL_MONTHS.contains(month) => {
             let index = BILL_MONTHS.find(month).unwrap();
             let number = "123456789xyz".chars().nth(index).unwrap();
@@ -226,6 +204,34 @@ fn purchase_plan(letter: char) -> ScenarioPlan {
         }
         other => pilot_plan(other),
     }
+}
+
+/// The read-back of the posted Purchase: the lab's read-back of BP/26-27/0010
+/// turned round, its reference the supplier's bill and its party Regular.
+fn purchase_readback() -> String {
+    turned_round(
+        crate::agent::agent_import::invoice::with_registration(&captured(
+            pilot_bytes('R').unwrap(),
+        )),
+        &[
+            (
+                "<REFERENCE TYPE=\"String\">BP/26-27/0010</REFERENCE>",
+                "<REFERENCE TYPE=\"String\">SB/77</REFERENCE>",
+            ),
+            (
+                "<REFERENCEDATE TYPE=\"Date\">20260801</REFERENCEDATE>",
+                "<REFERENCEDATE TYPE=\"Date\">20260730</REFERENCEDATE>",
+            ),
+            (
+                "<GSTREGISTRATIONTYPE TYPE=\"String\">Unregistered/Consumer</GSTREGISTRATIONTYPE>",
+                "<GSTREGISTRATIONTYPE TYPE=\"String\">Regular</GSTREGISTRATIONTYPE>",
+            ),
+            (
+                "<PARTYGSTIN TYPE=\"String\"></PARTYGSTIN>",
+                "<PARTYGSTIN TYPE=\"String\">08ZZZZZ0000Z3ZO</PARTYGSTIN>",
+            ),
+        ],
+    )
 }
 
 /// The pilot invoice turned round into a Purchase of supplier bill SB/77.
@@ -566,6 +572,93 @@ async fn a_purchase_is_posted_and_verified_by_its_own_number_in_its_own_type() {
         1,
         "{kinds:?}"
     );
+}
+
+/// The Purchase posted as in the test above, both requests of its paired
+/// read-back answered with only its GST status flags edited (`(from, to)`,
+/// each found exactly once): the post's result.
+async fn post_purchase_with_flags(edits: &[(&str, &str)]) -> Value {
+    let order = purchase_post_order();
+    assert_eq!(order.matches("eRsRse").count(), 1);
+    assert_eq!(order.matches('R').count(), 2);
+    let flags = edits
+        .iter()
+        .map(|(from, to)| (*from, *to, 1))
+        .collect::<Vec<_>>();
+    let served = order
+        .match_indices('R')
+        .map(|(at, _)| (at, pilot_answer(edited(purchase_readback(), &flags))))
+        .collect();
+    let (response, _, _) = post_purchase(purchase_plans(&order, served), None).await;
+    response["structuredContent"]["result"].clone()
+}
+
+const INCLUDED_YES: &str = "<VCHGSTSTATUSISINCLUDED TYPE=\"Logical\">Yes</VCHGSTSTATUSISINCLUDED>";
+const INCLUDED_NO: &str = "<VCHGSTSTATUSISINCLUDED TYPE=\"Logical\">No</VCHGSTSTATUSISINCLUDED>";
+const UNCERTAIN_NO: &str = "<VCHGSTSTATUSISUNCERTAIN TYPE=\"Logical\">No</VCHGSTSTATUSISUNCERTAIN>";
+const UNCERTAIN_YES: &str =
+    "<VCHGSTSTATUSISUNCERTAIN TYPE=\"Logical\">Yes</VCHGSTSTATUSISUNCERTAIN>";
+const EXCLUDED_NO: &str = "<VCHGSTSTATUSISEXCLUDED TYPE=\"Logical\">No</VCHGSTSTATUSISEXCLUDED>";
+const EXCLUDED_YES: &str = "<VCHGSTSTATUSISEXCLUDED TYPE=\"Logical\">Yes</VCHGSTSTATUSISEXCLUDED>";
+
+/// A Purchase whose read-back Tally marks uncertain (`VCHGSTSTATUSISUNCERTAIN`
+/// Yes, the other two No, as lab row 628-C0 read a Purchase keyed by hand) is
+/// posted and verified, and its row says so in `gst_status` with its note
+/// (#628). DERIVED: the turned-round read-back with its two flags edited.
+#[tokio::test]
+async fn a_purchase_tally_marks_uncertain_is_verified_and_its_row_says_so() {
+    let result =
+        post_purchase_with_flags(&[(INCLUDED_YES, INCLUDED_NO), (UNCERTAIN_NO, UNCERTAIN_YES)])
+            .await;
+    assert_eq!(result["verification_status"], "posted_verified", "{result}");
+    assert_eq!(result["counts"]["posted_verified"], 1);
+    let row = &result["vouchers"][0];
+    assert_eq!(row["status"], "posted_verified", "{result}");
+    assert!(row.get("diffs").is_none(), "{result}");
+    assert_eq!(
+        row["gst_status"],
+        json!({
+            "status": "uncertain",
+            "note": crate::agent::agent_import::invoice::PURCHASE_GST_STATUS_UNCERTAIN_NOTE,
+        })
+    );
+    // The flags as built: no status is shown.
+    let clean = post_purchase_with_flags(&[]).await;
+    assert_eq!(clean["vouchers"][0]["status"], "posted_verified");
+    assert!(clean["vouchers"][0].get("gst_status").is_none(), "{clean}");
+}
+
+/// Every other GST status finding still makes a Purchase divergent: excluded,
+/// and the flags missing from the answer, each under its own code alone
+/// (#628). DERIVED: the turned-round read-back with only its flags edited.
+#[tokio::test]
+async fn a_purchase_read_back_excluded_or_without_its_flags_is_divergent() {
+    let missing = [
+        INCLUDED_YES,
+        UNCERTAIN_NO,
+        EXCLUDED_NO,
+        "<ISGSTOVERRIDDEN TYPE=\"Logical\">No</ISGSTOVERRIDDEN>",
+        "<ISPOSTDATED TYPE=\"Logical\">No</ISPOSTDATED>",
+    ]
+    .map(|element| (element, ""));
+    for (edits, code) in [
+        (
+            vec![(INCLUDED_YES, INCLUDED_NO), (EXCLUDED_NO, EXCLUDED_YES)],
+            "gst_status_excluded",
+        ),
+        (missing.to_vec(), "gst_status_not_reported"),
+    ] {
+        let result = post_purchase_with_flags(&edits).await;
+        let row = &result["vouchers"][0];
+        assert_eq!(row["status"], "posted_divergent", "{code}: {result}");
+        assert_eq!(
+            row["diffs"],
+            json!([{"invoice_fields": [code]}]),
+            "{code}: {result}"
+        );
+        assert_eq!(result["counts"]["posted_divergent"], 1, "{code}");
+        assert!(row.get("gst_status").is_none(), "{code}: {result}");
+    }
 }
 
 /// A copy of the bill booked after the build passed (here served to the

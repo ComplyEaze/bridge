@@ -1201,7 +1201,7 @@ async fn a_read_back_reads_the_marks_then_the_invoice_and_an_absent_invoice_is_a
     ] {
         let lab = pilot_lab_over(READBACK_BEFORE_ORDER);
         let saved = pilot_saved("BP/26-27/0010", observed);
-        let (differences, alter_id, guid, lines, _) = lab
+        let (differences, alter_id, guid, lines, _, _) = lab
             .server
             .read_back_sales_invoice(&lab.identity, &lab.company, &saved)
             .await
@@ -1244,7 +1244,7 @@ async fn a_read_back_of_a_posted_invoice_finds_no_difference_on_its_captured_ans
         ),
     ] {
         let lab = pilot_lab_over(order);
-        let (differences, alter_id, guid, _, evidence) = lab
+        let (differences, alter_id, guid, _, _, evidence) = lab
             .server
             .read_back_sales_invoice(&lab.identity, &lab.company, &pilot_saved(number, true))
             .await

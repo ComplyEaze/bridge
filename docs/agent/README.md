@@ -3882,7 +3882,10 @@ TallyPrime 7.1 Silver, with Tally's security off), so after restoring a backup
 over a company, check its posted vouchers in Tally. A record is kept for good: a
 wrong backup restored and then the right one leaves the posts it covers reading
 rolled back, and a covered invoice batch (a Sales invoice, Credit Note, Debit
-Note or Purchase) stops that company's invoices until it is released; a repair or rewrite of the company's data that lowered the
+Note or Purchase) whose latest status is not `posted_verified` stops that company's
+invoices until it is released. The stop does not yet count a restore's cover
+(#1050): a covered invoice batch whose latest status still reads `posted_verified`
+does not stop the company. A repair or rewrite of the company's data that lowered the
 voucher mark (not measured) would be recorded the same way. An older build refuses a journal holding the record: do not
 downgrade after posting. Bridge still records those rows as posted, so a rebuilt batch holding
 them is refused as `import_txn_already_posted` until a person releases them

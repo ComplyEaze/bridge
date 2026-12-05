@@ -4044,8 +4044,9 @@ impl Server {
         }
     }
 
-    /// The batch of this company that stops every further Sales post
-    /// (`ledger::invoice_stop`), read under the shared admission lock and
+    /// The batch of this company that stops every further invoice post (a
+    /// Sales invoice, Credit Note, Debit Note or Purchase;
+    /// `ledger::invoice_stops`), read under the shared admission lock and
     /// released at once.
     pub(super) fn import_invoice_stop(
         &self,

@@ -15,7 +15,8 @@ fn the_admitted_schema_offers_exactly_the_qualified_voucher_types() {
             "Contra",
             "Sales",
             "Credit Note",
-            "Debit Note"
+            "Debit Note",
+            "Purchase"
         ])
     );
     assert_eq!(
@@ -27,7 +28,8 @@ fn the_admitted_schema_offers_exactly_the_qualified_voucher_types() {
             "Contra",
             "Sales",
             "Credit Note",
-            "Debit Note"
+            "Debit Note",
+            "Purchase"
         ])
     );
 }
@@ -416,7 +418,8 @@ async fn a_note_through_the_tool_is_refused_before_any_request_and_nothing_is_wr
     );
 }
 
-/// Test-only: the live list with both notes, as it holds them since the switch-on.
+/// Test-only: the list with both notes, as the live list held them before
+/// Purchase qualified.
 const NOTES_QUALIFIED: &[VoucherType] = &[
     VoucherType::Journal,
     VoucherType::Payment,
@@ -670,28 +673,17 @@ async fn a_notes_original_invoice_is_judged_through_the_tool_before_any_request(
     );
 }
 
-/// Test-only: the live list with a Purchase (#628), which the live list does
-/// not yet hold.
-const PURCHASE_QUALIFIED: &[VoucherType] = &[
-    VoucherType::Journal,
-    VoucherType::Payment,
-    VoucherType::Receipt,
-    VoucherType::Contra,
-    VoucherType::Sales,
-    VoucherType::CreditNote,
-    VoucherType::DebitNote,
-    VoucherType::Purchase,
-];
-
-/// A Purchase through the tool (#628). Under the live list it is refused as a
-/// type not qualified, before any request and with nothing written. Under a
-/// list that names it, each refusal of its supplier's bill, its original
-/// invoice and its e-invoice details reaches the caller as its own code, with
-/// its next step, before any request; a Purchase that passes them goes on to
-/// the first read, as a Sales invoice does. The schema for that list offers
-/// the Purchase and its bill date; the live schema offers neither.
+/// A Purchase through the tool (#628). Under the list as it stood before
+/// Purchase qualified it is refused as a type not qualified, before any request
+/// and with nothing written. Under the live list, each refusal of its
+/// supplier's bill, its original invoice and its e-invoice details reaches the
+/// caller as its own code, with its next step, before any request; a Purchase
+/// that passes them goes on to the first read, as a Sales invoice does. The
+/// live schema offers the Purchase and its bill date; the schema before
+/// Purchase offers neither.
 #[tokio::test]
-async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_request() {
+async fn a_purchase_through_the_tool_is_judged_before_any_request_and_unqualified_before_its_list()
+{
     let directory = tempfile::tempdir().unwrap();
     // Port 9 answers nothing: a build that sent a request would fail on the
     // connection instead of these refusals.
@@ -750,15 +742,20 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
             "{case}: no request attempted: {response}"
         );
     };
-    // Off the live list: refused as not qualified, whatever else it carries.
+    // Off the list before Purchase: refused as not qualified, whatever else it
+    // carries.
     let mut without_bill = purchase();
     without_bill["vouchers"][0]
         .as_object_mut()
         .unwrap()
         .remove("reference");
     for args in [purchase(), without_bill] {
-        let response = call(LIVE_QUALIFIED_VOUCHER_TYPES, args).await;
-        before_any_request(&response, "import_voucher_type_unqualified", "live list");
+        let response = call(PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES, args).await;
+        before_any_request(
+            &response,
+            "import_voucher_type_unqualified",
+            "list before Purchase",
+        );
     }
     type Edit = fn(&mut Value);
     let cases: [(&str, Edit, &str); 7] = [
@@ -818,7 +815,7 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
     for (case, edit, code) in cases {
         let mut args = purchase();
         edit(&mut args);
-        let response = call(PURCHASE_QUALIFIED, args).await;
+        let response = call(LIVE_QUALIFIED_VOUCHER_TYPES, args).await;
         before_any_request(&response, code, case);
     }
     // A Sales invoice carries no bill date.
@@ -829,9 +826,13 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
     for (index, side) in ["Dr", "Cr", "Cr", "Cr"].into_iter().enumerate() {
         voucher["entries"][index]["side"] = json!(side);
     }
-    // Under the live list as under the test list: the field is read into the
-    // invoice detail whatever list stands, and refused on a Sales invoice.
-    for list in [PURCHASE_QUALIFIED, LIVE_QUALIFIED_VOUCHER_TYPES] {
+    // Under the live list as under the list before Purchase: the field is read
+    // into the invoice detail whatever list stands, and refused on a Sales
+    // invoice.
+    for list in [
+        LIVE_QUALIFIED_VOUCHER_TYPES,
+        PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES,
+    ] {
         let response = call(list, sales.clone()).await;
         before_any_request(
             &response,
@@ -841,7 +842,7 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
     }
     // A Purchase that passes every check before a read goes on to the first
     // read and fails there on this server, as a Sales invoice does.
-    let first_read = call(PURCHASE_QUALIFIED, purchase()).await;
+    let first_read = call(LIVE_QUALIFIED_VOUCHER_TYPES, purchase()).await;
     let error = &first_read["structuredContent"]["result"]["error"];
     assert_eq!(error["code"], "import_mode_probe_failed", "{first_read}");
     assert_eq!(error["cause"], "endpoint_unreachable", "{first_read}");
@@ -852,11 +853,14 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
         "no journal line"
     );
     // The schema offers a Purchase and its bill date only with the type.
-    let live = schema::voucher_input_schema_for(LIVE_QUALIFIED_VOUCHER_TYPES);
-    assert!(!live.to_string().contains("Purchase"));
-    assert!(!live.to_string().contains("supplier_bill_date"));
-    assert_eq!(schema::purchase_rule(LIVE_QUALIFIED_VOUCHER_TYPES), None);
-    let with = schema::voucher_input_schema_for(PURCHASE_QUALIFIED);
+    let before = schema::voucher_input_schema_for(PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES);
+    assert!(!before.to_string().contains("Purchase"));
+    assert!(!before.to_string().contains("supplier_bill_date"));
+    assert_eq!(
+        schema::purchase_rule(PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES),
+        None
+    );
+    let with = schema::voucher_input_schema_for(LIVE_QUALIFIED_VOUCHER_TYPES);
     let offered = &with["properties"]["vouchers"]["items"]["properties"];
     assert!(offered["voucher_type"]["enum"]
         .as_array()
@@ -872,6 +876,96 @@ async fn a_purchase_through_the_tool_is_unqualified_live_and_judged_before_any_r
     ] {
         assert!(prose.contains("Purchase"), "{prose}");
     }
-    assert!(schema::purchase_rule(PURCHASE_QUALIFIED)
+    assert!(schema::purchase_rule(LIVE_QUALIFIED_VOUCHER_TYPES)
         .is_some_and(|rule| rule.contains("purchase_supplier_other_state")));
+}
+
+/// A Purchase dated 10 March 2026 recording supplier bill SB/77 of 5 March,
+/// as `build_import_xml` takes it (#628).
+fn purchase_args() -> Value {
+    json!({"company_guid": GUID, "vouchers": [{
+        "bridge_txn_id": "pur-001", "date": "2026-03-10", "voucher_type": "Purchase",
+        "narration": "Bill SB/77", "voucher_number": "P-1", "reference": "SB/77",
+        "invoice": {"voucher_type_name": "Purchase", "place_of_supply": "Rajasthan",
+            "supplier_bill_date": "2026-03-05"},
+        "entries": [
+            {"ledger": "Supplier A", "amount": "11200.00", "side": "Cr"},
+            {"ledger": "Purchase", "amount": "10000.00", "side": "Dr"},
+            {"ledger": "Input CGST", "amount": "600.00", "side": "Dr"},
+            {"ledger": "Input SGST", "amount": "600.00", "side": "Dr"}
+        ]
+    }]})
+}
+
+/// A server with posting on whose Tally endpoint, port 9, answers nothing.
+fn posting_server_at_port_9(directory: &std::path::Path) -> Server {
+    Server::new(super::super::super::Settings {
+        endpoint: TallyEndpointConfig {
+            host: "127.0.0.1".into(),
+            port: 9,
+        },
+        data_dir: directory.into(),
+        max_rows: 10,
+        max_bytes: 200_000,
+        redaction: super::super::super::Redaction::None,
+        import_enabled: true,
+        posting: crate::agent::Posting::On,
+        master_writes_enabled: false,
+        audit_enabled: false,
+    })
+}
+
+/// Under the live list, with no test list in scope, a Purchase is admitted
+/// (#628): the gate passes it, and through the tool it goes on to the first
+/// read, which fails on a port that answers nothing, and nothing is written.
+#[tokio::test]
+async fn a_purchase_is_admitted_under_the_live_list() {
+    assert!(LIVE_QUALIFIED_VOUCHER_TYPES.contains(&VoucherType::Purchase));
+    assert!(qualified_voucher_types().contains(&VoucherType::Purchase));
+    let directory = tempfile::tempdir().unwrap();
+    let server = posting_server_at_port_9(directory.path());
+    let response = server
+        .call_tool_response("build_import_xml", purchase_args())
+        .await
+        .value;
+    let error = &response["structuredContent"]["result"]["error"];
+    assert_eq!(error["code"], "import_mode_probe_failed", "{response}");
+    assert_eq!(error["cause"], "endpoint_unreachable", "{response}");
+    assert!(!directory.path().join("imports").exists(), "no import file");
+    assert!(
+        !directory.path().join("agent-import-ledger.jsonl").exists(),
+        "no journal line"
+    );
+}
+
+/// Under the list as it stood before Purchase qualified, the same Purchase is
+/// refused through the tool as a type not qualified, before any request and
+/// with nothing written (#628).
+#[tokio::test]
+async fn a_purchase_is_refused_under_the_list_before_purchase() {
+    assert!(!PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES.contains(&VoucherType::Purchase));
+    let directory = tempfile::tempdir().unwrap();
+    let server = posting_server_at_port_9(directory.path());
+    let response = TEST_QUALIFIED_VOUCHER_TYPES
+        .scope(
+            PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES,
+            server.call_tool_response("build_import_xml", purchase_args()),
+        )
+        .await
+        .value;
+    let error = &response["structuredContent"]["result"]["error"];
+    assert_eq!(
+        error["code"], "import_voucher_type_unqualified",
+        "{response}"
+    );
+    assert_eq!(response["structuredContent"]["evidence"]["bytes"], 0);
+    assert!(
+        error["cause"].is_null() && error["endpoint"].is_null(),
+        "no request attempted: {response}"
+    );
+    assert!(!directory.path().join("imports").exists(), "no import file");
+    assert!(
+        !directory.path().join("agent-import-ledger.jsonl").exists(),
+        "no journal line"
+    );
 }

@@ -2250,9 +2250,9 @@ async fn a_batch_mixing_a_journal_with_a_bank_voucher_says_how_to_split_it() {
     assert_eq!(
         error["remediation"],
         "A batch holds Journals only, or Payment, Receipt and Contra vouchers only \
-         (those three may share a batch), or one Sales invoice alone. Split the vouchers \
-         into one batch of each kind and build them separately; nothing was written or \
-         sent.",
+         (those three may share a batch), or one invoice alone: a Sales invoice, Credit \
+         Note, Debit Note or Purchase. Split the vouchers into one batch of each kind and \
+         build them separately; nothing was written or sent.",
         "{response}"
     );
     assert_eq!(response["isError"], true);

@@ -80,13 +80,14 @@ fn classify(v: &ImportVoucher, facts: &BTreeMap<String, LedgerFacts>) -> Vec<&'s
 }
 
 /// A Purchase is its own class: the reserved Purchase class, the supplier on
-/// the credit side, the supplier's bill as its reference. It is not on the
-/// live list, so the tool refuses it as unqualified there and admits it only
-/// under a list that names it.
+/// the credit side, the supplier's bill as its reference. It is on the live
+/// list, so the gate admits it there, and refuses it as unqualified under the
+/// list as it stood before Purchase qualified.
 #[test]
-fn a_purchase_is_its_own_class_and_is_off_the_live_list() {
+fn a_purchase_is_its_own_class_and_is_on_the_live_list() {
     use crate::agent::agent_import::{
         refuse_unqualified_types, InvoiceReference, LIVE_QUALIFIED_VOUCHER_TYPES,
+        PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES,
     };
     use crate::agent::failure_code::ImportPayloadCode;
     use crate::agent::voucher_type_class::ReservedVoucherClass;
@@ -105,15 +106,14 @@ fn a_purchase_is_its_own_class_and_is_off_the_live_list() {
         serde_json::from_value::<VoucherType>(json!("Purchase")).unwrap(),
         VoucherType::Purchase
     );
-    assert!(!LIVE_QUALIFIED_VOUCHER_TYPES.contains(&VoucherType::Purchase));
+    assert!(LIVE_QUALIFIED_VOUCHER_TYPES.contains(&VoucherType::Purchase));
     assert_eq!(
         refuse_unqualified_types(&[purchase()], LIVE_QUALIFIED_VOUCHER_TYPES),
-        Err(ImportPayloadCode::VoucherTypeUnqualified)
-    );
-    let with_purchase = [LIVE_QUALIFIED_VOUCHER_TYPES, &[VoucherType::Purchase]].concat();
-    assert_eq!(
-        refuse_unqualified_types(&[purchase()], &with_purchase),
         Ok(())
+    );
+    assert_eq!(
+        refuse_unqualified_types(&[purchase()], PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES),
+        Err(ImportPayloadCode::VoucherTypeUnqualified)
     );
 }
 

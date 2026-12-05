@@ -2036,7 +2036,8 @@ fn invoice_readback_differences(
     date: &str,
 ) -> Vec<String> {
     let mut diffs = Vec::new();
-    let (Some(detail), Some(observed)) = (
+    let (Some(class), Some(detail), Some(observed)) = (
+        expected.voucher_type.invoice_class(),
         expected.invoice.as_ref(),
         expected
             .invoice
@@ -2162,7 +2163,7 @@ fn invoice_readback_differences(
             .map(|code| code.as_str().to_string()),
     );
     diffs.extend(
-        gst_status_differences(&read.fields)
+        gst_status_differences(class, &read.fields)
             .into_iter()
             .map(|difference| difference.code().to_string()),
     );
@@ -2418,12 +2419,62 @@ impl GstStatusDifference {
     }
 }
 
+/// Whether a finding of Tally's GST status flags is not a difference for an
+/// invoice of `class`. Only one is: a Purchase Tally marks uncertain (#628).
+/// PARTIAL: every Purchase keyed in Tally on a lab book whose supplier GSTIN
+/// was made up has read uncertain (TALLY_PROTOCOL_REFERENCE section 9.19, two
+/// vouchers; lab row 628-C0, a third), and the cause was not read there. No
+/// Purchase ComplyEaze Bridge built has been read back on a real Tally: the
+/// lab's Purchase proof row decides this rule. Every other finding stays a
+/// difference for a Purchase too, and Sales and the notes keep every finding.
+const fn status_not_a_difference(class: InvoiceClass, finding: GstStatusDifference) -> bool {
+    match class {
+        InvoiceClass::Purchase => matches!(finding, GstStatusDifference::Uncertain),
+        InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote => false,
+    }
+}
+
+/// What a posted Purchase's row says when Tally marks its GST status uncertain,
+/// which `status_not_a_difference` does not count against it.
+pub(super) const PURCHASE_GST_STATUS_UNCERTAIN_NOTE: &str = "Tally marks this Purchase's GST status uncertain. ComplyEaze Bridge does not count that against the post: Purchases saved in Tally on a lab book with a made-up supplier GSTIN read the same, and the cause was not read there. Before relying on its input tax credit, open Tally's GST return view for the voucher's period and read the reason there.";
+
+/// The GST status a read-back of an invoice of `class` lets stand
+/// (`status_not_a_difference`), as the posted row reports it, or none.
+pub(super) fn gst_status_shown(
+    class: InvoiceClass,
+    fields: &BTreeMap<String, String>,
+) -> Option<serde_json::Value> {
+    gst_status_findings(fields)
+        .into_iter()
+        .find(|finding| status_not_a_difference(class, *finding))
+        .map(|finding| match finding {
+            GstStatusDifference::Uncertain => serde_json::json!({
+                "status": "uncertain",
+                "note": PURCHASE_GST_STATUS_UNCERTAIN_NOTE,
+            }),
+            other => serde_json::json!({ "status": other.code() }),
+        })
+}
+
+/// The findings of Tally's GST status flags that make a posted invoice of
+/// `class` differ: `gst_status_findings`, less any finding
+/// `status_not_a_difference` lets stand.
+fn gst_status_differences(
+    class: InvoiceClass,
+    fields: &BTreeMap<String, String>,
+) -> Vec<GstStatusDifference> {
+    gst_status_findings(fields)
+        .into_iter()
+        .filter(|finding| !status_not_a_difference(class, *finding))
+        .collect()
+}
+
 /// What Tally's own GSTR-1 says of the posted invoice, through the GST status
 /// read's own reading of the voucher (`status_of_voucher`, `overridden_of`).
 /// Only an invoice the return lists as included, that is not post-dated, and
 /// that no one accepted as it stands, is clean (§9.16). A flag that did not
 /// come back is never a pass.
-fn gst_status_differences(fields: &BTreeMap<String, String>) -> Vec<GstStatusDifference> {
+fn gst_status_findings(fields: &BTreeMap<String, String>) -> Vec<GstStatusDifference> {
     use super::super::gst_status::{overridden_of, status_of_voucher, GstStatus};
     let flag = |name: &str| fields.get(name).map(String::as_str);
     // A post-dated invoice reads its three flags included (lab, 3 Nov 2026), so the state
@@ -2478,6 +2529,7 @@ impl super::super::Server {
             Option<String>,
             Option<String>,
             Vec<serde_json::Value>,
+            Option<serde_json::Value>,
             super::super::Evidence,
         ),
         super::super::ToolFailure,
@@ -2492,6 +2544,7 @@ impl super::super::Server {
                 None,
                 None,
                 Vec::new(),
+                None,
                 super::local_evidence("invoice_readback"),
             ));
         };
@@ -2503,6 +2556,7 @@ impl super::super::Server {
                 None,
                 None,
                 Vec::new(),
+                None,
                 evidence,
             ))
         };
@@ -2540,7 +2594,8 @@ impl super::super::Server {
             Ok(wire::Readback::One(read)) => read.fields.get("VOUCHERTYPENAME").cloned(),
             _ => None,
         };
-        let (mut differences, alter_id, guid, lines) = readback_outcome(parsed, voucher, date);
+        let (mut differences, alter_id, guid, lines, gst_status) =
+            readback_outcome(parsed, voucher, date);
         // The read-back finds the invoice in its own type only, so a Sales
         // voucher of another type holding the number is seen only by the
         // number's month reads the build sends, sent again here for every
@@ -2598,7 +2653,7 @@ impl super::super::Server {
                         .as_str()
                         .to_string(),
                 );
-                return Ok((differences, alter_id, guid, lines, evidence));
+                return Ok((differences, alter_id, guid, lines, gst_status, evidence));
             };
             let (found, read_evidence) = self
                 .read_back_e_invoice(identity, voucher, details, guid)
@@ -2608,7 +2663,7 @@ impl super::super::Server {
                 evidence = super::super::combine_evidence(evidence, read_evidence);
             }
         }
-        Ok((differences, alter_id, guid, lines, evidence))
+        Ok((differences, alter_id, guid, lines, gst_status, evidence))
     }
 
     /// The e-invoice details of a posted invoice, read over its one date and found by the GUID
@@ -2635,20 +2690,25 @@ impl super::super::Server {
     }
 }
 
-/// What a read-back answer means for the posted invoice: its differences from
-/// the saved batch, the AlterID and GUID of the one voucher found, and what
-/// Tally used as each sales line's HSN/SAC (`sales_line_evidence`).
-fn readback_outcome(
-    parsed: Result<wire::Readback, &'static str>,
-    voucher: &ImportVoucher,
-    date: &str,
-) -> (
+/// `readback_outcome`'s answer, in its order.
+type ReadbackOutcome = (
     Vec<String>,
     Option<String>,
     Option<String>,
     Vec<serde_json::Value>,
-) {
-    let only = |difference: &str| (vec![difference.to_string()], None, None, Vec::new());
+    Option<serde_json::Value>,
+);
+
+/// What a read-back answer means for the posted invoice: its differences from
+/// the saved batch, the AlterID and GUID of the one voucher found, what
+/// Tally used as each sales line's HSN/SAC (`sales_line_evidence`), and a GST
+/// status the class lets stand (`gst_status_shown`).
+fn readback_outcome(
+    parsed: Result<wire::Readback, &'static str>,
+    voucher: &ImportVoucher,
+    date: &str,
+) -> ReadbackOutcome {
+    let only = |difference: &str| (vec![difference.to_string()], None, None, Vec::new(), None);
     match parsed {
         // Two vouchers of this type and number: the number is not unique,
         // which a post must surface, never hide behind a generic error.
@@ -2660,6 +2720,10 @@ fn readback_outcome(
             read.fields.get("ALTERID").cloned(),
             read.fields.get("GUID").cloned(),
             sales_line_evidence(voucher, &read),
+            voucher
+                .voucher_type
+                .invoice_class()
+                .and_then(|class| gst_status_shown(class, &read.fields)),
         ),
     }
 }

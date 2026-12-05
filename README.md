@@ -148,7 +148,8 @@ Every run, and what was not run, is in
 
 ## Not in the latest release
 
-- GST returns; purchase invoices and other GST or tax entries; sales Credit and Debit Notes (in source, not yet released)
+- GST returns; other GST or tax entries; sales Credit and Debit Notes and GST Purchase invoices (in source, not yet released;
+  no Purchase has yet been posted and verified end to end in a lab)
 - Deleting or undoing a posted voucher (correct it in Tally)
 - Reliable reads on very large books: they can fail or take longer than the assistant waits
 - A base currency other than INR; a book with several currencies is read only in part

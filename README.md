@@ -115,16 +115,16 @@ With the gateway on, Tally may also answer other computers on your network. Read
 
 </details>
 
-## Tools in release 0.8.0
+## Tools in release 0.9.0
 
-**At a glance, release 0.8.0.** The reads you will use most are `list_companies`, `trial_balance`, `outstandings`,
-`ledger_movement`, `vouchers` and `profit_and_loss`. Every tool that release 0.8.0 installs, and the limits of each,
+**At a glance, release 0.9.0.** The reads you will use most are `list_companies`, `trial_balance`, `outstandings`,
+`ledger_movement`, `vouchers` and `profit_and_loss`. Every tool that release 0.9.0 installs, and the limits of each,
 is in [the agent guide](./docs/agent/README.md#tools-at-a-glance).
 
 <details>
 <summary>All 42 tools (35 shown by default)</summary>
 
-This table lists all 42 tools in release 0.8.0, from the tool list in its source. Claude sees 35 of them by default.
+This table lists all 42 tools in release 0.9.0, from the tool list in its source. Claude sees 35 of them by default.
 The other 7 appear only when you turn on the setting named in the last column.
 
 | Tool | What it does | Reads or writes | Shown by default |
@@ -132,7 +132,7 @@ The other 7 appear only when you turn on the setting named in the last column.
 | `acknowledge_post_review` | After a post whose ledger now points to a different master, asks you in its own window to record that you reviewed it | Writes a file on your PC | No: needs posting on |
 | `audit_test_run` | One tax-audit test on the books for a period in 2025-26; today only the cash share of receipts and payments against the s.44AB(a) limit. Books only, not a tax opinion | Reads | No: needs its own setting on |
 | `balance_sheet` | The Balance Sheet for a date range, by primary group. Partly: a book with stock items is read only when Tally's own closing stock closes every gap | Reads | Yes |
-| `build_import_xml` | Checks a Journal, Payment, Receipt or Contra batch (with posting on, also one GST Sales invoice) against the book and writes an import file | Writes a file on your PC | Yes |
+| `build_import_xml` | Checks a Journal, Payment, Receipt or Contra batch (with posting on, also one GST Sales invoice, sales Credit Note, Debit Note or GST Purchase) against the book and writes an import file | Writes a file on your PC | Yes |
 | `cash_flow` | Tally's own Cash Flow for whole months, returned only when its net total matches the trial balance. Not a cash flow statement under AS 3 | Reads | Yes |
 | `company_features` | Whether the company has cost centres, GST and batch-wise stock turned on, and its currency symbol | Reads | Yes |
 | `egress_log` | Bridge's own receipts of its tool calls, with no figures, from this PC | Reads | Yes |
@@ -150,7 +150,7 @@ The other 7 appear only when you turn on the setting named in the last column.
 | `outstandings` | Receivables and payables with ageing, the top parties and the open bills | Reads | Yes |
 | `parse_bank_statement` | Reads a password-protected SBI, HDFC, Union Bank of India or Bank of Baroda PDF statement and proposes Payment, Receipt and Contra vouchers. Not yet run on a real bank statement | Writes a file on your PC | Yes |
 | `parse_bank_statement_csv` | Reads a bank's own CSV statement export, in the one layout measured, and proposes Payment and Receipt vouchers | Writes a file on your PC | Yes |
-| `post_import` | Posts one saved voucher or GST Sales invoice, or a saved batch of 2 to 50 vouchers, after you approve it in a separate window, then reads it back | Writes to Tally, after your approval | No: needs posting on |
+| `post_import` | Posts one saved voucher, GST Sales invoice, Credit Note, Debit Note or GST Purchase, or a saved batch of 2 to 50 vouchers, after you approve it in a separate window, then reads it back | Writes to Tally, after your approval | No: needs posting on |
 | `post_ledger_creates` | Creates the prepared ledgers in Tally after you approve them in a separate window | Writes to Tally, after your approval | No: needs posting and creating ledgers and stock items on |
 | `post_stock_item` | Creates the prepared stock item in Tally after you approve it in a separate window | Writes to Tally, after your approval | No: needs posting and creating ledgers and stock items on |
 | `prepare_ledger_creates` | Prepares one new ledger, or 2 to 10 together, checking the names against the book. Sends nothing to Tally | Writes a file on your PC | No: needs posting and creating ledgers and stock items on |
@@ -173,15 +173,22 @@ The other 7 appear only when you turn on the setting named in the last column.
 | `vouchers` | The vouchers in a period: search by number, reference, narration or amount, or totals by ledger, month, voucher type or group | Reads | Yes |
 
 "Reads" means the tool changes nothing in Tally and makes no file you act on; every call still leaves a receipt. "Writes a file on your PC" means a
-file in Bridge's own folder on this computer, never in Tally. Tools added in source since 0.8.0: none.
+file in Bridge's own folder on this computer, never in Tally. Tools added in source since 0.9.0: none.
 
 </details>
 
 ## Before you turn on posting
 
-Posting lets Claude make an entry in Tally, each only after you approve it: one Journal, Payment, Receipt or Contra,
-or a saved batch of up to 50 of them, or one GST Sales invoice for a supply within the company's own state (never in
-a batch). Four known limits remain:
+Posting lets Claude make an entry in Tally, each only after you approve it: one Journal, Payment, Receipt or Contra, or
+a saved batch of up to 50 of them, or one GST Sales invoice for a supply within the company's own state, or one sales
+Credit Note or Debit Note against such an invoice, for a customer with no GSTIN in force, or one GST Purchase from a
+supplier registered Regular in the company's own state (an invoice, note or Purchase is never in a batch). One Purchase
+built by Bridge has been posted on a real Tally, to a synthetic company from a source build; its post took about a
+minute after the approval, mostly the read that verifies it, measured once on one small book. A company whose voucher
+mark is above 25,000 is refused every Sales invoice, note and Purchase (`invoice_book_too_many_vouchers`); the mark
+counts every voucher ever saved, edited or deleted in the company, across all its years, so a company can pass it with
+far fewer vouchers on hand. Below that, a Purchase is also refused when a month of the supplier bill's financial year
+has more than about 1,000 vouchers. Four known limits remain:
 
 1. There is no undo. A wrong post must be corrected by hand in Tally.
 2. A company renamed to, or opened under, the target company's name just after Bridge's last check could still receive
@@ -201,18 +208,20 @@ before you switch the setting on.
 ## What has been run against a real TallyPrime
 
 Each release package is built and launched, its tool list checked and a synthetic encrypted bank statement parsed,
-without Tally. We have not yet run the published 0.8.0 file against TallyPrime. The program in the published Windows
+without Tally. We have not yet run the published 0.8.0 or 0.9.0 file against TallyPrime. The program in the published Windows
 0.7.0 file had one read-only run against TallyPrime 7.2 Silver, on one synthetic company, started by our test client
 rather than from Claude Desktop. The published 0.6.0 file posted one Contra to a synthetic company on 16 October 2026
-([#1780](https://github.com/ComplyEaze/bridge/issues/1780)). The published Mac files of 0.7.0 and 0.8.0 have not been
-run against TallyPrime.
+([#1780](https://github.com/ComplyEaze/bridge/issues/1780)). The published Mac files of 0.7.0, 0.8.0 and 0.9.0 have
+not been run against TallyPrime. On 5 December 2026 a source build posted one Credit Note, one Debit Note and one GST
+Purchase built by Bridge to a synthetic company on TallyPrime 7.2 Silver, each read back as verified.
 Every run, and what was not run, is in
 [the run record](./docs/agent/README.md#what-has-been-run-against-a-real-tallyprime).
 
 ## Not in the latest release
 
-- GST returns and GSTR-2B matching; other GST or tax entries; sales Credit and Debit Notes and GST Purchase invoices (in
-  source, not yet released; no Purchase has yet been posted and verified end to end in a lab)
+- GST returns and GSTR-2B matching; GST or tax entries other than one GST Sales invoice, sales Credit or Debit Note or
+  GST Purchase at a time; a Purchase from a supplier outside the company's own state, or a note to a customer with a
+  GSTIN
 - Tally's Funds Flow and Ratio Analysis reports
 - Deleting or undoing a posted voucher (correct it in Tally)
 - Reliable reads on very large books: they can fail or take longer than the assistant waits
@@ -240,4 +249,4 @@ The ComplyEaze logo and icon files are not licensed under Apache-2.0; see [NOTIC
 [TRADEMARKS.md](./TRADEMARKS.md). Tally and TallyPrime are trade marks of Tally Solutions Pvt. Ltd. ComplyEaze Bridge is
 independent and is not affiliated with or endorsed by Tally Solutions; it uses these names only to describe
 compatibility. The historical `v0.1.0` release remains under the MIT license shipped with that tag;
-current development source is version `0.8.0` under Apache-2.0.
+current development source is version `0.9.0` under Apache-2.0.

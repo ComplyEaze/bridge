@@ -106,7 +106,7 @@ enum StatusKind {
     /// vouchers, or why it was refused. At most one per batch, after its
     /// response; it never changes the batch's status.
     PostSpanVerdict,
-    /// A person's release of the Sales stop one batch holds (slice 4, ADR
+    /// A person's release of the invoice stop one batch holds (slice 4, ADR
     /// 0004): written only after a native dialog, only for a batch that was
     /// sent, and never a batch status. A later `posted_verified` of that batch
     /// voids it.
@@ -1310,9 +1310,10 @@ pub(super) fn invoice_number_control(
     })
 }
 
-/// The ids of the batches of this company that stop every further Sales post
-/// (slice 4, ADR 0004), in id order: each one holding an invoice that was sent to Tally (it has a
-/// dispatch intent), whose LATEST status is not `posted_verified`, and that no
+/// The ids of the batches of this company that stop every further invoice post
+/// (a Sales invoice, Credit Note, Debit Note or Purchase; slice 4, ADR 0004), in
+/// id order: each one holding an invoice of any of those kinds that was sent to
+/// Tally (it has a dispatch intent), whose LATEST status is not `posted_verified`, and that no
 /// person has released since it last read verified.
 ///
 /// It reads what the journal holds and fails closed: a batch counts when ANY of

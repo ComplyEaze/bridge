@@ -1079,8 +1079,7 @@ fn the_captured_ledger_answer_is_judged_and_a_row_outside_the_number_read_refuse
 
 /// Over the budget, the supplier-ledger read finds C0's copy of GS1/P/0001, as possibly booked
 /// where the whole month's read finds it booked: the ledger read carries no `REFERENCEDATE`, so
-/// the bill's own year is not shown. A bill no row holds passes, and the observation of the check
-/// is what was read.
+/// the bill's own year is not shown. A bill no row holds passes.
 #[test]
 fn the_supplier_ledger_read_finds_a_copy_as_possibly_booked_and_passes_a_clean_month() {
     let rows = december_ledger_rows();
@@ -1230,7 +1229,7 @@ fn a_failed_truncated_or_unclassed_supplier_ledger_answer_is_refused_never_clean
     let truncated = &whole[..whole.len() / 2];
     for (case, xml) in [("failed", failed), ("truncated", truncated)] {
         let seen = by_ledger(xml, &classes);
-        assert!(seen.is_err(), "{case}: {seen:?}");
+        assert_eq!(seen, Err("agent_read_protocol_invalid"), "{case}");
     }
     let mut short = classes.clone();
     short.remove(&guid(rows[0].serial));

@@ -2570,9 +2570,9 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              hold every Purchase of that month, so the bill was not checked and the Purchase \
              was refused. Nothing \
              was posted. If the detail says supplier_bills_month_too_large, that month holds \
-             too many vouchers to read whole, and its supplier's-ledger read could not be made \
-             either: too large as well, or the supplier's ledger name cannot be sent in it (the \
-             detail names the code): tell the user the month is too large to check and that \
+             too many vouchers to read whole and was not checked by the supplier's ledger \
+             instead (where the detail names a supplier's-ledger read, that read was too large \
+             as well or the supplier's ledger name cannot be sent in it): tell the user the month is too large to check and that \
              this Purchase must be entered in Tally itself, and do not build it again. If it \
              says supplier_bills_month_too_slow, Tally did not answer for that \
              month in time: build it again once, later; if it is refused the same way, tell \

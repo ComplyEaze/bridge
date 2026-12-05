@@ -25,8 +25,27 @@
 //! Purchase-class voucher of the month, and each must be among this answer's Purchase-class rows.
 //! A read whose filter matched nothing therefore holds no copy only when the number read of its
 //! month holds no Purchase either.
+//!
+//! A month too large for that read ([`month_bound`]) is read narrower instead of refused: the
+//! month's vouchers touching the supplier's ledger, the request the `outstandings` party detail
+//! sends for a ledger (`supplier_ledger_month_read`). That answer is judged by the same rows rule,
+//! with three differences, each a copy it can miss that the whole month's read would not:
+//! - a row whose only tie to the supplier is its `PARTYGSTIN` (another party ledger, or a blank
+//!   party, with no leg to the supplier's ledger) is not in the answer;
+//! - the read holds no `REFERENCEDATE`, so a bill on `REFERENCE` is never more than possibly booked,
+//!   and a bill whose number matches only loosely and whose one second signal is the supplier's
+//!   date is not found;
+//! - its rows carry no class computes, so each is classed by its GUID in the same month's number
+//!   read, which must hold every one of them.
+//!
+//! Its control is stated for what it reads, never dropped: every row is in the month, is tied to
+//! the supplier's ledger by its party or a leg unless it is cancelled (else Tally did not honour
+//! the ledger), and is a voucher of the month's number read. That the answer holds every voucher
+//! of the supplier's ledger is not controlled: no read the plan makes counts them, so an answer
+//! with no row is believed. The narrower check is not measured on a real Tally.
 use crate::agent::read_profiles::CalendarMonth;
 use crate::agent::voucher_parse::parse_agent_rows;
+use crate::tally::approved_import::SupplierBillSend;
 use bridge_tally_core::supplier_invoice::{
     compare, BookedInvoice, IncomingInvoice, InvoiceMatch, SupplierDocument, SupplierInvoiceRef,
 };
@@ -83,6 +102,62 @@ pub(super) fn copy_in_month(
     incoming: &IncomingInvoice,
     control: &[String],
 ) -> Result<Option<BookedCopy>, NotChecked> {
+    copy_in(
+        xml,
+        company_guid,
+        month,
+        supplier,
+        incoming,
+        Classed::ByComputes { control },
+    )
+}
+
+/// The copy of `incoming` that `xml`, the supplier's-ledger read of `month`, holds for `supplier`,
+/// if any. `classes` is every voucher the number read of the same month returned, by lower-case
+/// GUID, with whether it is of the Purchase class: the answer carries no class computes. Refused
+/// as [`copy_in_month`] refuses, except that no control of Purchase GUIDs applies, and also for a
+/// row not among `classes` (`supplier_bills_ledger_row_not_in_month`) and for a row that is not
+/// cancelled and is tied to the supplier's ledger by neither its party nor a leg
+/// (`supplier_bills_ledger_not_honoured`). Which copies this read can miss is the module's.
+pub(super) fn copy_in_supplier_ledger_month(
+    xml: &str,
+    company_guid: &str,
+    month: &CalendarMonth,
+    supplier: &Supplier<'_>,
+    incoming: &IncomingInvoice,
+    classes: &std::collections::BTreeMap<String, bool>,
+) -> Result<Option<BookedCopy>, NotChecked> {
+    copy_in(
+        xml,
+        company_guid,
+        month,
+        supplier,
+        incoming,
+        Classed::ByNumberRead { classes },
+    )
+}
+
+/// How the rows of a month's answer are classed, and so what controls the answer.
+#[derive(Clone, Copy)]
+enum Classed<'a> {
+    /// Every voucher of the month, each row with its class computes; each GUID of `control` must
+    /// be a Purchase-class row.
+    ByComputes { control: &'a [String] },
+    /// The vouchers touching the supplier's ledger, with no class computes; each row is classed by
+    /// its GUID in `classes`, which must hold it.
+    ByNumberRead {
+        classes: &'a std::collections::BTreeMap<String, bool>,
+    },
+}
+
+fn copy_in(
+    xml: &str,
+    company_guid: &str,
+    month: &CalendarMonth,
+    supplier: &Supplier<'_>,
+    incoming: &IncomingInvoice,
+    classed: Classed<'_>,
+) -> Result<Option<BookedCopy>, NotChecked> {
     let rows = parse_agent_rows(xml, company_guid).map_err(|code| code.as_str())?;
     let mut found = None;
     let mut purchases = std::collections::BTreeSet::new();
@@ -99,28 +174,50 @@ pub(super) fn copy_in_month(
             .map(str::trim)
             .filter(|guid| !guid.is_empty())
             .ok_or("supplier_bills_row_guid_missing")?;
-        // Present only when the class computes came back: a row without them is not a row of
-        // another class.
-        if row.get("voucher_type_guid").is_none() {
-            return Err("supplier_bills_row_class_unread");
-        }
         let cancelled = row["cancelled"]
             .as_bool()
             .ok_or("supplier_bills_row_unreadable")?;
         let optional = row["optional"]
             .as_bool()
             .ok_or("supplier_bills_row_unreadable")?;
-        if row["voucher_class"].as_str() != Some("Purchase") {
+        let party = row["party"].as_str().unwrap_or_default();
+        let legs = || {
+            row["amounts"]
+                .as_array()
+                .ok_or("supplier_bills_row_unreadable")
+        };
+        let purchase = match classed {
+            Classed::ByComputes { .. } => {
+                // Present only when the class computes came back: a row without them is not a
+                // row of another class.
+                if row.get("voucher_type_guid").is_none() {
+                    return Err("supplier_bills_row_class_unread");
+                }
+                row["voucher_class"].as_str() == Some("Purchase")
+            }
+            Classed::ByNumberRead { classes } => {
+                // A row the ledger read returns is the supplier's ledger's: a cancelled voucher
+                // keeps no entries, so it is the one row tied by nothing.
+                let tied = same_ledger(party, supplier.ledger)
+                    || legs()?
+                        .iter()
+                        .any(|leg| same_ledger(ledger_of(leg), supplier.ledger));
+                if !tied && !cancelled {
+                    return Err("supplier_bills_ledger_not_honoured");
+                }
+                *classes
+                    .get(&guid.to_lowercase())
+                    .ok_or("supplier_bills_ledger_row_not_in_month")?
+            }
+        };
+        if !purchase {
             continue;
         }
         purchases.insert(guid.to_lowercase());
         if cancelled {
             continue;
         }
-        let party = row["party"].as_str().unwrap_or_default();
-        let legs = row["amounts"]
-            .as_array()
-            .ok_or("supplier_bills_row_unreadable")?;
+        let legs = legs()?;
         let party_legs = legs
             .iter()
             .filter(|leg| same_ledger(ledger_of(leg), party))
@@ -156,11 +253,13 @@ pub(super) fn copy_in_month(
             }
         }
     }
-    if control
-        .iter()
-        .any(|guid| !purchases.contains(&guid.trim().to_lowercase()))
-    {
-        return Err("supplier_bills_control_missing");
+    if let Classed::ByComputes { control } = classed {
+        if control
+            .iter()
+            .any(|guid| !purchases.contains(&guid.trim().to_lowercase()))
+        {
+            return Err("supplier_bills_control_missing");
+        }
     }
     Ok(found)
 }
@@ -208,6 +307,51 @@ impl MonthBound {
                 bytes.saturating_add(MIB / 2) / MIB
             )),
             Self::Unpredicted(code) => Some(code.to_string()),
+        }
+    }
+
+    /// Which read checks the month, or why none does. A month within the bound is read whole. A
+    /// month predicted too large is read for the vouchers touching the supplier's ledger when
+    /// `supplier_ledger` is `Ok` (its name can be sent in that read); with the code of why it
+    /// cannot, it is refused as too large, naming that code. A month nothing is predicted of is
+    /// refused: the narrower read is never the answer to a count that failed.
+    pub(super) fn send(
+        self,
+        supplier_ledger: Result<(), &'static str>,
+    ) -> Result<SupplierBillSend, MonthNotRead> {
+        match (self, supplier_ledger) {
+            (Self::Within, _) => Ok(SupplierBillSend::Month),
+            (Self::TooLarge { .. }, Ok(())) => Ok(SupplierBillSend::SupplierLedger),
+            (Self::TooLarge { .. }, Err(code)) => Err(MonthNotRead {
+                bound: self,
+                supplier_ledger: Some(code),
+            }),
+            (Self::Unpredicted(_), _) => Err(MonthNotRead {
+                bound: self,
+                supplier_ledger: None,
+            }),
+        }
+    }
+}
+
+/// Why a month is read neither whole nor for the supplier's ledger alone: its bound, and for a
+/// month predicted too large the code of why the supplier's ledger cannot be named in that read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MonthNotRead {
+    bound: MonthBound,
+    supplier_ledger: Option<NotChecked>,
+}
+
+impl MonthNotRead {
+    /// The refusal's detail for the month.
+    pub(super) fn detail(self) -> String {
+        let refused = self.bound.refused().unwrap_or_default();
+        match self.supplier_ledger {
+            Some(code) => format!(
+                "{}; supplier's ledger not read alone: {code})",
+                refused.trim_end_matches(')')
+            ),
+            None => refused,
         }
     }
 }

@@ -759,6 +759,25 @@ pub(super) fn supplier_bill_month_read(
     ReadRequest(render_supplier_bill_vouchers(company, month))
 }
 
+/// The vouchers of one month that touch the supplier's ledger, for a Purchase's supplier-bill
+/// check of a month too large for [`supplier_bill_month_read`] (#628): the request the
+/// `outstandings` party detail sends for a ledger (#1356, [`ledger_part_read`] with the window
+/// fields and no span), keyed by the month. No new shape: it is that read, byte for byte, over the
+/// month's dates. Its fields hold no `REFERENCEDATE` and no class computes.
+pub(super) fn supplier_ledger_month_read(
+    company: &ValidatedCompanyName,
+    ledger: &LedgerScopeName,
+    month: &CalendarMonth,
+) -> ReadRequest {
+    ReadRequest(render_agent_ledger_vouchers(
+        company,
+        ledger,
+        LedgerVoucherFields::Window,
+        month.first(),
+        month.last(),
+    ))
+}
+
 /// A posted invoice read back by type and number, every field the build wrote.
 pub(super) fn invoice_readback_read(
     company: &ValidatedCompanyName,

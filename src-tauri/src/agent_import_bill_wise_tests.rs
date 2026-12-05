@@ -1154,6 +1154,7 @@ fn invoice_voucher() -> ImportVoucher {
             company_state: "Rajasthan".into(),
             sales_ledgers: vec!["Sales".into()],
             hsn_warnings: Vec::new(),
+            supplier_ledger_months: Vec::new(),
         }),
         e_invoice: None,
         original_invoice: None,

@@ -351,6 +351,46 @@ pub(in crate::agent) fn mirroring(company_guid: &str, number_xml: &str) -> Strin
     answer_of(company_guid, &rows)
 }
 
+/// The lab's answer to the ledger-scoped read with the window field list (`t04`, Lab Party P1 for
+/// a year of BRIDGE BILLTRAIL LAB, TallyPrime 7.2 Silver, 28 Oct 2026), as captured: the request
+/// a Purchase's supplier-ledger month read sends (#1356, #628), and its answer, decoded.
+pub(in crate::agent) fn captured_ledger_answer() -> String {
+    let bytes = include_bytes!(
+        "../crates/bridge-tally-protocol/tests/fixtures/ledger-filtered-allocations/billtrail-ledger-p1-fy-entries.answer.utf16le.xml"
+    );
+    let units = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect::<Vec<_>>();
+    String::from_utf16(&units).expect("the capture is UTF-16LE")
+}
+
+/// DERIVED: an answer to the supplier-ledger month read holding `rows`, in the capture's
+/// envelope ([`captured_ledger_answer`], its collection's rows replaced). Each row is written as
+/// [`row_xml`] writes it, less what the ledger read's field list does not carry, as the capture
+/// shows: no `REFERENCEDATE` and none of the class computes.
+pub(in crate::agent) fn ledger_answer_of(company_guid: &str, rows: &[BillRow]) -> String {
+    let capture = captured_ledger_answer();
+    let open = capture
+        .find("<COLLECTION>")
+        .expect("the capture's collection")
+        + "<COLLECTION>".len();
+    let close = capture
+        .find("</COLLECTION>")
+        .expect("the capture's collection");
+    let rows = rows
+        .iter()
+        .map(|row| {
+            row_xml(company_guid, row)
+                .lines()
+                .filter(|line| !line.contains("REFERENCEDATE") && !line.contains("<BRIDGEVCH"))
+                .map(|line| format!("{line}\n"))
+                .collect::<String>()
+        })
+        .collect::<String>();
+    format!("{}\n{rows}   {}", &capture[..open], &capture[close..])
+}
+
 /// R1's December under `company_guid`.
 pub(in crate::agent) fn c0b_december(company_guid: &str) -> String {
     answer_of(company_guid, &c0b_december_rows())

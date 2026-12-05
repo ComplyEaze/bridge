@@ -1834,6 +1834,19 @@ async fn arguments_that_cannot_be_read_are_refused_before_any_request_is_sent() 
 }
 
 #[tokio::test]
+async fn a_window_over_ninety_three_days_names_the_days_asked_and_the_limit() {
+    // April 1 to September 15 is 168 days.
+    let (response, received) =
+        run_expecting_no_read(arguments("20260401", "20260915", LAB_TYPE)).await;
+    assert_eq!(received, 0);
+    assert_eq!(refusal_code(&response), "gst_status_window_too_long");
+    let error = &response["structuredContent"]["result"]["error"];
+    assert_eq!(error["window_days"], json!({"asked": 168, "at_most": 93}));
+    let remediation = error["remediation"].as_str().expect("a step is named");
+    assert!(remediation.contains("window_days"), "{remediation}");
+}
+
+#[tokio::test]
 async fn a_window_of_ninety_three_days_is_read_and_the_vouchers_outside_it_are_refused() {
     // April 1 to July 2 is 93 days: admitted, so every read is made; the answer holds vouchers
     // dated 2 August, which the window does not cover.

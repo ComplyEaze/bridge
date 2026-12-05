@@ -517,7 +517,8 @@ pub(super) fn status_arguments(args: &Value) -> Result<StatusArguments<'_>, Tool
         read_profiles::GstStatusTypeName::parse(required_string(args, "voucher_type_name")?)
             .ok_or(GstStatusCode::TypeNameInvalid)?;
     if days > STATUS_MAX_WINDOW_DAYS {
-        return Err(GstStatusCode::WindowTooLong.into());
+        return Err(ToolFailure::from(GstStatusCode::WindowTooLong)
+            .with_window_days(days, STATUS_MAX_WINDOW_DAYS));
     }
     Ok(StatusArguments {
         guid,

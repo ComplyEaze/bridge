@@ -1912,9 +1912,14 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// purchase other than one GST Purchase and no tax entry other than on one of
 /// the invoices it names. That took the last three lists to 243,302, 245,811
 /// and 254,776, 80 bytes more each, and their budgets up by 80.
+/// Also on 5 Dec 2026 the `from` and `to` descriptions of `gst_status` and
+/// `gst_uncertain_vouchers` began to say "At most 93 days from to to.": 28 bytes
+/// in each of 4 descriptions, 112 more in every list (216,964 to 217,076,
+/// 243,302 to 243,414, 245,811 to 245,923 and 254,776 to 254,888). Each budget
+/// went up by 112, so the margins stayed 216, 48, 39 and 162.
 /// A budget is a ceiling, not a size: the lists grow only as changes merge, and
 /// the next change that needs more says so in its own pull request.
-const TOOL_LIST_BUDGETS: [usize; 4] = [217_180, 243_350, 245_850, 254_938];
+const TOOL_LIST_BUDGETS: [usize; 4] = [217_292, 243_462, 245_962, 255_050];
 const _: () = {
     let ceiling = super::super::agent_protocol::CONTROL_RESPONSE_MAX_BYTES;
     assert!(TOOL_LIST_BUDGETS[0] < ceiling);

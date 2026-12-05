@@ -535,6 +535,8 @@ fn parameter_description(tool: &str, parameter: &str) -> Option<&'static str> {
         ("negative_ledgers", "to") => "The last day of the window (YYYYMMDD or YYYY-MM-DD), on or after from. Only a whole financial year was measured: how Tally dates the closing balance of a part-year window was not.",
         ("negative_stock", "from") => "The first day of the window (YYYYMMDD or YYYY-MM-DD). Only a 1 April start was measured: ask for the financial year's start first.",
         ("negative_stock", "to") => "The last day of the window (YYYYMMDD or YYYY-MM-DD), on or after from. The quantities are as at this date; only a window within one financial year was measured.",
+        ("gst_status" | "gst_uncertain_vouchers", "from") => "The first day of the date range, included (YYYYMMDD or YYYY-MM-DD). At most 93 days from to to.",
+        ("gst_status" | "gst_uncertain_vouchers", "to") => "The last day of the date range, included (YYYYMMDD or YYYY-MM-DD). At most 93 days from to to.",
         (_, "from") => "The first day of the date range, included (YYYYMMDD or YYYY-MM-DD).",
         (_, "to") => "The last day of the date range, included (YYYYMMDD or YYYY-MM-DD).",
         (_, "limit") => "Most rows per page; default and maximum 500 unless configured otherwise. A byte limit can end it sooner: continue from next_offset.",

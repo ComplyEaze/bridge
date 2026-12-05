@@ -933,6 +933,9 @@ struct ReadDetail {
     /// The month a Purchase's supplier bill could not be checked in, and why (#628): dates,
     /// codes and counts only, as the build's refusal words it.
     supplier_bills: Option<String>,
+    /// The days a window asked for against the most days the tool reads:
+    /// two numbers, for a refusal that named the limit only in a schema.
+    window_days: Option<(i64, i64)>,
 }
 
 /// See [`ReadDetail::window_scope`]: whether the refusal is that of the read by the party's ledger
@@ -990,6 +993,14 @@ impl ToolFailure {
                 .get_or_insert_with(Box::default)
                 .inconsistent_row = Some(row);
         }
+        self
+    }
+
+    /// A window refused as longer than the tool reads: the days asked and the most it reads.
+    fn with_window_days(mut self, asked: i64, at_most: i64) -> Self {
+        self.read_detail
+            .get_or_insert_with(Box::default)
+            .window_days = Some((asked, at_most));
         self
     }
 
@@ -1520,6 +1531,12 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              and shows the change from it only as a debit. Tell the user which ledger and the gap. \
              No change to the book was seen during the read, so retrying gives the same refusal. \
              Do not retry.",
+        ),
+        "gst_status_window_too_long" => Some(
+            "Nothing was read from Tally: the window asked for is longer than this tool reads, and \
+             `window_days` gives the days asked and the most it reads. Call again with a \
+             window of at most that many days, from and to included; for a longer period, make \
+             several calls over consecutive windows.",
         ),
         "voucher_mark_contradiction" => Some(
             "Tally gave this company's voucher mark earlier in this check and then twice without it, \
@@ -3694,6 +3711,7 @@ impl Server {
                     inconsistent_row,
                     failed_request,
                     set_aside,
+                    window_days,
                 ) = read_detail
                     .map(|detail| {
                         (
@@ -3705,9 +3723,15 @@ impl Server {
                             detail.inconsistent_row,
                             detail.failed_request,
                             detail.set_aside,
+                            detail.window_days,
                         )
                     })
                     .unwrap_or_default();
+                if let Some((asked, at_most)) = window_days {
+                    if self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET {
+                        error["window_days"] = json!({"asked": asked, "at_most": at_most});
+                    }
+                }
                 if let Some((ledger, rule)) = set_aside {
                     if self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET {
                         error["ledger"] = party_name_value(ledger);

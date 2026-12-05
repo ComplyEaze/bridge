@@ -17,7 +17,7 @@
 As installed, Bridge only reads your books and prepares files; it never posts to Tally. If you turn posting on,
 each post waits for your approval.
 
-**Current release:** <!-- managed:current-release -->[`mcp-v0.8.0`](https://github.com/ComplyEaze/bridge/releases/latest) (3 December 2026)<!-- /managed:current-release -->,
+**Current release:** <!-- managed:current-release -->[`mcp-v0.9.0`](https://github.com/ComplyEaze/bridge/releases/latest) (5 December 2026)<!-- /managed:current-release -->,
 a Claude Desktop extension for Windows x64 and Apple Silicon Macs. You download one `.mcpb` file and add it in
 Claude Desktop's settings. It is not yet code-signed, so your computer cannot confirm who made it: download it only
 from the page below.

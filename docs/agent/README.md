@@ -4863,29 +4863,31 @@ guide and
   `build_import_xml`, `parse_bank_statement` and `parse_bank_statement_csv`, the 33 of the release's smoke report. Not run:
   the macOS file, Claude Desktop, posting, ledger creation, `audit_test_run` with its setting on, any other read. Record:
   `lab/0.7.0-post-publish-answers`, in the repository history.
-- A source build of master `a0d2940ef` (it reports version 0.8.0; not the 0.9.0 package), on 5 December 2026, driven over
-  its standard input and output by the lab's own client script (not installed in Claude Desktop), against licensed
-  TallyPrime 7.2 Silver on the pilot lab's synthetic book (`BRIDGE PILOT LAB`), with posting on. Each approval window
-  was answered by the lab's helper script only after its whole text matched what the build had shown. One Credit Note
-  (`CN/26-27/0001`, against Sales invoice `BP/26-27/0001` of 1 August 2026, for an unregistered customer) and one Debit
-  Note (`DN/26-27/0001`, in a type numbered Manual) were built and posted through `post_import`, and each read back
-  `posted_verified`; the Credit Note read back with `BP/26-27/0001` and 1 August 2026 as its reference and reference
-  date. A Credit Note for a registered customer was refused as `note_registered_customer_not_supported` before
-  anything was sent, and a note in a type numbered Automatic as `invoice_voucher_type_numbering_not_manual`. Not run:
-  the 0.9.0 package, a note to a registered customer, Gold, other TallyPrime releases, and installing over 0.8.0.
-  Record: `lab/2026-12-05-proof-rows` (commit `4fe919c54`), folder `p1`.
-- The same source build, on the same day, book and TallyPrime, driven and approved the same way: one GST Purchase
+- A source build of master `a0d2940ef` (it reports version 0.8.0; not the 0.9.0 package), on 5 December 2026, driven
+  over its standard input and output by the lab's own client script (not installed in Claude Desktop), against
+  TallyPrime 7.2 Silver, licensed as the build observed it, on the pilot lab's synthetic book (`BRIDGE PILOT LAB`), with
+  posting on. Each approval window was answered by the lab's helper script only after its whole text matched what the
+  build had shown. One Credit Note (`CN/26-27/0001`, against Sales invoice `BP/26-27/0001` of 1 August 2026, for an
+  unregistered customer) and one Debit Note (`DN/26-27/0001`, in a type numbered Manual) were built and posted through
+  `post_import`, and each read back `posted_verified`; the Credit Note read back with `BP/26-27/0001` and 1 August 2026
+  as its reference and reference date. A Credit Note for a registered customer was refused as
+  `note_registered_customer_not_supported` before anything was sent, and a note in a type numbered Automatic as
+  `invoice_voucher_type_numbering_not_manual`. Not run: the 0.9.0 package, a note to a registered customer, Gold, other
+  TallyPrime releases, and installing over 0.8.0. Record: `lab/2026-12-05-proof-rows` (commit `4fe919c54`), folder `p1`.
+- The same source build, on the same day, book and TallyPrime, driven the same way; its approval window text was checked
+  from the lab's screen capture (kept on the lab computer), not from the helper's log: one GST Purchase
   (`PU/26-27/0001`, in a type numbered Manual with duplicates prevented, from a supplier registered Regular in the
-  company's own state whose ledger is not bill-wise, for supplier bill `SB/2627/0001` of 10 September 2026) was built and
-  posted through `post_import` and read back `posted_verified`, with `SB/2627/0001` and 10 September 2026 as its
+  company's own state whose ledger is not bill-wise, for supplier bill `SB/2627/0001` of 10 September 2026) was built
+  and posted through `post_import` and read back `posted_verified`, with `SB/2627/0001` and 10 September 2026 as its
   reference and reference date; its row carried no `gst_status`. The same supplier bill built again as `PU/26-27/0002`
   was refused as `purchase_supplier_bill_already_booked` before anything was sent; the identical request again as
   `purchase_number_already_used`; and a supplier whose GSTIN is the company's own as
-  `purchase_supplier_gstin_is_company_own`. From build to `posted_verified`: 2 minutes 48 seconds (build 22 seconds,
-  first post call 40 seconds with the approval, second post call 58 seconds, almost all of it the verification read,
-  8.6 MB). Not run: the 0.9.0 package, a busy book, a supplier in another state, unregistered or with a bill-wise ledger,
-  Gold, other TallyPrime releases, and installing over 0.8.0. Record: `lab/2026-12-05-proof-rows` (commit
-  `3524d7d8d`), folder `p2`.
+  `purchase_supplier_gstin_is_company_own`. Build 22 seconds; first post call 40 seconds, about 25 of them waiting for
+  the approval; second post call 58 seconds, almost all of it the verification read (8.6 MB); each note's second post
+  call took 44 seconds. Build to `posted_verified` was 2 minutes 48 seconds, including about 48 seconds of the lab's own
+  steps between calls. Not run: the 0.9.0 package, a busy book, a supplier in another state, unregistered or with a
+  bill-wise ledger, Gold, other TallyPrime releases, and installing over 0.8.0. Record: `lab/2026-12-05-proof-rows`
+  (commit `3524d7d8d`), folder `p2`.
 - The bank-statement path through its fourth step, on a Mac, on 4 and 5 October
   2026, with that same CI-built 0.4.2 candidate (installed on 3 October; not the
   published file), against licensed TallyPrime Silver 7.1 holding the lab's own

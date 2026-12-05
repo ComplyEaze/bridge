@@ -530,9 +530,13 @@ impl VoucherType {
 // only (§9.16); ADR 0004's amendment of 2026-11-09 lists what it still owes.
 // The two notes (#2346) carry narrower evidence still: the one capture is a
 // Credit Note request Tally took and read back as sent on the pilot lab's book
-// (row 2346-N134, the `pilot-lab` PROVENANCE), which its render is pinned to;
-// no Debit Note is captured, and no note has been posted end to end through
-// post_import. A note is built only into a type numbered Manual with
+// (row 2346-N134, the `pilot-lab` PROVENANCE), which its render is pinned to.
+// On 5 Dec 2026 a source build of this code (master a0d2940ef) posted one
+// Credit Note and one Debit Note end to end through post_import on the same
+// synthetic book, TallyPrime 7.2 Silver, each read back posted_verified (lab
+// branch `lab/2026-12-05-proof-rows`, folder p1); no Debit Note request is
+// pinned as a fixture here, and no note to a registered customer is measured.
+// A note is built only into a type numbered Manual with
 // duplicates prevented (`resolve_voucher_type`), against a live Sales invoice
 // of its year, for a customer with no GSTIN in force, each refused otherwise.
 // A Purchase (#628) carries the narrowest evidence of all. The Purchase

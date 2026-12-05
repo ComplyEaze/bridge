@@ -37,8 +37,9 @@ const MAX_REQUEST_BYTES: usize = 128 * 1024;
 /// starts a second build runs to about 510. Since the invoice number is read a
 /// month at a time (twelve paired reads where there was one, bridge#2162), each
 /// of those four number reads is 66 legs longer: about 760, and 772 with the
-/// second build. A Purchase also reads its bill's twelve months each of those
-/// four times (#628): 1,120 built and posted, with room left.
+/// second build. A Purchase also reads its bill's twelve months at each of those
+/// four passes (#628), six requests a month: its post test sends 1,120 where the
+/// Sales post test sends 832, with room left.
 pub const MAX_SEQUENCE_REQUESTS: usize = 1536;
 
 /// The payload of the `TimedOut` error returned when no request reached a plan

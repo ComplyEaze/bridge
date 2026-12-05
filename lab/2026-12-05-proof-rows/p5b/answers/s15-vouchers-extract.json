@@ -1,0 +1,211 @@
+{
+ "note": "Extract of four vouchers answers kept on the lab PC (they carry a supplier GSTIN outside the approved synthetic set). Each entry: the request, the call time from the client log, and the answer's evidence, snapshot, total, state and window fields copied unchanged. sha256 is of the whole answer file as saved.",
+ "calls": [
+  {
+   "file": "001-aug-first.json",
+   "answer_sha256": "18e0d3bd27b0da2a8adbd1bc942ce99a5f70ff9229e6baef16e000b525e3c7bc",
+   "arguments": {
+    "company_guid": "6b43e498-430c-4d5c-bfef-d32e2ab93c85",
+    "from": "20260801",
+    "to": "20260831"
+   },
+   "call_sent_utc": "2026-12-05T12:45:25Z",
+   "round_trip_seconds": 2.416,
+   "evidence": {
+    "bytes": 5198152,
+    "duration_ms": 2255,
+    "read_at": "2026-12-05T12:45:28.210Z",
+    "request_sha256": "defbf1162bb2140bcf0ca5ab6e57c4db71104d7198f5844bc5fead7dbef6a82c",
+    "response_sha256": "1c5f185e0f967a9f98603a93686d1774c258c3a92bc3c75827c914c87ac2707a",
+    "state": "complete"
+   },
+   "total": 40,
+   "state": "complete",
+   "snapshot": {
+    "id": "9a24f8a2-465f-473d-9e77-1b6643113233",
+    "master_alter_id": 254,
+    "read_at": "2026-12-05T12:45:28.208Z",
+    "reused": false,
+    "voucher_alter_id": 71
+   },
+   "window": {
+    "census": {
+     "ms": 644,
+     "requests": 1
+    },
+    "from": "20260801",
+    "marks": {
+     "ms": 523,
+     "requests": 1
+    },
+    "parts": [
+     {
+      "bytes": 2491550,
+      "from": "20260801",
+      "ms": 997,
+      "rows": 40,
+      "served": true,
+      "to": "20260831"
+     }
+    ],
+    "to": "20260831"
+   }
+  },
+  {
+   "file": "002-aug-again.json",
+   "answer_sha256": "39c00f7b83ffad8344d6ba6f24a00d3bedf33b97a87a0371426e3018cb6d01d3",
+   "arguments": {
+    "company_guid": "6b43e498-430c-4d5c-bfef-d32e2ab93c85",
+    "from": "20260801",
+    "to": "20260831"
+   },
+   "call_sent_utc": "2026-12-05T12:45:28Z",
+   "round_trip_seconds": 1.937,
+   "evidence": {
+    "bytes": 4997888,
+    "duration_ms": 1875,
+    "read_at": "2026-12-05T12:45:30.297Z",
+    "request_sha256": "9aba2bc62c5c365b73e44341acfe0355b74c6a60886d6c0455c6ead646fe3810",
+    "response_sha256": "3b6405abe4d7b2adcbfa501a19a01408de7e5825f368ba0aed88c6ec39863b1c",
+    "state": "complete"
+   },
+   "total": 40,
+   "state": "complete",
+   "snapshot": {
+    "id": "61db129a-317b-469b-b0f7-e59f0fd2901d",
+    "master_alter_id": 254,
+    "read_at": "2026-12-05T12:45:30.296Z",
+    "reused": false,
+    "voucher_alter_id": 71
+   },
+   "window": {
+    "census": {
+     "ms": 0,
+     "requests": 0
+    },
+    "census_reused": {
+     "read_at": "2026-12-05T12:45:28.208Z"
+    },
+    "from": "20260801",
+    "marks": {
+     "ms": 546,
+     "requests": 1
+    },
+    "parts": [
+     {
+      "bytes": 2491550,
+      "from": "20260801",
+      "ms": 999,
+      "rows": 40,
+      "served": true,
+      "to": "20260831"
+     }
+    ],
+    "to": "20260831"
+   }
+  },
+  {
+   "file": "003-aug-other-dates.json",
+   "answer_sha256": "7f58f0fe8120e5ca8d5d2195fb01d3a2c8ddf63c00d05c28156cbec1281a7031",
+   "arguments": {
+    "company_guid": "6b43e498-430c-4d5c-bfef-d32e2ab93c85",
+    "from": "20260801",
+    "to": "20260830"
+   },
+   "call_sent_utc": "2026-12-05T12:45:30Z",
+   "round_trip_seconds": 2.663,
+   "evidence": {
+    "bytes": 5198152,
+    "duration_ms": 2606,
+    "read_at": "2026-12-05T12:45:32.989Z",
+    "request_sha256": "cda0bbb914224aef617b82a9cf945d5cb4d7f1f9ea173f20e417aaa3695fabc2",
+    "response_sha256": "1c5f185e0f967a9f98603a93686d1774c258c3a92bc3c75827c914c87ac2707a",
+    "state": "complete"
+   },
+   "total": 40,
+   "state": "complete",
+   "snapshot": {
+    "id": "383a33d6-df04-4244-bd56-217bee7ec85a",
+    "master_alter_id": 254,
+    "read_at": "2026-12-05T12:45:32.988Z",
+    "reused": false,
+    "voucher_alter_id": 71
+   },
+   "window": {
+    "census": {
+     "ms": 643,
+     "requests": 1
+    },
+    "from": "20260801",
+    "marks": {
+     "ms": 549,
+     "requests": 1
+    },
+    "parts": [
+     {
+      "bytes": 2491550,
+      "from": "20260801",
+      "ms": 962,
+      "rows": 40,
+      "served": true,
+      "to": "20260830"
+     }
+    ],
+    "to": "20260830"
+   }
+  },
+  {
+   "file": "006-aug-third.json",
+   "answer_sha256": "9c9365288c4449fafce72897560a25cd8460d44e5c885f32049b05d28eae1632",
+   "arguments": {
+    "company_guid": "6b43e498-430c-4d5c-bfef-d32e2ab93c85",
+    "from": "20260801",
+    "to": "20260831"
+   },
+   "call_sent_utc": "2026-12-05T12:45:42Z",
+   "round_trip_seconds": 2.041,
+   "evidence": {
+    "bytes": 4997888,
+    "duration_ms": 1961,
+    "read_at": "2026-12-05T12:45:44.748Z",
+    "request_sha256": "9aba2bc62c5c365b73e44341acfe0355b74c6a60886d6c0455c6ead646fe3810",
+    "response_sha256": "3b6405abe4d7b2adcbfa501a19a01408de7e5825f368ba0aed88c6ec39863b1c",
+    "state": "complete"
+   },
+   "total": 40,
+   "state": "complete",
+   "snapshot": {
+    "id": "6e8f0739-9605-4382-93f5-16598e425495",
+    "master_alter_id": 254,
+    "read_at": "2026-12-05T12:45:44.746Z",
+    "reused": false,
+    "voucher_alter_id": 71
+   },
+   "window": {
+    "census": {
+     "ms": 0,
+     "requests": 0
+    },
+    "census_reused": {
+     "read_at": "2026-12-05T12:45:28.208Z"
+    },
+    "from": "20260801",
+    "marks": {
+     "ms": 534,
+     "requests": 1
+    },
+    "parts": [
+     {
+      "bytes": 2491550,
+      "from": "20260801",
+      "ms": 947,
+      "rows": 40,
+      "served": true,
+      "to": "20260831"
+     }
+    ],
+    "to": "20260831"
+   }
+  }
+ ]
+}

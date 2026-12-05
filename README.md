@@ -1,23 +1,26 @@
 # ComplyEaze Bridge: TallyPrime MCP server for Claude Desktop
 
+[![Latest release](https://img.shields.io/github/v/release/ComplyEaze/bridge?label=latest%20release)](https://github.com/ComplyEaze/bridge/releases/latest)
+[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](./LICENSE)
+[![Platform: Windows x64 and Apple Silicon Macs](https://img.shields.io/badge/platform-Windows%20x64%20%7C%20Apple%20Silicon%20Mac-lightgrey)](https://bridge.complyeaze.com/download.html)
 [![ComplyEaze Bridge MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/ComplyEaze/bridge/badges/score.svg)](https://glama.ai/mcp/servers/ComplyEaze/bridge)
 
 <!-- llms:begin -->
 **Ask your client's Tally books in plain English.**
 
-ComplyEaze Bridge connects Claude Desktop to the TallyPrime (also written Tally Prime) on your own computer. You ask a
-question in the chat, and Bridge reads the answer from your books. It can also prepare Journal, Payment, Receipt and
-Contra vouchers as a file that you check and import into TallyPrime yourself. It is built for chartered accountants,
-CA firms and accountants, and it is open source (Apache-2.0).
+- **For** Indian chartered accountants, CA firms and accountants whose books are in TallyPrime.
+- **Ask** Claude Desktop: "Show the trial balance for the year." "Who owes us money, and for how long?" "What moved
+  in the Rent ledger this quarter?"
+- **Runs on your PC** and talks only to TallyPrime on that same computer (localhost). What Claude reads goes to your
+  AI provider as part of the chat.
 
-As installed, Bridge only reads your books and prepares files; it never posts to Tally. If you turn posting on, it
-can post vouchers and GST Sales invoices into Tally, each only after you approve it.
+As installed, Bridge only reads your books and prepares files; it never posts to Tally. If you turn posting on,
+each post waits for your approval.
 
 **Current release:** <!-- managed:current-release -->[`mcp-v0.8.0`](https://github.com/ComplyEaze/bridge/releases/latest) (3 December 2026)<!-- /managed:current-release -->,
 a Claude Desktop extension for Windows x64 and Apple Silicon Macs. You download one `.mcpb` file and add it in
 Claude Desktop's settings. It is not yet code-signed, so your computer cannot confirm who made it: download it only
-from the page below. MCP (Model Context Protocol) is the standard way AI apps such as Claude Desktop connect to other
-programs; Bridge has not been run in other MCP clients.
+from the page below. It is open source (Apache-2.0).
 
 **[Download](https://bridge.complyeaze.com/download.html)** · [Install guide](./docs/agent/INSTALL.md) ·
 [Security and privacy](./docs/security-and-privacy.md) · [What changed](./CHANGELOG.md) ·
@@ -25,46 +28,41 @@ programs; Bridge has not been run in other MCP clients.
 [Connect Claude to TallyPrime](./docs/guides/connect-claude-to-tallyprime.md) ·
 [Choose a TallyPrime MCP server safely](./docs/guides/choose-a-tallyprime-mcp-server-safely.md)
 
-## What you can ask
+## Ask it things like
 
-Try these on a test company first. Give the dates in your question.
+Try these on a test company first, and give the dates in your question. Check any figure you rely on against Tally.
 
-| You type in Claude | What Bridge reads | Good to know |
-| --- | --- | --- |
-| "Which company is open in Tally?" | The companies loaded in TallyPrime | Start here |
-| "Show the trial balance for 1 April to 31 March." | The ledger-wise Trial Balance | |
-| "Show the outstanding receivables and payables, with ageing, as of 31 March." | Receivables and payables, top parties, open bills | |
-| "Show the movement in the Rent ledger from 1 April to 30 June." | One ledger's opening, debits, credits and closing | |
-| "Find the March vouchers whose narration mentions advance." | The vouchers in a period, searched or added up | Checked on one synthetic book, not a large one |
-| "Give me the Profit and Loss and Balance Sheet for 1 April to 31 March." | Both, by primary group | Partly: a book with stock items is read only when Tally's own closing stock closes every gap |
-| "Check these ledger names against the book before I post: …" | Which names exist, and which are near-misses | Run it before you build a voucher file |
+| You type in Claude | Tool it uses |
+| --- | --- |
+| "Which company is open in Tally?" | `list_companies`<br/><sub>Start here</sub> |
+| "Show the trial balance for 1 April 2025 to 31 March 2026." | `trial_balance` |
+| "Show the outstanding receivables and payables, with ageing, as of 31 March." | `outstandings` |
+| "Show the movement in the Rent ledger from 1 April to 30 June." | `ledger_movement` |
+| "Find the March vouchers whose narration mentions advance." | `vouchers`<br/><sub>Checked on one synthetic book, not a large one</sub> |
+| "Give me the Profit and Loss and Balance Sheet for 1 April to 31 March." | `profit_and_loss`, `balance_sheet`<br/><sub>Partly: a book with stock items is read only when Tally's own closing stock closes every gap</sub> |
+| "Check these ledger names against the book before I post: …" | `validate_masters`<br/><sub>Run it before you build a voucher file</sub> |
+| "Make a Payment of 25,000 from HDFC Bank to Rent dated 30 June, and post it once I approve it." | `build_import_xml`, then `post_import`<br/><sub>Only with posting turned on; you approve it in a separate window</sub> |
 
-**At a glance, release 0.8.0.** It also reads Tally's own Cash Flow, month-wise Sales and Purchase Registers, Negative
-Stock and Negative Ledgers lists, GSTR-1 status flags and closing stock (small books only). From a password-protected
-SBI, HDFC, Union Bank of India or Bank of Baroda PDF statement it proposes Payment, Receipt and Contra vouchers as a
-file you check and import yourself; it has not yet been run on a real bank statement. It also reads a bank's own CSV
-statement export, in the one layout measured. Not in this release: GST returns
-or GSTR-2B matching, making purchase invoices or GST entries other than a GST Sales invoice with posting on, and Tally's
-Funds Flow and Ratio Analysis reports. Every tool that
-release 0.8.0 installs, and the limits of each, is in [the agent guide](./docs/agent/README.md#tools-at-a-glance).
-Check any figure you rely on against Tally.
+With posting on, release 0.8.0 posts a Journal, Payment, Receipt or Contra, a saved batch of up to 50 of them, or one
+GST Sales invoice for a supply within the company's own state. Without posting, it prepares the same vouchers (not the
+invoice) as a file that you check and import into TallyPrime yourself.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  subgraph pc["Your computer"]
-    claude["Claude Desktop"]
-    bridge["ComplyEaze Bridge"]
+  subgraph pc["Your PC"]
     tally[("TallyPrime<br/>your books")]
-    log[["Receipt of each call<br/>no figures"]]
+    bridge["ComplyEaze Bridge"]
+    claude["Claude Desktop"]
+    log[["Receipt log<br/>a receipt for each call, no figures"]]
     ok{{"Your approval window<br/>only if posting is on"}}
   end
   ai["Your AI provider<br/>for Claude, Anthropic"]
+  tally <-->|"localhost only"| bridge
+  bridge <-->|"a question, then what it read"| claude
   claude <-->|"the chat, including what Bridge read"| ai
-  claude <-->|"a question, then what it read"| bridge
-  bridge <-->|"local connection only"| tally
-  bridge -.-> log
+  bridge -.->|"every call"| log
   bridge -.->|"a post waits here"| ok
   ok -.->|"only what you approve"| tally
 ```
@@ -72,21 +70,20 @@ flowchart LR
 **What it does not do.** Bridge talks to Tally only on your own computer. It cannot be pointed at a remote Tally host,
 and the Tally path uploads nothing to ComplyEaze: nothing in it sends your books to a server of ours. What Claude reads
 does go to your AI provider, as part of the chat. Bridge does not post anything without a separate, explicit step
-after the file is prepared. It is not a Tally replacement, a reporting suite or a filing tool.
+after the file is prepared. It is not a Tally replacement, a reporting suite or a filing tool. MCP (Model Context
+Protocol) is the standard way AI apps such as Claude Desktop connect to other programs; Bridge has not been run in
+other MCP clients.
 
-## Is it safe for client books?
+## Trust at a glance
 
-- **What your AI provider sees.** Among other things: company, party and ledger names, amounts, dates, narrations,
-  references and GSTINs, and PAN and bank details when it reads ledger details. The **Response redaction** setting can
-  shorten names or drop narrations. Neither hides amounts. [The full list](./docs/security-and-privacy.md).
-- **Posting is off by default in a new install.** An update can keep an older setting, so
-  [check it after updating](./docs/agent/INSTALL.md#remove-or-update-it). If you turn it on, each post waits for your
-  approval in a separate ComplyEaze Bridge window. No Bridge tool lets the assistant approve it.
-- **Creating ledgers and stock items is a second setting, also off by default**, and it works only with posting on.
-  Each create waits for your approval in its own window.
-- **Every tool call leaves a receipt** in a log on your computer, with no figures, whether the call succeeds or is
-  refused.
-- **You accept the Terms of Use first.** Until you tick that setting, every tool refuses.
+| Question | Answer |
+| --- | --- |
+| What leaves your PC? | Everything Claude reads through Bridge goes to your AI provider, amounts included. That includes company, party and ledger names, dates, narrations, references and GSTINs, and PAN and bank details when it reads ledger details. The **Response redaction** setting can shorten names or drop narrations. Neither hides amounts. [The full list](./docs/security-and-privacy.md). |
+| What does Bridge itself connect to? | Its own code has one network connection: to TallyPrime on this computer (localhost). It refuses a remote Tally host, and it sends nothing to ComplyEaze. |
+| What needs your click? | Each post to Tally, and each new ledger or stock item, waits for your approval in a separate ComplyEaze Bridge window. No Bridge tool lets the assistant approve it. There is no undo. |
+| What is recorded? | Every tool call, whether it succeeds or is refused, adds a receipt to a log on your PC: the tool, the company, counts and fingerprints, with no figures. |
+| What is off until you turn it on? | Posting is off by default in a new install, and the tools that change Tally are then left out of the tool list Claude sees, not just refused. Creating ledgers and stock items is a second setting, also off, that works only with posting on. An update can keep an older setting, so [check it after updating](./docs/agent/INSTALL.md#remove-or-update-it). |
+| What must you do first? | Tick the Terms of Use in the extension's settings. Until you do, every tool refuses. |
 
 > [!IMPORTANT]
 > Bridge is still being developed and a release may contain errors. Try it on a test company first, and keep current
@@ -97,21 +94,88 @@ after the file is prepared. It is not a Tally replacement, a reporting suite or 
 You need a Windows PC (x64) or a Mac with an Apple chip, TallyPrime on that same computer, and the Claude Desktop
 program (Claude in a web browser will not work). On Windows you also need Microsoft's Visual C++ Redistributable (x64).
 
-| Step | What to do |
-| --- | --- |
-| 0. Mac only | Tally runs inside Windows on your Mac, so the Mac must reach it. See [Step 0](./docs/agent/INSTALL.md#step-0-mac-only-let-the-mac-reach-tally). |
-| 1. Turn on Tally's gateway | In TallyPrime press **F1**, then **Settings**, **Connectivity**, **Client/Server configuration**. Set **TallyPrime acts as** to **Both**, note the **Port** (usually 9000), save with **Ctrl+A** and restart Tally. Open `http://localhost:9000/status` in a browser: a short line about Tally means it worked. |
-| 2. Download | Get the `.mcpb` file for your computer from the [Download page](https://bridge.complyeaze.com/download.html). |
-| 3. Add it to Claude Desktop | **Settings**, **Extensions**, **Advanced settings**, **Install Extension…**, choose the file, click **Install**, then **Install** again in the small box. |
-| 4. Fill in the settings | Tick the Terms of Use, type your Tally port, and leave the rest as they are. Click **Save**. |
-| 5. Restart Claude Desktop | Quit it fully (closing the window is not enough) and open it again. |
-| 6. Ask | In a new chat type "Which company is open in Tally?" and click **Allow once**. |
+1. **Turn on Tally's gateway.** In TallyPrime press **F1**, then **Settings**, **Connectivity**, **Client/Server
+   configuration**. Set **TallyPrime acts as** to **Both**, note the **Port** (usually 9000), save with **Ctrl+A** and
+   restart Tally. Open `http://localhost:9000/status` in a browser: a short line about Tally means it worked.
+2. **Download** the `.mcpb` file for your computer from the [Download page](https://bridge.complyeaze.com/download.html).
+3. **Add it to Claude Desktop.** **Settings**, **Extensions**, **Advanced settings**, **Install Extension…**, choose the
+   file, click **Install**, then **Install** again in the small box.
+4. **Fill in the settings and restart.** Tick the Terms of Use, type your Tally port, leave the rest as they are and
+   click **Save**. Quit Claude Desktop fully (closing the window is not enough) and open it again.
+5. **Ask.** In a new chat type "Which company is open in Tally?" and click **Allow once**.
 
 With the gateway on, Tally may also answer other computers on your network. Read the caution in
 [Step 1 of the install guide](./docs/agent/INSTALL.md#step-1-let-tally-answer-on-your-computer) before you turn it on.
-Bridge does not update itself: look for a newer version on the
-[releases page](https://github.com/ComplyEaze/bridge/releases). The guide also covers what to do if something goes
-wrong, how to update, and [how to check your download](./docs/agent/INSTALL.md#for-it-staff).
+
+<details>
+<summary>On a Mac, in Education mode, updating, and if something goes wrong</summary>
+
+- **On a Mac,** Tally runs inside Windows, so the Mac must reach it first. Do
+  [Step 0](./docs/agent/INSTALL.md#step-0-mac-only-let-the-mac-reach-tally) before step 1.
+- **TallyPrime Education mode** refuses many reads, and accepts only some dates in others.
+  [The details](./docs/agent/README.md#not-in-the-latest-release-in-full).
+- **Updating.** Bridge does not update itself: look for a newer version on the
+  [releases page](https://github.com/ComplyEaze/bridge/releases), and see
+  [how to update](./docs/agent/INSTALL.md#remove-or-update-it).
+- **If something goes wrong,** the [install guide](./docs/agent/INSTALL.md) covers each step in full, with what to do
+  when a check fails. IT staff can [check the download](./docs/agent/INSTALL.md#for-it-staff).
+
+</details>
+
+## Tools in release 0.8.0
+
+**At a glance, release 0.8.0.** This table lists all 42 tools in release 0.8.0, from the tool list in its source.
+Claude sees 35 of them by default. The other 7 appear only when you turn on the setting named in the last column.
+Every tool that release 0.8.0 installs, and the limits of each, is in
+[the agent guide](./docs/agent/README.md#tools-at-a-glance).
+
+| Tool | What it does | Reads or writes | Shown by default |
+| --- | --- | --- | --- |
+| `acknowledge_post_review` | After a post whose ledger now points to a different master, asks you in its own window to record that you reviewed it | Writes a file on your PC | No: needs posting on |
+| `audit_test_run` | One tax-audit test on the books for a period in 2025-26; today only the cash share of receipts and payments against the s.44AB(a) limit. Books only, not a tax opinion | Reads | No: needs its own setting on |
+| `balance_sheet` | The Balance Sheet for a date range, by primary group. Partly: a book with stock items is read only when Tally's own closing stock closes every gap | Reads | Yes |
+| `build_import_xml` | Checks a Journal, Payment, Receipt or Contra batch (with posting on, also one GST Sales invoice) against the book and writes an import file | Writes a file on your PC | Yes |
+| `cash_flow` | Tally's own Cash Flow for whole months, returned only when its net total matches the trial balance. Not a cash flow statement under AS 3 | Reads | Yes |
+| `company_features` | Whether the company has cost centres, GST and batch-wise stock turned on, and its currency symbol | Reads | Yes |
+| `egress_log` | Bridge's own receipts of its tool calls, with no figures, from this PC | Reads | Yes |
+| `gst_by_counter_ledger` | For a period, the GST the books record, totalled per purchase, expense or fixed-asset ledger. Books only, not a return figure | Reads | Yes |
+| `gst_status` | Tally's own GSTR-1 status of each voucher of one type, for up to 93 days, with no amounts | Reads | Yes |
+| `gst_uncertain_vouchers` | The vouchers of one type that Tally marks Uncertain in its GSTR-1, for up to 93 days | Reads | Yes |
+| `ledger_masters` | Ledgers with their opening balances; optionally GSTIN, PAN and other party details | Reads | Yes |
+| `ledger_movement` | One ledger's opening, debits, credits and closing for a period | Reads | Yes |
+| `list_companies` | The companies open in TallyPrime. Start here | Reads | Yes |
+| `local_data_report` | What Bridge keeps on this PC | Reads | Yes |
+| `masters` | Voucher types, godowns, units, stock groups, stock items, cost centres, cost categories or account groups | Reads | Yes |
+| `month_register` | Tally's own month-wise Sales or Purchase Register for whole months, as Tally prints it; not tied to the vouchers | Reads | Yes |
+| `negative_ledgers` | Tally's own Negative Ledgers list for a period | Reads | Yes |
+| `negative_stock` | Tally's own Negative Stock list for a period | Reads | Yes |
+| `outstandings` | Receivables and payables with ageing, the top parties and the open bills | Reads | Yes |
+| `parse_bank_statement` | Reads a password-protected SBI, HDFC, Union Bank of India or Bank of Baroda PDF statement and proposes Payment, Receipt and Contra vouchers. Not yet run on a real bank statement | Writes a file on your PC | Yes |
+| `parse_bank_statement_csv` | Reads a bank's own CSV statement export, in the one layout measured, and proposes Payment and Receipt vouchers | Writes a file on your PC | Yes |
+| `post_import` | Posts one saved voucher or GST Sales invoice, or a saved batch of 2 to 50 vouchers, after you approve it in a separate window, then reads it back | Writes to Tally, after your approval | No: needs posting on |
+| `post_ledger_creates` | Creates the prepared ledgers in Tally after you approve them in a separate window | Writes to Tally, after your approval | No: needs posting and creating ledgers and stock items on |
+| `post_stock_item` | Creates the prepared stock item in Tally after you approve it in a separate window | Writes to Tally, after your approval | No: needs posting and creating ledgers and stock items on |
+| `prepare_ledger_creates` | Prepares one new ledger, or 2 to 10 together, checking the names against the book. Sends nothing to Tally | Writes a file on your PC | No: needs posting and creating ledgers and stock items on |
+| `prepare_stock_item` | Prepares one new stock item, copied from an existing one. Sends nothing to Tally | Writes a file on your PC | No: needs posting and creating ledgers and stock items on |
+| `profit_and_loss` | The Profit and Loss for a date range, by primary group. Partly: a book with stock items is read only when Tally's own closing stock closes every gap | Reads | Yes |
+| `purchase_register` | Purchase and Debit Note vouchers that touch a Duties & Taxes ledger, as the books record them. Not a GST return | Reads | Yes |
+| `read_evidence` | Bridge's own record of its recent reads, as fingerprints, with no figures, from this PC | Reads | Yes |
+| `sales_register` | Sales and Credit Note vouchers that touch a Duties & Taxes ledger, as the books record them. Not a GST return | Reads | Yes |
+| `statement_tie_out` | Whether the bank ledger stands where a parsed bank statement says it stood at the statement's start and end | Reads | Yes |
+| `stock_by_batch` | Tally's own Stock Query for up to 20 items: the quantity in each godown and batch | Reads | Yes |
+| `stock_by_godown` | Closing stock by godown at a month's last day, from Tally's own Godown Summary | Reads | Yes |
+| `stock_summary` | The closing stock value of each item at a month's last day. Small books only | Reads | Yes |
+| `tally_status` | Whether TallyPrime's gateway answers, and which companies are loaded | Reads | Yes |
+| `trial_balance` | The ledger-wise Trial Balance for a date range | Reads | Yes |
+| `validate_masters` | Checks ledger names against the book before you build an import file: which exist, and which are near-misses | Reads | Yes |
+| `verify_import` | Reads back a batch you imported into TallyPrime yourself, and saves proof files | Writes a file on your PC | Yes |
+| `voucher_presence` | Which proposed vouchers are already in the book | Reads | Yes |
+| `voucher_read_cost` | Before a `vouchers`, `ledger_movement` or `verify_import` call, the most slow counting reads it will make | Reads | Yes |
+| `voucher_schema` | The voucher-file format Bridge accepts, without asking TallyPrime | Reads | Yes |
+| `vouchers` | The vouchers in a period: search by number, reference, narration or amount, or totals by ledger, month, voucher type or group | Reads | Yes |
+
+"Reads" means the tool changes nothing in Tally and makes no file you act on; every call still leaves a receipt. "Writes a file on your PC" means a
+file in Bridge's own folder on this computer, never in Tally. Tools added in source since 0.8.0: none.
 
 ## Before you turn on posting
 
@@ -148,8 +212,9 @@ Every run, and what was not run, is in
 
 ## Not in the latest release
 
-- GST returns; other GST or tax entries; sales Credit and Debit Notes and GST Purchase invoices (in source, not yet released;
-  no Purchase has yet been posted and verified end to end in a lab)
+- GST returns and GSTR-2B matching; other GST or tax entries; sales Credit and Debit Notes and GST Purchase invoices (in
+  source, not yet released; no Purchase has yet been posted and verified end to end in a lab)
+- Tally's Funds Flow and Ratio Analysis reports
 - Deleting or undoing a posted voucher (correct it in Tally)
 - Reliable reads on very large books: they can fail or take longer than the assistant waits
 - A base currency other than INR; a book with several currencies is read only in part

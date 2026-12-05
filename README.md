@@ -9,10 +9,10 @@
 **Ask your client's Tally books in plain English.**
 
 - **For** Indian chartered accountants, CA firms and accountants whose books are in TallyPrime.
-- **Ask** Claude Desktop: "Show the trial balance for the year." "Who owes us money, and for how long?" "What moved
-  in the Rent ledger this quarter?"
-- **Runs on your PC** and talks only to TallyPrime on that same computer (localhost). What Claude reads goes to your
-  AI provider as part of the chat.
+- **Ask** Claude Desktop: "Show the trial balance for FY 2025-26." "Who owes us money, and for how long?" "What moved
+  in the Rent ledger from 1 April to 30 June 2026?"
+- **Runs on your PC** and talks to TallyPrime through this computer's local port. What Claude reads goes to your AI
+  provider as part of the chat.
 
 As installed, Bridge only reads your books and prepares files; it never posts to Tally. If you turn posting on,
 each post waits for your approval.
@@ -41,7 +41,7 @@ Try these on a test company first, and give the dates in your question. Check an
 | "Find the March vouchers whose narration mentions advance." | `vouchers`<br/><sub>Checked on one synthetic book, not a large one</sub> |
 | "Give me the Profit and Loss and Balance Sheet for 1 April to 31 March." | `profit_and_loss`, `balance_sheet`<br/><sub>Partly: a book with stock items is read only when Tally's own closing stock closes every gap</sub> |
 | "Check these ledger names against the book before I post: …" | `validate_masters`<br/><sub>Run it before you build a voucher file</sub> |
-| "Make a Payment of 25,000 from HDFC Bank to Rent dated 30 June, and post it once I approve it." | `build_import_xml`, then `post_import`<br/><sub>Only with posting turned on; you approve it in a separate window</sub> |
+| "Make a Payment of 25,000 from HDFC Bank to Rent dated 30 June 2026, and post it once I approve it." | `build_import_xml`, then `post_import`<br/><sub>Only with posting turned on; you approve it in a separate window</sub> |
 
 ## How it works
 
@@ -71,10 +71,10 @@ other than Claude Desktop.
 
 | Question | Answer |
 | --- | --- |
-| What leaves your PC? | Everything Claude reads through Bridge goes to your AI provider, amounts included. That includes company, party and ledger names, dates, narrations, references and GSTINs, and PAN and bank details when it reads ledger details. The **Response redaction** setting can shorten names or drop narrations. Neither hides amounts. [The full list](./docs/security-and-privacy.md). |
-| What does Bridge itself connect to? | Its own code has one network connection: to TallyPrime on this computer (localhost). It refuses a remote Tally host, and it sends nothing to ComplyEaze. |
+| What leaves your PC? | Everything Claude reads through Bridge goes to your AI provider, amounts included. That includes company, party and ledger names, dates, narrations, references and GSTINs, and PAN and bank details when it reads ledger details. The **Response redaction** setting can shorten party and ledger names, bank account numbers and address lines, or drop narrations. It never hides amounts, company names, PAN, GSTIN, IFSC or a bank statement's last four account digits. [The full list](./docs/security-and-privacy.md). |
+| What does Bridge itself connect to? | The only network client in its own code is the Tally transport, and it accepts only a loopback address on this computer; a port you forward (as Mac Step 0 does) follows your forward. We found nothing that sends to ComplyEaze. No network capture of the running extension has been done. |
 | What needs your click? | Each post to Tally, and each new ledger or stock item, waits for your approval in a separate ComplyEaze Bridge window. No Bridge tool lets the assistant approve it. There is no undo. |
-| What is recorded? | Every tool call, whether it succeeds or is refused, adds a receipt to a log on your PC: the tool, the company, counts and fingerprints, with no figures. |
+| What is recorded? | Every tool call, whether it succeeds or is refused, adds a receipt to a log on your PC: the tool, the company, counts and fingerprints, and the last 32 requests sent to Tally (kind, size, outcome, time). It holds no values from your books. |
 | What is off until you turn it on? | Posting is off by default in a new install, and the tools that change Tally are then left out of the tool list Claude sees, not just refused. Creating ledgers and stock items is a second setting, also off, that works only with posting on. An update can keep an older setting, so [check it after updating](./docs/agent/INSTALL.md#remove-or-update-it). |
 | What must you do first? | Tick the Terms of Use in the extension's settings. Until you do, every tool refuses. |
 
@@ -86,6 +86,8 @@ other than Claude Desktop.
 
 You need a Windows PC (x64) or a Mac with an Apple chip, TallyPrime on that same computer, and the Claude Desktop
 program (Claude in a web browser will not work). On Windows you also need Microsoft's Visual C++ Redistributable (x64).
+
+On a Mac, do [Step 0](./docs/agent/INSTALL.md#step-0-mac-only-let-the-mac-reach-tally) first: Tally runs in Windows and needs its port forwarded to the Mac.
 
 1. **Turn on Tally's gateway.** In TallyPrime press **F1**, then **Settings**, **Connectivity**, **Client/Server
    configuration**. Set **TallyPrime acts as** to **Both**, note the **Port** (usually 9000), save with **Ctrl+A** and
@@ -101,10 +103,8 @@ With the gateway on, Tally may also answer other computers on your network. Read
 [Step 1 of the install guide](./docs/agent/INSTALL.md#step-1-let-tally-answer-on-your-computer) before you turn it on.
 
 <details>
-<summary>On a Mac, in Education mode, updating, and if something goes wrong</summary>
+<summary>Education mode, updating, and if something goes wrong</summary>
 
-- **On a Mac,** Tally runs inside Windows, so the Mac must reach it first. Do
-  [Step 0](./docs/agent/INSTALL.md#step-0-mac-only-let-the-mac-reach-tally) before step 1.
 - **TallyPrime Education mode** refuses many reads, and accepts only some dates in others.
   [The details](./docs/agent/README.md#not-in-the-latest-release-in-full).
 - **Updating.** Bridge does not update itself: look for a newer version on the

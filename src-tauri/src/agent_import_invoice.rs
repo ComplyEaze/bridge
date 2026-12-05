@@ -347,12 +347,14 @@ fn supplier_bills_not_checked(
 ) -> InvoiceRefusal {
     refuse_value(
         "purchase_supplier_bills_not_checked",
-        format!(
-            "{} to {}: {reason}",
-            month.first().as_str(),
-            month.last().as_str()
-        ),
+        month_detail(month.first(), month.last(), reason),
     )
+}
+
+/// The month a supplier-bill refusal names, and why, as the build and the
+/// queue both word it.
+fn month_detail(first: &TallyDate, last: &TallyDate, reason: &str) -> String {
+    format!("{} to {}: {reason}", first.as_str(), last.as_str())
 }
 
 /// A supplier-bill month read that failed in transport (#628) on one of the
@@ -367,9 +369,17 @@ fn supplier_bill_read_failed(
     month: &crate::agent::read_profiles::CalendarMonth,
     failure: super::super::ToolFailure,
 ) -> InvoiceAdmission {
-    let code = failure.code.as_str();
+    match window_failure_reason(&failure.code) {
+        Some(reason) => InvoiceAdmission::Refused(vec![supplier_bills_not_checked(month, &reason)]),
+        None => InvoiceAdmission::Failed(failure),
+    }
+}
+
+/// Why a supplier-bill month whose read failed in transport with `code` was
+/// not checked, `None` for a failure that is not one of the two limits.
+fn window_failure_reason(code: &str) -> Option<String> {
     if !super::super::is_window_too_large_code(code) {
-        return InvoiceAdmission::Failed(failure);
+        return None;
     }
     let reason = if code == bridge_tally_transport::TallyTransportError::RequestTimedOut.safe_code()
     {
@@ -377,10 +387,29 @@ fn supplier_bill_read_failed(
     } else {
         "supplier_bills_month_too_large"
     };
-    InvoiceAdmission::Refused(vec![supplier_bills_not_checked(
-        month,
-        &format!("{reason} ({code})"),
-    )])
+    Some(format!("{reason} ({code})"))
+}
+
+/// The queue's rule for a Purchase's supplier-bill month (#628), the build's
+/// own: before the month is sent, the size its number month predicts
+/// (`month_bound`); after its read failed in transport, whether that failure
+/// is one of the two limits (`window_failure_reason`). A refusal names the
+/// month and why, as the build's does.
+pub(super) fn queued_supplier_bill(
+    read: &crate::tally::approved_import::SupplierBillRead,
+    step: crate::tally::approved_import::SupplierBillStep<'_>,
+) -> Result<(), ApprovedImportAdmissionError> {
+    use crate::tally::approved_import::SupplierBillStep;
+    let reason = match step {
+        SupplierBillStep::Unsent(number) => supplier_bills::month_bound(number).refused(),
+        SupplierBillStep::Failed(code) => window_failure_reason(code),
+    };
+    match reason {
+        Some(reason) => Err(ApprovedImportAdmissionError::SupplierBillsNotChecked {
+            detail: month_detail(&read.first, &read.last, &reason),
+        }),
+        None => Ok(()),
+    }
 }
 
 /// GST state codes and the names Tally uses for them.
@@ -1647,6 +1676,12 @@ impl super::super::Server {
                 // "a master changed", and a rebuild would only be refused again.
                 Err(InvoiceAdmission::Refused(refusals)) => {
                     return Err(match refusals.first() {
+                        // The month and why travel with this code alone (#628).
+                        Some(InvoiceRefusal {
+                            code: code @ "purchase_supplier_bills_not_checked",
+                            detail: RefusalDetail::Value(detail),
+                        }) => super::super::ToolFailure::from(code.to_string())
+                            .with_supplier_bills(detail.clone()),
                         Some(first) => super::super::ToolFailure::from(first.code.to_string()),
                         None => masters_changed(NOT_RECORDED),
                     });
@@ -1745,6 +1780,7 @@ pub(super) fn fit_plan(
         company_name,
         listing_as_of,
         precheck: _,
+        supplier_bill_rule: _,
         listing_ledgers,
         rates,
         ledger_parents,
@@ -2905,6 +2941,13 @@ pub(super) fn queued_precheck(
 fn queued_refusal(verdict: Verdict) -> ApprovedImportAdmissionError {
     match verdict {
         Verdict::Refused(refusals) => match refusals.first() {
+            // The month and why travel with this code alone (#628).
+            Some(InvoiceRefusal {
+                code: "purchase_supplier_bills_not_checked",
+                detail: RefusalDetail::Value(detail),
+            }) => ApprovedImportAdmissionError::SupplierBillsNotChecked {
+                detail: detail.clone(),
+            },
             Some(first) => ApprovedImportAdmissionError::InvoiceRefused {
                 code: first.code.to_string(),
             },
@@ -3193,9 +3236,19 @@ impl InvoiceJudge<'_> {
                 .collect::<Result<_, _>>()?,
             number_control: self.number_control_request()?,
             original_invoice: self.original_invoice_request()?,
-            supplier_bills: (0..self.supplier_bill_months()?.len())
-                .map(|index| self.request(Need::SupplierBills(index)))
+            supplier_bills: self
+                .supplier_bill_months()?
+                .iter()
+                .enumerate()
+                .map(|(index, month)| {
+                    Ok(crate::tally::approved_import::SupplierBillRead {
+                        first: month.first().clone(),
+                        last: month.last().clone(),
+                        request: self.request(Need::SupplierBills(index))?,
+                    })
+                })
                 .collect::<Result<_, _>>()?,
+            supplier_bill_rule: queued_supplier_bill,
             registration: self.request(Need::Registration)?,
             company_hsn: self.request(Need::CompanyHsn)?,
             group_hsn: self.request(Need::GroupHsn)?,
@@ -3452,6 +3505,18 @@ impl InvoiceJudge<'_> {
         // month is read. Every other invoice reads no month here.
         let bill_months = self.supplier_bill_months()?;
         if !bill_months.is_empty() {
+            // Each bill month is paired with the number month of the same
+            // dates (a Purchase's bill is in its own year); lists of two
+            // lengths are never zipped.
+            if bill_months.len() != months.len() {
+                return Err(unusable("invoice_read_plan_inconsistent"));
+            }
+            let number_of = |month: &crate::agent::read_profiles::CalendarMonth| {
+                months
+                    .iter()
+                    .position(|(first, last)| first == month.first() && last == month.last())
+                    .and_then(|index| answers.number.get(index))
+            };
             let incoming = self.incoming_bill()?;
             let gstin = match facts.get(&party_name).map(|fact| &fact.gstin) {
                 Some(GstinEvidence::InForce(gstin)) => Some(gstin.as_str()),
@@ -3462,13 +3527,10 @@ impl InvoiceJudge<'_> {
                 gstin,
             };
             for (month, body) in bill_months.iter().zip(&answers.supplier_bills) {
-                // The control: the number read of the same month, which the
-                // plan always holds (a Purchase's bill is in its own year).
-                let control = months
-                    .iter()
-                    .position(|(first, last)| first == month.first() && last == month.last())
+                // The control: the number read of the same month.
+                let control = number_of(month)
                     .ok_or("supplier_bills_control_unavailable")
-                    .and_then(|index| wire::class_guids(&answers.number[index], class));
+                    .and_then(|number| wire::class_guids(number, class));
                 let judged = control.and_then(|control| {
                     supplier_bills::copy_in_month(
                         body,
@@ -3496,6 +3558,14 @@ impl InvoiceJudge<'_> {
                     Err(reason) => {
                         return Err(refusing(supplier_bills_not_checked(month, reason)));
                     }
+                }
+            }
+            // The next month is sent only if its number month predicts its
+            // answer within the read budget (`month_bound`).
+            if let Some(month) = bill_months.get(answers.supplier_bills.len()) {
+                let bound = supplier_bills::month_bound(number_of(month).map(String::as_str));
+                if let Some(reason) = bound.refused() {
+                    return Err(refusing(supplier_bills_not_checked(month, &reason)));
                 }
             }
         }

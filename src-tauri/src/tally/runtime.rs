@@ -2013,10 +2013,46 @@ async fn read_invoice_plan(
     if let Some(request) = &plan.number_control {
         answers.number_control = Some(paired(client, identity, request, &mut evidence).await?);
     }
-    for month in &plan.supplier_bills {
-        answers
-            .supplier_bills
-            .push(paired(client, identity, month, &mut evidence).await?);
+    // Each supplier-bill month is paired with the number month at its place;
+    // lists of two lengths are never zipped. Before a month is sent, and when
+    // its read fails in transport, the admission's rule may refuse it, and then
+    // nothing more is sent.
+    if !plan.supplier_bills.is_empty() && plan.supplier_bills.len() != plan.number.len() {
+        return Err(with_read_evidence(
+            anyhow::Error::new(
+                super::approved_import::ApprovedImportAdmissionError::AdmissionInconsistent,
+            ),
+            evidence,
+        ));
+    }
+    for (index, month) in plan.supplier_bills.iter().enumerate() {
+        use super::approved_import::SupplierBillStep;
+        let number = answers.number.get(index).map(String::as_str);
+        (plan.supplier_bill_rule)(month, SupplierBillStep::Unsent(number))
+            .map_err(|refusal| with_read_evidence(anyhow::Error::new(refusal), evidence.clone()))?;
+        let answer = match paired(client, identity, &month.request, &mut evidence).await {
+            Ok(answer) => answer,
+            Err(error) => {
+                let refusal = error
+                    .chain()
+                    .find_map(|cause| cause.downcast_ref::<TallyTransportError>())
+                    .and_then(|transport| {
+                        let step = SupplierBillStep::Failed(transport.safe_code());
+                        (plan.supplier_bill_rule)(month, step).err()
+                    });
+                return Err(match refusal {
+                    // The failed read's evidence stays with the refusal.
+                    Some(refusal) => {
+                        let read = error
+                            .downcast_ref::<RuntimeReadFailure>()
+                            .map_or_else(|| evidence.clone(), |read| read.evidence.clone());
+                        with_read_evidence(anyhow::Error::new(refusal), read)
+                    }
+                    None => error,
+                });
+            }
+        };
+        answers.supplier_bills.push(answer);
     }
     answers.registration = Some(paired(client, identity, &plan.registration, &mut evidence).await?);
     answers.company_hsn = Some(paired(client, identity, &plan.company_hsn, &mut evidence).await?);

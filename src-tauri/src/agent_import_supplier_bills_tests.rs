@@ -687,3 +687,156 @@ fn a_month_too_large_or_too_slow_refuses_as_not_checked_and_another_failure_stay
         InvoiceAdmission::Refused(refusals) => panic!("refused {refusals:?}"),
     }
 }
+
+/// A number answer of December holding `count` vouchers, the first `purchases` of the Purchase
+/// class (`with_vouchers`, DERIVED), in R1's envelope.
+fn number_month(count: usize, purchases: usize) -> String {
+    use crate::agent::agent_import::tests::supplier_bill_answers::with_vouchers;
+    with_vouchers(
+        &answer_of(&company(), &[]),
+        (&company(), "BRIDGEVCHISPURCHASE", "20251201"),
+        count,
+        purchases,
+    )
+}
+
+/// How many vouchers a month may hold and still be read: the window read budget at the
+/// supplier-bill read's cost per voucher, which divides it exactly.
+fn vouchers_at_budget() -> usize {
+    use crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER as COST;
+    use crate::agent::voucher_window::WINDOW_READ_BUDGET_BYTES as BUDGET;
+    assert_eq!(BUDGET % COST, 0);
+    usize::try_from(BUDGET / COST).unwrap()
+}
+
+/// What `count` vouchers are predicted to cost on the wire.
+fn predicted(count: usize) -> MonthBound {
+    let vouchers = u64::try_from(count).unwrap();
+    MonthBound::TooLarge {
+        vouchers,
+        bytes: vouchers * crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER,
+    }
+}
+
+/// A month whose number read predicts exactly the budget is read; one voucher more is not, and
+/// its refusal names the count and the predicted size in MiB, rounded.
+#[test]
+fn a_month_at_the_budget_is_read_and_one_voucher_over_is_refused_naming_the_count() {
+    let at = vouchers_at_budget();
+    assert_eq!(month_bound(Some(&number_month(at, 1))), MonthBound::Within);
+    let over = month_bound(Some(&number_month(at + 1, 1)));
+    assert_eq!(over, predicted(at + 1));
+    assert_eq!(
+        over.refused().as_deref(),
+        Some("supplier_bills_month_too_large (predicted: 1025 vouchers, about 16 MiB)")
+    );
+    assert_eq!(
+        month_bound(Some(&number_month(1200, 0)))
+            .refused()
+            .as_deref(),
+        Some("supplier_bills_month_too_large (predicted: 1200 vouchers, about 19 MiB)")
+    );
+    assert_eq!(MonthBound::Within.refused(), None);
+}
+
+/// A month whose number read holds no voucher is read.
+#[test]
+fn an_empty_month_is_read() {
+    assert_eq!(
+        month_bound(Some(&answer_of(&company(), &[]))),
+        MonthBound::Within
+    );
+}
+
+/// A month whose number answer is missing, does not parse, or is not Tally's success is never
+/// taken as small: it is not read, and its refusal names why.
+#[test]
+fn a_missing_or_unparseable_number_answer_is_refused_never_taken_as_small() {
+    let whole = number_month(2, 1);
+    let cut = &whole[..whole.find("</COLLECTION>").unwrap()];
+    for (answer, code) in [
+        (None, "supplier_bills_number_month_missing"),
+        (Some(cut.to_string()), "invoice_read_malformed"),
+        (
+            Some(whole.replacen("<STATUS>1</STATUS>", "<STATUS>0</STATUS>", 1)),
+            "invoice_read_status_not_success",
+        ),
+        (
+            Some(whole.replace("COLLECTION", "LIST")),
+            "invoice_read_collection_absent",
+        ),
+    ] {
+        let bound = month_bound(answer.as_deref());
+        assert_eq!(bound, MonthBound::Unpredicted(code), "{code}");
+        assert_eq!(bound.refused().as_deref(), Some(code));
+    }
+}
+
+/// Every voucher of the month counts, whatever its class: a month over the budget is refused
+/// whether none, some or all of its vouchers are Purchases, though its Purchases alone may fit.
+#[test]
+fn vouchers_of_every_class_count_not_only_purchases() {
+    let over = vouchers_at_budget() + 1;
+    for purchases in [0, 1, over / 2, over] {
+        assert_eq!(
+            month_bound(Some(&number_month(over, purchases))),
+            predicted(over),
+            "{purchases}"
+        );
+    }
+}
+
+/// The queue's rule is the build's: before a month is sent, its number answer's prediction; after
+/// its read failed in transport, the two limits refuse naming the month, and any other failure is
+/// left as it was.
+#[test]
+fn the_queue_refuses_a_month_as_the_build_does_and_leaves_any_other_failure() {
+    use crate::tally::approved_import::{
+        ApprovedImportAdmissionError, SupplierBillRead, SupplierBillStep,
+    };
+    let month = december();
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("SYN Book").unwrap();
+    let read = SupplierBillRead {
+        first: month.first().clone(),
+        last: month.last().clone(),
+        request: crate::tally::agent_read_request::AgentReadRequest::parse(
+            crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
+        )
+        .unwrap(),
+    };
+    let queued = |step| match super::super::queued_supplier_bill(&read, step) {
+        Ok(()) => None,
+        Err(ApprovedImportAdmissionError::SupplierBillsNotChecked { detail }) => Some(detail),
+        Err(other) => panic!("{other:?}"),
+    };
+    let small = number_month(3, 1);
+    let large = number_month(vouchers_at_budget() + 1, 0);
+    assert_eq!(queued(SupplierBillStep::Unsent(Some(&small))), None);
+    for (step, detail) in [
+        (
+            SupplierBillStep::Unsent(Some(&large)),
+            "supplier_bills_month_too_large (predicted: 1025 vouchers, about 16 MiB)",
+        ),
+        (
+            SupplierBillStep::Unsent(None),
+            "supplier_bills_number_month_missing",
+        ),
+        (
+            SupplierBillStep::Failed("response_size_limit_exceeded"),
+            "supplier_bills_month_too_large (response_size_limit_exceeded)",
+        ),
+        (
+            SupplierBillStep::Failed("request_deadline_exceeded"),
+            "supplier_bills_month_too_slow (request_deadline_exceeded)",
+        ),
+    ] {
+        assert_eq!(
+            queued(step).as_deref(),
+            Some(format!("20251201 to 20251231: {detail}").as_str())
+        );
+    }
+    for other in ["tally_connection_failed", "response_truncated"] {
+        assert_eq!(queued(SupplierBillStep::Failed(other)), None, "{other}");
+    }
+}

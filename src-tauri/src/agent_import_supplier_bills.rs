@@ -165,6 +165,53 @@ pub(super) fn copy_in_month(
     Ok(found)
 }
 
+/// What a month's number read predicts of the same month's supplier-bill read, judged before the
+/// bill read is sent. The number read returns every voucher of the month whatever its type, as
+/// the bill read does, so its row count of every class is the bill read's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MonthBound {
+    /// Predicted within the window read budget: the month may be read.
+    Within,
+    /// Predicted over that budget: the month is not read.
+    TooLarge { vouchers: u64, bytes: u64 },
+    /// The number answer is missing or cannot be counted: nothing is predicted, and the month is
+    /// not read. Never taken as a small month.
+    Unpredicted(NotChecked),
+}
+
+/// [`MonthBound`] for the month whose number read answered `number`, `None` when it has no answer.
+pub(super) fn month_bound(number: Option<&str>) -> MonthBound {
+    let Some(number) = number else {
+        return MonthBound::Unpredicted("supplier_bills_number_month_missing");
+    };
+    let vouchers = match super::wire::rows(number, "VOUCHER") {
+        Ok(rows) => u64::try_from(rows.len()).unwrap_or(u64::MAX),
+        Err(code) => return MonthBound::Unpredicted(code),
+    };
+    let bytes =
+        vouchers.saturating_mul(crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER);
+    if bytes > crate::agent::voucher_window::WINDOW_READ_BUDGET_BYTES {
+        MonthBound::TooLarge { vouchers, bytes }
+    } else {
+        MonthBound::Within
+    }
+}
+
+impl MonthBound {
+    /// Why the month is not read, as its refusal names it; `None` when it may be read.
+    pub(super) fn refused(self) -> Option<String> {
+        const MIB: u64 = 1024 * 1024;
+        match self {
+            Self::Within => None,
+            Self::TooLarge { vouchers, bytes } => Some(format!(
+                "supplier_bills_month_too_large (predicted: {vouchers} vouchers, about {} MiB)",
+                bytes.saturating_add(MIB / 2) / MIB
+            )),
+            Self::Unpredicted(code) => Some(code.to_string()),
+        }
+    }
+}
+
 /// Whether two ledger names are one ledger: Tally holds a name without regard to case, and a
 /// blank name is no ledger.
 fn same_ledger(held: &str, wanted: &str) -> bool {

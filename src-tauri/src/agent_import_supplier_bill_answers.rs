@@ -355,3 +355,34 @@ pub(in crate::agent) fn mirroring(company_guid: &str, number_xml: &str) -> Strin
 pub(in crate::agent) fn c0b_december(company_guid: &str) -> String {
     answer_of(company_guid, &c0b_december_rows())
 }
+
+/// DERIVED: `number_xml`, a number read's answer, with `count` vouchers more in its collection,
+/// dated `date`, each with only the elements the number reads parse (in the order of the pilot
+/// lab's captured rows) and its class compute `tag` answered: `Yes` for the first `purchases`
+/// (type `SYN Purchase`), `No` for the rest (type `SYN Journal`). Each GUID is `company_guid` with
+/// a serial from 0x10000 on, and each number `SYN/` and the serial, so none is an invoice's.
+pub(in crate::agent) fn with_vouchers(
+    number_xml: &str,
+    (company_guid, tag, date): (&str, &str, &str),
+    count: usize,
+    purchases: usize,
+) -> String {
+    let rows = (0..count)
+        .map(|index| {
+            let guid = format!("{company_guid}-{:08x}", 0x10000 + index);
+            let (type_name, class) = if index < purchases {
+                ("SYN Purchase", "Yes")
+            } else {
+                ("SYN Journal", "No")
+            };
+            format!(
+                "<VOUCHER REMOTEID=\"{guid}\" VCHTYPE=\"{type_name}\" OBJVIEW=\"Accounting Voucher View\">\
+<DATE TYPE=\"Date\">{date}</DATE><GUID>{guid}</GUID><VOUCHERTYPENAME>{type_name}</VOUCHERTYPENAME>\
+<VOUCHERNUMBER>SYN/{index}</VOUCHERNUMBER><ISCANCELLED TYPE=\"Logical\">No</ISCANCELLED>\
+<{tag} TYPE=\"Logical\">{class}</{tag}></VOUCHER>"
+            )
+        })
+        .collect::<String>();
+    assert_eq!(number_xml.matches("</COLLECTION>").count(), 1);
+    number_xml.replacen("</COLLECTION>", &format!("{rows}</COLLECTION>"), 1)
+}

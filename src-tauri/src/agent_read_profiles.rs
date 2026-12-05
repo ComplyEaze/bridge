@@ -505,6 +505,13 @@ pub(super) fn render_supplier_bill_vouchers(
     )
 }
 
+/// The wire bytes one voucher of [`render_supplier_bill_vouchers`]' answer is assumed to cost,
+/// to judge a month before its read is sent (#628). PARTIAL: lab row 628-C0b R4 measured about
+/// 9.9 KB of UTF-16 a voucher on one small hand-keyed book whose vouchers have 3 or 4 legs, padded
+/// about 1.6 times as the census cost pads its own measurement. No dense book has been measured;
+/// a lab dense-month row moves this value.
+pub(super) const SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER: u64 = 16 * 1024;
+
 /// A voucher type's name as the status read quotes it into a TDL string
 /// literal, where XML escaping cannot protect it (Tally decodes `&quot;` before
 /// evaluating, #861). Parsed once, from the tool's argument: a name is admitted

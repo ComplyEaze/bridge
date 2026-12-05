@@ -21,7 +21,7 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
 **Should I upgrade?**
 
 - **If you want ComplyEaze Bridge to post sales Credit Notes and Debit Notes:** it can now, with posting on, one note at a time, and only after you approve it in its own window (#2346). A note must be against a Sales invoice of the same financial year that is in the book, for a customer with no GSTIN in force on the note's date, in a note type numbered Manual with duplicates prevented; anything else is refused. One Credit Note and one Debit Note built by ComplyEaze Bridge have been posted and read back as verified, on one synthetic company on TallyPrime 7.2 Silver, through a source build rather than this package; the first line of the record below says what was run.
-- **If you want it to post GST Purchases:** it can now, with posting on, one Purchase at a time, and only after you approve it in its own window (#628). The supplier must be registered Regular in the company's own state (CGST and State Tax, no IGST), with a ledger that is not bill-wise, and the Purchase type must be numbered Manual with duplicates prevented. **No Purchase built by ComplyEaze Bridge has yet been posted on a real Tally.** A busy book refuses a Purchase: one with a month of more than about 1,000 vouchers in the supplier bill's financial year. That figure comes from one small lab book.
+- **If you want it to post GST Purchases:** it can now, with posting on, one Purchase at a time, and only after you approve it in its own window (#628). The supplier must be registered Regular in the company's own state (CGST and State Tax, no IGST), with a ledger that is not bill-wise, and the Purchase type must be numbered Manual with duplicates prevented. One Purchase built by ComplyEaze Bridge has been posted and read back as verified, on the same synthetic company and source build as the notes; the record below says what was run. **A Purchase post takes minutes, not seconds, even on a small book,** because of the read that verifies it. A busy book refuses a Purchase: one with a month of more than about 1,000 vouchers in the supplier bill's financial year. That figure comes from one small lab book.
 - Never import the file of a note or a Purchase through Tally's Import menu: it is posted only through `post_import`, after your approval, and read back afterwards.
 - **Before you upgrade, know that going back is not supported once 0.9.0 has saved a note or a Purchase.** Once a Credit Note, Debit Note or Purchase is saved, do not install 0.8.0 or an older release on this computer: it can refuse this computer's import journal, and then every import and verification stops there. To recover, install 0.9.0 or a later release again. Do not edit the journal by hand (#2346, #628).
 - **Everyone else:** reads, vouchers, Sales invoices and creates work as in 0.8.0, apart from the reworded texts and the two refusal codes under "What works differently", and an unverified note or Purchase now also stops a company's Sales invoices (under "Safer or fixed"). Install steps are in the [installation guide](https://github.com/ComplyEaze/bridge/blob/master/docs/agent/INSTALL.md). Installing over 0.8.0 has not been measured. After installing, check the extension shows 0.9.0, the Terms setting is ticked and the posting setting is as you want it; quit Claude Desktop completely and reopen it.
@@ -41,7 +41,8 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
   Regular in the company's own state (CGST and State Tax, no IGST) whose ledger is not bill-wise. A bill already booked
   for that supplier in its financial year is refused. So is a Purchase whose year cannot be read whole: a month too busy
   to read in one request, or one Tally does not answer in time. The invoice schema gains an optional
-  `supplier_bill_date`, used only by a Purchase. No Purchase has yet been posted end to end on a lab book (#628).
+  `supplier_bill_date`, used only by a Purchase. One Purchase has been posted end to end on one lab book; the record
+  below says on what (#628).
   **Downgrade:** once a Purchase is saved, do not install 0.8.0 or an older release on this computer: it can refuse
   this computer's import journal, and then every import and verification stops there. To recover, install this release
   or a later one again. Do not edit the journal by hand (#628).
@@ -76,8 +77,8 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
 - The shared refusal and tool texts that named only Sales invoices now name the invoice kinds, so Sales invoice, Credit
   Note and Debit Note callers see reworded texts but no change in behaviour. The extension's description and its
   setting **Allow voucher posting, one voucher or a batch of up to 50** now name Credit Notes, Debit Notes and
-  Purchases, and say what has been posted to a real Tally and verified: one Credit Note and one Debit Note, on one
-  synthetic company through a source build, and no Purchase yet (#628, #2346).
+  Purchases, and say what has been posted to a real Tally and verified: one Credit Note, one Debit Note and one Purchase, on
+  one synthetic company through a source build (#628, #2346).
 - A Purchase that Tally marks GST-uncertain on its read-back still reads `posted_verified`, and its row carries
   `gst_status` with a note; every other GST status finding still leaves it `posted_divergent` (#628).
 
@@ -94,13 +95,25 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
   sent, and a note in a type numbered Automatic as `invoice_voucher_type_numbering_not_manual`. Record: lab branch
   `lab/2026-12-05-proof-rows`, folder `p1`. Not measured: the 0.9.0 package, a note to a registered customer, Gold and
   other TallyPrime releases.
+- **A GST Purchase posted through `post_import` (#628), 5 December 2026:** on the same TallyPrime, book and source build
+  as the notes above, driven the same way. It built and posted one Purchase (`PU/26-27/0001`, in a type numbered Manual
+  with duplicates prevented, from a supplier registered Regular in the company's own state whose ledger is not
+  bill-wise, for supplier bill `SB/2627/0001` of 10 September 2026). It read back `posted_verified`, with
+  `SB/2627/0001` and 10 September 2026 as its reference and reference date; its row carried no `gst_status`. The same
+  supplier bill built again as `PU/26-27/0002` was refused as `purchase_supplier_bill_already_booked` before anything
+  was sent; the identical request again was refused as `purchase_number_already_used`; and a supplier whose GSTIN is
+  the company's own was refused as `purchase_supplier_gstin_is_company_own`. From build to `posted_verified` took 2
+  minutes 48 seconds on this small book: the build 22 seconds, the first post call 40 seconds with the approval, and
+  the second 58 seconds, almost all of it the read that verifies the Purchase (8.6 MB). Record: lab branch
+  `lab/2026-12-05-proof-rows`, folder `p2`. Not measured: the 0.9.0 package, a busy book, a supplier in another state,
+  unregistered or with a bill-wise ledger, Gold and other TallyPrime releases.
 - The 0.9.0 package: not run against a live TallyPrime.
 - Credit Notes and Debit Notes (#2346): one Credit Note request, sent by hand with curl outside `post_import`, was
   imported by TallyPrime 7.2 and read back as sent, on the pilot lab's book (`BRIDGE PILOT LAB`, a synthetic company;
   row 2346-N134), on 11 November 2026; ComplyEaze Bridge's note request is built to match it. A note to a registered
   customer has not been posted, and is refused.
-- GST Purchase (#628): no Purchase built by ComplyEaze Bridge has been posted on a real Tally, and no live import of
-  its request has been captured. The read of a supplier bill's month sends, byte for byte, the request of one lab
+- GST Purchase (#628): the Purchase request pinned in the tests is this build's own bytes, not a capture of a live
+  import. The read of a supplier bill's month sends, byte for byte, the request of one lab
   run. The size per voucher that refuses a busy month, 16 KiB (about 1,000 vouchers a month), comes from one small lab
   book.
 - What 0.8.0 and earlier releases were run on is in their own sections below and in
@@ -115,7 +128,9 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
   each kind has been posted, on one synthetic book and one TallyPrime release, through a source build (#2346).
 - **GST Purchases** are one per batch, from a supplier registered Regular in the company's own state whose ledger is
   not bill-wise, in a Purchase type numbered Manual with duplicates prevented; an inter-state Purchase (IGST) is not
-  built. None has yet been posted on a real Tally. A book with a month of more than about 1,000 vouchers in the
+  built. One has been posted, on one synthetic book and one TallyPrime release, through a source build. A Purchase post
+  takes minutes, not seconds, even on a small book: on that book, 2 minutes 48 seconds from build to verified, almost
+  all of the post itself the read that verifies it. A book with a month of more than about 1,000 vouchers in the
   supplier bill's financial year refuses a Purchase, a figure from one small lab book (#628).
 - **An unverified note or Purchase stops the company's Sales invoices too,** until it reads verified or a person
   releases it (#2346, #628).

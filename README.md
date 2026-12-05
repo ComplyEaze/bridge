@@ -182,9 +182,10 @@ file in Bridge's own folder on this computer, never in Tally. Tools added in sou
 Posting lets Claude make an entry in Tally, each only after you approve it: one Journal, Payment, Receipt or Contra,
 or a saved batch of up to 50 of them, or one GST Sales invoice for a supply within the company's own state, or one
 sales Credit Note or Debit Note against such an invoice, for a customer with no GSTIN in force, or one GST Purchase
-from a supplier registered Regular in the company's own state (an invoice, note or Purchase is never in a batch). No Purchase
-built by Bridge has yet been posted on a real Tally, and a Purchase is refused when a month of the supplier bill's
-financial year has more than about 1,000 vouchers. Four known limits remain:
+from a supplier registered Regular in the company's own state (an invoice, note or Purchase is never in a batch). One
+Purchase built by Bridge has been posted on a real Tally, to a synthetic company from a source build; it took minutes,
+mostly the read that verifies it. A Purchase is refused when a month of the supplier bill's financial year has more
+than about 1,000 vouchers. Four known limits remain:
 
 1. There is no undo. A wrong post must be corrected by hand in Tally.
 2. A company renamed to, or opened under, the target company's name just after Bridge's last check could still receive
@@ -208,8 +209,8 @@ without Tally. We have not yet run the published 0.8.0 or 0.9.0 file against Tal
 0.7.0 file had one read-only run against TallyPrime 7.2 Silver, on one synthetic company, started by our test client
 rather than from Claude Desktop. The published 0.6.0 file posted one Contra to a synthetic company on 16 October 2026
 ([#1780](https://github.com/ComplyEaze/bridge/issues/1780)). The published Mac files of 0.7.0, 0.8.0 and 0.9.0 have
-not been run against TallyPrime. On 5 December 2026 a source build posted one Credit Note and one Debit Note built by
-Bridge to a synthetic company on TallyPrime 7.2 Silver, each read back as verified; no Purchase built by Bridge has been posted.
+not been run against TallyPrime. On 5 December 2026 a source build posted one Credit Note, one Debit Note and one GST
+Purchase built by Bridge to a synthetic company on TallyPrime 7.2 Silver, each read back as verified.
 Every run, and what was not run, is in
 [the run record](./docs/agent/README.md#what-has-been-run-against-a-real-tallyprime).
 

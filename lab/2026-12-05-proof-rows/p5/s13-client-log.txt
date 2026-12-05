@@ -1,0 +1,9 @@
+2026-12-05T12:40:15Z exe sha256 258917bfce04869142e63097846f3d44b8a75e0613f3bd5b514319c7c9940a8e ok; launch-env.json sha256 f1788af2c2161231f25120a2c24e068a4c15d92575ffe229b24526a7da21e13b; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: False
+2026-12-05T12:40:15Z launched pid 16520; stderr to server-stderr-20261205T124015Z.log
+2026-12-05T12:40:15Z initialized {'name': 'bridge-tally', 'version': '0.8.0'}
+2026-12-05T12:40:16Z 001-status-bridge-cn-manual.json tool=gst_status secs=1.245 isError=False error=None saved_sha256=35382ad004d4cd3e96918e77658fcb22a3435493d3d27fd458ed3ff13f35ae7c
+2026-12-05T12:40:18Z 002-status-bridge-dn-manual.json tool=gst_status secs=1.688 isError=False error=None saved_sha256=4a5f3bc1e6d742d2f4c79b6deceace314e2c0d2c5f5b0f579b4650671beedf63
+2026-12-05T12:40:20Z 003-status-bridge-sales.json tool=gst_status secs=1.708 isError=False error=None saved_sha256=f7c7dfa8a3757aa8e9032a4d8bc826dab34fc4ddbf128aa71d76e089e4feb27f
+2026-12-05T12:40:23Z 004-open-bills-rj.json tool=outstandings secs=2.971 isError=False error=None saved_sha256=20038d808e7614f4c082c859b4ac01916566a413dbbe391faedbad507d82e8d5
+2026-12-05T12:40:24Z 005-stock-by-godown.json tool=stock_by_godown secs=1.254 isError=False error=None saved_sha256=f8864a910e8a4054d5c51024f548064fbd6c4cc010843d385fc832ae654c9126
+2026-12-05T12:40:26Z session ended; server pid 16520 exit code 0

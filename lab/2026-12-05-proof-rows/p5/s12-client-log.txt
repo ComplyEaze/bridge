@@ -1,0 +1,8 @@
+2026-12-05T12:39:40Z exe sha256 258917bfce04869142e63097846f3d44b8a75e0613f3bd5b514319c7c9940a8e ok; launch-env.json sha256 f1788af2c2161231f25120a2c24e068a4c15d92575ffe229b24526a7da21e13b; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: False
+2026-12-05T12:39:40Z launched pid 11012; stderr to server-stderr-20261205T123940Z.log
+2026-12-05T12:39:40Z initialized {'name': 'bridge-tally', 'version': '0.8.0'}
+2026-12-05T12:39:42Z 003-status-pu.json tool=gst_status secs=1.250 isError=False error=None saved_sha256=b99500edb5ac722767266a2f406a7b180e9415c32e5cbdabcf1dc74d87b5f8fa
+2026-12-05T12:39:44Z 004-uncertain-pu.json tool=gst_uncertain_vouchers secs=2.346 isError=False error=None saved_sha256=f27305d221c8a67fa39c91f52c623f9f7e143469db8d518b28053795ae4ce673
+2026-12-05T12:39:46Z 005-status-sales.json tool=gst_status secs=1.744 isError=False error=None saved_sha256=a07d6c1d8247e92ed530e6d20e3af3fbdd0076732987b4fda9958575ce59d719
+2026-12-05T12:39:48Z 006-uncertain-sales.json tool=gst_uncertain_vouchers secs=2.293 isError=False error=None saved_sha256=0b3cbe53486f1d9683f8b867edbdee0d8d10476a36047d9fce83402fa64e5c78
+2026-12-05T12:39:49Z session ended; server pid 11012 exit code 0

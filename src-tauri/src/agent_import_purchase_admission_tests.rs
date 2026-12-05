@@ -194,7 +194,8 @@ async fn admit_purchase_on(
     ImportVoucher,
     usize,
 ) {
-    admit_purchase_in(lab, voucher, &purchase_catalogue()).await
+    let (seen, voucher, requests) = admit_purchase_in(lab, voucher, &purchase_catalogue()).await;
+    (seen, voucher, requests.len())
 }
 
 /// The admission of `voucher` on `lab` against `catalogue`, and the requests
@@ -206,7 +207,7 @@ async fn admit_purchase_in(
 ) -> (
     Result<(), Vec<(&'static str, String)>>,
     ImportVoucher,
-    usize,
+    Vec<tally_protocol_simulator::ObservedRequest>,
 ) {
     let outcome = match lab
         .server
@@ -232,7 +233,7 @@ async fn admit_purchase_in(
             Err(vec![("FAILED", failure.code.clone())])
         }
     };
-    (outcome, voucher, received(lab.simulator).len())
+    (outcome, voucher, received(lab.simulator))
 }
 
 /// On the turned-round answers a Purchase from an unregistered supplier is
@@ -779,7 +780,7 @@ async fn admit_busy_june_by_ledger(
 ) -> (
     Result<(), Vec<(&'static str, String)>>,
     ImportVoucher,
-    usize,
+    Vec<tally_protocol_simulator::ObservedRequest>,
     String,
 ) {
     use crate::agent::agent_import::tests::supplier_bill_answers::with_vouchers;
@@ -818,8 +819,37 @@ async fn admit_busy_june_by_ledger(
     let catalogue = purchase_catalogue_text();
     let times = catalogue.matches("BRIDGE Walk-in").count();
     let catalogue = pilot_catalogue_of(&edited(catalogue, &[("BRIDGE Walk-in", WALKIN, times)]));
-    let (seen, voucher, sent) = admit_purchase_in(lab, pilot_purchase(WALKIN), &catalogue).await;
-    (seen, voucher, sent, order)
+    let (seen, voucher, requests) =
+        admit_purchase_in(lab, pilot_purchase(WALKIN), &catalogue).await;
+    (seen, voucher, requests, order)
+}
+
+/// The text of a request `received` as sent, UTF-16LE or UTF-8.
+fn request_text(request: &tally_protocol_simulator::ObservedRequest) -> String {
+    if request.request_content_type_is_tally_xml_utf16 {
+        let units = request
+            .request_body
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect::<Vec<_>>();
+        String::from_utf16(&units).unwrap()
+    } else {
+        String::from_utf8(request.request_body.clone()).unwrap()
+    }
+}
+
+/// Each request of `order`'s paired read `letter`, as text.
+fn read_texts(
+    order: &str,
+    requests: &[tally_protocol_simulator::ObservedRequest],
+    letter: char,
+) -> Vec<String> {
+    order
+        .chars()
+        .zip(requests)
+        .filter(|(sent, _)| *sent == letter)
+        .map(|(_, request)| request_text(request))
+        .collect()
 }
 
 /// DERIVED: June's answer to the supplier-ledger read, in the shape of the
@@ -860,23 +890,44 @@ fn june_ledger_answer(reference: &'static str) -> String {
 
 /// June predicted over the budget, its supplier's name one a ledger-scoped read
 /// can carry: June is read for that ledger alone, in the whole month read's
-/// place. A clean answer admits the Purchase, its observation naming June as
-/// checked by the supplier's ledger only, and every later month is read. The
+/// place: both requests of June's paired read name the supplier's ledger, and
+/// April's and May's name none. A clean answer admits the Purchase, its
+/// observation naming June as checked by the supplier's ledger only, and every
+/// later month is read. The
 /// same answer holding the bill SB/77 refuses it as possibly booked, never as
 /// booked (that read carries no bill date), with nothing sent after June.
 #[tokio::test]
 async fn a_busy_month_is_read_for_the_suppliers_ledger_and_its_copy_refused() {
-    let (seen, voucher, sent, order) =
+    let (seen, voucher, requests, order) =
         admit_busy_june_by_ledger(answer(june_ledger_answer("SB/12"))).await;
     assert_eq!(seen, Ok(()));
-    assert_eq!(sent, order.len());
+    assert_eq!(requests.len(), order.len());
     let observed = voucher.invoice.as_ref().unwrap().observed.as_ref().unwrap();
     assert_eq!(
         observed.supplier_ledger_months,
         vec!["20260601".to_string()]
     );
-    let (seen, voucher, sent, order) =
+    // June's read is the ledger-scoped one, naming the supplier's ledger; April's
+    // and May's are the whole month's, which name no ledger.
+    let june = read_texts(&order, &requests, 'F');
+    assert_eq!(june.len(), 2);
+    for text in &june {
+        assert!(text.contains("<TYPE>Vouchers : Ledger</TYPE>"), "{text}");
+        assert!(
+            text.contains(&format!("<CHILDOF>{WALKIN}</CHILDOF>")),
+            "{text}"
+        );
+    }
+    for letter in ['a', 'd'] {
+        let whole = read_texts(&order, &requests, letter);
+        assert_eq!(whole.len(), 2, "{letter}");
+        for text in &whole {
+            assert!(!text.contains("CHILDOF"), "{letter}: {text}");
+        }
+    }
+    let (seen, voucher, requests, order) =
         admit_busy_june_by_ledger(answer(june_ledger_answer("SB/77"))).await;
+    let sent = requests.len();
     assert_eq!(
         seen,
         Err(vec![(
@@ -891,14 +942,16 @@ async fn a_busy_month_is_read_for_the_suppliers_ledger_and_its_copy_refused() {
 /// June's supplier-ledger read itself over the response cap refuses the
 /// Purchase as not checked, naming June and that read; a failed (Tally's line
 /// error) or truncated answer to it is refused as not checked, never taken as
-/// clean. Nothing is sent after June's read.
+/// clean: the read itself fails as `agent_read_protocol_invalid` before any
+/// row is judged. Nothing is sent after June's read.
 #[tokio::test]
 async fn a_busy_months_ledger_read_too_large_or_unreadable_refuses_as_not_checked() {
-    let (seen, voucher, sent, order) =
+    let (seen, voucher, requests, order) =
         admit_busy_june_by_ledger(ScenarioPlan::new(Fixture::Oversized {
             minimum_bytes: bridge_tally_transport::XML_RESPONSE_MAX_BYTES + 1024,
         }))
         .await;
+    let sent = requests.len();
     assert_eq!(
         seen,
         Err(vec![(
@@ -914,21 +967,20 @@ async fn a_busy_months_ledger_read_too_large_or_unreadable_refuses_as_not_checke
     let whole = june_ledger_answer("SB/12");
     let failed = "<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>0</STATUS></HEADER><BODY><DATA><LINEERROR>Could not find Report</LINEERROR></DATA></BODY></ENVELOPE>".to_string();
     let truncated = whole[..whole.len() / 2].to_string();
-    for (case, body) in [("failed", failed), ("truncated", truncated)] {
-        let (seen, voucher, sent, order) = admit_busy_june_by_ledger(answer(body)).await;
-        let Err(refusals) = &seen else {
-            panic!("{case}: admitted");
-        };
-        assert_eq!(refusals.len(), 1, "{case}: {seen:?}");
+    for (case, body, code) in [
+        ("failed", failed, "agent_read_protocol_invalid"),
+        ("truncated", truncated, "agent_read_protocol_invalid"),
+    ] {
+        let (seen, voucher, requests, order) = admit_busy_june_by_ledger(answer(body)).await;
         assert_eq!(
-            refusals[0].0, "purchase_supplier_bills_not_checked",
-            "{case}: {seen:?}"
+            seen,
+            Err(vec![(
+                "purchase_supplier_bills_not_checked",
+                format!("20260601 to 20260630: {code}")
+            )]),
+            "{case}"
         );
-        assert!(
-            refusals[0].1.starts_with("20260601 to 20260630: "),
-            "{case}: {seen:?}"
-        );
-        assert_eq!(sent, bill_read_at(&order, 'F') + 6, "{case}");
+        assert_eq!(requests.len(), bill_read_at(&order, 'F') + 6, "{case}");
         assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
     }
 }

@@ -145,16 +145,22 @@ fn purchase_number_month(letter: char) -> String {
 }
 
 fn purchase_plan(letter: char) -> ScenarioPlan {
+    purchase_body(letter).map_or_else(|| pilot_plan(letter), pilot_answer)
+}
+
+/// The answer this file serves for `letter` in place of the pilot's own,
+/// `None` where the pilot's own answer is served.
+fn purchase_body(letter: char) -> Option<String> {
     let typed = |text: String, parent: &str, purchase: &str| {
         row_edited(text, "<VOUCHERTYPE NAME=\"BRIDGE Sales\"", parent, purchase)
     };
-    match letter {
-        'L' => pilot_answer(regrouped(
+    Some(match letter {
+        'L' => regrouped(
             crate::agent::agent_import::tests::lab_invoice_listing_with_walk_in_gstin(
                 "08ZZZZZ0000Z3ZO",
             ),
-        )),
-        'P' | 'Q' => pilot_answer(regrouped(captured(pilot_bytes(letter).unwrap()))),
+        ),
+        'P' | 'Q' => regrouped(captured(pilot_bytes(letter).unwrap())),
         'k' => {
             let mut text = captured(pilot_bytes('k').unwrap());
             for (ledger, from, to) in [
@@ -177,33 +183,31 @@ fn purchase_plan(letter: char) -> ScenarioPlan {
                     &format!("<PARENT TYPE=\"String\">{to}</PARENT>"),
                 );
             }
-            pilot_answer(text)
+            text
         }
-        'T' => pilot_answer(typed(
+        'T' => typed(
             captured(pilot_bytes('T').unwrap()),
             "<PARENT>Sales</PARENT>",
             "<PARENT>Purchase</PARENT>",
-        )),
-        'X' | 'Y' => pilot_answer(typed(
+        ),
+        'X' | 'Y' => typed(
             pilot_types_as_of_the_round(&captured(pilot_bytes(letter).unwrap())),
             "<PARENT TYPE=\"String\">Sales</PARENT>",
             "<PARENT TYPE=\"String\">Purchase</PARENT>",
-        )),
-        '1'..='9' | 'x' | 'y' | 'z' | 'U' => pilot_answer(purchase_number_month(letter)),
-        'W' => pilot_answer(turned_round(captured(pilot_bytes('W').unwrap()), &[])),
-        'R' => pilot_answer(purchase_readback()),
+        ),
+        '1'..='9' | 'x' | 'y' | 'z' | 'U' => purchase_number_month(letter),
+        'W' => turned_round(captured(pilot_bytes('W').unwrap()), &[]),
+        'R' => purchase_readback(),
         month if BILL_MONTHS.contains(month) => {
             let index = BILL_MONTHS.find(month).unwrap();
             let number = "123456789xyz".chars().nth(index).unwrap();
-            pilot_answer(
-                crate::agent::agent_import::tests::supplier_bill_answers::mirroring(
-                    PILOT_GUID,
-                    &purchase_number_month(number),
-                ),
+            crate::agent::agent_import::tests::supplier_bill_answers::mirroring(
+                PILOT_GUID,
+                &purchase_number_month(number),
             )
         }
-        other => pilot_plan(other),
-    }
+        _ => return None,
+    })
 }
 
 /// The read-back of the posted Purchase: the lab's read-back of BP/26-27/0010
@@ -449,6 +453,31 @@ async fn post_purchase(
     Vec<tally_protocol_simulator::ObservedRequest>,
     Vec<String>,
 ) {
+    let posted = post_purchase_of(plans, request_timeout, &purchase_args()).await;
+    (posted.response, posted.observed, posted.kinds)
+}
+
+/// What [`post_purchase_of`] saw.
+struct PostedPurchase {
+    /// The post's response.
+    response: Value,
+    /// Every request sent, the build's included.
+    observed: Vec<tally_protocol_simulator::ObservedRequest>,
+    /// The `record_type` of each record the post added to the journal.
+    kinds: Vec<String>,
+    /// The build's payload.
+    built: Value,
+    /// The approval text of the saved batch, as the post shows it.
+    preview: String,
+}
+
+/// [`post_purchase`] for the Purchase `args`, with the build's payload and the
+/// saved batch's approval text.
+async fn post_purchase_of(
+    plans: Vec<ScenarioPlan>,
+    request_timeout: Option<Duration>,
+    args: &Value,
+) -> PostedPurchase {
     let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let mut server = server_at(simulator.address(), directory.path());
@@ -463,13 +492,15 @@ async fn post_purchase(
     let remote_id = crate::agent::agent_import::tests::sentinel_uuid(0x628);
     // The journal as the build left it: the post's records are what follows.
     let before = std::sync::Mutex::new(Vec::new());
+    let built_payload = std::sync::Mutex::new(Value::Null);
     // Under the live list: no test list is in scope.
     let response = async {
-        let built = built_or_panic(server.build_import_xml(&purchase_args()).await);
+        let built = built_or_panic(server.build_import_xml(args).await);
         let batch_id = built.payload["result"]["batch_id"]
             .as_str()
             .unwrap_or_else(|| panic!("not built: {}", built.payload))
             .to_string();
+        *built_payload.lock().unwrap() = built.payload;
         *before.lock().unwrap() = journal(directory.path());
         SCRIPTED_REMOTE_IDS
             .scope(
@@ -487,7 +518,19 @@ async fn post_purchase(
     .await;
     let observed = sent_after(simulator, &response);
     let kinds = appended_kinds(&before.into_inner().unwrap(), &journal(directory.path()));
-    (response, observed, kinds)
+    let saved = server.import_ledger().unwrap();
+    let preview = crate::agent::agent_import::post::agent_review_preview(
+        saved.last().unwrap(),
+        &server.settings.endpoint,
+    )
+    .unwrap_or_else(|code| format!("no preview: {code:?}"));
+    PostedPurchase {
+        response,
+        observed,
+        kinds,
+        built: built_payload.into_inner().unwrap(),
+        preview,
+    }
 }
 
 /// Each request of `observed` is a status probe exactly where `order` has one,
@@ -849,5 +892,202 @@ async fn another_read_failing_at_the_post_keeps_its_own_failure() {
         error["cause"], "response_size_limit_exceeded",
         "{}",
         posted.0
+    );
+}
+
+// ---- A month too busy to read whole, read for the supplier's ledger ----
+//
+// DERIVED: the supplier renamed `BRIDGE Walkin` in every answer this file
+// edits and in the Purchase (the pilot's `BRIDGE Walk-in` holds a hyphen, which
+// no ledger-scoped read can name), June's number read grown one voucher over
+// the read budget (`with_vouchers`: its first added voucher a Purchase), and
+// June's supplier-bill read answered in the shape of the lab's capture of the
+// ledger-scoped read (`ledger_answer_of`) with that Purchase of the supplier,
+// carrying another bill.
+
+const WALKIN: &str = "BRIDGE Walkin";
+
+/// [`purchase_plan`] with the supplier renamed [`WALKIN`].
+fn walkin_plan(letter: char) -> ScenarioPlan {
+    purchase_body(letter).map_or_else(
+        || pilot_plan(letter),
+        |body| pilot_answer(body.replace("BRIDGE Walk-in", WALKIN)),
+    )
+}
+
+/// [`purchase_args`] for the supplier renamed [`WALKIN`].
+fn walkin_args() -> Value {
+    let mut args = purchase_args();
+    args["vouchers"][0]["entries"][0]["ledger"] = json!(WALKIN);
+    args
+}
+
+/// June's number read grown one voucher over the read budget.
+fn grown_june() -> String {
+    use crate::agent::agent_import::tests::supplier_bill_answers::with_vouchers;
+    let budget = crate::agent::voucher_window::WINDOW_READ_BUDGET_BYTES
+        / crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER;
+    with_vouchers(
+        &purchase_number_month('3').replace("BRIDGE Walk-in", WALKIN),
+        (PILOT_GUID, "BRIDGEVCHISPURCHASE", "20260610"),
+        usize::try_from(budget).unwrap() + 1,
+        1,
+    )
+}
+
+/// June's answer to the supplier-ledger read: the Purchase [`grown_june`] adds,
+/// of [`WALKIN`], carrying the bill SB/12.
+fn june_ledger_answer() -> String {
+    use crate::agent::agent_import::tests::supplier_bill_answers::{
+        ledger_answer_of, BillRow, Kind, Leg,
+    };
+    let row = BillRow {
+        serial: 0x10000,
+        date: "20260610",
+        reference_date: "20260605",
+        gstin: "08ZZZZZ0000Z3ZO",
+        kind: Kind::Purchase,
+        party: WALKIN,
+        number: "P-11",
+        reference: "SB/12",
+        optional: false,
+        cancelled: false,
+        legs: vec![
+            Leg {
+                ledger: WALKIN,
+                positive: false,
+                amount: "1051.00",
+                bill: Some(("20260610", "SB/12", "New Ref")),
+            },
+            Leg {
+                ledger: "BRIDGE Svc 998313 5%",
+                positive: true,
+                amount: "-1051.00",
+                bill: None,
+            },
+        ],
+    };
+    ledger_answer_of(PILOT_GUID, &[row])
+}
+
+/// The SHA-256 of June's supplier-ledger read for [`WALKIN`], as sent.
+fn june_ledger_request_sha() -> String {
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("BRIDGE PILOT LAB")
+            .unwrap();
+    let ledger = bridge_tally_protocol::ledger_scope::LedgerScopeName::new(WALKIN).unwrap();
+    let june = crate::agent::read_profiles::CalendarMonth::holding(
+        &TallyDate::parse("20260601".to_string()).unwrap(),
+    )
+    .unwrap();
+    sha256_hex(&bridge_tally_protocol::encode_tally_xml_request_utf16le(
+        crate::agent::read_profiles::supplier_ledger_month_read(&company, &ledger, &june).as_str(),
+    ))
+}
+
+/// June predicted over the budget at the build, both re-reads and the queue:
+/// each time June is read for the supplier's ledger alone, in the whole
+/// month's read's place (the request the `outstandings` party detail sends, by
+/// its bytes), and April, May and July are read whole. The Purchase is posted
+/// and verified; the build names June in `supplier_bill_ledger_only_months`
+/// with its warning, the approval's checked line counts one month read by the
+/// ledger only, and the post's result names June too.
+#[tokio::test]
+async fn a_purchase_with_a_busy_month_read_by_the_suppliers_ledger_is_posted_saying_so() {
+    let order = purchase_post_order();
+    let served = order
+        .char_indices()
+        .filter_map(|(at, letter)| match letter {
+            '3' => Some((at, pilot_answer(grown_june()))),
+            'f' => Some((at, pilot_answer(june_ledger_answer()))),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    let mut plans: Vec<ScenarioPlan> = order.chars().map(walkin_plan).collect();
+    for (at, plan) in served {
+        plans[at] = plan;
+    }
+    let posted = post_purchase_of(plans, None, &walkin_args()).await;
+    let result = &posted.response["structuredContent"]["result"];
+    assert_eq!(
+        result["verification_status"], "posted_verified",
+        "{}",
+        posted.response
+    );
+    assert_eq!(
+        result["supplier_bill_ledger_only_months"],
+        json!(["20260601"])
+    );
+    assert_sent_as(&order, &posted.observed, order.len());
+    let june = june_ledger_request_sha();
+    let whole = supplier_bill_month_shas();
+    for (position, (letter, request)) in order.chars().zip(&posted.observed).enumerate() {
+        let wanted = match letter {
+            'f' => &june,
+            'a' => &whole[0],
+            'd' => &whole[1],
+            'h' => &whole[3],
+            _ => continue,
+        };
+        assert_eq!(&request.request_body_sha256, wanted, "{position} {letter}");
+    }
+    assert_eq!(order.matches("efsfse").count(), 4);
+    let built = &posted.built["result"];
+    assert_eq!(
+        built["supplier_bill_ledger_only_months"],
+        json!(["20260601"])
+    );
+    assert!(
+        built["warnings"].as_array().unwrap().contains(&json!(
+            crate::agent::agent_import::PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING
+        )),
+        "{built}"
+    );
+    assert!(
+        posted.preview.lines().any(|line| line
+            == "Checked: supplier, tax, bill date; bill not in FY Purchases of ledger/GSTIN (1 mo. ledger only)."),
+        "{}",
+        posted.preview
+    );
+}
+
+/// June read whole at the build and both re-reads, and grown over the budget
+/// only by the queue's number read: the queue reads June for the supplier's
+/// ledger alone, and the post is refused before any write as the invoice's
+/// facts changed (`import_invoice_masters_changed`, cause
+/// `supplier_ledger_months`): the month read narrower than approved.
+#[tokio::test]
+async fn a_month_grown_busy_by_the_post_is_read_by_the_ledger_and_refused_as_a_change() {
+    let order = purchase_post_order();
+    let queue = queue_at(&order);
+    let june = paired_at(&order, queue, '3');
+    let bill = paired_at(&order, queue, 'f');
+    let mut plans: Vec<ScenarioPlan> = order.chars().map(walkin_plan).collect();
+    for at in [june + 1, june + 3] {
+        plans[at] = pilot_answer(grown_june());
+    }
+    for at in [bill + 1, bill + 3] {
+        plans[at] = pilot_answer(june_ledger_answer());
+    }
+    let posted = post_purchase_of(plans, None, &walkin_args()).await;
+    let error = &posted.response["structuredContent"]["result"]["error"];
+    assert_eq!(
+        error["code"], "import_invoice_masters_changed",
+        "{}",
+        posted.response
+    );
+    assert_eq!(
+        error["cause"], "supplier_ledger_months",
+        "{}",
+        posted.response
+    );
+    assert_eq!(
+        posted.observed[bill + 1].request_body_sha256,
+        june_ledger_request_sha()
+    );
+    assert!(
+        !posted.kinds.iter().any(|kind| kind == "dispatch_intent"),
+        "{:?}",
+        posted.kinds
     );
 }

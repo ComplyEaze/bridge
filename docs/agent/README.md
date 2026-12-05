@@ -4540,8 +4540,9 @@ by an earlier build does not carry it. No other row carries the field, and a row
 
 A `posted_verified` Purchase row of `post_import` or `verify_import` carries `gst_status`, with `status`
 `uncertain` and a `note`, where the invoice's read-back found Tally marking its GST status uncertain. For a Purchase that
-status alone is not counted against the post, because a valid Purchase saved in Tally on a lab book read the
-same; this is not yet confirmed on a Purchase ComplyEaze Bridge posted. Every other GST status finding still
+status alone is not counted against the post, because Purchases saved in Tally on a lab book with a made-up
+supplier GSTIN read the same, and the cause was not read there; this is not yet confirmed on a Purchase
+ComplyEaze Bridge posted. Every other GST status finding still
 leaves a Purchase `posted_divergent`, and a Sales invoice, Credit Note or Debit Note read as uncertain is
 still `posted_divergent` with `gst_status_uncertain`. The note sends the person to Tally's GST return view
 for the voucher's period for the reason. No other row carries the field.

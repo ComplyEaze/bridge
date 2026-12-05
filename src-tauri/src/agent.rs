@@ -2262,15 +2262,20 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              posted alone. Build each one as a batch of its own; nothing was written or sent.",
         ),
         // A Sales invoice's number is the document number GSTR-1 reports, and
-        // rule 46(b) of the CGST Rules fixes what it may be. Neither text says
-        // what was or was not written: the first code is also a build refusal,
-        // the second also a refusal of a post whose number came into use.
+        // rule 46(b) of the CGST Rules fixes what it may be. A Purchase's is
+        // the company's own voucher number, held to the same form, so the
+        // first text names the rule for the sales side only (#628). Neither
+        // text says what was or was not written: the first code is also a
+        // build refusal, the second also a refusal of a post whose number came
+        // into use.
         "invoice_number_invalid" => Some(
-            "An invoice number must follow GST rule 46(b): at most 16 characters, made only of \
-             letters, digits, the hyphen (-) and the slash (/), and unique in the financial \
-             year. This number is longer than that or has a space or another character the rule \
-             does not allow, so ComplyEaze Bridge refuses it. Do not shorten or change the \
-             number yourself: tell the user the rule and ask which invoice number to use.",
+            "A voucher number of an invoice must be at most 16 characters, made only of \
+             letters, digits, the hyphen (-) and the slash (/). For a Sales invoice, Credit \
+             Note or Debit Note that is GST rule 46(b), which also needs it unique in the \
+             financial year; a Purchase's is the company's own voucher number, held to the \
+             same form. This number is longer than that or has a space or another character \
+             not allowed, so ComplyEaze Bridge refuses it. Do not shorten or change the number \
+             yourself: tell the user the rule and ask which number to use.",
         ),
         "invoice_number_already_used" => Some(
             "GST rule 46(b) needs an invoice number to be unique in the financial year (1 April \
@@ -2701,9 +2706,9 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         ),
         "invoice_company_gst_unstated" => Some(
             "Tally's answer about the company did not say whether GST is on for it, so \
-             ComplyEaze Bridge cannot issue a tax invoice in it. Nothing was written to Tally. \
-             Check that the company is still open in Tally, then build again; if it repeats, \
-             report it rather than retrying.",
+             ComplyEaze Bridge cannot post a Sales invoice, Credit Note, Debit Note or Purchase \
+             in it. Nothing was written to Tally. Check that the company is still open in Tally, \
+             then build again; if it repeats, report it rather than retrying.",
         ),
         "invoice_company_registration_unread" | "invoice_tax_unit_without_guid" => Some(
             "Tally's answer about the company's GST registrations could not be read: it \

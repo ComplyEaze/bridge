@@ -629,15 +629,19 @@ async fn a_purchase_tally_marks_uncertain_is_verified_and_its_row_says_so() {
 }
 
 /// Every other GST status finding still makes a Purchase divergent: excluded,
-/// and the flags missing from the answer, each under its own code alone
-/// (#628). DERIVED: the turned-round read-back with only its flags edited.
+/// the flags missing from the answer, and uncertain accepted as it stands
+/// (overridden), each under its own code alone, and its row carries no
+/// `gst_status` (#628). DERIVED: the turned-round read-back with only its
+/// flags edited.
 #[tokio::test]
 async fn a_purchase_read_back_excluded_or_without_its_flags_is_divergent() {
+    let overridden_no = "<ISGSTOVERRIDDEN TYPE=\"Logical\">No</ISGSTOVERRIDDEN>";
+    let overridden_yes = "<ISGSTOVERRIDDEN TYPE=\"Logical\">Yes</ISGSTOVERRIDDEN>";
     let missing = [
         INCLUDED_YES,
         UNCERTAIN_NO,
         EXCLUDED_NO,
-        "<ISGSTOVERRIDDEN TYPE=\"Logical\">No</ISGSTOVERRIDDEN>",
+        overridden_no,
         "<ISPOSTDATED TYPE=\"Logical\">No</ISPOSTDATED>",
     ]
     .map(|element| (element, ""));
@@ -647,6 +651,14 @@ async fn a_purchase_read_back_excluded_or_without_its_flags_is_divergent() {
             "gst_status_excluded",
         ),
         (missing.to_vec(), "gst_status_not_reported"),
+        (
+            vec![
+                (INCLUDED_YES, INCLUDED_NO),
+                (UNCERTAIN_NO, UNCERTAIN_YES),
+                (overridden_no, overridden_yes),
+            ],
+            "gst_status_overridden",
+        ),
     ] {
         let result = post_purchase_with_flags(&edits).await;
         let row = &result["vouchers"][0];

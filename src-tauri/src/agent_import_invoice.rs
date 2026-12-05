@@ -2421,13 +2421,11 @@ impl GstStatusDifference {
 
 /// Whether a finding of Tally's GST status flags is not a difference for an
 /// invoice of `class`. Only one is: a Purchase Tally marks uncertain (#628).
-/// PARTIAL: lab row 628-C0 (its RESULTS.md on the lab answers branch for
-/// 628-C0 and C0b) read a valid Purchase keyed by hand, No. 57, with
-/// `VCHGSTSTATUSISUNCERTAIN` Yes and `VCHGSTSTATUSISINCLUDED` and
-/// `VCHGSTSTATUSISEXCLUDED` No, on a company with a synthetic GSTIN. Its tax
-/// was typed by hand, Tally's reason for the flag was not read, and no Purchase
-/// ComplyEaze Bridge built has been read back on a real Tally: the lab's
-/// Purchase proof row decides this rule. Every other finding stays a
+/// PARTIAL: every Purchase keyed in Tally on a lab book whose supplier GSTIN
+/// was made up has read uncertain (TALLY_PROTOCOL_REFERENCE section 9.19, two
+/// vouchers; lab row 628-C0, a third), and the cause was not read there. No
+/// Purchase ComplyEaze Bridge built has been read back on a real Tally: the
+/// lab's Purchase proof row decides this rule. Every other finding stays a
 /// difference for a Purchase too, and Sales and the notes keep every finding.
 const fn status_not_a_difference(class: InvoiceClass, finding: GstStatusDifference) -> bool {
     match class {
@@ -2438,7 +2436,7 @@ const fn status_not_a_difference(class: InvoiceClass, finding: GstStatusDifferen
 
 /// What a posted Purchase's row says when Tally marks its GST status uncertain,
 /// which `status_not_a_difference` does not count against it.
-pub(super) const PURCHASE_GST_STATUS_UNCERTAIN_NOTE: &str = "Tally marks this Purchase's GST status uncertain. ComplyEaze Bridge does not count that against the post: a valid Purchase saved in Tally on a lab book read the same, and the reason Tally gives was not read there. Before relying on its input tax credit, open Tally's GST return view for the voucher's period and read the reason there.";
+pub(super) const PURCHASE_GST_STATUS_UNCERTAIN_NOTE: &str = "Tally marks this Purchase's GST status uncertain. ComplyEaze Bridge does not count that against the post: Purchases saved in Tally on a lab book with a made-up supplier GSTIN read the same, and the cause was not read there. Before relying on its input tax credit, open Tally's GST return view for the voucher's period and read the reason there.";
 
 /// The GST status a read-back of an invoice of `class` lets stand
 /// (`status_not_a_difference`), as the posted row reports it, or none.

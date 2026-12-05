@@ -2168,11 +2168,13 @@ fn an_invoice_number_refusal_names_rule_46b_and_what_it_allows() {
     assert_eq!(invalid["detail"], "INV 0042");
     assert_eq!(
         invalid["remediation"],
-        "An invoice number must follow GST rule 46(b): at most 16 characters, made only of \
-         letters, digits, the hyphen (-) and the slash (/), and unique in the financial year. \
-         This number is longer than that or has a space or another character the rule does not \
-         allow, so ComplyEaze Bridge refuses it. Do not shorten or change the number yourself: \
-         tell the user the rule and ask which invoice number to use."
+        "A voucher number of an invoice must be at most 16 characters, made only of letters, \
+         digits, the hyphen (-) and the slash (/). For a Sales invoice, Credit Note or Debit \
+         Note that is GST rule 46(b), which also needs it unique in the financial year; a \
+         Purchase's is the company's own voucher number, held to the same form. This number is \
+         longer than that or has a space or another character not allowed, so ComplyEaze Bridge \
+         refuses it. Do not shorten or change the number yourself: tell the user the rule and \
+         ask which number to use."
     );
     let used = refuse_value("invoice_number_already_used", "278").to_json();
     assert_eq!(

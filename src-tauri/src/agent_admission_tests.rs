@@ -1907,10 +1907,14 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// at 71171ba9 the lists measured 215,905, 242,100, 244,609 and 253,574, and
 /// with this change 216,964, 243,222, 245,731 and 254,696: 1,059 bytes more in
 /// the first and 1,122 in each other. Each budget went up by its list's growth,
-/// so the margins stayed 216, 48, 39 and 162.
+/// so the margins stayed 216, 48, 39 and 162. The same day `post_import`'s
+/// closing sentence stopped saying it posts no purchase or tax: it now says no
+/// purchase other than one GST Purchase and no tax entry other than on one of
+/// the invoices it names. That took the last three lists to 243,302, 245,811
+/// and 254,776, 80 bytes more each, and their budgets up by 80.
 /// A budget is a ceiling, not a size: the lists grow only as changes merge, and
 /// the next change that needs more says so in its own pull request.
-const TOOL_LIST_BUDGETS: [usize; 4] = [217_180, 243_270, 245_770, 254_858];
+const TOOL_LIST_BUDGETS: [usize; 4] = [217_180, 243_350, 245_850, 254_938];
 const _: () = {
     let ceiling = super::super::agent_protocol::CONTROL_RESPONSE_MAX_BYTES;
     assert!(TOOL_LIST_BUDGETS[0] < ceiling);

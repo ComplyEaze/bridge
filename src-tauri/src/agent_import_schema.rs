@@ -181,7 +181,7 @@ pub(super) fn notes_rule(types: &[VoucherType]) -> Option<String> {
     let notes = offered_notes(types);
     (!notes.is_empty()).then(|| {
         format!(
-            "a {} is a GST note against a Sales invoice the book holds, named in invoice.original_invoice: it carries invoice and voucher_number, is built only while posting is on (invoice_post_not_enabled), is the only voucher of its batch, is built only for a customer with no GSTIN in force on its date (note_registered_customer_not_supported), and must be posted only through post_import, never by importing its file in Tally; one Credit Note and one Debit Note built by ComplyEaze Bridge have been posted through post_import and verified, on one synthetic book on TallyPrime 7.2 Silver from a source build",
+            "a {} is a GST note against a Sales invoice the book holds, named in invoice.original_invoice: it carries invoice and voucher_number, is built only while posting is on (invoice_post_not_enabled), is the only voucher of its batch, is built only for a customer with no GSTIN in force on its date (note_registered_customer_not_supported), and must be posted only through post_import, never by importing its file in Tally; one note of each kind (Credit and Debit) built by ComplyEaze Bridge has been posted through post_import and verified, on one synthetic book on TallyPrime 7.2 Silver from a source build",
             notes.join(" or a ")
         )
     })

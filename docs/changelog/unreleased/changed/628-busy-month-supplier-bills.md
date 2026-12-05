@@ -18,4 +18,7 @@
   single spaces (no space at either end) and holds none of the words and, or, not, is, in,
   contains, like, between, starting, ending, with, equal, greater, less or than, in any case: so
   "Mehta and Sons", "M/s Mehta & Co." and "Mehta-Sons" are refused, and "Mehta Sons" is read. The
-  narrower check has not been measured on a real Tally (#628).
+  narrower check has not been measured on a real Tally. **Downgrade:** once a Purchase with such a
+  month is saved, do not install 0.9.0 or an older release on this computer: it can refuse this
+  computer's import journal, and then every import and verification stops there. To recover,
+  install this release or a later one again. Do not edit the journal by hand (#628).

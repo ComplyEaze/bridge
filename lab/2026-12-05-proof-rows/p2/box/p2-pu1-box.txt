@@ -1,0 +1,7 @@
+﻿2026-12-05T12:06:42.973Z watch start: tally window 0x1ec0900; see within 120 s; answer by 300 s
+2026-12-05T12:07:11.776Z BOX SEEN 0x103088c pid 19352 title 'ComplyEaze Bridge — post this voucher?' class #32770
+2026-12-05T12:07:12.394Z capture p2-pu1-open.png 1920x1080 345607 B sha256 c4b90a1f5169cb4d0788cfb407c21f9809acda4fb02e5666c55b56339ff35474
+2026-12-05T12:07:12.398Z WAITING for <row>\box\p2-pu1.answer
+2026-12-05T12:07:36.333Z before click: foreground 0x103088c pid 19352 bridge_mcp title 'ComplyEaze Bridge — post this voucher?'
+2026-12-05T12:07:36.386Z CLICKED Yes at 951,906 (physical) 2026-12-05T12:07:36.343Z; seen-to-click 24.6 s
+2026-12-05T12:07:37.245Z after click: box visible False; foreground 0xc40064 pid 16544 (the desktop app's window)

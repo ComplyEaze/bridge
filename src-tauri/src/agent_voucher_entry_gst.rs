@@ -14,8 +14,8 @@
 //! with tax charged carries five zero rates), so a zero is not a zero-rated supply, and a
 //! valuation type of `Not Applicable` says the head does not apply. Tally writes that value on a
 //! Cess head as `&#4; Not Applicable`, and the read's marking rule (protocol reference §1.1(d))
-//! returns it as U+FFFD `#4; Not Applicable`, kept as marked like Tally's other reserved values;
-//! only the reserved root is shown as sent. On an item invoice the rates
+//! returns it as U+FFFD `#4; Not Applicable`, kept as marked like Tally's other reserved values.
+//! On an item invoice the rates
 //! sit with the goods line, not on the entry. A rate list with no children is not listed. A rate
 //! list nested deeper than the entry (inside a goods line, say) belongs to that line and is not
 //! read here.

@@ -183,8 +183,8 @@ Posting lets Claude make an entry in Tally, each only after you approve it: one 
 or a saved batch of up to 50 of them, or one GST Sales invoice for a supply within the company's own state, or one
 sales Credit Note or Debit Note against such an invoice, for a customer with no GSTIN in force, or one GST Purchase
 from a supplier registered Regular in the company's own state (an invoice, note or Purchase is never in a batch). No Purchase
-built by Bridge has yet been posted on a real Tally, and a book with a month of more than about 1,000 vouchers refuses
-a Purchase. Four known limits remain:
+built by Bridge has yet been posted on a real Tally, and a Purchase is refused when a month of the supplier bill's
+financial year has more than about 1,000 vouchers. Four known limits remain:
 
 1. There is no undo. A wrong post must be corrected by hand in Tally.
 2. A company renamed to, or opened under, the target company's name just after Bridge's last check could still receive

@@ -84,8 +84,9 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
 
 - **Credit Note proof (#2346): a Credit Note built by ComplyEaze Bridge, posted through `post_import` on a lab book and read back.** Not yet measured.
 - The 0.9.0 package: not run against a live TallyPrime.
-- Credit Notes and Debit Notes (#2346): one Credit Note request of the shape ComplyEaze Bridge builds was imported by
-  Tally and read back as sent, on one synthetic lab book, outside `post_import`. No Debit Note request has been
+- Credit Notes and Debit Notes (#2346): one Credit Note request, sent by hand with curl outside `post_import`, was
+  imported by TallyPrime 7.2 and read back as sent, on the pilot lab's book (`BRIDGE PILOT LAB`, a synthetic company;
+  row 2346-N134); ComplyEaze Bridge's note request is built to match it. No Debit Note request has been
   captured, and no Debit Note built by ComplyEaze Bridge has been posted on a real Tally. A note to a registered
   customer has not been checked against Tally, and is refused.
 - GST Purchase (#628): no Purchase built by ComplyEaze Bridge has been posted on a real Tally, and no live import of

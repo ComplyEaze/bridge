@@ -357,6 +357,38 @@ fn each_rate_row_keeps_its_valuation_type_and_per_unit_rate() {
     assert_eq!(first["per_unit_rate"], json!({"kind": "zero"}));
 }
 
+/// Tally writes a Cess head's valuation type as `&#4; Not Applicable`, a reference XML 1.0
+/// forbids. The read marks it (protocol reference §1.1(d)) and returns it marked: U+FFFD then
+/// `#4; Not Applicable`, the value the 5 Dec 2026 lab read-back of a posted Purchase showed. The
+/// capture holds 48 such rows, all on Cess, and no other head's valuation carries the marker.
+#[test]
+fn a_cess_valuation_type_keeps_the_reserved_value_marker() {
+    let rows = parse(&captured());
+    let rates: Vec<&Value> = entries(&rows)
+        .into_iter()
+        .flat_map(|entry| {
+            entry["gst_details"]["rates"]
+                .as_array()
+                .into_iter()
+                .flatten()
+        })
+        .collect();
+    let marked = json!({"state": "value", "value": "\u{fffd}#4; Not Applicable"});
+    let cess: Vec<_> = rates
+        .iter()
+        .filter(|rate| rate["duty_head"]["value"] == "Cess")
+        .collect();
+    assert_eq!(cess.len(), 48);
+    assert!(cess.iter().all(|rate| rate["valuation_type"] == marked));
+    assert_eq!(
+        rates
+            .iter()
+            .filter(|rate| rate["valuation_type"] == marked)
+            .count(),
+        48
+    );
+}
+
 /// A register row and a register side item never carry GST details, read or not.
 #[test]
 fn a_register_row_never_carries_gst_details() {

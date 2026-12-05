@@ -179,15 +179,16 @@ file in Bridge's own folder on this computer, never in Tally. Tools added in sou
 
 ## Before you turn on posting
 
-Posting lets Claude make an entry in Tally, each only after you approve it: one Journal, Payment, Receipt or Contra,
-or a saved batch of up to 50 of them, or one GST Sales invoice for a supply within the company's own state, or one
-sales Credit Note or Debit Note against such an invoice, for a customer with no GSTIN in force, or one GST Purchase
-from a supplier registered Regular in the company's own state (an invoice, note or Purchase is never in a batch). One
-Purchase built by Bridge has been posted on a real Tally, to a synthetic company from a source build; its post took
-about a minute after the approval, mostly the read that verifies it, measured once on one small book. A company whose
-voucher mark (its count of vouchers) is above 25,000 refuses every Sales invoice, note and Purchase; below that, a
-Purchase is also refused when a month of the supplier bill's financial year has more than about 1,000 vouchers. Four
-known limits remain:
+Posting lets Claude make an entry in Tally, each only after you approve it: one Journal, Payment, Receipt or Contra, or
+a saved batch of up to 50 of them, or one GST Sales invoice for a supply within the company's own state, or one sales
+Credit Note or Debit Note against such an invoice, for a customer with no GSTIN in force, or one GST Purchase from a
+supplier registered Regular in the company's own state (an invoice, note or Purchase is never in a batch). One Purchase
+built by Bridge has been posted on a real Tally, to a synthetic company from a source build; its post took about a
+minute after the approval, mostly the read that verifies it, measured once on one small book. A company whose voucher
+mark is above 25,000 is refused every Sales invoice, note and Purchase (`invoice_book_too_many_vouchers`); the mark
+counts every voucher ever saved, edited or deleted in the company, across all its years, so a company can pass it with
+far fewer vouchers on hand. Below that, a Purchase is also refused when a month of the supplier bill's financial year
+has more than about 1,000 vouchers. Four known limits remain:
 
 1. There is no undo. A wrong post must be corrected by hand in Tally.
 2. A company renamed to, or opened under, the target company's name just after Bridge's last check could still receive

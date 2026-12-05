@@ -108,6 +108,28 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
   supplier bill's financial year refuses a Purchase, a figure from one small lab book (#628).
 - **An unverified note or Purchase stops the company's Sales invoices too,** until it reads verified or a person
   releases it (#2346, #628).
+- **Carried from 0.8.0; no entry in this release changes them:**
+  - **Sales invoices** are one invoice per batch, for a supply within the company's own state, posted only through
+    `post_import` after approval. Their evidence is partial (#2162).
+  - **Creating ledgers and stock items** needs posting on and the setting **Allow creating ledgers and stock items in
+    Tally (needs voucher posting on)**, off by default. Creates have been tried only on synthetic companies, and the
+    setting has not yet been tried in Claude Desktop (#1381, #690).
+  - **A ledger create whose answer was lost** settles as absent only on licensed TallyPrime 7.2, Silver or Gold (no row
+    ran on Gold). On TallyPrime 7.1 and Education such a batch holds its ledger name in every company until the company
+    is read back on licensed TallyPrime 7.2 (#1713, #2176).
+  - **Foreign-currency books:** `ledger_movement` on a book with several currencies reads only from the books' first
+    day, and only its plain base-currency ledgers (#683).
+  - **`outstandings` at a year end on a dense book:** the Bills report can take longer than the 20-second limit, and
+    the read is refused; one party's open bills can still be read with `detail` `open_bills` (#2119, #2377).
+  - **On a Microsoft Store install of Claude Desktop,** the refusal of a second import journal does not cover ledger
+    creates, which keep their own journal (#2233).
+  - **Carried from 0.7.0:** anything that writes to Tally, Gold, macOS, TallyPrime releases other than 7.1 and 7.2
+    Silver, a book of about 30,000 vouchers for posting (#1029) and the Microsoft Store install of Claude Desktop
+    (#1584, #1459) were not run on a live TallyPrime except where the run record says so; the approval boxes have not
+    been seen with Claude Desktop as the server's parent (#1780); on Windows, while an approval box is open, the
+    taskbar may show no task buttons (#2161); settling a post Tally created none of is covered by tests only (#1709); a
+    ledger create that Tally runs after ComplyEaze Bridge stopped waiting is possible, so a create with no answer is
+    never sent again (#1713); and `stock_summary` refuses a date other than a month's last day.
 - **The file tested is not the file that will be tagged.** The published file is built again by the release workflow.
 - What has been run against a real TallyPrime, release by release, is in
   [the run record](https://github.com/ComplyEaze/bridge/blob/master/docs/agent/README.md#what-has-been-run-against-a-real-tallyprime).

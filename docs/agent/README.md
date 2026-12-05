@@ -3260,9 +3260,11 @@ voucher mark moved by exactly that many. Otherwise it is
 was not confirmed). Review a doubted batch's vouchers in Tally and do not rebuild it;
 `acknowledge_post_review` records that review, one doubt at a time, and changes
 no verdict. Its `invoice_stop` value is the one exception to "review": it
-releases the stop a sent Sales invoice that is not verified posted puts on its
-company (`invoice_company_stopped`), after the person has checked Tally, in the
-same dialog the model cannot answer.
+releases the stop that a sent invoice (a Sales invoice, Credit Note, Debit Note or
+Purchase) that is not verified posted puts on every further invoice of those kinds
+for its company (`invoice_company_stopped`), after the person has checked Tally, in
+the same dialog the model cannot answer. A Journal, Payment, Receipt or Contra is
+not stopped.
 
 `prepare_ledger_creates` and `post_ledger_creates` were added in release 0.7.0. The create path and the rule that refuses a near name were
 measured on TallyPrime 7.1 Silver, on one synthetic book; other releases and
@@ -3879,8 +3881,8 @@ keyed again with the same content can then read verified (measured once on
 TallyPrime 7.1 Silver, with Tally's security off), so after restoring a backup
 over a company, check its posted vouchers in Tally. A record is kept for good: a
 wrong backup restored and then the right one leaves the posts it covers reading
-rolled back, and a covered Sales invoice batch stops that company's invoices
-until it is released; a repair or rewrite of the company's data that lowered the
+rolled back, and a covered invoice batch (a Sales invoice, Credit Note, Debit
+Note or Purchase) stops that company's invoices until it is released; a repair or rewrite of the company's data that lowered the
 voucher mark (not measured) would be recorded the same way. An older build refuses a journal holding the record: do not
 downgrade after posting. Bridge still records those rows as posted, so a rebuilt batch holding
 them is refused as `import_txn_already_posted` until a person releases them

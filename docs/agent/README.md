@@ -3070,7 +3070,7 @@ A failed profile probe remains a read failure.
 
 Safety boundary: local loopback only, bounded responses, verified company tuple
 selection, append-only receipts, and separately approved Journal, Payment, Receipt, Contra, Sales,
-Credit Note, Debit Note or Purchase dispatch (no note or Purchase built by ComplyEaze Bridge has yet been posted and verified on a real Tally). Unsupported:
+Credit Note, Debit Note or Purchase dispatch (one Credit Note and one Debit Note built by ComplyEaze Bridge have been posted and verified on a real Tally, on one synthetic book from a source build; no Purchase has yet). Unsupported:
 Tally Cloud Access, every non-loopback Tally host, and change enumeration. A
 `posted_verified` result is a readback comparison of the selected date window,
 not live-Tally qualification or a claim that every Tally configuration or
@@ -4645,7 +4645,8 @@ With writing on:
   Contra, and with posting on a Sales invoice, Credit Note, Debit Note or Purchase (notes and Purchase: added in release 0.9.0).
   ComplyEaze Bridge writes the
   file; it does not send it. A Sales invoice, Credit Note, Debit Note or Purchase must be posted only by approval,
-  never by importing its file. No note or Purchase has yet been posted to a real Tally and verified.
+  never by importing its file. One Credit Note and one Debit Note have been posted to a real Tally and verified, on one
+  synthetic book from a source build (see the run record); no Purchase has yet.
 - **Posts one saved Journal, Payment, Receipt, Contra, Sales invoice, Credit Note, Debit Note or Purchase per
   approval (notes and Purchase: added in release 0.9.0; no Purchase has yet been posted and verified end to end in a lab), or a saved batch of 2 to 50 (no invoice) after one approval of its
   summary**, and only after you
@@ -4709,9 +4710,9 @@ refused.
 
 ## What has been run against a real TallyPrime
 
-The published 0.8.0 file has not yet been run against TallyPrime, nor has the 0.9.0 file. Whether a Credit Note built by
-ComplyEaze Bridge has been posted on a real Tally is the first line of the 0.9.0 live-run record in
-[the change list](../../CHANGELOG.md).
+The published 0.8.0 file has not yet been run against TallyPrime, nor has the 0.9.0 file. A source build posted one
+Credit Note and one Debit Note on 5 December 2026 (the entry below); no Purchase built by ComplyEaze Bridge has been
+posted.
 
 This record moved here from the root README. The package and program SHA-256 values, commit ids, workflow run ids and
 lab-record commits it named are recorded in the git history of `README.md`.
@@ -4863,6 +4864,17 @@ guide and
   `build_import_xml`, `parse_bank_statement` and `parse_bank_statement_csv`, the 33 of the release's smoke report. Not run:
   the macOS file, Claude Desktop, posting, ledger creation, `audit_test_run` with its setting on, any other read. Record:
   `lab/0.7.0-post-publish-answers`, in the repository history.
+- A source build of master `a0d2940ef` (it reports version 0.8.0; not the 0.9.0 package), on 5 December 2026, driven over
+  its standard input and output by the lab's own client script (not installed in Claude Desktop), against licensed
+  TallyPrime 7.2 Silver on the pilot lab's synthetic book (`BRIDGE PILOT LAB`), with posting on. Each approval window
+  was answered by the lab's helper script only after its whole text matched what the build had shown. One Credit Note
+  (`CN/26-27/0001`, against Sales invoice `BP/26-27/0001` of 1 August 2026, for an unregistered customer) and one Debit
+  Note (`DN/26-27/0001`, in a type numbered Manual) were built and posted through `post_import`, and each read back
+  `posted_verified`; the Credit Note read back with `BP/26-27/0001` and 1 August 2026 as its reference and reference
+  date. A Credit Note for a registered customer was refused as `note_registered_customer_not_supported` before
+  anything was sent, and a note in a type numbered Automatic as `invoice_voucher_type_numbering_not_manual`. Not run:
+  a Purchase post, the 0.9.0 package, a note to a registered customer, Gold, other TallyPrime releases, and installing
+  over 0.8.0. Record: `lab/2026-12-05-proof-rows` (commit `4fe919c54`), folder `p1`.
 - The bank-statement path through its fourth step, on a Mac, on 4 and 5 October
   2026, with that same CI-built 0.4.2 candidate (installed on 3 October; not the
   published file), against licensed TallyPrime Silver 7.1 holding the lab's own

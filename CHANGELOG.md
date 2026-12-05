@@ -20,7 +20,7 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
 
 **Should I upgrade?**
 
-- **If you want ComplyEaze Bridge to post sales Credit Notes and Debit Notes:** it can now, with posting on, one note at a time, and only after you approve it in its own window (#2346). A note must be against a Sales invoice of the same financial year that is in the book, for a customer with no GSTIN in force on the note's date, in a note type numbered Manual with duplicates prevented; anything else is refused. Whether a Credit Note built by ComplyEaze Bridge has been posted on a real Tally is the first line of the record below. No Debit Note built by it has been posted on a real Tally.
+- **If you want ComplyEaze Bridge to post sales Credit Notes and Debit Notes:** it can now, with posting on, one note at a time, and only after you approve it in its own window (#2346). A note must be against a Sales invoice of the same financial year that is in the book, for a customer with no GSTIN in force on the note's date, in a note type numbered Manual with duplicates prevented; anything else is refused. One Credit Note and one Debit Note built by ComplyEaze Bridge have been posted and read back as verified, on one synthetic company on TallyPrime 7.2 Silver, through a source build rather than this package; the first line of the record below says what was run.
 - **If you want it to post GST Purchases:** it can now, with posting on, one Purchase at a time, and only after you approve it in its own window (#628). The supplier must be registered Regular in the company's own state (CGST and State Tax, no IGST), with a ledger that is not bill-wise, and the Purchase type must be numbered Manual with duplicates prevented. **No Purchase built by ComplyEaze Bridge has yet been posted on a real Tally.** A busy book refuses a Purchase: one with a month of more than about 1,000 vouchers in the supplier bill's financial year. That figure comes from one small lab book.
 - Never import the file of a note or a Purchase through Tally's Import menu: it is posted only through `post_import`, after your approval, and read back afterwards.
 - **Before you upgrade, know that going back is not supported once 0.9.0 has saved a note or a Purchase.** Once a Credit Note, Debit Note or Purchase is saved, do not install 0.8.0 or an older release on this computer: it can refuse this computer's import journal, and then every import and verification stops there. To recover, install 0.9.0 or a later release again. Do not edit the journal by hand (#2346, #628).
@@ -30,8 +30,8 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
 
 - With posting on, `build_import_xml` and `post_import` now take a sales Credit Note or Debit Note, one per batch, against
   a Sales invoice of the same financial year that is live in the book (`invoice.original_invoice`), for a customer with
-  no GSTIN in force, into a note type numbered Manual with duplicates prevented. What has been posted on a lab book is
-  in the record below (#2346).
+  no GSTIN in force, into a note type numbered Manual with duplicates prevented. One Credit Note and one Debit Note have
+  been posted end to end on one lab book; the record below says on what (#2346).
   **Downgrade:** once a note is saved, do not install 0.8.0 or an older release on this computer: it can refuse this
   computer's import journal, and then every import and verification stops there. To recover, install this release or a
   later one again. Do not edit the journal by hand (#2346).
@@ -76,19 +76,29 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
 - The shared refusal and tool texts that named only Sales invoices now name the invoice kinds, so Sales invoice, Credit
   Note and Debit Note callers see reworded texts but no change in behaviour. The extension's description and its
   setting **Allow voucher posting, one voucher or a batch of up to 50** now name Credit Notes, Debit Notes and
-  Purchases, and say that no note or Purchase has yet been posted to a real Tally and verified (#628, #2346).
+  Purchases, and say what has been posted to a real Tally and verified: one Credit Note and one Debit Note, on one
+  synthetic company through a source build, and no Purchase yet (#628, #2346).
 - A Purchase that Tally marks GST-uncertain on its read-back still reads `posted_verified`, and its row carries
   `gst_status` with a note; every other GST status finding still leaves it `posted_divergent` (#628).
 
 **What has been run against a live TallyPrime, and what has not**
 
-- **Credit Note proof (#2346): a Credit Note built by ComplyEaze Bridge, posted through `post_import` on a lab book and read back.** Not yet measured.
+- **A Credit Note and a Debit Note posted through `post_import` (#2346), 5 December 2026:** on licensed TallyPrime 7.2
+  Silver, on the pilot lab's synthetic book (`BRIDGE PILOT LAB`), a source build of master `a0d2940ef` (it reports
+  version 0.8.0; it is not the 0.9.0 package), driven over its standard input and output by the lab's own client. It
+  built and posted one Credit Note (`CN/26-27/0001`, against Sales invoice `BP/26-27/0001` of 1 August 2026, for an
+  unregistered customer) and one Debit Note (`DN/26-27/0001`, in a type numbered Manual). Each approval window was
+  answered by the lab's helper only after its whole text matched what the build had shown. Both read back
+  `posted_verified`, the Credit Note with `BP/26-27/0001` and 1 August 2026 as its reference and reference date. A
+  Credit Note for a registered customer was refused as `note_registered_customer_not_supported` before anything was
+  sent, and a note in a type numbered Automatic as `invoice_voucher_type_numbering_not_manual`. Record: lab branch
+  `lab/2026-12-05-proof-rows`, folder `p1`. Not measured: the 0.9.0 package, a note to a registered customer, Gold and
+  other TallyPrime releases.
 - The 0.9.0 package: not run against a live TallyPrime.
 - Credit Notes and Debit Notes (#2346): one Credit Note request, sent by hand with curl outside `post_import`, was
   imported by TallyPrime 7.2 and read back as sent, on the pilot lab's book (`BRIDGE PILOT LAB`, a synthetic company;
-  row 2346-N134); ComplyEaze Bridge's note request is built to match it. No Debit Note request has been
-  captured, and no Debit Note built by ComplyEaze Bridge has been posted on a real Tally. A note to a registered
-  customer has not been checked against Tally, and is refused.
+  row 2346-N134), on 11 November 2026; ComplyEaze Bridge's note request is built to match it. A note to a registered
+  customer has not been posted, and is refused.
 - GST Purchase (#628): no Purchase built by ComplyEaze Bridge has been posted on a real Tally, and no live import of
   its request has been captured. The read of a supplier bill's month sends, byte for byte, the request of one lab
   run. The size per voucher that refuses a busy month, 16 KiB (about 1,000 vouchers a month), comes from one small lab
@@ -101,8 +111,8 @@ These changes are in ComplyEaze Bridge 0.9.0. Each line names the issue it comes
 - **The 0.9.0 package has not been run against a live TallyPrime.**
 - **Credit Notes and Debit Notes** are one note per batch, for a customer with no GSTIN in force, against a Sales
   invoice of the same financial year that is live in the book, in a note type numbered Manual with duplicates
-  prevented, posted only through `post_import` after approval. A note to a registered customer is refused. What has
-  been posted is in the record above (#2346).
+  prevented, posted only through `post_import` after approval. A note to a registered customer is refused. One note of
+  each kind has been posted, on one synthetic book and one TallyPrime release, through a source build (#2346).
 - **GST Purchases** are one per batch, from a supplier registered Regular in the company's own state whose ledger is
   not bill-wise, in a Purchase type numbered Manual with duplicates prevented; an inter-state Purchase (IGST) is not
   built. None has yet been posted on a real Tally. A book with a month of more than about 1,000 vouchers in the

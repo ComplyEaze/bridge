@@ -208,8 +208,8 @@ without Tally. We have not yet run the published 0.8.0 or 0.9.0 file against Tal
 0.7.0 file had one read-only run against TallyPrime 7.2 Silver, on one synthetic company, started by our test client
 rather than from Claude Desktop. The published 0.6.0 file posted one Contra to a synthetic company on 16 October 2026
 ([#1780](https://github.com/ComplyEaze/bridge/issues/1780)). The published Mac files of 0.7.0, 0.8.0 and 0.9.0 have
-not been run against TallyPrime. Whether a Credit Note built by Bridge has been posted on a real Tally is the first line
-of 0.9.0's live-run record in [the change list](./CHANGELOG.md); no Debit Note or Purchase built by Bridge has been.
+not been run against TallyPrime. On 5 December 2026 a source build posted one Credit Note and one Debit Note built by
+Bridge to a synthetic company on TallyPrime 7.2 Silver, each read back as verified; no Purchase built by Bridge has been posted.
 Every run, and what was not run, is in
 [the run record](./docs/agent/README.md#what-has-been-run-against-a-real-tallyprime).
 

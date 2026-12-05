@@ -1,0 +1,19 @@
+Row 2026-12-06-readback-timing notes (UTC). Sheet branch lab/2026-12-06-readback-timing at a9ef70b55c8e7440831744e2dedf8eaaa88f13b0. Kit SHA256.txt 6 of 6 equal (sha256 and size). Kit copied to a run folder on the lab PC, diff 0. No ComplyEaze Bridge build. The installed desktop client (one process) was left running and untouched, as in S6 and S7; no connection to 9001 other than Tally's own listener before step 0; no Bridge connector call from step 0 to the close. python -I 3.10.11, run from PowerShell; curl.exe on its path C:\Windows\System32\curl.exe first.
+2026-12-05T13:15Z step 0: Select Company with no company loaded (after row P5b's close). Filter BRIDGE CORPUS DENSE typed in three pieces, zoom after each; one row; Enter. Gateway: BRIDGE CORPUS DENSE alone, period 1-Apr-25 to 31-Mar-26, current date Tuesday 31-Mar-2026, SILVER, no prompt (step0-gateway.jpg, kept local). Folder: 20 files shut before loading, 23 loaded (EXPECT 23). tally.exe FileVersion 1.1.7.2 (TallyPrime 7.2). PC clock 2026-12-05T18:46:07+05:30 (2026-12-05T13:16:07Z).
+2026-12-05T13:16:07.731Z m0: curl 0, 200, 3,406 B, total 0.021 s; sha256 fcc9086d... = S7 b0; GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3, ALTVCHID 29900, ALTMSTID 328 (EXPECT met).
+2026-12-05T13:16:14.585Z r3-1a: 2,430 rows, 6,792,322 B, sha256 9262740a... = S7 c01a; first byte 0.716 s, total 0.746 s.
+2026-12-05T13:16:17.832Z r3-1b: the same answer; first byte 0.691 s, total 0.718 s. count-set1-r3.txt: byte-equal yes.
+2026-12-05T13:16:28.686Z r1b-1a: 1 row, voucher 1, GUID ...-00000001, 20250401, Sales, 2 ledger entries; 38,012 B, sha256 d46ed957...; total 0.338 s.
+2026-12-05T13:16:31.684Z r1b-1b: the same answer; total 0.373 s. count-set1-r1b.txt: byte-equal yes.
+2026-12-05T13:16:38.374Z r1a-1a: the same answer (38,012 B, d46ed957...); first byte 3.942 s, total 3.942 s.
+2026-12-05T13:16:47.714Z r1a-1b: the same answer; total 3.754 s. count-set1-r1a.txt: byte-equal yes; count-set1-r1b-vs-r1a.txt: R1b and R1a byte-equal yes.
+2026-12-05T13:17:00Z..13:19:02Z pause: nothing sent (2 min 2 s by the clock).
+2026-12-05T13:19:09.400Z r3-2a: same answer as set 1; total 0.681 s.
+2026-12-05T13:19:10.854Z r3-2b: same answer; total 0.649 s. count-set2-r3.txt: byte-equal yes. (The two R3 sends of set 2 were started by the run tool back to back without reading the first line in between; their times do not overlap: 2a ended 13:19:10.110Z, 2b started 13:19:10.854Z.)
+2026-12-05T13:19:20.446Z r1b-2a: same answer; total 0.360 s.
+2026-12-05T13:19:23.655Z r1b-2b: same answer; total 0.346 s. count-set2-r1b.txt: byte-equal yes.
+2026-12-05T13:19:32.893Z r1a-2a: same answer; total 4.428 s.
+2026-12-05T13:19:40.874Z r1a-2b: same answer; total 3.906 s. count-set2-r1a.txt and count-set2-r1b-vs-r1a.txt: byte-equal yes. count-all-r3.txt: 4 byte-equal yes. count-all-readback.txt: 8 byte-equal yes.
+2026-12-05T13:19:55.725Z mend: 3,406 B, sha256 fcc9086d... = m0; total 0.005 s.
+2026-12-05T13:20Z close: K: Company (menu click), SHut (menu click), Enter on the one line BRIDGE CORPUS DENSE. Select Company with no company loaded (step7-select-company.jpg, kept local). Folder 20 files (EXPECT 20). One tally.exe (20428) owns 9001, listening on IPv4 and IPv6.
+No stop rule tripped. No dialog. No send over 30 s.

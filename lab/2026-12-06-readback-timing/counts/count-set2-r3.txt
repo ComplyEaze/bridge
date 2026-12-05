@@ -1,0 +1,13 @@
+a-r3-2a-R3-numbers-month.xml: 6792322 bytes, sha256 9262740a99747d24b5dca947cef3e5224160032a15e8ba7be3923a120a40aaa9
+  rows 2430
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000001 number 1 date 20250401 type Sales ledger entries 0
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000002 number 2 date 20250401 type Sales ledger entries 0
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000003 number 3 date 20250401 type Sales ledger entries 0
+  (2427 more rows not printed)
+a-r3-2b-R3-numbers-month.xml: 6792322 bytes, sha256 9262740a99747d24b5dca947cef3e5224160032a15e8ba7be3923a120a40aaa9
+  rows 2430
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000001 number 1 date 20250401 type Sales ledger entries 0
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000002 number 2 date 20250401 type Sales ledger entries 0
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000003 number 3 date 20250401 type Sales ledger entries 0
+  (2427 more rows not printed)
+answers byte-equal to each other: yes (2 given)

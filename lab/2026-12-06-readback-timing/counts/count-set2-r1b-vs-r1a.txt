@@ -1,0 +1,7 @@
+a-r1b-2a-R1b-readback-month.xml: 38012 bytes, sha256 d46ed957a14b5d0c0055f9ac82cb937c375b6d1d7fc9628441adf873209e8462
+  rows 1
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000001 number 1 date 20250401 type Sales ledger entries 2
+a-r1a-2a-R1a-readback-year.xml: 38012 bytes, sha256 d46ed957a14b5d0c0055f9ac82cb937c375b6d1d7fc9628441adf873209e8462
+  rows 1
+  row: GUID d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000001 number 1 date 20250401 type Sales ledger entries 2
+answers byte-equal to each other: yes (2 given)

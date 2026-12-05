@@ -1,0 +1,3 @@
+Screens kept on the lab PC (not committed): name, bytes, sha256.
+step0-gateway.jpg 46776 12ca248c7a7b29bf0fea0eb0fec9f9458fd21c1edd02838da19b3af46cbd1d0e (DENSE alone on Gateway of Tally, SILVER, current date 31-Mar-2026, no prompt)
+step7-select-company.jpg 58461 997c0239e4823308c5df6fa421684e10f0903fb0aa8ef179733916e96a6f0726 (Select Company, no company loaded)

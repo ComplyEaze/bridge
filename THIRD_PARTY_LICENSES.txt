@@ -5,7 +5,7 @@ The native Rust dependency inventory and full license texts are provided in
 THIRD_PARTY_LICENSES_RUST.txt. This file covers the production frontend
 dependency graph from pnpm-lock.yaml.
 
-@tauri-apps/api 2.12.4
+@tauri-apps/api 2.13.0
 ----------------------
 License: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/tauri
@@ -32,7 +32,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-@types/react 19.3.0
+@types/react 19.3.3
 -------------------
 License: MIT
 Source: https://github.com/DefinitelyTyped/DefinitelyTyped
@@ -84,7 +84,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-lucide-react 1.66.0
+lucide-react 1.87.0
 -------------------
 License: ISC
 Source: https://github.com/lucide-icons/lucide

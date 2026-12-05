@@ -571,6 +571,35 @@ pub(super) fn class_guids(xml: &str, class: InvoiceClass) -> Result<Vec<String>,
         .collect()
 }
 
+/// Every voucher a window read of the invoice's number returned, by its
+/// lower-case GUID, with whether its class compute answered `class`: how a
+/// Purchase's supplier-ledger read of the same month, which carries no class
+/// computes, is classed (#628). A row with no GUID, a GUID twice or a class
+/// not answered is an error, never a voucher of another class.
+pub(super) fn guid_classes(
+    xml: &str,
+    class: InvoiceClass,
+) -> Result<std::collections::BTreeMap<String, bool>, &'static str> {
+    let mut classes = std::collections::BTreeMap::new();
+    for row in rows(xml, "VOUCHER")? {
+        let of_class = match row.one(class.reserved().tag())? {
+            Some("Yes") => true,
+            Some("No") => false,
+            _ => return Err("invoice_number_class_unread"),
+        };
+        let guid = row
+            .one("GUID")?
+            .map(str::trim)
+            .filter(|guid| !guid.is_empty())
+            .ok_or("invoice_number_row_guid_missing")?
+            .to_lowercase();
+        if classes.insert(guid, of_class).is_some() {
+            return Err("invoice_number_row_guid_repeated");
+        }
+    }
+    Ok(classes)
+}
+
 /// What a window answer that did not show the control holds instead (#2162
 /// item 13): its Sales-class row count, and the row of either class carrying
 /// the control's voucher GUID, if one does, as that row reads. `None` for the

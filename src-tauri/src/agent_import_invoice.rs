@@ -21,6 +21,7 @@ use super::super::failure_code::InvoiceRegistrationCode;
 use super::{xml_escape, EntrySide, ImportEntry, ImportVoucher, InvoiceClass, InvoiceReference};
 use crate::tally::approved_import::{
     ApprovedImportAdmissionError, InvoiceAnswers, InvoicePrecheckInput, InvoiceReadPlan,
+    SupplierBillAnswer, SupplierBillSend,
 };
 use bridge_tally_core::TallyDate;
 use serde::{Deserialize, Serialize};
@@ -158,6 +159,13 @@ pub(super) struct InvoiceObserved {
     /// is none, so a build without this field still reads such a batch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) hsn_warnings: Vec<wire::HsnWarning>,
+    /// The months of a Purchase's supplier-bill check that were too large to
+    /// read whole and were read only for the vouchers touching the supplier's
+    /// ledger (#628), each by its first day (YYYYMMDD), in order: shown to the
+    /// person approving and returned with the build and the post. Not written
+    /// when there is none, so a batch without this field still reads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) supplier_ledger_months: Vec<String>,
 }
 
 /// The tax head a ledger carries, as the compliance read reports it.
@@ -367,17 +375,21 @@ fn month_detail(first: &TallyDate, last: &TallyDate, reason: &str) -> String {
 /// also cause. Any other failure stays the read's own.
 fn supplier_bill_read_failed(
     month: &crate::agent::read_profiles::CalendarMonth,
+    sent: SupplierBillSend,
     failure: super::super::ToolFailure,
 ) -> InvoiceAdmission {
-    match window_failure_reason(&failure.code) {
+    match window_failure_reason(sent, &failure.code) {
         Some(reason) => InvoiceAdmission::Refused(vec![supplier_bills_not_checked(month, &reason)]),
         None => InvoiceAdmission::Failed(failure),
     }
 }
 
-/// Why a supplier-bill month whose read failed in transport with `code` was
-/// not checked, `None` for a failure that is not one of the two limits.
-fn window_failure_reason(code: &str) -> Option<String> {
+/// Why a supplier-bill month whose read `sent` failed in transport with
+/// `code` was not checked, `None` for a failure that is not one of the two
+/// limits. A month read for the supplier's ledger alone, because it was too
+/// large to read whole, is refused under the same reason, saying that read
+/// failed.
+fn window_failure_reason(sent: SupplierBillSend, code: &str) -> Option<String> {
     if !super::super::is_window_too_large_code(code) {
         return None;
     }
@@ -387,28 +399,41 @@ fn window_failure_reason(code: &str) -> Option<String> {
     } else {
         "supplier_bills_month_too_large"
     };
-    Some(format!("{reason} ({code})"))
+    Some(match sent {
+        SupplierBillSend::Month => format!("{reason} ({code})"),
+        SupplierBillSend::SupplierLedger => format!("{reason} (supplier's ledger read: {code})"),
+    })
 }
 
 /// The queue's rule for a Purchase's supplier-bill month (#628), the build's
-/// own: before the month is sent, the size its number month predicts
-/// (`month_bound`); after its read failed in transport, whether that failure
-/// is one of the two limits (`window_failure_reason`). A refusal names the
-/// month and why, as the build's does.
+/// own: before the month is sent, which read the size its number month
+/// predicts asks for (`MonthBound::send`), or a refusal; after the read it sent
+/// failed in transport, whether that failure is one of the two limits
+/// (`window_failure_reason`). A refusal names the month and why, as the
+/// build's does.
 pub(super) fn queued_supplier_bill(
     read: &crate::tally::approved_import::SupplierBillRead,
     step: crate::tally::approved_import::SupplierBillStep<'_>,
-) -> Result<(), ApprovedImportAdmissionError> {
+) -> Result<SupplierBillSend, ApprovedImportAdmissionError> {
     use crate::tally::approved_import::SupplierBillStep;
-    let reason = match step {
-        SupplierBillStep::Unsent(number) => supplier_bills::month_bound(number).refused(),
-        SupplierBillStep::Failed(code) => window_failure_reason(code),
+    let refused = |reason: &str| ApprovedImportAdmissionError::SupplierBillsNotChecked {
+        detail: month_detail(&read.first, &read.last, reason),
     };
-    match reason {
-        Some(reason) => Err(ApprovedImportAdmissionError::SupplierBillsNotChecked {
-            detail: month_detail(&read.first, &read.last, &reason),
-        }),
-        None => Ok(()),
+    match step {
+        SupplierBillStep::Unsent(number) => {
+            let ledger = read
+                .supplier_ledger
+                .as_ref()
+                .map(|_| ())
+                .map_err(|code| *code);
+            supplier_bills::month_bound(number)
+                .send(ledger)
+                .map_err(|reason| refused(&reason.detail()))
+        }
+        SupplierBillStep::Failed { sent, code } => match window_failure_reason(sent, code) {
+            Some(reason) => Err(refused(&reason)),
+            None => Ok(sent),
+        },
     }
 }
 
@@ -1897,6 +1922,7 @@ pub(super) fn first_difference(
         company_state,
         sales_ledgers,
         hsn_warnings,
+        supplier_ledger_months,
     } = recorded;
     if *voucher_type_guid != now.voucher_type_guid {
         Some("voucher_type")
@@ -1914,6 +1940,8 @@ pub(super) fn first_difference(
         Some("sales_ledgers")
     } else if *hsn_warnings != now.hsn_warnings {
         Some("hsn_warnings")
+    } else if *supplier_ledger_months != now.supplier_ledger_months {
+        Some("supplier_ledger_months")
     } else {
         None
     }
@@ -1975,6 +2003,7 @@ pub(super) fn encode_detail(field: &mut dyn FnMut(&[u8]), detail: &InvoiceDetail
             company_state,
             sales_ledgers,
             hsn_warnings,
+            supplier_ledger_months,
         }) => {
             field(b"1");
             field(voucher_type_guid.as_bytes());
@@ -2012,6 +2041,15 @@ pub(super) fn encode_detail(field: &mut dyn FnMut(&[u8]), detail: &InvoiceDetail
                     wire::HsnLevel::Company => field(b"company"),
                 }
                 field(characters.to_string().as_bytes());
+            }
+            // Nothing for an invoice with none (every invoice read whole), so
+            // its digest is unchanged; the tag is no HSN/SAC warning's code.
+            if !supplier_ledger_months.is_empty() {
+                field(b"supplier_ledger_months");
+                field(supplier_ledger_months.len().to_string().as_bytes());
+                for month in supplier_ledger_months {
+                    field(month.as_bytes());
+                }
             }
         }
     }
@@ -2363,6 +2401,16 @@ pub(super) fn hsn_warnings_json(voucher: &ImportVoucher) -> Vec<serde_json::Valu
             })
         })
         .collect()
+}
+
+/// The months of a saved Purchase's supplier-bill check read only for the
+/// vouchers touching the supplier's ledger (#628), each by its first day.
+pub(super) fn supplier_ledger_months(voucher: &ImportVoucher) -> &[String] {
+    voucher
+        .invoice
+        .as_ref()
+        .and_then(|detail| detail.observed.as_ref())
+        .map_or(&[], |observed| observed.supplier_ledger_months.as_slice())
 }
 
 /// The sales-line evidence of one read-back answer, for the tests of the
@@ -2920,6 +2968,9 @@ pub(super) enum Need {
     /// The supplier-bill read of the month at this index of a Purchase's
     /// bill's financial year, in order from April (#628).
     SupplierBills(usize),
+    /// The same month read for the vouchers touching the supplier's ledger
+    /// alone: a month too large to read whole (#628).
+    SupplierLedgerBills(usize),
     Registration,
     /// The company object, for the HSN/SAC check (asked once the classification
     /// admits).
@@ -3108,6 +3159,18 @@ impl InvoiceJudge<'_> {
                     .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
                 admitted(super::super::supplier_bill_month_read(company, month))
             }
+            Need::SupplierLedgerBills(index) => {
+                let months = self.supplier_bill_months()?;
+                let month = months
+                    .get(index)
+                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                let ledger = self
+                    .supplier_ledger()?
+                    .map_err(|_| unusable("invoice_read_plan_inconsistent"))?;
+                admitted(super::super::supplier_ledger_month_read(
+                    company, &ledger, month,
+                ))
+            }
             Need::Marks | Need::Listing => Err(unusable("invoice_read_plan_inconsistent")),
         }
     }
@@ -3223,6 +3286,23 @@ impl InvoiceJudge<'_> {
         .map(Some)
     }
 
+    /// A Purchase's supplier ledger as a month too large to read whole is
+    /// read by (#628): the party ledger the invoice names, in the catalogue's
+    /// spelling (the scope matches names exactly), or the code that says why
+    /// that name cannot be sent ledger-scoped. A busy month of a supplier
+    /// whose name is refused is refused as too large, naming that code.
+    fn supplier_ledger(
+        &self,
+    ) -> Result<Result<bridge_tally_protocol::ledger_scope::LedgerScopeName, &'static str>, Verdict>
+    {
+        let party =
+            party_entry(self.voucher).ok_or_else(|| refusing(refuse("invoice_party_missing")))?;
+        Ok(
+            bridge_tally_protocol::ledger_scope::LedgerScopeName::new(&party.ledger)
+                .map_err(|error| error.code()),
+        )
+    }
+
     /// The months a Purchase's supplier-bill reads cover (#628): every
     /// calendar month of its bill's financial year, April to March, which is
     /// also the Purchase's (`validate_supplier_bill`). A later month can hold
@@ -3309,6 +3389,10 @@ impl InvoiceJudge<'_> {
                         first: month.first().clone(),
                         last: month.last().clone(),
                         request: self.request(Need::SupplierBills(index))?,
+                        supplier_ledger: match self.supplier_ledger()? {
+                            Ok(_) => Ok(self.request(Need::SupplierLedgerBills(index))?),
+                            Err(code) => Err(code),
+                        },
                     })
                 })
                 .collect::<Result<_, _>>()?,
@@ -3566,8 +3650,11 @@ impl InvoiceJudge<'_> {
         // (#628). Each month's answer is judged as it arrives, as the number's
         // are; the first that holds a copy refuses, naming its voucher, and an
         // answer that cannot be judged refuses as not checked, so no later
-        // month is read. Every other invoice reads no month here.
+        // month is read. A month too large to read whole is read for the
+        // vouchers touching the supplier's ledger alone, and the observation
+        // names it. Every other invoice reads no month here.
         let bill_months = self.supplier_bill_months()?;
+        let mut supplier_ledger_months = Vec::new();
         if !bill_months.is_empty() {
             // Each bill month is paired with the number month of the same
             // dates (a Purchase's bill is in its own year); lists of two
@@ -3590,21 +3677,54 @@ impl InvoiceJudge<'_> {
                 ledger: &party_name,
                 gstin,
             };
-            for (month, body) in bill_months.iter().zip(&answers.supplier_bills) {
-                // The control: the number read of the same month.
-                let control = number_of(month)
-                    .ok_or("supplier_bills_control_unavailable")
-                    .and_then(|number| wire::class_guids(number, class));
-                let judged = control.and_then(|control| {
-                    supplier_bills::copy_in_month(
-                        body,
-                        self.identity.company_guid(),
-                        month,
-                        &supplier,
-                        &incoming,
-                        &control,
-                    )
-                });
+            // Which read checks each month, from its number month's size: the
+            // same rule the queue asks before it sends each month.
+            let ledger = self.supplier_ledger()?.map(|_| ());
+            let send = |month: &crate::agent::read_profiles::CalendarMonth| {
+                supplier_bills::month_bound(number_of(month).map(String::as_str)).send(ledger)
+            };
+            for (month, answer) in bill_months.iter().zip(&answers.supplier_bills) {
+                let judged = match (send(month), answer) {
+                    // The control: the number read of the same month.
+                    (Ok(SupplierBillSend::Month), SupplierBillAnswer::Month(body)) => {
+                        number_of(month)
+                            .ok_or("supplier_bills_control_unavailable")
+                            .and_then(|number| wire::class_guids(number, class))
+                            .and_then(|control| {
+                                supplier_bills::copy_in_month(
+                                    body,
+                                    self.identity.company_guid(),
+                                    month,
+                                    &supplier,
+                                    &incoming,
+                                    &control,
+                                )
+                            })
+                    }
+                    // Classed, row by row, by the number read of the same
+                    // month, which must hold every row.
+                    (
+                        Ok(SupplierBillSend::SupplierLedger),
+                        SupplierBillAnswer::SupplierLedger(body),
+                    ) => {
+                        supplier_ledger_months.push(month.first().as_str().to_string());
+                        number_of(month)
+                            .ok_or("supplier_bills_control_unavailable")
+                            .and_then(|number| wire::guid_classes(number, class))
+                            .and_then(|classes| {
+                                supplier_bills::copy_in_supplier_ledger_month(
+                                    body,
+                                    self.identity.company_guid(),
+                                    month,
+                                    &supplier,
+                                    &incoming,
+                                    &classes,
+                                )
+                            })
+                    }
+                    // An answer to a read the rule would not have sent.
+                    _ => return Err(unusable("invoice_read_plan_inconsistent")),
+                };
                 match judged {
                     Ok(None) => {}
                     Ok(Some(supplier_bills::BookedCopy::Booked(holder))) => {
@@ -3624,23 +3744,22 @@ impl InvoiceJudge<'_> {
                     }
                 }
             }
-            // The next month is sent only if its number month predicts its
-            // answer within the read budget (`month_bound`).
-            if let Some(month) = bill_months.get(answers.supplier_bills.len()) {
-                let bound = supplier_bills::month_bound(number_of(month).map(String::as_str));
-                if let Some(reason) = bound.refused() {
-                    return Err(refusing(supplier_bills_not_checked(month, &reason)));
-                }
+            // The next month is read whole only if its number month predicts
+            // its answer within the read budget (`month_bound`), else for the
+            // supplier's ledger alone, else not at all.
+            let next = answers.supplier_bills.len();
+            if let Some(month) = bill_months.get(next) {
+                return Err(match send(month) {
+                    Ok(SupplierBillSend::Month) => Verdict::Need(Need::SupplierBills(next)),
+                    Ok(SupplierBillSend::SupplierLedger) => {
+                        Verdict::Need(Need::SupplierLedgerBills(next))
+                    }
+                    Err(reason) => refusing(supplier_bills_not_checked(month, &reason.detail())),
+                });
             }
         }
-        match answers.supplier_bills.len().cmp(&bill_months.len()) {
-            std::cmp::Ordering::Less => {
-                return Err(Verdict::Need(Need::SupplierBills(
-                    answers.supplier_bills.len(),
-                )));
-            }
-            std::cmp::Ordering::Greater => return Err(unusable("invoice_read_plan_inconsistent")),
-            std::cmp::Ordering::Equal => {}
+        if answers.supplier_bills.len() != bill_months.len() {
+            return Err(unusable("invoice_read_plan_inconsistent"));
         }
 
         // 4. The company's own GST registration in force on the invoice date
@@ -3696,6 +3815,7 @@ impl InvoiceJudge<'_> {
             registration.state,
             sales_ledgers,
             hsn_warnings,
+            supplier_ledger_months,
         ))
     }
 
@@ -3900,19 +4020,29 @@ impl super::super::Server {
                     | Need::NumberControl
                     | Need::OriginalInvoice
                     | Need::SupplierBills(_)
+                    | Need::SupplierLedgerBills(_)
                     | Need::GroupHsn
                     | Need::Registration => {
                         let request = judge.request(need).map_err(admission_of)?;
                         let (xml, read, _) =
                             match (need, self.post_admitted_read(identity, request).await) {
                                 (_, Ok(answer)) => answer,
-                                (Need::SupplierBills(index), Err(failure)) => {
+                                (
+                                    Need::SupplierBills(index) | Need::SupplierLedgerBills(index),
+                                    Err(failure),
+                                ) => {
                                     let months =
                                         judge.supplier_bill_months().map_err(admission_of)?;
                                     let month = months
                                         .get(index)
                                         .ok_or_else(|| failed("invoice_read_plan_inconsistent"))?;
-                                    return Err(supplier_bill_read_failed(month, failure));
+                                    let sent = match need {
+                                        Need::SupplierLedgerBills(_) => {
+                                            SupplierBillSend::SupplierLedger
+                                        }
+                                        _ => SupplierBillSend::Month,
+                                    };
+                                    return Err(supplier_bill_read_failed(month, sent, failure));
                                 }
                                 (_, Err(failure)) => return Err(failure.into()),
                             };
@@ -3925,7 +4055,13 @@ impl super::super::Server {
                                 continue;
                             }
                             Need::SupplierBills(_) => {
-                                answers.supplier_bills.push(xml);
+                                answers.supplier_bills.push(SupplierBillAnswer::Month(xml));
+                                continue;
+                            }
+                            Need::SupplierLedgerBills(_) => {
+                                answers
+                                    .supplier_bills
+                                    .push(SupplierBillAnswer::SupplierLedger(xml));
                                 continue;
                             }
                             Need::Rates => &mut answers.rates,
@@ -3986,6 +4122,7 @@ fn observe(
     company_state: String,
     sales_ledgers: Vec<String>,
     hsn_warnings: Vec<wire::HsnWarning>,
+    supplier_ledger_months: Vec<String>,
 ) -> InvoiceObserved {
     let party_gstin = match party {
         GstinEvidence::InForce(gstin) => Some(gstin.clone()),
@@ -4007,6 +4144,7 @@ fn observe(
         company_state,
         sales_ledgers,
         hsn_warnings,
+        supplier_ledger_months,
     }
 }
 

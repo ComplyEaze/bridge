@@ -3052,6 +3052,7 @@ fn a_saved_batch_holds_exactly_these_records() {
                         company_state: _,
                         sales_ledgers: _,
                         hsn_warnings,
+                        supplier_ledger_months: _,
                     }),
             }) = invoice
             {
@@ -4936,6 +4937,48 @@ fn an_hsn_warning_changes_the_checked_line_and_never_the_windows_size() {
     );
     assert_ne!(warned, clean);
     assert!(warned.lines().count() <= 24 && warned.chars().count() <= 1_600);
+}
+
+/// A Purchase whose supplier-bill check read some months for the supplier's
+/// ledger only (#628) says so first: how many months, and that a copy there
+/// may be missed. Only the other months are said not to hold the bill, and the
+/// GSTIN tie is never claimed when every month was read by the ledger. One
+/// line, fitting the dialog for up to the twelve months of a year and a
+/// one-digit ledger count, claiming no wider check than the plain line.
+#[test]
+fn a_purchase_checked_by_the_suppliers_ledger_only_says_so_first() {
+    assert_eq!(
+        super::purchase_checked_ledger_only_line(1, 0),
+        "1 mo. by supplier ledger only, may miss copies; others: bill not in FY Purchases of ledger/GSTIN."
+    );
+    assert_eq!(
+        super::purchase_checked_ledger_only_line(2, 3),
+        "2 mo. by supplier ledger only, may miss copies; rest: not in FY Purchases. HSN/SAC: 3 to check."
+    );
+    assert_eq!(
+        super::purchase_checked_ledger_only_line(12, 0),
+        "12 mo. by supplier ledger only, may miss copies of this bill."
+    );
+    assert_eq!(
+        super::purchase_checked_ledger_only_line(12, 4),
+        "12 mo. by supplier ledger only, may miss copies of this bill. HSN/SAC: 4 to check."
+    );
+    for months in 1..=12 {
+        for ledgers in 0..=9 {
+            let line = super::purchase_checked_ledger_only_line(months, ledgers);
+            assert_eq!(line.lines().count(), 1, "{line}");
+            assert!(line.chars().count() <= 100, "{line}");
+            assert!(
+                line.starts_with(&format!(
+                    "{months} mo. by supplier ledger only, may miss copies"
+                )),
+                "{line}"
+            );
+            assert_eq!(line.contains("not in FY Purchases"), months < 12, "{line}");
+            assert!(!line.contains("number"), "{line}");
+            assert!(!line.contains("duplicate"), "{line}");
+        }
+    }
 }
 
 /// A Purchase's approval (#628) names the supplier and the supplier's bill

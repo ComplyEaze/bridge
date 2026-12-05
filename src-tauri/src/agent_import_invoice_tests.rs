@@ -738,6 +738,7 @@ fn observed() -> InvoiceObserved {
         company_state: RAJ.to_string(),
         sales_ledgers: vec!["Sales".to_string()],
         hsn_warnings: Vec::new(),
+        supplier_ledger_months: Vec::new(),
     }
 }
 
@@ -2452,6 +2453,7 @@ fn what_the_build_records_follows_the_customers_evidence() {
         RAJ.into(),
         vec!["Sales".into()],
         Vec::new(),
+        Vec::new(),
     );
     assert_eq!(
         registered,
@@ -2464,6 +2466,7 @@ fn what_the_build_records_follows_the_customers_evidence() {
             company_state: RAJ.into(),
             sales_ledgers: vec!["Sales".into()],
             hsn_warnings: Vec::new(),
+            supplier_ledger_months: Vec::new(),
         }
     );
     let unregistered = observe(
@@ -2472,6 +2475,7 @@ fn what_the_build_records_follows_the_customers_evidence() {
         false,
         RAJ.into(),
         vec!["Sales".into()],
+        Vec::new(),
         Vec::new(),
     );
     assert_eq!(
@@ -4062,6 +4066,7 @@ fn pilot_invoice(
                 company_state: RAJ.to_string(),
                 sales_ledgers: sales.iter().map(|ledger| ledger.to_string()).collect(),
                 hsn_warnings: Vec::new(),
+                supplier_ledger_months: Vec::new(),
             }),
         }),
         entries,

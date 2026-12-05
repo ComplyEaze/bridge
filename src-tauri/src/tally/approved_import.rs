@@ -232,10 +232,13 @@ pub(crate) struct InvoiceReadPlan {
     pub(crate) original_invoice: Option<AgentReadRequest>,
     /// A Purchase's supplier-bill reads (#628): every voucher of each calendar
     /// month of its bill's financial year, April to March, in which a copy of
-    /// the bill is looked for. Empty for every other invoice.
+    /// the bill is looked for, or, for a month too large for that read, the
+    /// month's vouchers touching the supplier's ledger. Empty for every other
+    /// invoice.
     pub(crate) supplier_bills: Vec<SupplierBillRead>,
-    /// What the queue asks of each supplier-bill month before it is sent, and
-    /// of one whose read failed in transport: the admission's own rule.
+    /// What the queue asks of each supplier-bill month before it is sent
+    /// (which read, or none), and of one whose read failed in transport: the
+    /// admission's own rule.
     pub(crate) supplier_bill_rule: SupplierBillRule,
     pub(crate) registration: AgentReadRequest,
     /// The company object the HSN/SAC check reads once the classification
@@ -263,27 +266,55 @@ pub(crate) type InvoicePrechecker =
     fn(&InvoicePrecheckInput<'_>) -> Result<(), ApprovedImportAdmissionError>;
 
 /// One month of a Purchase's supplier-bill reads (#628): its first and last
-/// day, and its read.
+/// day, its read of every voucher, and its read of the vouchers touching the
+/// supplier's ledger, sent instead for a month too large for the first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SupplierBillRead {
     pub(crate) first: TallyDate,
     pub(crate) last: TallyDate,
     pub(crate) request: AgentReadRequest,
+    /// The supplier's-ledger read of the month, or the code that says why the
+    /// supplier's ledger name cannot be sent in one.
+    pub(crate) supplier_ledger: Result<AgentReadRequest, &'static str>,
+}
+
+/// Which of a supplier-bill month's two reads the rule has the queue send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SupplierBillSend {
+    /// Every voucher of the month ([`SupplierBillRead::request`]).
+    Month,
+    /// The vouchers touching the supplier's ledger
+    /// ([`SupplierBillRead::supplier_ledger`]).
+    SupplierLedger,
 }
 
 /// Where the queue is with a supplier-bill month when it asks the rule.
 pub(crate) enum SupplierBillStep<'a> {
     /// Not yet sent: the answer to the same month's number read, if read.
     Unsent(Option<&'a str>),
-    /// Its read failed in transport, with this safe code.
-    Failed(&'static str),
+    /// The read it sent failed in transport, with this safe code.
+    Failed {
+        sent: SupplierBillSend,
+        code: &'static str,
+    },
 }
 
 /// A function of the invoice module that the queue runs for each supplier-bill
-/// month. A refusal stops the reads; `Ok` after a failed read leaves that
-/// failure as it was.
-pub(crate) type SupplierBillRule =
-    fn(&SupplierBillRead, SupplierBillStep<'_>) -> Result<(), ApprovedImportAdmissionError>;
+/// month: before it is sent, which read to send or a refusal; after the read
+/// failed in transport, a refusal, or `Ok` (whatever it holds), which leaves
+/// that failure as it was. A refusal stops the reads.
+pub(crate) type SupplierBillRule = fn(
+    &SupplierBillRead,
+    SupplierBillStep<'_>,
+) -> Result<SupplierBillSend, ApprovedImportAdmissionError>;
+
+/// One supplier-bill month's answer, tagged with the read it answers, so the
+/// judge never takes one read's answer for the other's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SupplierBillAnswer {
+    Month(String),
+    SupplierLedger(String),
+}
 
 /// What the queue read for an [`InvoiceReadPlan`], or what the build has read
 /// of one so far: each answer is `None` until it is read. The admission's judge
@@ -300,7 +331,7 @@ pub(crate) struct InvoiceAnswers {
     pub(crate) number_control: Option<String>,
     pub(crate) original_invoice: Option<String>,
     /// The answers to the plan's supplier-bill reads, in order, as far as read.
-    pub(crate) supplier_bills: Vec<String>,
+    pub(crate) supplier_bills: Vec<SupplierBillAnswer>,
     pub(crate) registration: Option<String>,
     pub(crate) company_hsn: Option<String>,
     pub(crate) group_hsn: Option<String>,

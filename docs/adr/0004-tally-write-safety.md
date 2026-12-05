@@ -1092,11 +1092,29 @@ Items 1 and 6 are closed by a refusal at the build (#2321). Item 4 is done (#230
 
 **Evidence: narrower than Sales.**
 
-- The Purchase request is this build's own: no live import of a Purchase has been captured.
+- One Purchase posted end to end, PARTIAL (one run, 5 December 2026, lab branch `lab/2026-12-05-proof-rows` at 3524d7d8d, folder p2; a source build of master a0d2940ef on TallyPrime 7.2 Silver, synthetic `BRIDGE PILOT LAB`). One GST Purchase built by ComplyEaze Bridge was posted through `post_import` and read back `posted_verified`. A rebuild of the same supplier's bill was then refused `purchase_supplier_bill_already_booked` before any write. A later `gst_status` read showed it included, not uncertain.
 - The supplier-bill month read sends, byte for byte, the request of lab row 628-C0b R1.
-- No Purchase has been posted end to end in a lab. That row is owed.
-- The size bound per voucher that refuses a busy month before its read is sent is PARTIAL: one small lab book.
+- The size bound per voucher that refuses a busy month before its read is sent is PARTIAL: one small lab book. No lab book reaches it yet: the two large ones (voucher marks 29,900 and 30,168) refuse every invoice build at the 25,000 voucher-mark cap (`INVOICE_MAX_VOUCHER_MARK`) before any month is checked.
 
 **Downgrade.** Once a Purchase batch is saved, `mcp-v0.8.0` and any older release refuses this computer's import journal: its voucher type enum has no Purchase. This follows from that release's source and was not run. The change-list entry names the recovery.
 
 **Rollback.** Remove the entry. A Purchase is then refused again before any request, and a saved one is not posted. A journal that already holds a Purchase record stays readable by this release and by any later one.
+
+## Amendment — 2026-12-05: a busy supplier-bill month read by the supplier's ledger (#628)
+
+**Decision.** A month of the supplier bill's year that its number read predicts past the read budget is no longer refused outright. It is read with the released ledger-scoped window request instead, the one the `outstandings` party detail sends (#1356), keyed by the month. No new request shape is added. The control is restated for what is read: each row must fall in the month, be tied to the supplier, and appear in that month's number read, which gives its class. The month is still refused as `purchase_supplier_bills_not_checked` when that read is too large or too slow, when its answer is a failed answer or is cut short, or when the supplier's ledger name cannot be sent in it (`LedgerScopeName`). A lost connection (`tally_connection_failed`) or a response the transport cuts short (`response_truncated`) fails the build under its own code instead, as it does for the whole-month read. The build, the post and the approval window name each such month, and the approval line says first that a copy there may be missed.
+
+**What it can miss in those months.**
+
+- A copy under another ledger tied to the supplier only by its GSTIN.
+- A copy under another ledger of the same supplier with no GSTIN.
+- A copy whose bill number only the bill date would match, because the read carries no bill date.
+- Anything the `Vouchers : Ledger` collection leaves out.
+
+A copy that is found is refused as possibly booked, never as booked. A well-formed answer with no row is taken as a month with no copy: whether the read returned every voucher of the ledger is not checked.
+
+**Evidence.** Unmeasured. No lab book reaches a busy month yet (see the amendment above). Owed: the ledger read of one month for a supplier that is a small share of a dense month, set against the book-wide read of that month; an optional and a cancelled voucher in that ledger; and a name that matches no ledger.
+
+**Downgrade.** A saved Purchase with a ledger-only month carries `supplier_ledger_months` in its observation. That field is written only when it holds a month. `InvoiceObserved` denies unknown fields, so a release without this change, 0.9.0 included, can refuse an import journal that holds such a Purchase. This follows from the source and was not run. The change-list entry names the recovery.
+
+**Rollback.** Revert the change. A busy month is then refused before its read, as before. A journal already holding a Purchase with a ledger-only month meets the downgrade above.

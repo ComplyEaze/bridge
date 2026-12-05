@@ -3661,6 +3661,32 @@ fn purchase_checked_hsn_line(ledgers: usize) -> String {
     )
 }
 
+/// The Purchase's checked lines when `months` of its supplier-bill check, too
+/// large to read whole, were read only for the vouchers touching the
+/// supplier's ledger (#628). It says so before anything else: in those months
+/// the GSTIN was not looked for on its own and a copy can be missed, so the
+/// bill is not said to be absent there. Only the other months are said not to
+/// hold it (none when all twelve were read by the ledger), the GSTIN tie
+/// named only when there is room. One line, as the plain line is: a second
+/// would push an ordinary Purchase past the window's line count. At most 100
+/// characters while `months` is at most 12 and `hsn_ledgers` has one digit.
+pub(super) fn purchase_checked_ledger_only_line(months: usize, hsn_ledgers: usize) -> String {
+    let hsn = if hsn_ledgers == 0 {
+        String::new()
+    } else {
+        format!(" HSN/SAC: {hsn_ledgers} to check.")
+    };
+    if months >= 12 {
+        format!("{months} mo. by supplier ledger only, may miss copies of this bill.{hsn}")
+    } else if hsn_ledgers == 0 {
+        format!(
+            "{months} mo. by supplier ledger only, may miss copies; others: bill not in FY Purchases of ledger/GSTIN."
+        )
+    } else {
+        format!("{months} mo. by supplier ledger only, may miss copies; rest: not in FY Purchases.{hsn}")
+    }
+}
+
 /// The approval text of one Sales invoice, Credit Note or Debit Note: what a
 /// person must see to say yes to a GST document. The party with its GSTIN and
 /// registration, the place of supply, the invoice number (which is also a
@@ -3796,7 +3822,11 @@ fn invoice_review_preview(
         .map(|warning| warning.ledger.as_str())
         .collect::<std::collections::BTreeSet<_>>()
         .len();
+    let ledger_only = observed.supplier_ledger_months.len();
     let checked = match (class, warned) {
+        (InvoiceClass::Purchase, _) if ledger_only > 0 => {
+            purchase_checked_ledger_only_line(ledger_only, warned)
+        }
         (InvoiceClass::Purchase, 0) => PURCHASE_CHECKED_LINE.to_string(),
         (InvoiceClass::Purchase, _) => purchase_checked_hsn_line(warned),
         (InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote, 0) => {

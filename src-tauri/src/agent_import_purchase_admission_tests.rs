@@ -1,7 +1,8 @@
 //! A Purchase admitted on the pilot lab's answers turned round (#628).
 //!
-//! DERIVED, not Tally's bytes: no Purchase has been read or posted on the lab
-//! book. Every answer here is the capture the Sales admission is served, with
+//! DERIVED, not Tally's bytes: when these were written no Purchase had been
+//! read or posted on the lab book, and no answer here is from the one Purchase a
+//! source build has since posted there (5 Dec 2026, the run record). Every answer here is the capture the Sales admission is served, with
 //! counted edits that stand for the book set up for a purchase: the invoice's
 //! party under Sundry Creditors and its two service ledgers under Purchase
 //! Accounts (the listing, the paired listing, the rates read and the

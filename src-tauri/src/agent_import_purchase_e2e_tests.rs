@@ -1,6 +1,8 @@
 //! A Purchase built through the tool on the pilot lab's answers turned round
-//! (#628). DERIVED, not Tally's bytes: no Purchase has been read or posted on
-//! the lab book. Each answer is the capture the Sales build is served, with
+//! (#628). DERIVED, not Tally's bytes: when these were written no Purchase had
+//! been read or posted on the lab book, and no answer here is from the one
+//! Purchase a source build has since posted there (5 Dec 2026, the run record).
+//! Each answer is the capture the Sales build is served, with
 //! counted edits standing for a book set up for a purchase (the party under
 //! Sundry Creditors and made Regular, the service ledgers under Purchase
 //! Accounts, the voucher type `BRIDGE Sales` a child of Purchase, the month
@@ -403,7 +405,8 @@ async fn a_purchase_over_the_window_is_refused_keeping_the_suppliers_bill_number
 // turned round (`turned_round`, DERIVED), and the number's months sent again
 // after the read-back are the captures with their class compute turned round
 // (`purchase_number_month`, DERIVED, `U` included). Tally's answer to the
-// import `Z` is the Sales post's own: no Purchase has been posted on the lab.
+// import `Z` is the Sales post's own, not the answer to the one Purchase a
+// source build has since posted on the lab book (5 Dec 2026, the run record).
 
 /// The supplier-bill months' paired reads, April to March, as an order writes
 /// them.

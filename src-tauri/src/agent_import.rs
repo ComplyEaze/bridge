@@ -530,16 +530,23 @@ impl VoucherType {
 // only (§9.16); ADR 0004's amendment of 2026-11-09 lists what it still owes.
 // The two notes (#2346) carry narrower evidence still: the one capture is a
 // Credit Note request Tally took and read back as sent on the pilot lab's book
-// (row 2346-N134, the `pilot-lab` PROVENANCE), which its render is pinned to;
-// no Debit Note is captured, and no note has been posted end to end through
-// post_import. A note is built only into a type numbered Manual with
+// (row 2346-N134, the `pilot-lab` PROVENANCE), which its render is pinned to.
+// On 5 Dec 2026 a source build of this code (master a0d2940ef) posted one
+// Credit Note and one Debit Note end to end through post_import on the same
+// synthetic book, TallyPrime 7.2 Silver, each read back posted_verified (lab
+// branch `lab/2026-12-05-proof-rows`, folder p1); no Debit Note request is
+// pinned as a fixture here, and no note to a registered customer is measured.
+// A note is built only into a type numbered Manual with
 // duplicates prevented (`resolve_voucher_type`), against a live Sales invoice
 // of its year, for a customer with no GSTIN in force, each refused otherwise.
 // A Purchase (#628) carries the narrowest evidence of all. The Purchase
-// request is this build's own: no live import of a Purchase is captured. The
-// supplier-bill month read sends, byte for byte, the request of lab row
-// 628-C0b R1 (`agent_import_request_bytes_tests.rs`). No Purchase has been
-// posted end to end in a lab. The size bound per voucher that refuses a busy
+// request pinned here is this build's own: no live import of a Purchase is
+// pinned as a capture. The supplier-bill month read sends, byte for byte, the
+// request of lab row 628-C0b R1 (`agent_import_request_bytes_tests.rs`). On
+// 5 Dec 2026 the source build named above posted one Purchase end to end
+// through post_import on the pilot lab's book, read back posted_verified (lab branch
+// `lab/2026-12-05-proof-rows`, folder p2); its request is not pinned as a
+// fixture here. The size bound per voucher that refuses a busy
 // month before its read is sent is PARTIAL evidence, from one small book
 // (`SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER`). A Purchase is built only into a
 // type numbered Manual with duplicates prevented, from a supplier registered
@@ -4047,8 +4054,9 @@ impl Server {
         }
     }
 
-    /// The batch of this company that stops every further Sales post
-    /// (`ledger::invoice_stop`), read under the shared admission lock and
+    /// The batch of this company that stops every further invoice post (a
+    /// Sales invoice, Credit Note, Debit Note or Purchase;
+    /// `ledger::invoice_stops`), read under the shared admission lock and
     /// released at once.
     pub(super) fn import_invoice_stop(
         &self,
@@ -4858,16 +4866,19 @@ fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
             voucher.voucher_type.bank_shape(),
             voucher.voucher_type.invoice_class(),
         ) {
-            // §9.19 read two Purchases keyed by hand; no Purchase was imported,
-            // by hand or by Bridge (#628).
-            (None, Some(InvoiceClass::Purchase)) => (
-                "hand_keyed_reads_only_no_import",
-                "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
-            ),
+            // On 5 Dec 2026 a source build posted one Credit Note, one Debit
+            // Note and one Purchase, each built by Bridge, through post_import
+            // on one synthetic lab book and read each back verified (#2346,
+            // #628); the run record names the lab branch. One post of each on
+            // one book, nothing wider.
             (
                 None,
-                Some(InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote),
+                Some(InvoiceClass::Purchase | InvoiceClass::CreditNote | InvoiceClass::DebitNote),
             ) => (
+                "one_bridge_post_verified_on_one_synthetic_lab_book",
+                "docs/agent/README.md",
+            ),
+            (None, Some(InvoiceClass::Sales)) => (
                 "hand_keyed_reads_and_hand_imports_not_bridge_posted",
                 "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
             ),

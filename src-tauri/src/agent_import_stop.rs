@@ -1,7 +1,9 @@
-//! A person's release of the Sales stop (ADR 0004, slice 4).
+//! A person's release of the invoice stop (ADR 0004, slice 4).
 //!
-//! A Sales invoice that was sent to Tally and is not verified posted stops
-//! every further invoice of its company (`ledger::invoice_stops`). The stop
+//! An invoice (a Sales invoice, Credit Note, Debit Note or Purchase) that was
+//! sent to Tally and is not verified posted stops every further invoice of
+//! those four kinds for its company (`ledger::invoice_stops`); a Journal,
+//! Payment, Receipt or Contra is not stopped. The stop
 //! lifts by itself when a later verification reads that batch `posted_verified`.
 //! Otherwise only a person lifts it, and this is the one way: after they have
 //! checked the invoice in Tally, they answer a native dialog the model cannot

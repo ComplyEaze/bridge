@@ -984,3 +984,48 @@ async fn a_busy_months_ledger_read_too_large_or_unreadable_refuses_as_not_checke
         assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
     }
 }
+
+/// What the supplier-ledger read cannot tell apart, pinned as it stands: an
+/// answer that is well formed and holds no voucher (as a `CHILDOF` matching no
+/// ledger might answer, not measured) is taken as a month with no copy, and
+/// the Purchase is admitted with June named as read by the supplier's ledger
+/// only, the note the approval and the result carry. The control there is
+/// only that each row returned is in June's number read; nothing requires a
+/// row. The name sent is the party ledger the build resolved by its exact name
+/// in the live catalogue, so it names a ledger the book holds; whether Tally
+/// reads it as that ledger is not measured.
+#[tokio::test]
+async fn an_empty_ledger_answer_is_taken_as_a_month_with_no_copy_and_noted() {
+    use crate::agent::agent_import::tests::supplier_bill_answers::ledger_answer_of;
+    let empty = ledger_answer_of(&pilot_lab_guid(), &[]);
+    let (seen, voucher, requests, order) = admit_busy_june_by_ledger(answer(empty)).await;
+    assert_eq!(seen, Ok(()));
+    assert_eq!(requests.len(), order.len());
+    let observed = voucher.invoice.as_ref().unwrap().observed.as_ref().unwrap();
+    assert_eq!(
+        observed.supplier_ledger_months,
+        vec!["20260601".to_string()]
+    );
+}
+
+/// An answer cut just after a whole voucher row, its collection and envelope
+/// never closed, is refused as not checked, the read failing as
+/// `agent_read_protocol_invalid`, never judged on the rows it holds. Nothing
+/// is sent after June's read.
+#[tokio::test]
+async fn a_ledger_answer_cut_at_a_row_boundary_refuses_as_not_checked() {
+    let whole = june_ledger_answer("SB/12");
+    let end = whole.find("</VOUCHER>").unwrap() + "</VOUCHER>".len();
+    assert!(whole[end..].contains("</COLLECTION>"));
+    let cut = whole[..end].to_string();
+    let (seen, voucher, requests, order) = admit_busy_june_by_ledger(answer(cut)).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bills_not_checked",
+            "20260601 to 20260630: agent_read_protocol_invalid".to_string()
+        )])
+    );
+    assert_eq!(requests.len(), bill_read_at(&order, 'F') + 6);
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+}

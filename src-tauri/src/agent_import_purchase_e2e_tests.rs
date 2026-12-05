@@ -1045,7 +1045,7 @@ async fn a_purchase_with_a_busy_month_read_by_the_suppliers_ledger_is_posted_say
     );
     assert!(
         posted.preview.lines().any(|line| line
-            == "Checked: supplier, tax, bill date; bill not in FY Purchases of ledger/GSTIN (1 mo. ledger only)."),
+            == "1 mo. by supplier ledger only, may miss copies; others: bill not in FY Purchases of ledger/GSTIN."),
         "{}",
         posted.preview
     );

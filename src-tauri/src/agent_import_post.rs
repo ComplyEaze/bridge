@@ -3661,21 +3661,29 @@ fn purchase_checked_hsn_line(ledgers: usize) -> String {
     )
 }
 
-/// The Purchase's checked line when `months` of its supplier-bill check, too
+/// The Purchase's checked lines when `months` of its supplier-bill check, too
 /// large to read whole, were read only for the vouchers touching the
-/// supplier's ledger (#628): in those months the GSTIN was not looked for on
-/// its own, so the line says how many were checked by the ledger only. With an
-/// HSN/SAC warning it names less of what was checked, to fit. At most 97
-/// characters while `months` is at most 12 and `ledgers` has one digit.
+/// supplier's ledger (#628). It says so before anything else: in those months
+/// the GSTIN was not looked for on its own and a copy can be missed, so the
+/// bill is not said to be absent there. Only the other months are said not to
+/// hold it (none when all twelve were read by the ledger), the GSTIN tie
+/// named only when there is room. One line, as the plain line is: a second
+/// would push an ordinary Purchase past the window's line count. At most 100
+/// characters while `months` is at most 12 and `hsn_ledgers` has one digit.
 pub(super) fn purchase_checked_ledger_only_line(months: usize, hsn_ledgers: usize) -> String {
-    if hsn_ledgers == 0 {
+    let hsn = if hsn_ledgers == 0 {
+        String::new()
+    } else {
+        format!(" HSN/SAC: {hsn_ledgers} to check.")
+    };
+    if months >= 12 {
+        format!("{months} mo. by supplier ledger only, may miss copies of this bill.{hsn}")
+    } else if hsn_ledgers == 0 {
         format!(
-            "Checked: supplier, tax, bill date; bill not in FY Purchases of ledger/GSTIN ({months} mo. ledger only)."
+            "{months} mo. by supplier ledger only, may miss copies; others: bill not in FY Purchases of ledger/GSTIN."
         )
     } else {
-        format!(
-            "Checked: supplier, tax; bill not in FY Purchases ({months} mo. ledger only). HSN/SAC: {hsn_ledgers} to check."
-        )
+        format!("{months} mo. by supplier ledger only, may miss copies; rest: not in FY Purchases.{hsn}")
     }
 }
 

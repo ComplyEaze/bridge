@@ -1289,7 +1289,10 @@ fn a_purchase_read_by_its_suppliers_ledger_only_is_built_with_the_month_and_the_
         serde_json::json!([PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING])
     );
     for said in [
+        "so a copy of this bill there may be missed",
         "under another ledger, tied to the supplier only by its GSTIN, is not found",
+        "another ledger of the same supplier that carries no GSTIN",
+        "an earlier one since renamed",
         "possibly booked, never as booked",
         "not measured on a real Tally",
     ] {

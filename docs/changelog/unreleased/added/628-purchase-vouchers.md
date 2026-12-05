@@ -3,10 +3,9 @@
   or before the Purchase and in its financial year. It is built only into a Purchase type
   numbered Manual with duplicates prevented, from a supplier registered Regular in the company's
   own state (CGST and State Tax, no IGST) whose ledger is not bill-wise. A bill already booked
-  for that supplier in its financial year is refused. So is a Purchase whose year cannot be
-  checked: a month too busy to read whole that cannot be read for the supplier's ledger alone
-  either, or one Tally does not answer in time. The invoice schema gains an optional
-  `supplier_bill_date`, used only by a Purchase. A Purchase that
+  for that supplier in its financial year is refused. So is a Purchase whose year cannot be read
+  whole: a month too busy to read in one request, or one Tally does not answer in time. The
+  invoice schema gains an optional `supplier_bill_date`, used only by a Purchase. A Purchase that
   Tally marks GST-uncertain on its read-back still reads `posted_verified`, and its row carries
   `gst_status` with a note; every other GST status finding still leaves it `posted_divergent`.
   The shared refusal and tool texts that named only Sales invoices now name the invoice kinds,

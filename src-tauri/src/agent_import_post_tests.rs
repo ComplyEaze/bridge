@@ -3052,6 +3052,7 @@ fn a_saved_batch_holds_exactly_these_records() {
                         company_state: _,
                         sales_ledgers: _,
                         hsn_warnings,
+                        supplier_ledger_months: _,
                     }),
             }) = invoice
             {
@@ -4936,6 +4937,35 @@ fn an_hsn_warning_changes_the_checked_line_and_never_the_windows_size() {
     );
     assert_ne!(warned, clean);
     assert!(warned.lines().count() <= 24 && warned.chars().count() <= 1_600);
+}
+
+/// A Purchase whose supplier-bill check read some months for the supplier's
+/// ledger only (#628) says so on its checked line, with how many months, with
+/// and without an HSN/SAC warning, and the line fits the dialog for up to the
+/// twelve months of a year and a one-digit ledger count. It claims no wider
+/// check than the plain line.
+#[test]
+fn a_purchase_checked_by_the_suppliers_ledger_only_says_so_on_its_checked_line() {
+    assert_eq!(
+        super::purchase_checked_ledger_only_line(1, 0),
+        "Checked: supplier, tax, bill date; bill not in FY Purchases of ledger/GSTIN (1 mo. ledger only)."
+    );
+    assert_eq!(
+        super::purchase_checked_ledger_only_line(2, 3),
+        "Checked: supplier, tax; bill not in FY Purchases (2 mo. ledger only). HSN/SAC: 3 to check."
+    );
+    for months in 1..=12 {
+        for ledgers in 0..=9 {
+            let line = super::purchase_checked_ledger_only_line(months, ledgers);
+            assert!(line.chars().count() <= 100, "{line}");
+            assert!(
+                line.contains(&format!("({months} mo. ledger only)")),
+                "{line}"
+            );
+            assert!(!line.contains("number"), "{line}");
+            assert!(!line.contains("duplicate"), "{line}");
+        }
+    }
 }
 
 /// A Purchase's approval (#628) names the supplier and the supplier's bill

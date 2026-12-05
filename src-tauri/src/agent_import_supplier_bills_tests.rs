@@ -657,34 +657,46 @@ fn a_month_too_large_or_too_slow_refuses_as_not_checked_and_another_failure_stay
     assert!(crate::agent::is_window_too_large_code(
         "response_size_limit_exceeded"
     ));
-    for (code, reason) in [
-        (
-            "response_size_limit_exceeded",
-            "supplier_bills_month_too_large",
-        ),
-        ("request_deadline_exceeded", "supplier_bills_month_too_slow"),
+    use crate::tally::approved_import::SupplierBillSend;
+    for (sent, read) in [
+        (SupplierBillSend::Month, ""),
+        (SupplierBillSend::SupplierLedger, "supplier's ledger read: "),
     ] {
+        for (code, reason) in [
+            (
+                "response_size_limit_exceeded",
+                "supplier_bills_month_too_large",
+            ),
+            ("request_deadline_exceeded", "supplier_bills_month_too_slow"),
+        ] {
+            match supplier_bill_read_failed(
+                &december(),
+                sent,
+                crate::agent::ToolFailure::from(code.to_string()),
+            ) {
+                InvoiceAdmission::Refused(refusals) => {
+                    assert_eq!(refusals.len(), 1, "{code}");
+                    assert_eq!(refusals[0].code, "purchase_supplier_bills_not_checked");
+                    assert_eq!(
+                        refusals[0].detail,
+                        RefusalDetail::Value(format!(
+                            "20251201 to 20251231: {reason} ({read}{code})"
+                        ))
+                    );
+                }
+                InvoiceAdmission::Failed(failure) => panic!("{code}: failed {}", failure.code),
+            }
+        }
         match supplier_bill_read_failed(
             &december(),
-            crate::agent::ToolFailure::from(code.to_string()),
+            sent,
+            crate::agent::ToolFailure::from("agent_runtime_read_failed".to_string()),
         ) {
-            InvoiceAdmission::Refused(refusals) => {
-                assert_eq!(refusals.len(), 1, "{code}");
-                assert_eq!(refusals[0].code, "purchase_supplier_bills_not_checked");
-                assert_eq!(
-                    refusals[0].detail,
-                    RefusalDetail::Value(format!("20251201 to 20251231: {reason} ({code})"))
-                );
+            InvoiceAdmission::Failed(failure) => {
+                assert_eq!(failure.code, "agent_runtime_read_failed")
             }
-            InvoiceAdmission::Failed(failure) => panic!("{code}: failed {}", failure.code),
+            InvoiceAdmission::Refused(refusals) => panic!("refused {refusals:?}"),
         }
-    }
-    match supplier_bill_read_failed(
-        &december(),
-        crate::agent::ToolFailure::from("agent_runtime_read_failed".to_string()),
-    ) {
-        InvoiceAdmission::Failed(failure) => assert_eq!(failure.code, "agent_runtime_read_failed"),
-        InvoiceAdmission::Refused(refusals) => panic!("refused {refusals:?}"),
     }
 }
 
@@ -786,57 +798,517 @@ fn vouchers_of_every_class_count_not_only_purchases() {
     }
 }
 
-/// The queue's rule is the build's: before a month is sent, its number answer's prediction; after
-/// its read failed in transport, the two limits refuse naming the month, and any other failure is
-/// left as it was.
+/// The queue's rule is the build's: before a month is sent, its number answer's prediction names
+/// the read to send (the whole month within the budget, the supplier's ledger over it) or refuses
+/// it; after the read it sent failed in transport, the two limits refuse naming the month and that
+/// read, and any other failure is left as it was.
 #[test]
 fn the_queue_refuses_a_month_as_the_build_does_and_leaves_any_other_failure() {
     use crate::tally::approved_import::{
-        ApprovedImportAdmissionError, SupplierBillRead, SupplierBillStep,
+        ApprovedImportAdmissionError, SupplierBillRead, SupplierBillSend, SupplierBillStep,
     };
     let month = december();
     let company =
         bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("SYN Book").unwrap();
-    let read = SupplierBillRead {
+    let parse = |xml| crate::tally::agent_read_request::AgentReadRequest::parse(xml).unwrap();
+    let ledger =
+        bridge_tally_protocol::ledger_scope::LedgerScopeName::new("SYN GS1 Supplier B").unwrap();
+    let read = |supplier_ledger| SupplierBillRead {
         first: month.first().clone(),
         last: month.last().clone(),
-        request: crate::tally::agent_read_request::AgentReadRequest::parse(
-            crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
-        )
-        .unwrap(),
+        request: parse(crate::agent::read_profiles::render_supplier_bill_vouchers(
+            &company, &month,
+        )),
+        supplier_ledger,
     };
-    let queued = |step| match super::super::queued_supplier_bill(&read, step) {
-        Ok(()) => None,
-        Err(ApprovedImportAdmissionError::SupplierBillsNotChecked { detail }) => Some(detail),
-        Err(other) => panic!("{other:?}"),
-    };
+    let narrowable = read(Ok(parse(
+        crate::agent::read_profiles::supplier_ledger_month_read(&company, &ledger, &month)
+            .into_xml(),
+    )));
+    let unnamed = read(Err("ledger_scope_name_character"));
+    let queued =
+        |read: &SupplierBillRead, step| match super::super::queued_supplier_bill(read, step) {
+            Ok(sent) => Ok(sent),
+            Err(ApprovedImportAdmissionError::SupplierBillsNotChecked { detail }) => Err(detail),
+            Err(other) => panic!("{other:?}"),
+        };
     let small = number_month(3, 1);
     let large = number_month(vouchers_at_budget() + 1, 0);
-    assert_eq!(queued(SupplierBillStep::Unsent(Some(&small))), None);
-    for (step, detail) in [
+    let in_december = |detail: &str| Err(format!("20251201 to 20251231: {detail}"));
+    for read in [&narrowable, &unnamed] {
+        assert_eq!(
+            queued(read, SupplierBillStep::Unsent(Some(&small))),
+            Ok(SupplierBillSend::Month)
+        );
+        assert_eq!(
+            queued(read, SupplierBillStep::Unsent(None)),
+            in_december("supplier_bills_number_month_missing")
+        );
+    }
+    assert_eq!(
+        queued(&narrowable, SupplierBillStep::Unsent(Some(&large))),
+        Ok(SupplierBillSend::SupplierLedger)
+    );
+    assert_eq!(
+        queued(&unnamed, SupplierBillStep::Unsent(Some(&large))),
+        in_december(
+            "supplier_bills_month_too_large (predicted: 1025 vouchers, about 16 MiB; \
+             supplier's ledger not read alone: ledger_scope_name_character)"
+        )
+    );
+    for (sent, code, detail) in [
         (
-            SupplierBillStep::Unsent(Some(&large)),
-            "supplier_bills_month_too_large (predicted: 1025 vouchers, about 16 MiB)",
-        ),
-        (
-            SupplierBillStep::Unsent(None),
-            "supplier_bills_number_month_missing",
-        ),
-        (
-            SupplierBillStep::Failed("response_size_limit_exceeded"),
+            SupplierBillSend::Month,
+            "response_size_limit_exceeded",
             "supplier_bills_month_too_large (response_size_limit_exceeded)",
         ),
         (
-            SupplierBillStep::Failed("request_deadline_exceeded"),
+            SupplierBillSend::Month,
+            "request_deadline_exceeded",
             "supplier_bills_month_too_slow (request_deadline_exceeded)",
+        ),
+        (
+            SupplierBillSend::SupplierLedger,
+            "response_size_limit_exceeded",
+            "supplier_bills_month_too_large (supplier's ledger read: response_size_limit_exceeded)",
+        ),
+        (
+            SupplierBillSend::SupplierLedger,
+            "request_deadline_exceeded",
+            "supplier_bills_month_too_slow (supplier's ledger read: request_deadline_exceeded)",
         ),
     ] {
         assert_eq!(
-            queued(step).as_deref(),
-            Some(format!("20251201 to 20251231: {detail}").as_str())
+            queued(&narrowable, SupplierBillStep::Failed { sent, code }),
+            in_december(detail)
         );
     }
-    for other in ["tally_connection_failed", "response_truncated"] {
-        assert_eq!(queued(SupplierBillStep::Failed(other)), None, "{other}");
+    for sent in [SupplierBillSend::Month, SupplierBillSend::SupplierLedger] {
+        for code in ["tally_connection_failed", "response_truncated"] {
+            assert_eq!(
+                queued(&narrowable, SupplierBillStep::Failed { sent, code }),
+                Ok(sent),
+                "{code}"
+            );
+        }
     }
+}
+
+/// Which read checks a month: within the budget the whole month, whether or not the supplier's
+/// ledger could be read alone; over it the supplier's ledger when it can be, else a refusal as too
+/// large naming why; a month nothing is predicted of is refused, never read narrower.
+#[test]
+fn a_month_over_the_budget_is_read_for_the_suppliers_ledger_only_when_its_name_can_be_sent() {
+    use crate::tally::approved_import::SupplierBillSend;
+    let over = predicted(vouchers_at_budget() + 1);
+    assert_eq!(MonthBound::Within.send(Ok(())), Ok(SupplierBillSend::Month));
+    assert_eq!(
+        MonthBound::Within.send(Err("ledger_scope_name_character")),
+        Ok(SupplierBillSend::Month)
+    );
+    assert_eq!(over.send(Ok(())), Ok(SupplierBillSend::SupplierLedger));
+    assert_eq!(
+        over.send(Err("ledger_scope_name_formula_word"))
+            .map_err(MonthNotRead::detail),
+        Err(
+            "supplier_bills_month_too_large (predicted: 1025 vouchers, about 16 MiB; \
+             supplier's ledger not read alone: ledger_scope_name_formula_word)"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        MonthBound::Unpredicted("supplier_bills_number_month_missing")
+            .send(Ok(()))
+            .map_err(MonthNotRead::detail),
+        Err("supplier_bills_number_month_missing".to_string())
+    );
+}
+
+/// The supplier-ledger read is the `outstandings` party detail's request for the same ledger and
+/// dates, byte for byte: the window fields, no span, no class computes and no `REFERENCEDATE`. The
+/// lab's request `t04` (`ledger-filtered-allocations`) is that request for a year of another
+/// ledger, so the shape sent is one a real Tally has answered.
+#[test]
+fn the_supplier_ledger_read_is_the_party_details_request() {
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("BRIDGE BILLTRAIL LAB")
+            .unwrap();
+    let ledger = bridge_tally_protocol::ledger_scope::LedgerScopeName::new("Lab Party P1").unwrap();
+    let month = CalendarMonth::holding(&date("20250410")).unwrap();
+    let ours = crate::agent::read_profiles::supplier_ledger_month_read(&company, &ledger, &month)
+        .into_xml();
+    let detail = crate::agent::read_profiles::ledger_part_read(
+        crate::agent::voucher_window::VoucherReadShape::EntryWildcard,
+        &company,
+        &ledger,
+        month.first(),
+        month.last(),
+        None,
+    )
+    .unwrap()
+    .into_xml();
+    assert_eq!(ours, detail);
+    for absent in ["REFERENCEDATE", "<COMPUTE>"] {
+        assert!(!ours.contains(absent), "{absent}");
+    }
+    // The captured request, its year narrowed to the month: the same bytes.
+    let captured = include_bytes!(
+        "../crates/bridge-tally-protocol/tests/fixtures/ledger-filtered-allocations/billtrail-ledger-p1-fy-entries.request.utf16le.xml"
+    );
+    let units = captured[2..]
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect::<Vec<_>>();
+    let captured = String::from_utf16(&units).unwrap();
+    assert_eq!(captured.replace("20260331", "20250430"), ours);
+}
+
+/// December's rows as the supplier-ledger read returns them: every row of R1's answer touches
+/// `SYN GS1 Supplier B` except K3, the cancelled Purchase with no entries.
+fn december_ledger_rows() -> Vec<BillRow> {
+    c0b_december_rows()
+}
+
+/// December's classes as its number read gives them: each row of R1's answer by its GUID, with
+/// whether its kind is the Purchase class.
+fn december_classes(rows: &[BillRow]) -> std::collections::BTreeMap<String, bool> {
+    use crate::agent::agent_import::tests::supplier_bill_answers::Kind;
+    rows.iter()
+        .map(|row| (guid(row.serial), matches!(row.kind, Kind::Purchase)))
+        .collect()
+}
+
+/// The judgement of `rows` as the supplier-ledger read of December answers them, classed by
+/// `classes`.
+fn judged_by_ledger(
+    rows: &[BillRow],
+    supplier: &Supplier<'_>,
+    incoming: &IncomingInvoice,
+    classes: &std::collections::BTreeMap<String, bool>,
+) -> Result<Option<BookedCopy>, NotChecked> {
+    use crate::agent::agent_import::tests::supplier_bill_answers::ledger_answer_of;
+    copy_in_supplier_ledger_month(
+        &ledger_answer_of(&company(), rows),
+        &company(),
+        &december(),
+        supplier,
+        incoming,
+        classes,
+    )
+}
+
+/// The lab's captured answer to the ledger-scoped read parses whole through the supplier-ledger
+/// judgement: cut to May 2025 (a Receipt whose party is the bank and whose one leg is Lab Party P1)
+/// and classed by its GUID as no Purchase, it holds no copy. A row the classes do not hold refuses,
+/// never taken as of another class; judged for another ledger, the row that ledger does not touch
+/// refuses as the ledger not honoured.
+#[test]
+fn the_captured_ledger_answer_is_judged_and_a_row_outside_the_number_read_refuses() {
+    use crate::agent::agent_import::tests::supplier_bill_answers::captured_ledger_answer;
+    let capture = captured_ledger_answer();
+    // DERIVED: the capture with every row but May's removed.
+    let mut may = capture.clone();
+    let mut kept = 0;
+    let rows = capture
+        .split("<VOUCHER ")
+        .skip(1)
+        .map(|block| {
+            let end = block.find("</VOUCHER>").unwrap() + "</VOUCHER>".len();
+            format!("<VOUCHER {}", &block[..end])
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), 7);
+    for row in &rows {
+        if row.contains("<DATE TYPE=\"Date\">202505") {
+            kept += 1;
+        } else {
+            may = may.replacen(row.as_str(), "", 1);
+        }
+    }
+    assert_eq!(kept, 1);
+    let first_guid = capture
+        .split("<GUID>")
+        .nth(1)
+        .and_then(|rest| rest.split("</GUID>").next())
+        .unwrap()
+        .to_string();
+    // The company's GUID is the voucher GUID less its serial suffix.
+    let book = first_guid[..first_guid.rfind('-').unwrap()].to_string();
+    let may_guid = may
+        .split("<GUID>")
+        .nth(1)
+        .and_then(|rest| rest.split("</GUID>").next())
+        .unwrap()
+        .to_lowercase();
+    let month = CalendarMonth::holding(&date("20250501")).unwrap();
+    let party = Supplier {
+        ledger: "Lab Party P1",
+        gstin: None,
+    };
+    let incoming = bill("INV-1", "20250501");
+    let classes = std::collections::BTreeMap::from([(may_guid.clone(), false)]);
+    assert_eq!(
+        copy_in_supplier_ledger_month(&may, &book, &month, &party, &incoming, &classes),
+        Ok(None)
+    );
+    assert_eq!(
+        copy_in_supplier_ledger_month(
+            &may,
+            &book,
+            &month,
+            &party,
+            &incoming,
+            &std::collections::BTreeMap::new()
+        ),
+        Err("supplier_bills_ledger_row_not_in_month")
+    );
+    let other = Supplier {
+        ledger: "Lab Party P2",
+        gstin: None,
+    };
+    assert_eq!(
+        copy_in_supplier_ledger_month(&may, &book, &month, &other, &incoming, &classes),
+        Err("supplier_bills_ledger_not_honoured")
+    );
+    // The whole capture is a year: judged as May, its other months are outside the window.
+    assert_eq!(
+        copy_in_supplier_ledger_month(&capture, &book, &month, &party, &incoming, &classes),
+        Err("supplier_bills_window_not_honoured")
+    );
+}
+
+/// Over the budget, the supplier-ledger read finds C0's copy of GS1/P/0001, as possibly booked
+/// where the whole month's read finds it booked: the ledger read carries no `REFERENCEDATE`, so
+/// the bill's own year is not shown. A bill no row holds passes, and the observation of the check
+/// is what was read.
+#[test]
+fn the_supplier_ledger_read_finds_a_copy_as_possibly_booked_and_passes_a_clean_month() {
+    let rows = december_ledger_rows();
+    let classes = december_classes(&rows);
+    let supplier = supplier_b();
+    assert_eq!(
+        judged(
+            &c0b_december(&company()),
+            &supplier,
+            &bill("GS1/P/0001", "20251201")
+        ),
+        Ok(Some(BookedCopy::Booked(holder("57", "20251202"))))
+    );
+    assert_eq!(
+        judged_by_ledger(&rows, &supplier, &bill("GS1/P/0001", "20251201"), &classes),
+        Ok(Some(BookedCopy::PossiblyBooked(holder("57", "20251202"))))
+    );
+    // GS1/P/0004 is named only by K4, a Journal by the number read: never a Purchase's bill.
+    // The cancelled K3 (GS1/P/0003) is no booking.
+    for clean in ["GS1/P/0004", "GS1/P/0003", "GS1/P/0099"] {
+        assert_eq!(
+            judged_by_ledger(&rows, &supplier, &bill(clean, "20251201"), &classes),
+            Ok(None),
+            "{clean}"
+        );
+    }
+    // K2, optional, is possibly booked by either read.
+    assert_eq!(
+        judged_by_ledger(&rows, &supplier, &bill("GS1/P/0002", "20251202"), &classes),
+        Ok(Some(BookedCopy::PossiblyBooked(holder("60", "20251204"))))
+    );
+}
+
+/// The copies the supplier-ledger read can miss, against the whole month's read of the same
+/// rows. A Purchase under another ledger that carries only the supplier's GSTIN is booked by the
+/// whole month's read; the ledger read never returns it (no leg to the supplier's ledger), so the
+/// month it reads holds no copy. A bill whose number matches only loosely and whose one second
+/// signal is the supplier's bill date is possibly booked by the whole month's read and not found by
+/// the ledger read, which carries no bill date.
+#[test]
+fn the_supplier_ledger_read_misses_a_gstin_only_copy_and_a_loose_number_shown_by_the_date_alone() {
+    let c0 = c0b_december_rows()[0].clone();
+    let supplier = supplier_b();
+    // DERIVED: C0 under another ledger and its party leg renamed with it, the GSTIN kept.
+    let elsewhere = BillRow {
+        party: "SYN Other Ledger",
+        legs: c0
+            .legs
+            .iter()
+            .map(|leg| Leg {
+                ledger: if leg.ledger == "SYN GS1 Supplier B" {
+                    "SYN Other Ledger"
+                } else {
+                    leg.ledger
+                },
+                ..leg.clone()
+            })
+            .collect(),
+        ..c0.clone()
+    };
+    let incoming = bill("GS1/P/0001", "20251201");
+    assert_eq!(
+        judged(
+            &answer_of(&company(), std::slice::from_ref(&elsewhere)),
+            &supplier,
+            &incoming
+        ),
+        Ok(Some(BookedCopy::Booked(holder("57", "20251202"))))
+    );
+    // The ledger read of December holds every other row, not this one.
+    let others = december_ledger_rows()
+        .into_iter()
+        .skip(1)
+        .filter(|row| row.reference != "GS1/P/0001")
+        .collect::<Vec<_>>();
+    let mut classes = december_classes(&others);
+    classes.insert(guid(elsewhere.serial), true);
+    assert_eq!(
+        judged_by_ledger(&others, &supplier, &incoming, &classes),
+        Ok(None)
+    );
+    // Were Tally to return it, the ledger read refuses it as not the supplier's ledger's.
+    assert_eq!(
+        judged_by_ledger(
+            std::slice::from_ref(&elsewhere),
+            &supplier,
+            &incoming,
+            &classes
+        ),
+        Err("supplier_bills_ledger_not_honoured")
+    );
+    // DERIVED: C0 with its bill keyed `GS1/P/1` (the same number without its zeros) and a
+    // value other than the incoming bill's, so the bill date is the one second signal; no bill
+    // allocation names it.
+    let loose = BillRow {
+        reference: "GS1/P/1",
+        legs: c0
+            .legs
+            .iter()
+            .map(|leg| Leg {
+                bill: None,
+                amount: if leg.ledger == "SYN GS1 Supplier B" {
+                    "11900.00"
+                } else {
+                    leg.amount
+                },
+                ..leg.clone()
+            })
+            .collect(),
+        ..c0.clone()
+    };
+    assert_eq!(
+        judged(
+            &answer_of(&company(), std::slice::from_ref(&loose)),
+            &supplier,
+            &incoming
+        ),
+        Ok(Some(BookedCopy::PossiblyBooked(holder("57", "20251202"))))
+    );
+    assert_eq!(
+        judged_by_ledger(
+            std::slice::from_ref(&loose),
+            &supplier,
+            &incoming,
+            &december_classes(std::slice::from_ref(&loose))
+        ),
+        Ok(None)
+    );
+}
+
+/// A supplier-ledger answer that is a failed answer, is cut short, holds a row dated outside the
+/// month or a row whose GUID the number read does not hold is refused under its code, never read
+/// as holding no copy.
+#[test]
+fn a_failed_truncated_or_unclassed_supplier_ledger_answer_is_refused_never_clean() {
+    use crate::agent::agent_import::tests::supplier_bill_answers::ledger_answer_of;
+    let rows = december_ledger_rows();
+    let classes = december_classes(&rows);
+    let supplier = supplier_b();
+    let incoming = bill("GS1/P/0099", "20251201");
+    let whole = ledger_answer_of(&company(), &rows);
+    let by_ledger = |xml: &str, classes| {
+        copy_in_supplier_ledger_month(xml, &company(), &december(), &supplier, &incoming, classes)
+    };
+    assert_eq!(by_ledger(&whole, &classes), Ok(None));
+    let failed = "<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>0</STATUS></HEADER><BODY><DATA><LINEERROR>Could not find Report</LINEERROR></DATA></BODY></ENVELOPE>";
+    let truncated = &whole[..whole.len() / 2];
+    for (case, xml) in [("failed", failed), ("truncated", truncated)] {
+        let seen = by_ledger(xml, &classes);
+        assert!(seen.is_err(), "{case}: {seen:?}");
+    }
+    let mut short = classes.clone();
+    short.remove(&guid(rows[0].serial));
+    assert_eq!(
+        by_ledger(&whole, &short),
+        Err("supplier_bills_ledger_row_not_in_month")
+    );
+    // DERIVED: K4 dated in January.
+    let late = BillRow {
+        date: "20260105",
+        ..rows[4].clone()
+    };
+    assert_eq!(
+        by_ledger(&ledger_answer_of(&company(), &[late]), &classes),
+        Err("supplier_bills_window_not_honoured")
+    );
+}
+
+/// A saved Purchase whose supplier-bill check read a month for the supplier's ledger only is
+/// built with that month listed and the warning saying what that read can miss and that it is not
+/// measured on a real Tally, and its verification result lists the same month. A Purchase checked
+/// whole carries neither.
+#[test]
+fn a_purchase_read_by_its_suppliers_ledger_only_is_built_with_the_month_and_the_warning() {
+    use crate::agent::agent_import::{
+        supplier_ledger_months_of, with_supplier_ledger_months, ImportVoucher,
+        PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING,
+    };
+    let purchase = |months: serde_json::Value| -> ImportVoucher {
+        serde_json::from_value(serde_json::json!({
+            "bridge_txn_id":"purchase-test","date":"20260901","voucher_type":"Purchase",
+            "reference":"SB/77","voucher_number":"P-1",
+            "invoice":{"voucher_type_name":"Purchase Acc","place_of_supply":"Rajasthan",
+                "round_off_ledger":"Round Off","supplier_bill_date":"20260828",
+                "observed":{"voucher_type_guid":"g-type","party_gstin":"08ZZZZZ0000Z1ZQ",
+                    "party_state":"Rajasthan","party_registration_type":"Regular",
+                    "party_bill_wise":false,"company_state":"Rajasthan",
+                    "supplier_ledger_months":months}},
+            "entries":[
+                {"ledger":"Supplier A","amount":"11200.00","side":"Cr"},
+                {"ledger":"Purchase","amount":"10000.00","side":"Dr"},
+                {"ledger":"Input CGST","amount":"600.00","side":"Dr"},
+                {"ledger":"Input SGST","amount":"600.00","side":"Dr"}
+            ]
+        }))
+        .unwrap()
+    };
+    let busy = vec![purchase(serde_json::json!(["20260601"]))];
+    let mut warnings = serde_json::json!([]);
+    assert_eq!(
+        supplier_ledger_months_of(&busy, &mut warnings),
+        vec![serde_json::json!("20260601")]
+    );
+    assert_eq!(
+        warnings,
+        serde_json::json!([PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING])
+    );
+    for said in [
+        "under another ledger, tied to the supplier only by its GSTIN, is not found",
+        "possibly booked, never as booked",
+        "not measured on a real Tally",
+    ] {
+        assert!(
+            PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING.contains(said),
+            "{said}"
+        );
+    }
+    let mut proof = serde_json::json!({});
+    with_supplier_ledger_months(&mut proof, &busy);
+    assert_eq!(
+        proof,
+        serde_json::json!({"supplier_bill_ledger_only_months": ["20260601"]})
+    );
+    let whole = vec![purchase(serde_json::json!([]))];
+    let mut warnings = serde_json::json!([]);
+    assert!(supplier_ledger_months_of(&whole, &mut warnings).is_empty());
+    assert_eq!(warnings, serde_json::json!([]));
+    let mut proof = serde_json::json!({});
+    with_supplier_ledger_months(&mut proof, &whole);
+    assert_eq!(proof, serde_json::json!({}));
 }

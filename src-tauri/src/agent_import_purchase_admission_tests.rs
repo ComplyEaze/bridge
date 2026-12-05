@@ -79,6 +79,11 @@ fn regrouped(text: String) -> String {
 
 /// The catalogue with the same three ledgers regrouped.
 fn purchase_catalogue() -> bridge_tally_protocol::StandardLedgerCatalogV2 {
+    pilot_catalogue_of(&purchase_catalogue_text())
+}
+
+/// [`purchase_catalogue`]'s text.
+fn purchase_catalogue_text() -> String {
     let mut text = pilot_catalogue_text();
     for (ledger, from, to) in [
         ("BRIDGE Walk-in", "Sundry Debtors", "Sundry Creditors"),
@@ -103,7 +108,7 @@ fn purchase_catalogue() -> bridge_tally_protocol::StandardLedgerCatalogV2 {
         assert_eq!(&text[from_at..to_end], from, "{ledger}");
         text.replace_range(from_at..to_end, to);
     }
-    pilot_catalogue_of(&text)
+    text
 }
 
 /// Every answer of the Purchase's admission that differs from the Sales
@@ -183,7 +188,21 @@ async fn admit_purchase(
 /// The admission of `voucher` on `lab`, and the requests it sent.
 async fn admit_purchase_on(
     lab: Lab,
+    voucher: ImportVoucher,
+) -> (
+    Result<(), Vec<(&'static str, String)>>,
+    ImportVoucher,
+    usize,
+) {
+    admit_purchase_in(lab, voucher, &purchase_catalogue()).await
+}
+
+/// The admission of `voucher` on `lab` against `catalogue`, and the requests
+/// it sent.
+async fn admit_purchase_in(
+    lab: Lab,
     mut voucher: ImportVoucher,
+    catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
 ) -> (
     Result<(), Vec<(&'static str, String)>>,
     ImportVoucher,
@@ -191,7 +210,7 @@ async fn admit_purchase_on(
 ) {
     let outcome = match lab
         .server
-        .admit_sales_invoice(&lab.identity, &mut voucher, &purchase_catalogue())
+        .admit_sales_invoice(&lab.identity, &mut voucher, catalogue)
         .await
     {
         Ok(_) => Ok(()),
@@ -535,6 +554,8 @@ fn a_purchases_plan_carries_its_years_months_and_a_plan_without_them_does_not_fi
                 crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
             )
             .unwrap(),
+            // `BRIDGE Walk-in` holds a hyphen: no supplier-ledger read can name it.
+            supplier_ledger: Err("ledger_scope_name_character"),
         });
         first = month.last().next_day().unwrap();
     }
@@ -691,6 +712,7 @@ fn the_months_read_are_the_financial_year_of_the_bill() {
                     crate::agent::read_profiles::render_supplier_bill_vouchers(&company, &month),
                 )
                 .unwrap(),
+                supplier_ledger: Err("ledger_scope_name_character"),
             });
             month_first = month.last().next_day().unwrap();
         }
@@ -731,7 +753,7 @@ async fn a_month_its_number_read_predicts_over_the_budget_is_refused_before_its_
         Err(vec![(
             "purchase_supplier_bills_not_checked",
             format!(
-                "20260601 to 20260630: supplier_bills_month_too_large (predicted: {over} vouchers, about 16 MiB)"
+                "20260601 to 20260630: supplier_bills_month_too_large (predicted: {over} vouchers, about 16 MiB; supplier's ledger not read alone: ledger_scope_name_character)"
             )
         )])
     );
@@ -740,4 +762,173 @@ async fn a_month_its_number_read_predicts_over_the_budget_is_refused_before_its_
     assert_eq!(sent, bill_read_at(&order, 'f'));
     assert!(bill_read_at(&order, 'd') + 6 <= sent);
     assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+}
+
+/// The supplier's ledger renamed `BRIDGE Walkin` (DERIVED: the pilot's
+/// `BRIDGE Walk-in` holds a hyphen, which no ledger-scoped read can name).
+const WALKIN: &str = "BRIDGE Walkin";
+
+/// The admission of the pilot Purchase on the turned-round answers with its
+/// supplier renamed [`WALKIN`] in the catalogue and in every answer that names
+/// it, June's number read grown one voucher over the window read budget
+/// (`with_vouchers`, DERIVED: its first added voucher a Purchase, the rest
+/// Journals), and June's supplier-bill read answered by `june`; with the
+/// admission's order.
+async fn admit_busy_june_by_ledger(
+    june: ScenarioPlan,
+) -> (
+    Result<(), Vec<(&'static str, String)>>,
+    ImportVoucher,
+    usize,
+    String,
+) {
+    use crate::agent::agent_import::tests::supplier_bill_answers::with_vouchers;
+    let budget = crate::agent::voucher_window::WINDOW_READ_BUDGET_BYTES
+        / crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER;
+    let over = usize::try_from(budget).unwrap() + 1;
+    let order = purchase_order_with(&[(2, 'F')]);
+    let mut answers = purchase_answers(
+        regular_supplier_listing(),
+        super::lab_numbers_august_without_0010(),
+    );
+    for (_, body) in &mut answers {
+        *body = body.replace("BRIDGE Walk-in", WALKIN);
+    }
+    let number = answers.iter_mut().find(|(kind, _)| *kind == '3').unwrap();
+    number.1 = with_vouchers(
+        &number.1,
+        (&pilot_lab_guid(), "BRIDGEVCHISPURCHASE", "20260610"),
+        over,
+        1,
+    );
+    let lab = server_over(
+        order
+            .chars()
+            .map(|letter| match letter {
+                'F' => june.clone(),
+                letter => match answers.iter().find(|(kind, _)| *kind == letter) {
+                    Some((_, body)) => answer(body.clone()),
+                    None => pilot_plan(letter),
+                },
+            })
+            .collect(),
+        &pilot_company_list(),
+        &pilot_lab_guid(),
+    );
+    let catalogue = purchase_catalogue_text();
+    let times = catalogue.matches("BRIDGE Walk-in").count();
+    let catalogue = pilot_catalogue_of(&edited(catalogue, &[("BRIDGE Walk-in", WALKIN, times)]));
+    let (seen, voucher, sent) = admit_purchase_in(lab, pilot_purchase(WALKIN), &catalogue).await;
+    (seen, voucher, sent, order)
+}
+
+/// DERIVED: June's answer to the supplier-ledger read, in the shape of the
+/// lab's capture of that read (`ledger_answer_of`), holding the Purchase June's
+/// grown number read adds (its GUID and class there), of [`WALKIN`], carrying
+/// the bill `reference`.
+fn june_ledger_answer(reference: &'static str) -> String {
+    use crate::agent::agent_import::tests::supplier_bill_answers::ledger_answer_of;
+    let date = "20260610";
+    let row = BillRow {
+        serial: 0x10000,
+        date,
+        reference_date: "20260605",
+        gstin: "08ZZZZZ0000Z3ZO",
+        kind: Kind::Purchase,
+        party: WALKIN,
+        number: "P-11",
+        reference,
+        optional: false,
+        cancelled: false,
+        legs: vec![
+            Leg {
+                ledger: WALKIN,
+                positive: false,
+                amount: "1051.00",
+                bill: Some((date, reference, "New Ref")),
+            },
+            Leg {
+                ledger: "BRIDGE Svc 998313 5%",
+                positive: true,
+                amount: "-1051.00",
+                bill: None,
+            },
+        ],
+    };
+    ledger_answer_of(&pilot_lab_guid(), &[row])
+}
+
+/// June predicted over the budget, its supplier's name one a ledger-scoped read
+/// can carry: June is read for that ledger alone, in the whole month read's
+/// place. A clean answer admits the Purchase, its observation naming June as
+/// checked by the supplier's ledger only, and every later month is read. The
+/// same answer holding the bill SB/77 refuses it as possibly booked, never as
+/// booked (that read carries no bill date), with nothing sent after June.
+#[tokio::test]
+async fn a_busy_month_is_read_for_the_suppliers_ledger_and_its_copy_refused() {
+    let (seen, voucher, sent, order) =
+        admit_busy_june_by_ledger(answer(june_ledger_answer("SB/12"))).await;
+    assert_eq!(seen, Ok(()));
+    assert_eq!(sent, order.len());
+    let observed = voucher.invoice.as_ref().unwrap().observed.as_ref().unwrap();
+    assert_eq!(
+        observed.supplier_ledger_months,
+        vec!["20260601".to_string()]
+    );
+    let (seen, voucher, sent, order) =
+        admit_busy_june_by_ledger(answer(june_ledger_answer("SB/77"))).await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bill_possibly_booked",
+            "Purchase No. P-11 dated 20260610".to_string()
+        )])
+    );
+    assert_eq!(sent, bill_read_at(&order, 'F') + 6);
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+}
+
+/// June's supplier-ledger read itself over the response cap refuses the
+/// Purchase as not checked, naming June and that read; a failed (Tally's line
+/// error) or truncated answer to it is refused as not checked, never taken as
+/// clean. Nothing is sent after June's read.
+#[tokio::test]
+async fn a_busy_months_ledger_read_too_large_or_unreadable_refuses_as_not_checked() {
+    let (seen, voucher, sent, order) =
+        admit_busy_june_by_ledger(ScenarioPlan::new(Fixture::Oversized {
+            minimum_bytes: bridge_tally_transport::XML_RESPONSE_MAX_BYTES + 1024,
+        }))
+        .await;
+    assert_eq!(
+        seen,
+        Err(vec![(
+            "purchase_supplier_bills_not_checked",
+            "20260601 to 20260630: supplier_bills_month_too_large (supplier's ledger read: \
+             response_size_limit_exceeded)"
+                .to_string()
+        )])
+    );
+    let at = bill_read_at(&order, 'F');
+    assert!(sent > at && sent <= at + 6, "{sent} {at}");
+    assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+    let whole = june_ledger_answer("SB/12");
+    let failed = "<ENVELOPE><HEADER><VERSION>1</VERSION><STATUS>0</STATUS></HEADER><BODY><DATA><LINEERROR>Could not find Report</LINEERROR></DATA></BODY></ENVELOPE>".to_string();
+    let truncated = whole[..whole.len() / 2].to_string();
+    for (case, body) in [("failed", failed), ("truncated", truncated)] {
+        let (seen, voucher, sent, order) = admit_busy_june_by_ledger(answer(body)).await;
+        let Err(refusals) = &seen else {
+            panic!("{case}: admitted");
+        };
+        assert_eq!(refusals.len(), 1, "{case}: {seen:?}");
+        assert_eq!(
+            refusals[0].0, "purchase_supplier_bills_not_checked",
+            "{case}: {seen:?}"
+        );
+        assert!(
+            refusals[0].1.starts_with("20260601 to 20260630: "),
+            "{case}: {seen:?}"
+        );
+        assert_eq!(sent, bill_read_at(&order, 'F') + 6, "{case}");
+        assert!(voucher.invoice.as_ref().unwrap().observed.is_none());
+    }
 }

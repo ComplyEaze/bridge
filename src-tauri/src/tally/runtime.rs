@@ -2014,9 +2014,10 @@ async fn read_invoice_plan(
         answers.number_control = Some(paired(client, identity, request, &mut evidence).await?);
     }
     // Each supplier-bill month is paired with the number month at its place;
-    // lists of two lengths are never zipped. Before a month is sent, and when
-    // its read fails in transport, the admission's rule may refuse it, and then
-    // nothing more is sent.
+    // lists of two lengths are never zipped. Before a month is sent the
+    // admission's rule names which of its two reads to send, or refuses it;
+    // when that read fails in transport the rule may refuse it; after a
+    // refusal nothing more is sent.
     if !plan.supplier_bills.is_empty() && plan.supplier_bills.len() != plan.number.len() {
         return Err(with_read_evidence(
             anyhow::Error::new(
@@ -2026,18 +2027,34 @@ async fn read_invoice_plan(
         ));
     }
     for (index, month) in plan.supplier_bills.iter().enumerate() {
-        use super::approved_import::SupplierBillStep;
+        use super::approved_import::{
+            ApprovedImportAdmissionError, SupplierBillAnswer, SupplierBillSend, SupplierBillStep,
+        };
         let number = answers.number.get(index).map(String::as_str);
-        (plan.supplier_bill_rule)(month, SupplierBillStep::Unsent(number))
+        let sent = (plan.supplier_bill_rule)(month, SupplierBillStep::Unsent(number))
             .map_err(|refusal| with_read_evidence(anyhow::Error::new(refusal), evidence.clone()))?;
-        let answer = match paired(client, identity, &month.request, &mut evidence).await {
+        let request = match (sent, &month.supplier_ledger) {
+            (SupplierBillSend::Month, _) => &month.request,
+            (SupplierBillSend::SupplierLedger, Ok(request)) => request,
+            // The rule never names a read the plan does not carry.
+            (SupplierBillSend::SupplierLedger, Err(_)) => {
+                return Err(with_read_evidence(
+                    anyhow::Error::new(ApprovedImportAdmissionError::AdmissionInconsistent),
+                    evidence,
+                ));
+            }
+        };
+        let answer = match paired(client, identity, request, &mut evidence).await {
             Ok(answer) => answer,
             Err(error) => {
                 let refusal = error
                     .chain()
                     .find_map(|cause| cause.downcast_ref::<TallyTransportError>())
                     .and_then(|transport| {
-                        let step = SupplierBillStep::Failed(transport.safe_code());
+                        let step = SupplierBillStep::Failed {
+                            sent,
+                            code: transport.safe_code(),
+                        };
                         (plan.supplier_bill_rule)(month, step).err()
                     });
                 return Err(match refusal {
@@ -2052,7 +2069,10 @@ async fn read_invoice_plan(
                 });
             }
         };
-        answers.supplier_bills.push(answer);
+        answers.supplier_bills.push(match sent {
+            SupplierBillSend::Month => SupplierBillAnswer::Month(answer),
+            SupplierBillSend::SupplierLedger => SupplierBillAnswer::SupplierLedger(answer),
+        });
     }
     answers.registration = Some(paired(client, identity, &plan.registration, &mut evidence).await?);
     answers.company_hsn = Some(paired(client, identity, &plan.company_hsn, &mut evidence).await?);

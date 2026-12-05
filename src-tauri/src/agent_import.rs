@@ -2337,6 +2337,7 @@ impl Server {
             // (an invoice's, an amendment's, rows already in the book) can
             // replace it.
             let hsn_warnings = hsn_warnings_of(&line.vouchers, &mut warnings);
+            let supplier_ledger_months = supplier_ledger_months_of(&line.vouchers, &mut warnings);
             if let (Some(cause), Some(list)) = (folder_left, warnings.as_array_mut()) {
                 list.push(json!(format!(
                     "This batch is built and on record, but its temporary folder could not be removed ({cause}). The next build or post clears the folder if it is empty; if anything is left in it, they are refused until a person checks it."
@@ -2372,6 +2373,7 @@ impl Server {
                     "observed_profile": opening_profile.observed_profile,
                     "warnings": warnings,
                     "hsn_warnings": hsn_warnings,
+                    "supplier_bill_ledger_only_months": supplier_ledger_months,
                     "statement_ledger_warnings": statement_warnings,
                     "cash_projection": projection.as_ref().map(cash_projection::EstablishedCashProjection::to_json),
                     "next_step": next_step
@@ -3082,6 +3084,7 @@ impl Server {
             // What the person approving was told to check, from the saved
             // batch, whatever the verdict.
             with_hsn_warnings(&mut proof, &line.vouchers);
+            with_supplier_ledger_months(&mut proof, &line.vouchers);
             if let Some(masters) = &masters_after_post {
                 proof["masters_after_post"] =
                     served_masters_verdict(masters.clone(), &line.vouchers);
@@ -4379,6 +4382,40 @@ fn hsn_warnings_of(vouchers: &[ImportVoucher], warnings: &mut Value) -> Vec<Valu
         }
     }
     listed
+}
+
+/// The warning a Purchase carries when a month of its supplier-bill check was
+/// read only for the vouchers touching the supplier's ledger (#628). What that
+/// read can miss is `agent_import_supplier_bills.rs`'s module text.
+const PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING: &str = "Supplier bill checked by the supplier's ledger only in some months. supplier_bill_ledger_only_months names each month (by its first day) that held too many vouchers to read whole: in it ComplyEaze Bridge read only the vouchers touching the supplier's ledger. A copy of this bill there under another ledger, tied to the supplier only by its GSTIN, is not found; one whose bill number is written another way and that only the bill date would show is not found; and a copy found there is refused as possibly booked, never as booked, since that read carries no bill date. Whether that read returned every voucher of the ledger is not checked, and it is not measured on a real Tally. Tell the user before posting and let them decide.";
+
+/// The ledger-only supplier-bill months of a saved batch's Purchase, as a
+/// result lists them, and the plain warning added to `warnings` when there is
+/// one (#628).
+fn supplier_ledger_months_of(vouchers: &[ImportVoucher], warnings: &mut Value) -> Vec<Value> {
+    let listed = vouchers
+        .iter()
+        .flat_map(invoice::supplier_ledger_months)
+        .map(|month| json!(month))
+        .collect::<Vec<_>>();
+    if !listed.is_empty() {
+        if let Some(list) = warnings.as_array_mut() {
+            list.push(json!(PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING));
+        }
+    }
+    listed
+}
+
+/// A verification result names the ledger-only supplier-bill months its
+/// batch was approved with, when there are any (#628).
+fn with_supplier_ledger_months(proof: &mut Value, vouchers: &[ImportVoucher]) {
+    let listed = vouchers
+        .iter()
+        .flat_map(invoice::supplier_ledger_months)
+        .collect::<Vec<_>>();
+    if !listed.is_empty() {
+        proof["supplier_bill_ledger_only_months"] = json!(listed);
+    }
 }
 
 const INVOICE_POST_NEXT_STEP: &str = "Call post_import with this company_guid and batch_id; the local user must review and approve it before one posting attempt.";

@@ -782,7 +782,9 @@ async fn a_bill_month_past_the_deadline_at_the_post_refuses_it_naming_the_month(
 /// read budget allows (`with_vouchers`, DERIVED, generated here), after the
 /// build and both re-reads read June small: the post is refused as not
 /// checked, naming June and the predicted count, before June's supplier-bill
-/// read is sent and before any write.
+/// read is sent and before any write. The pilot supplier's name holds a
+/// character a ledger-scoped read cannot carry, so June is not read for that
+/// ledger alone either, and the detail names why.
 #[tokio::test]
 async fn a_number_month_grown_over_the_budget_by_the_post_refuses_it_before_its_bill_read() {
     use crate::agent::agent_import::tests::supplier_bill_answers::with_vouchers;
@@ -814,7 +816,8 @@ async fn a_number_month_grown_over_the_budget_by_the_post_refuses_it_before_its_
             "purchase_supplier_bills_not_checked",
             Some(
                 format!(
-                    "20260601 to 20260630: supplier_bills_month_too_large (predicted: {over} vouchers, about 16 MiB)"
+                    "20260601 to 20260630: supplier_bills_month_too_large (predicted: {over} vouchers, \
+                     about 16 MiB; supplier's ledger not read alone: ledger_scope_name_character)"
                 )
                 .as_str(),
             ),

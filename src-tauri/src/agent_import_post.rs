@@ -3661,6 +3661,24 @@ fn purchase_checked_hsn_line(ledgers: usize) -> String {
     )
 }
 
+/// The Purchase's checked line when `months` of its supplier-bill check, too
+/// large to read whole, were read only for the vouchers touching the
+/// supplier's ledger (#628): in those months the GSTIN was not looked for on
+/// its own, so the line says how many were checked by the ledger only. With an
+/// HSN/SAC warning it names less of what was checked, to fit. At most 97
+/// characters while `months` is at most 12 and `ledgers` has one digit.
+pub(super) fn purchase_checked_ledger_only_line(months: usize, hsn_ledgers: usize) -> String {
+    if hsn_ledgers == 0 {
+        format!(
+            "Checked: supplier, tax, bill date; bill not in FY Purchases of ledger/GSTIN ({months} mo. ledger only)."
+        )
+    } else {
+        format!(
+            "Checked: supplier, tax; bill not in FY Purchases ({months} mo. ledger only). HSN/SAC: {hsn_ledgers} to check."
+        )
+    }
+}
+
 /// The approval text of one Sales invoice, Credit Note or Debit Note: what a
 /// person must see to say yes to a GST document. The party with its GSTIN and
 /// registration, the place of supply, the invoice number (which is also a
@@ -3796,7 +3814,11 @@ fn invoice_review_preview(
         .map(|warning| warning.ledger.as_str())
         .collect::<std::collections::BTreeSet<_>>()
         .len();
+    let ledger_only = observed.supplier_ledger_months.len();
     let checked = match (class, warned) {
+        (InvoiceClass::Purchase, _) if ledger_only > 0 => {
+            purchase_checked_ledger_only_line(ledger_only, warned)
+        }
         (InvoiceClass::Purchase, 0) => PURCHASE_CHECKED_LINE.to_string(),
         (InvoiceClass::Purchase, _) => purchase_checked_hsn_line(warned),
         (InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote, 0) => {

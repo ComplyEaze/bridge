@@ -2251,15 +2251,15 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         // §9.8 and §9.13), and no file mixing them has been imported (#1082).
         "voucher_type_shapes_mixed" => Some(
             "A batch holds Journals only, or Payment, Receipt and Contra vouchers only \
-             (those three may share a batch), or one Sales invoice alone. Split the vouchers \
-             into one batch of each kind and build them separately; nothing was written or \
-             sent.",
+             (those three may share a batch), or one invoice alone: a Sales invoice, Credit \
+             Note, Debit Note or Purchase. Split the vouchers into one batch of each kind and \
+             build them separately; nothing was written or sent.",
         ),
         // An invoice's masters, its type's numbering and its party are read
         // for that one voucher (`refuse_mixed_shapes`).
         "invoice_one_per_batch" => Some(
-            "A Sales invoice is built and posted alone. Build each invoice as a batch of its \
-             own; nothing was written or sent.",
+            "An invoice (a Sales invoice, Credit Note, Debit Note or Purchase) is built and \
+             posted alone. Build each one as a batch of its own; nothing was written or sent.",
         ),
         // A Sales invoice's number is the document number GSTR-1 reports, and
         // rule 46(b) of the CGST Rules fixes what it may be. Neither text says
@@ -2417,8 +2417,7 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         ),
         // A Purchase's own refusals (#628), and the Purchase spellings of the
         // invoice judge's codes whose Sales text speaks of a customer or a
-        // sale (`PURCHASE_CODES`). A Purchase is not yet offered by
-        // voucher_schema, so these reach only a test build.
+        // sale (`PURCHASE_CODES`).
         "invoice_supplier_bill_date_not_for_sales" => Some(
             "Only a Purchase carries invoice.supplier_bill_date, the date of the supplier's \
              bill. This voucher is not a Purchase and names one, so it was refused and \

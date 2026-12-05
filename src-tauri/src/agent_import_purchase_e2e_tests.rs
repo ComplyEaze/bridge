@@ -41,15 +41,6 @@ fn supplier_bill_month_shas() -> Vec<String> {
     out
 }
 
-const PURCHASE_QUALIFIED: &[VoucherType] = &[
-    VoucherType::Journal,
-    VoucherType::Payment,
-    VoucherType::Receipt,
-    VoucherType::Contra,
-    VoucherType::Sales,
-    VoucherType::Purchase,
-];
-
 /// `text` with each `(from, to, times)` applied, `from` occurring exactly
 /// `times` times.
 fn edited(mut text: String, edits: &[(&str, &str, usize)]) -> String {
@@ -267,12 +258,8 @@ async fn a_purchase_is_built_through_the_tool_on_the_pilot_answers_turned_round(
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let server = server_at(simulator.address(), directory.path());
-    let built = TEST_QUALIFIED_VOUCHER_TYPES
-        .scope(
-            PURCHASE_QUALIFIED,
-            server.build_import_xml(&purchase_args()),
-        )
-        .await;
+    // Under the live list: no test list is in scope.
+    let built = server.build_import_xml(&purchase_args()).await;
     let built = match built {
         Ok(outcome) => outcome,
         Err(failure) => panic!("{} {:?}", failure.code, failure.cause),
@@ -370,12 +357,7 @@ async fn a_purchase_over_the_window_is_refused_keeping_the_suppliers_bill_number
         let server = server_at(simulator.address(), directory.path());
         let mut args = purchase_args();
         args["vouchers"][0][field] = json!(value);
-        let response = TEST_QUALIFIED_VOUCHER_TYPES
-            .scope(
-                PURCHASE_QUALIFIED,
-                server.call_tool("build_import_xml", args),
-            )
-            .await;
+        let response = server.call_tool("build_import_xml", args).await;
         let error = &response["structuredContent"]["result"]["error"];
         assert_eq!(
             error["code"], "purchase_review_too_large",
@@ -475,28 +457,28 @@ async fn post_purchase(
     let remote_id = crate::agent::agent_import::tests::sentinel_uuid(0x628);
     // The journal as the build left it: the post's records are what follows.
     let before = std::sync::Mutex::new(Vec::new());
-    let response = TEST_QUALIFIED_VOUCHER_TYPES
-        .scope(PURCHASE_QUALIFIED, async {
-            let built = built_or_panic(server.build_import_xml(&purchase_args()).await);
-            let batch_id = built.payload["result"]["batch_id"]
-                .as_str()
-                .unwrap_or_else(|| panic!("not built: {}", built.payload))
-                .to_string();
-            *before.lock().unwrap() = journal(directory.path());
-            SCRIPTED_REMOTE_IDS
-                .scope(
-                    vec![remote_id],
-                    SCRIPTED_APPROVAL.scope(
-                        ScriptedApproval::approving(),
-                        server.call_tool(
-                            "post_import",
-                            json!({"company_guid":PILOT_GUID,"batch_id":batch_id}),
-                        ),
+    // Under the live list: no test list is in scope.
+    let response = async {
+        let built = built_or_panic(server.build_import_xml(&purchase_args()).await);
+        let batch_id = built.payload["result"]["batch_id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("not built: {}", built.payload))
+            .to_string();
+        *before.lock().unwrap() = journal(directory.path());
+        SCRIPTED_REMOTE_IDS
+            .scope(
+                vec![remote_id],
+                SCRIPTED_APPROVAL.scope(
+                    ScriptedApproval::approving(),
+                    server.call_tool(
+                        "post_import",
+                        json!({"company_guid":PILOT_GUID,"batch_id":batch_id}),
                     ),
-                )
-                .await
-        })
-        .await;
+                ),
+            )
+            .await
+    }
+    .await;
     let observed = sent_after(simulator, &response);
     let kinds = appended_kinds(&before.into_inner().unwrap(), &journal(directory.path()));
     (response, observed, kinds)

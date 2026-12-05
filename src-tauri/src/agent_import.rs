@@ -346,8 +346,7 @@ impl PayloadDate for TallyDate {
 /// The voucher class a voucher is built in, spelled as Tally's reserved name
 /// (`ReservedVoucherClass::name`), which is also the tool's input spelling.
 /// A variant is not a qualification: the build and the post refuse any type
-/// absent from `LIVE_QUALIFIED_VOUCHER_TYPES`, which does not hold Purchase
-/// (#628): a Purchase is built and posted only under a test's list.
+/// absent from `LIVE_QUALIFIED_VOUCHER_TYPES`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 enum VoucherType {
     Payment,
@@ -399,7 +398,8 @@ impl VoucherType {
 /// and the lines under Sales Accounts, and all three are qualified; a note
 /// rests on narrower evidence than Sales (see `LIVE_QUALIFIED_VOUCHER_TYPES`).
 /// Purchase is the purchase side (#628): the supplier under Sundry Creditors
-/// and the lines under Purchase Accounts. It is not qualified.
+/// and the lines under Purchase Accounts. It is qualified on narrower evidence
+/// still (see `LIVE_QUALIFIED_VOUCHER_TYPES`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum InvoiceClass {
     Sales,
@@ -535,16 +535,39 @@ impl VoucherType {
 // post_import. A note is built only into a type numbered Manual with
 // duplicates prevented (`resolve_voucher_type`), against a live Sales invoice
 // of its year, for a customer with no GSTIN in force, each refused otherwise.
-// Purchase (#628) is absent on purpose: no Purchase this module built has been
-// imported, so it is built and posted only under `TEST_QUALIFIED_VOUCHER_TYPES`.
+// A Purchase (#628) carries the narrowest evidence of all. The Purchase
+// request is this build's own: no live import of a Purchase is captured. The
+// supplier-bill month read sends, byte for byte, the request of lab row
+// 628-C0b R1 (`agent_import_request_bytes_tests.rs`). No Purchase has been
+// posted end to end in a lab. The size bound per voucher that refuses a busy
+// month before its read is sent is PARTIAL evidence, from one small book
+// (`SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER`). A Purchase is built only into a
+// type numbered Manual with duplicates prevented, from a supplier registered
+// Regular in the company's own state (CGST and State Tax, no IGST) whose
+// ledger is not bill-wise, for a supplier's bill dated on or before the
+// voucher in its financial year, each refused otherwise.
 // Adding a `VoucherType` variant does not qualify it; the build refuses any
 // type absent from this list before its first request, and a post refuses a
 // saved one, so evidence has to arrive before the file can.
 //
 // Once a Sales batch is saved, a release older than `mcp-v0.7.0` refuses this
-// computer's import journal, and once a note batch is saved, so does
-// `mcp-v0.8.0` and any older release; the release notes name the recovery.
+// computer's import journal, and once a note or a Purchase batch is saved, so
+// does `mcp-v0.8.0` and any older release; the release notes name the recovery.
 const LIVE_QUALIFIED_VOUCHER_TYPES: &[VoucherType] = &[
+    VoucherType::Journal,
+    VoucherType::Payment,
+    VoucherType::Receipt,
+    VoucherType::Contra,
+    VoucherType::Sales,
+    VoucherType::CreditNote,
+    VoucherType::DebitNote,
+    VoucherType::Purchase,
+];
+
+/// Test-only: the list as it stood before Purchase qualified. The tests that
+/// hold the gate on a Purchase missing from the list run against it.
+#[cfg(test)]
+const PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES: &[VoucherType] = &[
     VoucherType::Journal,
     VoucherType::Payment,
     VoucherType::Receipt,
@@ -1466,7 +1489,7 @@ impl Server {
             list.insert(4, json!(rule));
         }
         // A Purchase's rule likewise, only while the live list offers it
-        // (#628): it does not yet.
+        // (#628).
         if let (Some(rule), Some(list)) = (
             schema::purchase_rule(LIVE_QUALIFIED_VOUCHER_TYPES),
             rules.as_array_mut(),
@@ -1474,7 +1497,7 @@ impl Server {
             list.insert(4, json!(rule));
         }
         ToolOutcome {
-            payload: json!({"result": {"schema": schema, "rules": rules, "limits": {"import_mode_qualification": "New files require freshly observed supported TallyPrime product and licence mode before and after the build reads. Release and licence tier are reported as observed facts. Journal, Payment, Receipt, Contra and Sales are the voucher types with recorded import/readback evidence, each only in the exact file shape this schema admits, except that Sales rests on PARTIAL evidence, invoices built by ComplyEaze Bridge, imported over the gateway and read back on synthetic lab books on one release, and that a Payment, Receipt or Contra with more than two entries (bridge#466) rests on narrower evidence: hand-built files of that shape were imported and read back over the gateway (a Contra only with a repeated ledger) and one three-entry Receipt built by ComplyEaze Bridge was imported over the gateway and verified, but no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu, and its build reports live_evidence hand_built_gateway_readback; every voucher type the schema does not offer is refused. A single-voucher batch is eligible for post_import, and so is a batch of 2 to 50 such vouchers: an unnumbered Journal, or a Payment, Receipt or Contra, whose legs post_import classifies again before approval and after approval inside the endpoint queue, before the final duplicate check and the post. A Sales invoice is posted one per batch."}}}),
+            payload: json!({"result": {"schema": schema, "rules": rules, "limits": {"import_mode_qualification": "New files require freshly observed supported TallyPrime product and licence mode before and after the build reads. Release and licence tier are reported as observed facts. Journal, Payment, Receipt, Contra and Sales are the voucher types with recorded import/readback evidence, each only in the exact file shape this schema admits, except that Sales rests on PARTIAL evidence, invoices built by ComplyEaze Bridge, imported over the gateway and read back on synthetic lab books on one release, and that a Payment, Receipt or Contra with more than two entries (bridge#466) rests on narrower evidence: hand-built files of that shape were imported and read back over the gateway (a Contra only with a repeated ledger) and one three-entry Receipt built by ComplyEaze Bridge was imported over the gateway and verified, but no multi-entry Payment or Contra has been, and none of the three, including that Receipt, through Tally's Import menu, and its build reports live_evidence hand_built_gateway_readback; every voucher type the schema does not offer is refused. A single-voucher batch is eligible for post_import, and so is a batch of 2 to 50 such vouchers: an unnumbered Journal, or a Payment, Receipt or Contra, whose legs post_import classifies again before approval and after approval inside the endpoint queue, before the final duplicate check and the post. A Sales invoice, a Credit Note, a Debit Note and a Purchase are each posted one per batch."}}}),
             evidence: local_evidence("voucher_schema"),
             company_guid: None,
             truncated: false,
@@ -4624,7 +4647,7 @@ fn native_post_refusal_reason(code: &str) -> String {
     let voucher_limit = ledger::MAX_BATCH_POST_VOUCHERS;
     match code {
         "import_post_requires_one_voucher" => format!(
-            "native posting takes one Sales invoice, or 1 to {voucher_limit} vouchers, each a Journal, Payment, Receipt or Contra, from a batch built by this version of ComplyEaze Bridge"
+            "native posting takes one invoice (a Sales invoice, Credit Note, Debit Note or Purchase), or 1 to {voucher_limit} vouchers, each a Journal, Payment, Receipt or Contra, from a batch built by this version of ComplyEaze Bridge"
         ),
         "import_post_batch_too_large" => format!(
             "this batch has more vouchers than native posting takes at once ({voucher_limit})"

@@ -2819,7 +2819,7 @@ fn an_invoice_is_built_alone_and_never_amended() {
         .is_some_and(|step| step.contains("batch of its own")));
     assert!(
         crate::agent::refusal_remediation("voucher_type_shapes_mixed")
-            .is_some_and(|step| step.contains("one Sales invoice alone"))
+            .is_some_and(|step| step.contains("one invoice alone: a Sales invoice, Credit"))
     );
     assert_eq!(
         refuse_invoice_amendment(&[voucher()]),

@@ -144,7 +144,7 @@ fn offered_notes(types: &[VoucherType]) -> Vec<&'static str> {
 }
 
 /// What the `voucher_type` description says of a Purchase (#628); empty while
-/// `types` does not offer one, as the live list does not.
+/// `types` does not offer one.
 pub(super) fn purchase_sentence(types: &[VoucherType]) -> String {
     if !types.contains(&VoucherType::Purchase) {
         return String::new();
@@ -153,10 +153,11 @@ pub(super) fn purchase_sentence(types: &[VoucherType]) -> String {
 }
 
 /// The `voucher_schema` rule for a Purchase, or none while `types` does not
-/// offer one.
+/// offer one: what a caller sends, and the refusals a caller can avoid by
+/// asking the user first.
 pub(super) fn purchase_rule(types: &[VoucherType]) -> Option<String> {
     types.contains(&VoucherType::Purchase).then(|| {
-        "a Purchase is a GST purchase from a supplier under Sundry Creditors registered Regular in the company's own state (purchase_supplier_other_state, purchase_supplier_unregistered), with its lines under Purchase Accounts and CGST and state tax debited: it carries invoice with supplier_bill_date, reference (the supplier's bill number) and voucher_number, is built only while posting is on (invoice_post_not_enabled), is the only voucher of its batch, and must be posted only through post_import, never by importing its file in Tally; no Purchase built by ComplyEaze Bridge has yet been posted on a real Tally".to_string()
+        "a Purchase is a GST purchase from a supplier under Sundry Creditors registered Regular in the company's own state, with its lines under Purchase Accounts and CGST and State Tax debited (no IGST): it carries reference, the supplier's bill number exactly as the bill shows it, invoice with supplier_bill_date, the bill's date, and voucher_number; it is built only while posting is on (invoice_post_not_enabled), is the only voucher of its batch, and must be posted only through post_import, never by importing its file in Tally. It is refused for a voucher type not numbered Manual with duplicates prevented (invoice_voucher_type_numbering_not_manual); a supplier in another state, unregistered or not Regular (purchase_supplier_other_state, purchase_supplier_unregistered, purchase_supplier_not_regular); a supplier ledger kept bill-wise (purchase_supplier_bill_wise_not_supported); no bill number or bill date (purchase_supplier_bill_required, purchase_supplier_bill_date_required); a bill dated after the Purchase or in another financial year (purchase_supplier_bill_after_voucher, purchase_supplier_bill_other_year); and an original_invoice or e_invoice (purchase_original_invoice_not_supported, purchase_e_invoice_not_supported). A bill already booked for the supplier in its financial year is refused (purchase_supplier_bill_already_booked, purchase_supplier_bill_possibly_booked), and so is a Purchase whose financial year could not be read whole, as when a month is too busy or too slow to read (purchase_supplier_bills_not_checked); no Purchase built by ComplyEaze Bridge has yet been posted on a real Tally".to_string()
     })
 }
 
@@ -252,6 +253,7 @@ fn invoice_schema(types: &[VoucherType]) -> Value {
         invoice["description"] = json!(format!(
             "Required on a {holders} voucher and refused on any other voucher. Each also needs voucher_number: 1 to 16 ASCII letters, digits, / or -, with no space. A Sales invoice or a note takes no reference (invoice_reference_not_for_sales). A Purchase needs reference, the supplier's bill number as the bill shows it (purchase_supplier_bill_required, purchase_supplier_bill_invalid), and supplier_bill_date, and takes no original_invoice or e_invoice. The build fills in what it read from Tally; an observed object supplied here is refused."
         ));
+        invoice["properties"]["voucher_type_name"]["description"] = json!("The exact name of the voucher type in this book that the voucher is filed under, of the voucher's own class (a Purchase type for a Purchase, a Sales type for a Sales invoice), as masters lists it (invoice_voucher_type_name_invalid otherwise). ComplyEaze Bridge never picks one: a book can hold several, so the build checks this name against Tally.");
         invoice["properties"]["supplier_bill_date"] = json!({
             "type":"string", "pattern":r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
             "description":"Required on a Purchase, refused on any other voucher (purchase_supplier_bill_date_required, invoice_supplier_bill_date_not_for_sales): the date of the supplier's bill, on or before the Purchase (purchase_supplier_bill_after_voucher) and in its financial year (purchase_supplier_bill_other_year)."
@@ -345,7 +347,7 @@ mod tests {
     fn a_notes_original_invoice_is_offered_only_with_a_note() {
         use super::super::VoucherType;
         use super::{notes_rule, notes_sentence};
-        let sales_only = super::super::LIVE_QUALIFIED_VOUCHER_TYPES
+        let sales_only = super::super::PRE_PURCHASE_QUALIFIED_VOUCHER_TYPES
             .iter()
             .filter(|voucher_type| {
                 !matches!(

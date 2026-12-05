@@ -1083,3 +1083,20 @@ The owner's ruling on the setting's new description (Terms of Use 9.2) is owed.
 Items 1 and 6 are closed by a refusal at the build (#2321). Item 4 is done (#2307). Item 5 is done, PARTIAL (#2379).
 
 **Rollback.** Remove the entry. Sales is then refused again before any request. A journal that already holds an invoice record stays readable by this release and by any later one.
+
+## Amendment — 2026-12-05: Purchase on the live list (#628)
+
+**State at this change:** `LIVE_QUALIFIED_VOUCHER_TYPES` (`src-tauri/src/agent_import.rs`) lists Journal, Payment, Receipt, Contra, Sales, Credit Note, Debit Note and Purchase. With posting on, a caller can build and post one GST Purchase, alone in its batch, by approval only. The paragraphs above that describe a shorter list describe the tree at their own dates and stand.
+
+**Scope.** A Purchase is built only into a type numbered Manual with duplicates prevented; from a supplier registered Regular in the company's own state, so with CGST and State Tax and no IGST; from a supplier whose ledger is not bill-wise; and for a supplier's bill dated on or before the Purchase, in the same financial year. Every other shape is refused before any write, at the build and again at the post.
+
+**Evidence: narrower than Sales.**
+
+- The Purchase request is this build's own: no live import of a Purchase has been captured.
+- The supplier-bill month read sends, byte for byte, the request of lab row 628-C0b R1.
+- No Purchase has been posted end to end in a lab. That row is owed.
+- The size bound per voucher that refuses a busy month before its read is sent is PARTIAL: one small lab book.
+
+**Downgrade.** Once a Purchase batch is saved, `mcp-v0.8.0` and any older release refuses this computer's import journal: its voucher type enum has no Purchase. This follows from that release's source and was not run. The change-list entry names the recovery.
+
+**Rollback.** Remove the entry. A Purchase is then refused again before any request, and a saved one is not posted. A journal that already holds a Purchase record stays readable by this release and by any later one.

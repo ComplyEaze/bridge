@@ -4829,18 +4829,19 @@ fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
             voucher.voucher_type.bank_shape(),
             voucher.voucher_type.invoice_class(),
         ) {
-            // §9.19 read two Purchases keyed by hand; the reference records no
-            // Purchase import (#628). The 5 Dec 2026 lab post of one Bridge-built
-            // Purchase and of one note of each kind is not yet reflected in these
-            // labels.
-            (None, Some(InvoiceClass::Purchase)) => (
-                "hand_keyed_reads_only_no_import",
-                "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
-            ),
+            // On 5 Dec 2026 a source build posted one Credit Note, one Debit
+            // Note and one Purchase, each built by Bridge, through post_import
+            // on one synthetic lab book and read each back verified (#2346,
+            // #628); the run record names the lab branch. One post of each on
+            // one book, nothing wider.
             (
                 None,
-                Some(InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote),
+                Some(InvoiceClass::Purchase | InvoiceClass::CreditNote | InvoiceClass::DebitNote),
             ) => (
+                "one_bridge_post_verified_on_one_synthetic_lab_book",
+                "docs/agent/README.md",
+            ),
+            (None, Some(InvoiceClass::Sales)) => (
                 "hand_keyed_reads_and_hand_imports_not_bridge_posted",
                 "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
             ),

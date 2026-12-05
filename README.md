@@ -20,7 +20,7 @@ each post waits for your approval.
 **Current release:** <!-- managed:current-release -->[`mcp-v0.8.0`](https://github.com/ComplyEaze/bridge/releases/latest) (3 December 2026)<!-- /managed:current-release -->,
 a Claude Desktop extension for Windows x64 and Apple Silicon Macs. You download one `.mcpb` file and add it in
 Claude Desktop's settings. It is not yet code-signed, so your computer cannot confirm who made it: download it only
-from the page below. It is open source (Apache-2.0).
+from the page below.
 
 **[Download](https://bridge.complyeaze.com/download.html)** · [Install guide](./docs/agent/INSTALL.md) ·
 [Security and privacy](./docs/security-and-privacy.md) · [What changed](./CHANGELOG.md) ·
@@ -43,10 +43,6 @@ Try these on a test company first, and give the dates in your question. Check an
 | "Check these ledger names against the book before I post: …" | `validate_masters`<br/><sub>Run it before you build a voucher file</sub> |
 | "Make a Payment of 25,000 from HDFC Bank to Rent dated 30 June, and post it once I approve it." | `build_import_xml`, then `post_import`<br/><sub>Only with posting turned on; you approve it in a separate window</sub> |
 
-With posting on, release 0.8.0 posts a Journal, Payment, Receipt or Contra, a saved batch of up to 50 of them, or one
-GST Sales invoice for a supply within the company's own state. Without posting, it prepares the same vouchers (not the
-invoice) as a file that you check and import into TallyPrime yourself.
-
 ## How it works
 
 ```mermaid
@@ -67,12 +63,9 @@ flowchart LR
   ok -.->|"only what you approve"| tally
 ```
 
-**What it does not do.** Bridge talks to Tally only on your own computer. It cannot be pointed at a remote Tally host,
-and the Tally path uploads nothing to ComplyEaze: nothing in it sends your books to a server of ours. What Claude reads
-does go to your AI provider, as part of the chat. Bridge does not post anything without a separate, explicit step
-after the file is prepared. It is not a Tally replacement, a reporting suite or a filing tool. MCP (Model Context
-Protocol) is the standard way AI apps such as Claude Desktop connect to other programs; Bridge has not been run in
-other MCP clients.
+**What it does not do.** The Tally path uploads nothing to ComplyEaze: nothing in it sends your books to a server of
+ours. Bridge is not a Tally replacement, a reporting suite or a filing tool, and it has not been run in MCP clients
+other than Claude Desktop.
 
 ## Trust at a glance
 
@@ -124,10 +117,15 @@ With the gateway on, Tally may also answer other computers on your network. Read
 
 ## Tools in release 0.8.0
 
-**At a glance, release 0.8.0.** This table lists all 42 tools in release 0.8.0, from the tool list in its source.
-Claude sees 35 of them by default. The other 7 appear only when you turn on the setting named in the last column.
-Every tool that release 0.8.0 installs, and the limits of each, is in
-[the agent guide](./docs/agent/README.md#tools-at-a-glance).
+**At a glance, release 0.8.0.** The reads you will use most are `list_companies`, `trial_balance`, `outstandings`,
+`ledger_movement`, `vouchers` and `profit_and_loss`. Every tool that release 0.8.0 installs, and the limits of each,
+is in [the agent guide](./docs/agent/README.md#tools-at-a-glance).
+
+<details>
+<summary>All 42 tools (35 shown by default)</summary>
+
+This table lists all 42 tools in release 0.8.0, from the tool list in its source. Claude sees 35 of them by default.
+The other 7 appear only when you turn on the setting named in the last column.
 
 | Tool | What it does | Reads or writes | Shown by default |
 | --- | --- | --- | --- |
@@ -177,6 +175,8 @@ Every tool that release 0.8.0 installs, and the limits of each, is in
 "Reads" means the tool changes nothing in Tally and makes no file you act on; every call still leaves a receipt. "Writes a file on your PC" means a
 file in Bridge's own folder on this computer, never in Tally. Tools added in source since 0.8.0: none.
 
+</details>
+
 ## Before you turn on posting
 
 Posting lets Claude make an entry in Tally, each only after you approve it: one Journal, Payment, Receipt or Contra,
@@ -190,10 +190,9 @@ a batch). Four known limits remain:
 4. The approval window covers only ComplyEaze Bridge. Another Tally connector in the same Claude Desktop that can
    change entries can do so without it.
 
-A second setting, **Allow creating ledgers and stock items in Tally (needs voucher posting on)**, is also off by
-default. With it and posting on, Bridge can create new ledgers (one at a time, or 2 to 10 together) and one new stock
-item at a time, copied from an existing one, each after you approve it in its own window. Bridge cannot undo a create
-either: correct a wrong ledger or stock item by hand in Tally. This setting has not yet been tried in Claude Desktop.
+The second setting, **Allow creating ledgers and stock items in Tally (needs voucher posting on)**, creates new
+ledgers (one, or 2 to 10 together) and one stock item at a time, copied from an existing one. A create cannot be
+undone either: correct it by hand in Tally. This setting has not yet been tried in Claude Desktop.
 
 On Windows the approval window also takes the keyboard, so stop typing in Tally until you have answered it with the
 mouse. Batches have two more limits. Read [the limits of posting](./docs/agent/INSTALL.md#the-limits-of-posting)

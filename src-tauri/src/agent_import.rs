@@ -540,10 +540,13 @@ impl VoucherType {
 // duplicates prevented (`resolve_voucher_type`), against a live Sales invoice
 // of its year, for a customer with no GSTIN in force, each refused otherwise.
 // A Purchase (#628) carries the narrowest evidence of all. The Purchase
-// request is this build's own: no live import of a Purchase is captured. The
-// supplier-bill month read sends, byte for byte, the request of lab row
-// 628-C0b R1 (`agent_import_request_bytes_tests.rs`). No Purchase has been
-// posted end to end in a lab. The size bound per voucher that refuses a busy
+// request pinned here is this build's own: no live import of a Purchase is
+// pinned as a capture. The supplier-bill month read sends, byte for byte, the
+// request of lab row 628-C0b R1 (`agent_import_request_bytes_tests.rs`). On
+// 5 Dec 2026 the source build named above posted one Purchase end to end
+// through post_import on the pilot lab's book, read back posted_verified (lab branch
+// `lab/2026-12-05-proof-rows`, folder p2); its request is not pinned as a
+// fixture here. The size bound per voucher that refuses a busy
 // month before its read is sent is PARTIAL evidence, from one small book
 // (`SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER`). A Purchase is built only into a
 // type numbered Manual with duplicates prevented, from a supplier registered
@@ -4826,8 +4829,10 @@ fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
             voucher.voucher_type.bank_shape(),
             voucher.voucher_type.invoice_class(),
         ) {
-            // §9.19 read two Purchases keyed by hand; no Purchase was imported,
-            // by hand or by Bridge (#628).
+            // §9.19 read two Purchases keyed by hand; the reference records no
+            // Purchase import (#628). The 5 Dec 2026 lab post of one Bridge-built
+            // Purchase and of one note of each kind is not yet reflected in these
+            // labels.
             (None, Some(InvoiceClass::Purchase)) => (
                 "hand_keyed_reads_only_no_import",
                 "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",

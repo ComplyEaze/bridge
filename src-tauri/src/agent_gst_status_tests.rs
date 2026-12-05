@@ -1829,8 +1829,28 @@ async fn arguments_that_cannot_be_read_are_refused_before_any_request_is_sent() 
         let (response, received) = run_expecting_no_read(args.clone()).await;
         assert_eq!(refusal_code(&response), expected, "{args}");
         assert_eq!(received, 0, "{args}");
+        // Only a window over the limit names its days, and April 1 to July 3 is 94.
+        let window_days = &response["structuredContent"]["result"]["error"]["window_days"];
+        if expected == "gst_status_window_too_long" {
+            assert_eq!(*window_days, json!({"asked": 94, "at_most": 93}), "{args}");
+        } else {
+            assert!(window_days.is_null(), "{args}");
+        }
         assert_eq!(receipt(&response)["bytes"], 0, "{args}");
     }
+}
+
+#[tokio::test]
+async fn a_window_over_ninety_three_days_names_the_days_asked_and_the_limit() {
+    // April 1 to September 15 is 168 days.
+    let (response, received) =
+        run_expecting_no_read(arguments("20260401", "20260915", LAB_TYPE)).await;
+    assert_eq!(received, 0);
+    assert_eq!(refusal_code(&response), "gst_status_window_too_long");
+    let error = &response["structuredContent"]["result"]["error"];
+    assert_eq!(error["window_days"], json!({"asked": 168, "at_most": 93}));
+    let remediation = error["remediation"].as_str().expect("a step is named");
+    assert!(remediation.contains("window_days"), "{remediation}");
 }
 
 #[tokio::test]

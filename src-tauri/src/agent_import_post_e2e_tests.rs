@@ -8479,9 +8479,11 @@ async fn a_customer_holding_the_companys_own_gstin_is_refused_through_build_impo
 // rows. That read is the request row 2162-M1 sent for August 2026, and its
 // answer is that row's capture (`U`, which holds BP/26-27/0010 live and
 // BP/26-27/0041 cancelled) or its DERIVED edit (`5`,
-// `lab_numbers_august_without_0010`). No note was ever built or posted on this
-// book: these runs stop before the note's own month reads, whose answers carry
-// the note's class and were never captured.
+// `lab_numbers_august_without_0010`). When these were written no note had been
+// built or posted on this book; one note of each kind has since been posted
+// there by a source build (5 Dec 2026, the run record), but none of its answers
+// is used here. These runs stop before the note's own month reads, whose
+// answers carry the note's class and are not captured here.
 
 /// Test-only: the pilot list with both notes, as the live list holds them.
 const PILOT_NOTES_QUALIFIED: &[VoucherType] = &[

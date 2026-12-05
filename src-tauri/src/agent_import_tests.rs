@@ -7219,3 +7219,46 @@ fn a_dispatch_lease_refusal_answers_with_its_declared_admission_code() {
         );
     }
 }
+
+/// What `live_evidence` names for each invoice class: a Credit Note, a Debit
+/// Note and a Purchase rest on the one post of each that a source build made
+/// and verified on a synthetic lab book on 5 Dec 2026 (#2346, #628); a Sales
+/// invoice keeps its hand-keyed reads and hand imports.
+#[test]
+fn live_evidence_names_the_lab_post_for_each_note_and_the_purchase() {
+    let voucher = |kind: &str| -> ImportVoucher {
+        serde_json::from_value(json!({
+            "bridge_txn_id": "evidence-1", "date": "20260801", "voucher_type": kind,
+            "entries": []
+        }))
+        .expect(kind)
+    };
+    for (kind, observation, report) in [
+        (
+            "Credit Note",
+            "one_bridge_post_verified_on_one_synthetic_lab_book",
+            "docs/agent/README.md",
+        ),
+        (
+            "Debit Note",
+            "one_bridge_post_verified_on_one_synthetic_lab_book",
+            "docs/agent/README.md",
+        ),
+        (
+            "Purchase",
+            "one_bridge_post_verified_on_one_synthetic_lab_book",
+            "docs/agent/README.md",
+        ),
+        (
+            "Sales",
+            "hand_keyed_reads_and_hand_imports_not_bridge_posted",
+            "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
+        ),
+    ] {
+        assert_eq!(
+            live_evidence(&[voucher(kind)]),
+            vec![json!({"observation": observation, "report": report, "voucher_types": [kind]})],
+            "{kind}"
+        );
+    }
+}

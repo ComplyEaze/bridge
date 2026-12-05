@@ -4,13 +4,13 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>What it can do: ComplyEaze Bridge</title>
-<meta name="description" content="Every tool ComplyEaze Bridge 0.8.0 installs: what each reads from TallyPrime or prepares on your computer, which are read-only, and the six only with posting on, four of them only with master writes on as well." />
+<meta name="description" content="Every tool ComplyEaze Bridge 0.9.0 installs: what each reads from TallyPrime or prepares on your computer, which are read-only, and the six only with posting on, four of them only with master writes on as well." />
 <link rel="canonical" href="https://bridge.complyeaze.com/capabilities.html" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="ComplyEaze Bridge" />
 <meta property="og:locale" content="en_IN" />
 <meta property="og:title" content="What it can do: ComplyEaze Bridge" />
-<meta property="og:description" content="Every tool ComplyEaze Bridge 0.8.0 installs: what each reads from TallyPrime or prepares on your computer, which are read-only, and the six only with posting on, four of them only with master writes on as well." />
+<meta property="og:description" content="Every tool ComplyEaze Bridge 0.9.0 installs: what each reads from TallyPrime or prepares on your computer, which are read-only, and the six only with posting on, four of them only with master writes on as well." />
 <meta property="og:url" content="https://bridge.complyeaze.com/capabilities.html" />
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml" />
 <script>try{if(localStorage.getItem("ce-theme")==="red"){document.documentElement.setAttribute("data-theme","red");document.querySelector('link[rel="icon"]').href="brand/favicon-red.svg"}}catch(e){}</script>
@@ -57,7 +57,7 @@
   <section class="page-hero">
     <div class="page-hero__inner">
       <h1>What ComplyEaze&nbsp;Bridge can do</h1>
-      <p>The 36 tools release 0.8.0 offers in Claude Desktop, 35 of them with its default settings (posting off) and <code>audit_test_run</code> only when its own setting is ticked, counted and named from the source of that release (35 offered by default, and 37 with posting on; the release&rsquo;s own check of each published package counts them again), and the two that posting adds and the four that master writes adds. Checked against release 0.8.0 on <time datetime="2026-12-03">3 December 2026</time>; the Releases page says which release is the latest.</p>
+      <p>The 36 tools release 0.9.0 offers in Claude Desktop, 35 of them with its default settings (posting off) and <code>audit_test_run</code> only when its own setting is ticked, counted and named from the source of that release (35 offered by default, and 37 with posting on; the release&rsquo;s own check of each published package counts them again), and the two that posting adds and the four that master writes adds. Checked against release 0.9.0 on <time datetime="2026-12-05">5 December 2026</time>; the Releases page says which release is the latest.</p>
     </div>
   </section>
 
@@ -71,7 +71,7 @@
           <tbody>
           <tr><th scope="row"><code>audit_test_run</code></th><td>One tax-audit test run on the company&rsquo;s own books for a date range, today only the cash share of receipts and payments against the s.44AB(a) limit: figures and finding ids, with no ledger, party or voucher name</td><td>Read-only</td><td>Not offered unless its setting, Allow tax-audit test runs, is ticked, so it is not among the 35 offered by default. Books only, not a tax opinion; the period must lie in 2025-26; refused while a redaction setting is on. Replayed from synthetic books, not yet run against a live TallyPrime.</td></tr>
           <tr><th scope="row"><code>balance_sheet</code></th><td>The Balance Sheet for a date range, by primary group, from TallyPrime&rsquo;s Trial Balance</td><td>Read-only</td><td>A book with stock items is read only when Tally&rsquo;s own closing stock closes every gap (one synthetic book measured).</td></tr>
-          <tr><th scope="row"><code>build_import_xml</code></th><td>Checks a Journal, Payment, Receipt or Contra batch, or with posting on one GST Sales invoice, and writes an import file; you import a batch in TallyPrime yourself, and an invoice is posted only through <code>post_import</code>, never through Tally&rsquo;s Import menu</td><td>Writes a file on this computer</td><td>Writes an import file and a ledger record on this computer. Writes nothing to TallyPrime.</td></tr>
+          <tr><th scope="row"><code>build_import_xml</code></th><td>Checks a Journal, Payment, Receipt or Contra batch, or with posting on one GST Sales invoice, one sales Credit Note or Debit Note against such an invoice for a customer with no GSTIN in force, or one GST Purchase from a supplier registered Regular in the company&rsquo;s own state, and writes an import file; you import a batch in TallyPrime yourself, and an invoice, note or Purchase is posted only through <code>post_import</code>, never through Tally&rsquo;s Import menu</td><td>Writes a file on this computer</td><td>Writes an import file and a ledger record on this computer. Writes nothing to TallyPrime.</td></tr>
           <tr><th scope="row"><code>cash_flow</code></th><td>Tally&rsquo;s own Cash Flow for whole months: the month-wise movement of the cash and bank ledgers, not a cash flow statement under AS 3</td><td>Read-only</td><td>Returned only after its net total is compared with the trial balance and found equal; the split into months is Tally&rsquo;s own and is not checked; a ledger under Bank OD A/c or Bank OCC A/c with movement refuses the result (covered by tests, not seen against Tally).</td></tr>
           <tr><th scope="row"><code>company_features</code></th><td>Three settings the company&rsquo;s record in TallyPrime holds today (cost centres, GST and batch-wise stock; each yes, no or not reported) and the currency symbol</td><td>Read-only</td><td>No ledger, voucher, amount or narration. Each of the three settings equalled Tally&rsquo;s F11 screen on three synthetic books, not on your company; a setting changed inside a sitting has not been measured.</td></tr>
           <tr><th scope="row"><code>egress_log</code></th><td>The receipts ComplyEaze&nbsp;Bridge keeps of its own tool calls, with no figures</td><td>Read-only</td><td></td></tr>
@@ -114,7 +114,7 @@
       <h2>Two more, only with posting on</h2>
       <p class="caps-lead">Posting is off in a new install. If you turn it on in the extension&rsquo;s settings, two more tools appear, and each needs you, in a ComplyEaze&nbsp;Bridge window:</p>
       <ul class="faq-next">
-        <li><code>post_import</code> posts one saved Journal, Payment, Receipt, Contra or GST Sales invoice, or a saved batch of 2 to 50 of the first four, after you approve it in a ComplyEaze&nbsp;Bridge window (for a batch, its summary), then reads it back.</li>
+        <li><code>post_import</code> posts one saved Journal, Payment, Receipt, Contra, GST Sales invoice, sales Credit Note, sales Debit Note or GST Purchase, or a saved batch of 2 to 50 of the first four, after you approve it in a ComplyEaze&nbsp;Bridge window (for a batch, its summary), then reads it back. One Purchase made by ComplyEaze&nbsp;Bridge has been posted on a real Tally, to a synthetic company from a source build, and its post took about a minute after the approval, mostly the read that verifies it (measured once, on one small book); a company whose voucher mark is above 25,000 is refused every Sales invoice, note and Purchase (the mark counts every voucher ever saved, edited or deleted in the company, across all its years, so a company can pass it with far fewer vouchers on hand), and below that a book with a month of more than about 1,000 vouchers in the supplier bill&rsquo;s financial year refuses a Purchase (a figure from one small lab book).</li>
         <li><code>acknowledge_post_review</code> asks you, in its own window, to record that you checked a post in Tally: a voucher ComplyEaze&nbsp;Bridge posted whose ledger now points to a different master, a post matched only by its content, or, to settle it, a post Tally answered as creating none of its vouchers. It changes nothing in Tally. The assistant cannot approve it for you. After one of the last two is recorded, do not go back to 0.6.1. It can also release the rows of a post whose book was rolled back, once you have checked in Tally that none of its vouchers is there; after that, do not go back to 0.7.0 or older.</li>
       </ul>
     </section>
@@ -134,11 +134,11 @@
       <h2>What it does not do</h2>
       <ul class="faq-next">
         <li>File anything, or match your books with GSTR-1, GSTR-2B or GSTR-3B. The purchase and sales registers are what the books record, not a GST return.</li>
-        <li>Create a ledger or a stock item unless master writes are on (above), create any other master, or post purchase invoices or GST entries.</li>
+        <li>Create a ledger or a stock item unless master writes are on (above), create any other master, or post GST entries other than one GST Sales invoice, sales Credit or Debit Note or GST Purchase at a time.</li>
         <li>Undo or delete a voucher it has posted: you correct it in TallyPrime.</li>
         <li>Reach a TallyPrime on another computer.</li>
       </ul>
-      <p class="caps-lead">The <a href="./faq.html">Questions</a> page gives the limits in full, including the reads refused on a larger book, and the <a href="https://github.com/ComplyEaze/bridge#readme">README</a> lists what has been run against a real TallyPrime and what has not.</p>
+      <p class="caps-lead">The <a href="./faq.html">Questions</a> page gives the limits in full, including the reads refused on a larger book, and the <a href="https://github.com/ComplyEaze/bridge/blob/master/docs/agent/README.md#what-has-been-run-against-a-real-tallyprime">run record</a> lists what has been run against a real TallyPrime and what has not.</p>
       <p><a class="btn btn-primary" href="./download.html">Choose Windows or Mac</a></p>
     </section>
   </div>

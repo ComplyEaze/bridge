@@ -9,7 +9,7 @@ The developer configuration below remains for supported client integrations.
 Bridge's loopback-only Tally XML transport. Reads are enabled by default.
 The MCPB extension also exposes voucher file preparation and bank-statement
 parsing by default. Voucher posting (one Journal, Payment, Receipt, Contra, Sales
-invoice, Credit Note, Debit Note or Purchase, or a saved batch of 2 to 50 with no invoice; no Purchase has yet been posted and verified end to end in a lab) is off by default because of the limits under
+invoice, Credit Note, Debit Note or Purchase, or a saved batch of 2 to 50 with no invoice; one Purchase has been posted and verified end to end in a lab, from a source build) is off by default because of the limits under
 *Approved voucher posting* below; the **Allow voucher posting, one voucher or a
 batch of up to 50** setting adds it, with separate native approval for each new
 attempt. Command-line installations
@@ -3070,7 +3070,7 @@ A failed profile probe remains a read failure.
 
 Safety boundary: local loopback only, bounded responses, verified company tuple
 selection, append-only receipts, and separately approved Journal, Payment, Receipt, Contra, Sales,
-Credit Note, Debit Note or Purchase dispatch (no note or Purchase built by ComplyEaze Bridge has yet been posted and verified on a real Tally). Unsupported:
+Credit Note, Debit Note or Purchase dispatch (one Credit Note and one Debit Note built by ComplyEaze Bridge have been posted and verified on a real Tally, on one synthetic book from a source build, and so has one Purchase). Unsupported:
 Tally Cloud Access, every non-loopback Tally host, and change enumeration. A
 `posted_verified` result is a readback comparison of the selected date window,
 not live-Tally qualification or a claim that every Tally configuration or
@@ -3260,9 +3260,11 @@ voucher mark moved by exactly that many. Otherwise it is
 was not confirmed). Review a doubted batch's vouchers in Tally and do not rebuild it;
 `acknowledge_post_review` records that review, one doubt at a time, and changes
 no verdict. Its `invoice_stop` value is the one exception to "review": it
-releases the stop a sent Sales invoice that is not verified posted puts on its
-company (`invoice_company_stopped`), after the person has checked Tally, in the
-same dialog the model cannot answer.
+releases the stop that a sent invoice (a Sales invoice, Credit Note, Debit Note or
+Purchase) that is not verified posted puts on every further invoice of those kinds
+for its company (`invoice_company_stopped`), after the person has checked Tally, in
+the same dialog the model cannot answer. A Journal, Payment, Receipt or Contra is
+not stopped.
 
 `prepare_ledger_creates` and `post_ledger_creates` were added in release 0.7.0. The create path and the rule that refuses a near name were
 measured on TallyPrime 7.1 Silver, on one synthetic book; other releases and
@@ -3879,8 +3881,11 @@ keyed again with the same content can then read verified (measured once on
 TallyPrime 7.1 Silver, with Tally's security off), so after restoring a backup
 over a company, check its posted vouchers in Tally. A record is kept for good: a
 wrong backup restored and then the right one leaves the posts it covers reading
-rolled back, and a covered Sales invoice batch stops that company's invoices
-until it is released; a repair or rewrite of the company's data that lowered the
+rolled back, and a covered invoice batch (a Sales invoice, Credit Note, Debit
+Note or Purchase) whose latest status is not `posted_verified` stops that company's
+invoices until it is released. The stop does not yet count a restore's cover
+(#1050): a covered invoice batch whose latest status still reads `posted_verified`
+does not stop the company. A repair or rewrite of the company's data that lowered the
 voucher mark (not measured) would be recorded the same way. An older build refuses a journal holding the record: do not
 downgrade after posting. Bridge still records those rows as posted, so a rebuilt batch holding
 them is refused as `import_txn_already_posted` until a person releases them
@@ -4552,14 +4557,14 @@ for the voucher's period for the reason. No other row carries the field.
 The root README is a short landing page. Several of its longer sections are kept here, unchanged apart from their links and
 the lines that no longer matched this release.
 
-In name order; release 0.8.0 installs 36 of them, 35 offered by default (`audit_test_run` appears only when its setting is on). None of them changes your TallyPrime books; with posting on, two more appear, and with posting and master writes both on, four more again that create ledgers or one stock item, described below the table. Every call adds a receipt line,
+In name order; release 0.9.0 installs 36 of them, 35 offered by default (`audit_test_run` appears only when its setting is on). None of them changes your TallyPrime books; with posting on, two more appear, and with posting and master writes both on, four more again that create ledgers or one stock item, described below the table. Every call adds a receipt line,
 with no figures, to a log on this computer.
 
 | Tool | What it gives you | What it writes besides that receipt |
 | --- | --- | --- |
 | `audit_test_run` | Off by default (setting **Allow tax-audit test runs**). One tax-audit test run on the company's own books for a date range, today only the cash share of receipts and payments against the s.44AB(a) limit: figure and finding ids with their values, confidence and clauses, and the count of any failed book check; no ledger name, no voucher, and refused while a redaction setting is on. You name the cash and bank groups; the period must lie in 2025-26. Books only, not a tax opinion | Nothing |
 | `balance_sheet` | The Balance Sheet for a date range, by primary group, from TallyPrime’s Trial Balance (a book with stock items is read only when Tally’s own closing stock closes every gap) | Nothing |
-| `build_import_xml` | Checks a Journal, Payment, Receipt or Contra batch, or with posting on one Sales invoice, and writes an import file. A Credit Note, Debit Note or Purchase is taken (current source only, not in release 0.8.0; no Purchase has yet been posted and verified end to end in a lab) | An import file and a ledger record on this computer |
+| `build_import_xml` | Checks a Journal, Payment, Receipt or Contra batch, or with posting on one Sales invoice, Credit Note, Debit Note or Purchase, and writes an import file. Credit Notes, Debit Notes and Purchases were added in release 0.9.0; one Purchase has been posted and verified end to end in a lab, from a source build | An import file and a ledger record on this computer |
 | `cash_flow` | Tally’s own Cash Flow for whole months: the month-wise movement of the cash and bank ledgers, returned only after its net total matches the trial balance; the split into months is Tally’s own and is not checked (not a cash flow statement under AS 3) | Nothing |
 | `company_features` | Three settings the company’s record in Tally holds today (cost centres, GST and batch-wise stock; each yes, no or not reported) and the currency symbol; no ledger, voucher, amount or narration. Each of the three settings equalled Tally’s F11 screen on three synthetic books, not on this company; a setting changed inside a sitting has not been measured | Nothing |
 | `egress_log` | The receipts ComplyEaze Bridge keeps of its own tool calls, with no figures | Nothing |
@@ -4637,12 +4642,13 @@ fresh one-time token.
 With writing on:
 
 - **Prepares vouchers as a local file** — Journal, Payment, Receipt and
-  Contra, and with posting on a Sales invoice, Credit Note, Debit Note or Purchase (notes and Purchase: current source only, not in release 0.8.0).
+  Contra, and with posting on a Sales invoice, Credit Note, Debit Note or Purchase (notes and Purchase: added in release 0.9.0).
   ComplyEaze Bridge writes the
   file; it does not send it. A Sales invoice, Credit Note, Debit Note or Purchase must be posted only by approval,
-  never by importing its file. No note or Purchase has yet been posted to a real Tally and verified.
+  never by importing its file. One Credit Note and one Debit Note have been posted to a real Tally and verified, on one
+  synthetic book from a source build (see the run record), and so has one Purchase.
 - **Posts one saved Journal, Payment, Receipt, Contra, Sales invoice, Credit Note, Debit Note or Purchase per
-  approval (notes and Purchase: current source only, not in release 0.8.0; no Purchase has yet been posted and verified end to end in a lab), or a saved batch of 2 to 50 (no invoice) after one approval of its
+  approval (notes and Purchase: added in release 0.9.0; one Purchase has been posted and verified end to end in a lab, from a source build), or a saved batch of 2 to 50 (no invoice) after one approval of its
   summary**, and only after you
   approve that exact voucher (or that batch's summary) in a dialog on your own
   machine.
@@ -4651,7 +4657,7 @@ With writing on:
   Tally yourself; `verify_import` then reads that back.
 - **Posting has limits.** It creates a master only through the ledger and stock-item
   tools, under their own setting; it posts no inventory entries, no purchase other than one GST Purchase, and no tax
-  entry other than on a GST Sales invoice, Credit Note, Debit Note or Purchase (notes and Purchase: current source only, not in release 0.8.0; no Purchase has yet been posted and verified end to end in a lab), and never alters
+  entry other than on a GST Sales invoice, Credit Note, Debit Note or Purchase (notes and Purchase: added in release 0.9.0; one Purchase has been posted and verified end to end in a lab, from a source build), and never alters
   or deletes a voucher. A company with
   more than one currency defined is refused.
 - **A bank line is posted at most once.** Bridge sends each bank-statement line
@@ -4678,8 +4684,10 @@ refused.
 
 ### Not in the latest release, in full
 
-- Stock reads on books with many masters of any kind; purchase or tax posting, and sales posting other than one GST Sales invoice at a time with posting
-  on (sales Credit and Debit Notes and one GST Purchase at a time are in source, not in this release; no Purchase has yet been posted and verified end to end in a lab); creating any master but ledgers
+- Stock reads on books with many masters of any kind; sales, purchase or tax posting other than, with posting on and one
+  at a time, a GST Sales invoice, a sales Credit or Debit Note or a GST Purchase (one Purchase has been posted and
+  verified end to end in a lab, from a source build); a Purchase from a supplier outside the company's own state, or
+  one whose ledger is bill-wise; a note to a customer with a GSTIN in force; creating any master but ledgers
   and stock items (which need posting on and the extension's master-writes setting, off by default); bill-wise allocation
 - TallyPrime Education mode: the trial balance, Profit and Loss, Balance Sheet, the
   cash flow, the month register, `company_features`, the stock summary and the
@@ -4702,7 +4710,8 @@ refused.
 
 ## What has been run against a real TallyPrime
 
-The published 0.8.0 file has not yet been run against TallyPrime.
+The published 0.8.0 file has not yet been run against TallyPrime, nor has the 0.9.0 file. A source build posted one
+Credit Note, one Debit Note and one GST Purchase on 5 December 2026 (the entries below).
 
 This record moved here from the root README. The package and program SHA-256 values, commit ids, workflow run ids and
 lab-record commits it named are recorded in the git history of `README.md`.
@@ -4854,6 +4863,31 @@ guide and
   `build_import_xml`, `parse_bank_statement` and `parse_bank_statement_csv`, the 33 of the release's smoke report. Not run:
   the macOS file, Claude Desktop, posting, ledger creation, `audit_test_run` with its setting on, any other read. Record:
   `lab/0.7.0-post-publish-answers`, in the repository history.
+- A source build of master `a0d2940ef` (it reports version 0.8.0; not the 0.9.0 package), on 5 December 2026, driven
+  over its standard input and output by the lab's own client script (not installed in Claude Desktop), against
+  TallyPrime 7.2 Silver, licensed as the build observed it, on the pilot lab's synthetic book (`BRIDGE PILOT LAB`), with
+  posting on. Each approval window was answered by the lab's helper script only after its whole text matched what the
+  build had shown. One Credit Note (`CN/26-27/0001`, against Sales invoice `BP/26-27/0001` of 1 August 2026, for an
+  unregistered customer) and one Debit Note (`DN/26-27/0001`, in a type numbered Manual) were built and posted through
+  `post_import`, and each read back `posted_verified`; the Credit Note read back with `BP/26-27/0001` and 1 August 2026
+  as its reference and reference date. A Credit Note for a registered customer was refused as
+  `note_registered_customer_not_supported` before anything was sent, and a note in a type numbered Automatic as
+  `invoice_voucher_type_numbering_not_manual`. Not run: the 0.9.0 package, a note to a registered customer, Gold, other
+  TallyPrime releases, and installing over 0.8.0. Record: `lab/2026-12-05-proof-rows` (commit `4fe919c54`), folder `p1`.
+- The same source build, on the same day, book and TallyPrime, driven the same way; its approval window text was checked
+  from the lab's screen capture (kept on the lab computer), not from the helper's log: one GST Purchase
+  (`PU/26-27/0001`, in a type numbered Manual with duplicates prevented, from a supplier registered Regular in the
+  company's own state whose ledger is not bill-wise, for supplier bill `SB/2627/0001` of 10 September 2026) was built
+  and posted through `post_import` and read back `posted_verified`, with `SB/2627/0001` and 10 September 2026 as its
+  reference and reference date; its row carried no `gst_status`. The same supplier bill built again as `PU/26-27/0002`
+  was refused as `purchase_supplier_bill_already_booked` before anything was sent; the identical request again as
+  `purchase_number_already_used`; and a supplier whose GSTIN is the company's own as
+  `purchase_supplier_gstin_is_company_own`. Build 22 seconds; first post call 40 seconds, about 25 of them waiting for
+  the approval; second post call 58 seconds, almost all of it the verification read (8.6 MB); each note's second post
+  call took 44 seconds. Build to `posted_verified` was 2 minutes 48 seconds, including about 48 seconds of the lab's own
+  steps between calls. Not run: the 0.9.0 package, a busy book, a supplier in another state, unregistered or with a
+  bill-wise ledger, Gold, other TallyPrime releases, and installing over 0.8.0. Record: `lab/2026-12-05-proof-rows`
+  (commit `3524d7d8d`), folder `p2`.
 - The bank-statement path through its fourth step, on a Mac, on 4 and 5 October
   2026, with that same CI-built 0.4.2 candidate (installed on 3 October; not the
   published file), against licensed TallyPrime Silver 7.1 holding the lab's own

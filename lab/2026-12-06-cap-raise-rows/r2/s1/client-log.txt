@@ -1,0 +1,9 @@
+2026-12-06T08:51:50Z exe sha256 b4d83304bade62349d70a0885366fc596e324e10c2b10f461074a82b2fc12ab3 ok; launch-env.json sha256 a462b6de430f0477daf293cb4e234d04dbbac5afb8a4fd4577181d806846f286; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: False
+2026-12-06T08:51:50Z launched pid 9500; stderr to server-stderr-20261206T085150Z.log
+2026-12-06T08:51:50Z initialized {'name': 'bridge-tally', 'version': '0.9.0'}
+2026-12-06T08:51:51Z 001-companies.json tool=list_companies secs=0.309 isError=False error=None saved_sha256=5fdf4ff56d87b31b51d8e7daec694b3cd40e11b107714da6cccb28930021bde0
+2026-12-06T08:51:52Z 002-vtypes.json tool=masters secs=1.080 isError=False error=None saved_sha256=b52496b043377d223574e7b4bb02be3db2f0c0f27adf91326d7d01133444ac1e
+2026-12-06T08:51:53Z 003-sales.json tool=ledger_masters secs=1.724 isError=False error=None saved_sha256=0545c23628fffd9a9dcc0284e885f74d7f7d6aa80b2557251523634024d169ea
+2026-12-06T08:51:55Z 004-debtors.json tool=ledger_masters secs=1.842 isError=False error=None saved_sha256=162c07c08654857a184afdd8d35fc72eba356b8bb3523166a8128bedb8d48d83
+2026-12-06T08:51:57Z 005-taxes.json tool=ledger_masters secs=1.543 isError=False error=None saved_sha256=bd7710523ddd44f9ec9c2ebd349f3819b6197d83ea94ccfb8a3ed6c608cad7c6
+2026-12-06T08:51:58Z session ended; server pid 9500 exit code 0

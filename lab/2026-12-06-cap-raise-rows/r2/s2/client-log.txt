@@ -1,0 +1,5 @@
+2026-12-06T09:00:19Z exe sha256 b4d83304bade62349d70a0885366fc596e324e10c2b10f461074a82b2fc12ab3 ok; launch-env.json sha256 d6bd352018f3fc10a8a380e294c362ad4615701efdc9863b25fae741d087455f; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_AGENT_ENABLE_WRITES', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: True
+2026-12-06T09:00:19Z launched pid 12452; stderr to server-stderr-20261206T090019Z.log
+2026-12-06T09:00:19Z initialized {'name': 'bridge-tally', 'version': '0.9.0'}
+2026-12-06T09:00:50Z 001-build-si.json tool=build_import_xml secs=30.714 isError=False error=None saved_sha256=9e7b5c5890cf285944179f9a9d086e20d50ad066ea894fbd263d8bf0da630578
+2026-12-06T09:01:20Z session ended; server pid 12452 exit code 0

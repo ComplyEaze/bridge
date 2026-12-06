@@ -1,0 +1,1 @@
+b4d83304bade62349d70a0885366fc596e324e10c2b10f461074a82b2fc12ab3  bridge_mcp.exe (37539840 bytes, built from 8aab0c8c3f9b3c0a11647d5f1778e6d927f7e693 on lab/2026-12-06-cap-raise-build)

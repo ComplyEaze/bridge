@@ -1,0 +1,16 @@
+static runtime check: <target>/release/bridge_mcp.exe: 37539840 bytes, 14 imported DLLs
+  bcryptprimitives.dll
+  advapi32.dll
+  ntdll.dll
+  kernel32.dll
+  shell32.dll
+  combase.dll
+  api-ms-win-core-synch-l1-2-0.dll
+  user32.dll
+  ws2_32.dll
+  KERNEL32.dll
+  USER32.dll
+  CRYPT32.dll
+  WS2_32.dll
+  ADVAPI32.dll
+static runtime check ok: 0 runtime imports

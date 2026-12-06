@@ -1,0 +1,55 @@
+﻿R2.0 row start time-utc 2026-12-06T08:45:48Z
+tasklist bridge_mcp.exe:
+INFO: No tasks are running which match the specified criteria.
+tasklist bridge.exe:
+bridge.exe                   16736 Console                    1     30,664 K
+tasklist tally.exe:
+tally.exe                    20428 Console                    1   5,14,164 K
+claude_desktop_config.json at the Roaming path exists: False
+claude_desktop_config.json at the MSIX path exists: False
+port 9001 listeners: :: pid 20428; 0.0.0.0 pid 20428
+port 9001 established: 0
+R2.1 before s1 time-utc 2026-12-06T08:51:25Z
+tasklist bridge_mcp.exe:
+INFO: No tasks are running which match the specified criteria.
+tasklist bridge.exe:
+bridge.exe                   16736 Console                    1     30,712 K
+tasklist tally.exe:
+tally.exe                    20428 Console                    1   5,26,688 K
+claude_desktop_config.json at the Roaming path exists: False
+claude_desktop_config.json at the MSIX path exists: False
+port 9001 listeners: :: pid 20428; 0.0.0.0 pid 20428
+port 9001 established: 0
+R2 row end time-utc 2026-12-06T09:02:39Z
+tasklist bridge_mcp.exe:
+INFO: No tasks are running which match the specified criteria.
+tasklist bridge.exe:
+bridge.exe                   16736 Console                    1     30,732 K
+tasklist tally.exe:
+tally.exe                    20428 Console                    1   5,66,716 K
+claude_desktop_config.json at the Roaming path exists: False
+claude_desktop_config.json at the MSIX path exists: False
+port 9001 listeners: :: pid 20428; 0.0.0.0 pid 20428
+port 9001 established: 0
+R2 run 2 start time-utc 2026-12-06T09:03:25Z
+tasklist bridge_mcp.exe:
+INFO: No tasks are running which match the specified criteria.
+tasklist bridge.exe:
+bridge.exe                   16736 Console                    1     30,740 K
+tasklist tally.exe:
+tally.exe                    20428 Console                    1   5,66,716 K
+claude_desktop_config.json at the Roaming path exists: False
+claude_desktop_config.json at the MSIX path exists: False
+port 9001 listeners: :: pid 20428; 0.0.0.0 pid 20428
+port 9001 established: 0
+R2 run-2 row end time-utc 2026-12-06T09:12:23Z
+tasklist bridge_mcp.exe:
+INFO: No tasks are running which match the specified criteria.
+tasklist bridge.exe:
+bridge.exe                   16736 Console                    1     30,736 K
+tasklist tally.exe:
+tally.exe                    20428 Console                    1   5,65,904 K
+claude_desktop_config.json at the Roaming path exists: False
+claude_desktop_config.json at the MSIX path exists: False
+port 9001 listeners: :: pid 20428; 0.0.0.0 pid 20428
+port 9001 established: 0

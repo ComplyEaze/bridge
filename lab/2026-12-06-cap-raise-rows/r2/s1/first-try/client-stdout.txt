@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  File "<row>\client.py", line 35, in <module>
+    with open(LAUNCH, encoding='utf-8') as f:
+FileNotFoundError: [Errno 2] No such file or directory: '<row>\\r2\\s1\\launch-env.json'

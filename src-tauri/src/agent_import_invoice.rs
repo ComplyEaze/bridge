@@ -541,9 +541,10 @@ fn paise(amount: &str) -> Option<i128> {
 
 /// The largest voucher mark (an upper bound on the book's vouchers) a v0
 /// invoice is built or posted on. PROVISIONAL: on one synthetic book at mark
-/// 29,900 one month's number read took under 0.8 s and the read-back over the
-/// year under 4.5 s, sent raw (protocol reference §9.16), but no post has been
-/// made on a book past this bound; a lab post on one moves it.
+/// 29,900, with the requests sent raw and not through a post, one month's
+/// number read took under 0.8 s and one send of the read-back over the year
+/// under 4.5 s (protocol reference §9.16); no post has been made on a book past
+/// this bound, and a lab post on one moves it.
 const INVOICE_MAX_VOUCHER_MARK: u64 = 25_000;
 
 /// Why a book is refused on its voucher mark, or `None` when the mark admits

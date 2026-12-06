@@ -545,7 +545,7 @@ fn paise(amount: &str) -> Option<i128> {
 /// number read took under 0.8 s and one send of the read-back over the year
 /// under 4.5 s (protocol reference §9.16); no post has been made on a book past
 /// this bound, and a lab post on one moves it.
-const INVOICE_MAX_VOUCHER_MARK: u64 = 25_000;
+const INVOICE_MAX_VOUCHER_MARK: u64 = 35_000;
 
 /// Why a book is refused on its voucher mark, or `None` when the mark admits
 /// it. A mark Tally did not give never admits.

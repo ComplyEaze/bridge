@@ -2798,7 +2798,7 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              report it rather than retrying.",
         ),
         "invoice_book_too_many_vouchers" => Some(
-            "ComplyEaze Bridge builds an invoice only on a company with a voucher mark of 25,000 \
+            "ComplyEaze Bridge builds an invoice only on a company with a voucher mark of 30,000 \
              or less. `detail` gives the mark. Building again gives the same refusal while the \
              company is that size. Tell the user this invoice has to be entered in Tally itself.",
         ),

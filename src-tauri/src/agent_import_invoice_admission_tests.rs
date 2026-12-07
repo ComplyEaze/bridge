@@ -1929,7 +1929,7 @@ fn the_queue_refuses_a_plan_that_does_not_fit_before_judging_any_answer() {
     let voucher = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
     let catalogue = pilot_catalogue();
     let answers = InvoiceAnswers {
-        marks: Some(pilot_marks(25_001, 223)),
+        marks: Some(pilot_marks(30_001, 223)),
         ..InvoiceAnswers::default()
     };
     let identity = crate::tally::VerifiedCompanyIdentity::test_fixture(PILOT, pilot_lab_guid());
@@ -2208,16 +2208,18 @@ fn the_queue_precheck_judges_the_currency_and_the_limits_before_any_read() {
     // refuses a book.
     assert_eq!(at_lab(&pilot_marks(16, 223), &one_currency), Ok(()));
     assert_eq!(at_lab(&pilot_marks(16, 900_000), &one_currency), Ok(()));
+    // At the voucher mark itself: admitted.
+    assert_eq!(at_lab(&pilot_marks(30_000, 223), &one_currency), Ok(()));
     // Over the voucher mark: refused as the build refuses it.
     assert_eq!(
-        at_lab(&pilot_marks(25_001, 223), &one_currency),
+        at_lab(&pilot_marks(30_001, 223), &one_currency),
         Err(Refusal::InvoiceRefused {
             code: "invoice_book_too_many_vouchers".to_string()
         })
     );
     // Two currency masters: the currency's own typed refusal, ahead of the limit.
     assert!(matches!(
-        at_lab(&pilot_marks(25_001, 223), &two_currencies),
+        at_lab(&pilot_marks(30_001, 223), &two_currencies),
         Err(Refusal::MultiCurrencyBook { .. })
     ));
     // Marks that cannot be read are a read that could not be used, not a refusal.

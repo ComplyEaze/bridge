@@ -1,0 +1,18 @@
+== 001-vtypes.json isError False
+keys ['basis', 'company_guid', 'kind', 'limitations', 'masters', 'next_offset', 'offset', 'snapshot', 'state', 'total', 'verification']
+== 002-sales.json isError False
+BRIDGE Sales Svc 5% | parent Sales Accounts | duty {'observation': 'not_tax_ledger', 'tax_type': 'Others'} | regs {"entries": [], "observation": "entries"} | gstin None not_reported
+evidence complete items 2
+== 003-debtors.json isError False
+BRIDGE Walk-in | parent Sundry Debtors | duty {'observation': 'not_tax_ledger', 'tax_type': 'Others'} | regs {"entries": [{"applicable_from": "20250401", "gstin": null, "registration_type": "Unregistered/Consumer"}], "observation": "entries"} | gstin None no_gstin_in_force
+evidence complete items 114
+== 004-taxes-gst.json isError False
+BRIDGE CGST 2.5% | parent Duties & Taxes | duty {'head': 'cgst', 'observation': 'recognized', 'raw': 'CGST'} | regs {"entries": [], "observation": "entries"} | gstin None not_reported
+  gst_details {"entries": [], "observation": "entries"}
+BRIDGE SGST 2.5% | parent Duties & Taxes | duty {'head': 'sgst_utgst', 'observation': 'recognized', 'raw': 'SGST/UTGST'} | regs {"entries": [], "observation": "entries"} | gstin None not_reported
+  gst_details {"entries": [], "observation": "entries"}
+evidence complete items 2
+== 005-sales-gst.json isError False
+BRIDGE Sales Svc 5% | parent Sales Accounts | duty {'observation': 'not_tax_ledger', 'tax_type': 'Others'} | regs {"entries": [], "observation": "entries"} | gstin None not_reported
+  gst_details {"entries": [{"applicable_from": "20250401", "ineligible_itc": true, "other_content_skipped": false, "source": "Specify Details Here", "states": [{"rates": [{"duty_head": "CGST", "rate": {"decimal": "2.50", "kind": "value", "raw": " 2.50"}, "valuation_type": "Based on Value"}, {"duty_head": "SGST/UTGST", "rate": {"decimal": "2.50", "kind": "value", "raw": " 2.50"}, "valuation_type": "Based on Value"}, {"duty_head": "IGST", "rate": {"decimal": "5", "kind": "value", "raw": " 5"}, "valuation_type": "Based on Value"}, {"duty_head": "Cess", "rate": {"kind": "absent"}, "valuation_type": "\u00ef\u00bf\u00bd#4; Not Applicable"}, {"duty_head": "State Cess", "rate": {"kind": "absent"}, "valuation_type": "Based on Value"}], "slab_rates_present": false, "state_name": "\u00ef\u00bf\u00bd#4; Any"}], "taxability": "Taxable"}], "observation": "entries"}
+evidence complete items 2

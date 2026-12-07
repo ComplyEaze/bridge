@@ -1,0 +1,14 @@
+﻿
+
+ProcessId       : 17584
+ParentProcessId : 10096
+CreationDate    : 07-12-2026 09:14:53
+ExecutablePath  : <row>\exe\bridge_mcp.exe
+
+ProcessId       : 3912
+ParentProcessId : 17584
+CreationDate    : 07-12-2026 09:16:49
+ExecutablePath  : <row>\exe\bridge_mcp.exe
+
+
+

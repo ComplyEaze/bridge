@@ -2208,6 +2208,8 @@ fn the_queue_precheck_judges_the_currency_and_the_limits_before_any_read() {
     // refuses a book.
     assert_eq!(at_lab(&pilot_marks(16, 223), &one_currency), Ok(()));
     assert_eq!(at_lab(&pilot_marks(16, 900_000), &one_currency), Ok(()));
+    // At the voucher mark itself: admitted.
+    assert_eq!(at_lab(&pilot_marks(30_000, 223), &one_currency), Ok(()));
     // Over the voucher mark: refused as the build refuses it.
     assert_eq!(
         at_lab(&pilot_marks(30_001, 223), &one_currency),

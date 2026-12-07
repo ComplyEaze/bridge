@@ -185,7 +185,8 @@ Credit Note or Debit Note against such an invoice, for a customer with no GSTIN 
 supplier registered Regular in the company's own state (an invoice, note or Purchase is never in a batch). One Purchase
 built by Bridge has been posted on a real Tally, to a synthetic company from a source build; its post took about a
 minute after the approval, mostly the read that verifies it, measured once on one small book. A company whose voucher
-mark is above 30,000 is refused every Sales invoice, note and Purchase (`invoice_book_too_many_vouchers`); the mark
+mark is above 30,000 is refused every Sales invoice, note and Purchase (`invoice_book_too_many_vouchers`); above
+25,000 only one Sales invoice has been posted and verified, on one synthetic company, and no Purchase or note. The mark
 counts every voucher ever saved, edited or deleted in the company, across all its years, so a company can pass it with
 far fewer vouchers on hand. Below that, a Purchase is also refused when a month of the supplier bill's financial year
 has more than about 1,000 vouchers. Four known limits remain:

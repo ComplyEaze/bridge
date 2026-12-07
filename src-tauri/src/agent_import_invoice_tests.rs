@@ -2361,12 +2361,12 @@ fn every_month_holds_its_first_and_last_day() {
 
 #[test]
 fn the_book_size_guard_admits_at_each_bound_and_refuses_one_past_it() {
-    assert_eq!(voucher_mark_refusal(Some(25_000)), None);
+    assert_eq!(voucher_mark_refusal(Some(30_000)), None);
     assert_eq!(
-        voucher_mark_refusal(Some(25_001)),
+        voucher_mark_refusal(Some(30_001)),
         Some(refuse_value(
             "invoice_book_too_many_vouchers",
-            "voucher mark 25001"
+            "voucher mark 30001"
         ))
     );
     assert_eq!(

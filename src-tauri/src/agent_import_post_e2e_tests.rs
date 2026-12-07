@@ -9561,7 +9561,7 @@ async fn a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_i
     assert_eq!(marks.matches(" 16</ALTVCHID>").count(), 1);
     let run = pilot_post_changed(&[Changed {
         positions: vec![at],
-        body: marks.replacen(" 16</ALTVCHID>", " 25001</ALTVCHID>", 1),
+        body: marks.replacen(" 16</ALTVCHID>", " 30001</ALTVCHID>", 1),
     }])
     .await;
     pilot_refused_in_the_queue(&run, "invoice_book_too_many_vouchers", pilot_queue_start());

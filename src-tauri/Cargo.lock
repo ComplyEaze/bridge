@@ -396,7 +396,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "pdf-writer",
- "quick-xml 0.42.0",
+ "quick-xml",
  "reqwest",
  "rfd",
  "rust_xlsxwriter",
@@ -480,7 +480,7 @@ dependencies = [
  "bridge-tally-primitives",
  "icu_properties",
  "proptest",
- "quick-xml 0.42.0",
+ "quick-xml",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -507,7 +507,7 @@ dependencies = [
  "bridge-tally-primitives",
  "bridge-tally-protocol",
  "flate2",
- "quick-xml 0.42.0",
+ "quick-xml",
  "serde",
  "serde_json",
  "sha1",
@@ -3209,13 +3209,13 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plist"
-version = "1.10.0"
+version = "1.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7da1d65da6dd5d1e44199ac0f58712d241c0f439f80adea8924d832384087f85"
+checksum = "327a4cb2ad49dc48adfdc9da89e22c64d488b508c67a044d71ba729e4521a285"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "indexmap 2.14.0",
- "quick-xml 0.41.0",
+ "quick-xml",
  "serde",
  "time",
 ]
@@ -3326,15 +3326,6 @@ name = "quick-error"
 version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
-
-[[package]]
-name = "quick-xml"
-version = "0.41.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1"
-dependencies = [
- "memchr",
-]
 
 [[package]]
 name = "quick-xml"
@@ -4357,7 +4348,7 @@ version = "0.1.0"
 dependencies = [
  "bridge-tally-core",
  "hex",
- "quick-xml 0.42.0",
+ "quick-xml",
  "sha2 0.11.1",
 ]
 

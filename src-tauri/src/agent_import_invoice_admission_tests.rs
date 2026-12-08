@@ -1277,6 +1277,50 @@ async fn a_read_back_of_a_posted_invoice_finds_no_difference_on_its_captured_ans
     assert_eq!(read_bytes[0] - read_bytes[1], months * 2);
 }
 
+/// The read-back walks the book's vouchers, so the voucher mark it reads first
+/// bounds it as it bounds the build (#2740): a book past the mark is the
+/// difference `invoice_readback_book_too_large` and the invoice is not read; a
+/// book at the mark is read. The marks after the post (`M`) are answered by
+/// [`pilot_marks`] (derived from the captured marks with the voucher count
+/// replaced); every other answer is as captured, and
+/// `BP/26-27/0040` keeps the read to `READBACK_ORDER` (no month reads).
+#[tokio::test]
+async fn a_read_back_of_a_book_past_the_voucher_mark_is_a_difference_and_reads_no_invoice() {
+    for (vouchers, expected, requests, invoice_reads) in [
+        (
+            30_000,
+            vec!["VOUCHERNUMBER", "REFERENCE"],
+            READBACK_ORDER.len(),
+            2,
+        ),
+        (
+            30_001,
+            vec!["invoice_readback_book_too_large"],
+            "eMsMse".len(),
+            0,
+        ),
+    ] {
+        let lab = pilot_lab_over_replacing(READBACK_ORDER, &[('M', pilot_marks(vouchers, 223))]);
+        let (differences, ..) = lab
+            .server
+            .read_back_sales_invoice(
+                &lab.identity,
+                &lab.company,
+                &pilot_saved("BP/26-27/0040", true),
+            )
+            .await
+            .expect("a read-back after a post is never an error");
+        assert_eq!(differences, expected, "{vouchers}");
+        let sent = received(lab.simulator);
+        assert_eq!(sent.len(), requests, "{vouchers}");
+        assert_eq!(
+            sent_as(READBACK_ORDER, &sent, 'R').len(),
+            invoice_reads,
+            "{vouchers}"
+        );
+    }
+}
+
 // ---- BRIDGE PILOT LAB: the Sales stop ----
 
 /// What the journal holds after the sent invoice's dispatch intent.

@@ -42,44 +42,44 @@ fn import_boundary_rejects_malformed_accounting_scalars_in_captured_vouchers() {
             "ISDEEMEDPOSITIVE",
             ">Yes</ISDEEMEDPOSITIVE>".to_string(),
             ">Maybe</ISDEEMEDPOSITIVE>".to_string(),
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
         (
             "ISCANCELLED",
             ">No</ISCANCELLED>".to_string(),
             ">Maybe</ISCANCELLED>".to_string(),
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
         (
             "ISOPTIONAL",
             ">No</ISOPTIONAL>".to_string(),
             ">Maybe</ISOPTIONAL>".to_string(),
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
         (
             "DATE",
             format!(">{}</DATE>", baseline.rows[0].date.as_str()),
             ">20260230</DATE>".to_string(),
-            "import_verification_export_invalid",
+            FailureCode::from(ImportVerificationCode::ExportInvalid),
         ),
         (
             "entry AMOUNT",
             format!("<AMOUNT TYPE=\"Amount\">{entry_amount}</AMOUNT>"),
             "<AMOUNT TYPE=\"Amount\">not-a-number</AMOUNT>".to_string(),
-            "import_verification_amount_invalid",
+            FailureCode::from(ImportVerificationCode::AmountInvalid),
         ),
         (
             "bill allocation AMOUNT",
             format!("<AMOUNT>{entry_amount}</AMOUNT>"),
             "<AMOUNT>not-a-number</AMOUNT>".to_string(),
-            "bill_allocation_amount_invalid",
+            FailureCode::from(VoucherReadCode::BillAllocationAmountInvalid),
         ),
     ] {
         let invalid = captured.replace(&needle, &replacement);
         assert_ne!(invalid, captured, "fault injection for {label}");
         assert_eq!(
             parse_import_vouchers(&invalid, CAPTURED_GUID),
-            Err(code.to_string()),
+            Err(code),
             "{label}"
         );
     }
@@ -103,6 +103,6 @@ fn import_verification_carries_the_captured_effective_date() {
     );
     assert_eq!(
         parse_import_vouchers(&invalid, CAPTURED_GUID),
-        Err("import_verification_export_invalid".to_string())
+        Err(ImportVerificationCode::ExportInvalid.into())
     );
 }

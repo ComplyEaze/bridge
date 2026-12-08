@@ -305,7 +305,11 @@ async fn a_second_call_joins_the_open_dialog_and_a_decline_ends_it() {
 fn saved_other_batch(server: &Server, saved: &ImportLedgerLine) -> Value {
     let mut line = saved.clone();
     line.batch_id = "bridge-00000000-0000-4000-8000-000000000586".into();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     server.append_import_ledger(&line).unwrap();
     fs::write(
@@ -634,10 +638,6 @@ async fn a_click_after_revocation_approves_nothing() {
 /// A call withdrawn while it waits on the dialog stops waiting at once,
 /// answers `request_cancelled` rather than `pending`, and closes the dialog it
 /// had started.
-// current_thread, which the check that the dialog closed relies on: the
-// dialog's task finishes in the poll that closes it, before this task runs
-// again.
-//
 // The call waits on the dialog under a timer, which in tests is 300 ms from the
 // call's start and never less than 50 ms. Once slow reads had used the 300 ms, a
 // withdrawal made from this task on the dialog's open signal could come after
@@ -646,6 +646,13 @@ async fn a_click_after_revocation_approves_nothing() {
 // thread past the call's whole budget, as a slow runner would: the timer has
 // run out when the call looks at its wait again, and the withdrawal still
 // wins, since that wait is biased to it.
+//
+// current_thread, which that hold relies on: no other task, the call's
+// included, runs while the dialog's task holds the thread. The hold is a lower
+// bound, which a slow runner only lengthens, and the outcome is the same
+// without it: it only makes the timer ready beside the withdrawal. The close of
+// the dialog is awaited as its own event (#2551), not assumed from the order
+// in which the runtime polls the two tasks.
 #[tokio::test(flavor = "current_thread")]
 async fn a_call_withdrawn_while_it_waits_closes_its_dialog() {
     let simulator = SequenceSimulator::spawn(with_sentinel(before_approval())).unwrap();
@@ -668,7 +675,7 @@ async fn a_call_withdrawn_while_it_waits_closes_its_dialog() {
     let response = tokio::time::timeout(HANG_GUARD, post)
         .await
         .expect("the withdrawn call stops");
-    let observed = sent(simulator);
+    let observed = sent_after(simulator, &response);
     assert_eq!(
         result(&response)["error"]["code"],
         "request_cancelled",
@@ -676,7 +683,18 @@ async fn a_call_withdrawn_while_it_waits_closes_its_dialog() {
     );
     assert_eq!(scripted.counts(), [1], "the post dialog opened once");
     assert!(scripted.reviews().is_empty(), "no other dialog was asked");
-    tokio::task::yield_now().await;
+    // Nothing answers this dialog, so only the withdrawn call's abort ends its
+    // wait; the bound only stops a hang.
+    tokio::time::timeout(HANG_GUARD, async {
+        scripted.opened().await;
+        scripted.closed().await;
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "the post dialog did not open, or was not closed, within {HANG_GUARD:?} of the call's answer: {response}"
+        )
+    });
     assert!(!scripted.is_waiting(), "the dialog was closed");
     assert!(!server.post_approvals.holds(&line.batch_id));
     assert_eq!(observed.len(), before_approval().len());
@@ -908,7 +926,10 @@ async fn nothing_is_held_for_a_withdrawn_call() {
             approvals.hold_pending(&line.batch_id, binding.clone(), dialog, native)
         })
         .await;
-    assert_eq!(held.err().as_deref(), Some("request_cancelled"));
+    assert_eq!(
+        held.err(),
+        Some(FailureCode::from(ToolRequestCode::RequestCancelled))
+    );
     assert!(matches!(approvals.begin(&line.batch_id), Begin::Ask(_)));
     let (request, answered, native) = granted(&line, 1).await;
     let held = crate::tally::runtime::TOOL_CANCELLATION
@@ -916,7 +937,10 @@ async fn nothing_is_held_for_a_withdrawn_call() {
             approvals.hold_approved(&line.batch_id, binding, request, native, answered)
         })
         .await;
-    assert_eq!(held.err().as_deref(), Some("request_cancelled"));
+    assert_eq!(
+        held.err(),
+        Some(FailureCode::from(ToolRequestCode::RequestCancelled))
+    );
     assert!(matches!(approvals.begin(&line.batch_id), Begin::Ask(_)));
 }
 
@@ -1312,6 +1336,31 @@ fn described(outcome: &ToolCallEnd) -> String {
     }
 }
 
+/// The last three requests the simulator served, for a failed assertion: what
+/// each was and how its answer went, so that a response cut short, a request
+/// that was not the client's and a client that gave up are told apart (#2551).
+fn last_served(observed: &[tally_protocol_simulator::ObservedRequest]) -> String {
+    let from = observed.len().saturating_sub(3);
+    observed[from..]
+        .iter()
+        .zip(from..)
+        .map(|(request, index)| {
+            format!(
+                "[{index}: {} {}, body {} bytes sha256 {}, processed {}, cancelled {}, \
+                 client stopped reading {}]",
+                request.method,
+                request.path,
+                request.request_body_bytes,
+                request.request_body_sha256.get(..12).unwrap_or_default(),
+                request.request_processed,
+                request.cancelled,
+                request.client_stopped_reading_response,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// A post that ends before the request the cancel waits for is answered, not
 /// waited on until its bound (#2093): here the cancel is to follow a request
 /// the post never makes, and the post runs to its end.
@@ -1377,9 +1426,17 @@ async fn a_post_that_has_not_ended_within_its_bound_says_where_it_stood() {
 /// The order is set by events (#2542): the held read's response is not sent
 /// until the simulator has received that request, the cancel has been sent
 /// and the post has been withdrawn. The post is measured at no cost, so the
-/// approval is posted in the call that answered it however long the reads
-/// before it took; with the measured cost, a runner whose reads ran past about
-/// 24 seconds kept the approval for a later call, and no lease was started.
+/// approval is posted in the call that answered it unless the reads before it
+/// took more than the call's 45-second ceiling; with the measured cost, a runner
+/// whose reads ran past about 24 seconds kept the approval for a later call,
+/// and no lease was started.
+///
+/// A post that ends before the held request sends no cancel, so it fails as
+/// that, with the requests the simulator served, and not as a cancellation
+/// that did not take: on one Windows runner a read about twenty requests
+/// before the approval appears to have failed (the answer's request and
+/// response digests match a fault injected there), and the test said only
+/// that the post was not withdrawn (#2551).
 #[test]
 fn a_cancel_inside_the_lease_finishes_the_held_read_and_starts_no_other() {
     let lease_reads = after_approval(xml(created_one())).len() - 1;
@@ -1411,8 +1468,20 @@ fn a_cancel_inside_the_lease_finishes_the_held_read_and_starts_no_other() {
             bound,
         )
         .await;
-        let observed = sent(simulator);
+        let observed = sent_after(simulator, &described(&outcome));
         if let Some(held_at) = held_at {
+            // A post that ended before the held request was never cancelled:
+            // that is a failed read, not a cancellation that did not take,
+            // and the failure says which (#2551).
+            let held = lease_start + held_at;
+            assert!(
+                observed.len() > held,
+                "{held_at}: the post ended before it sent the held request {held}, so no cancel \
+                 was sent; the simulator served {} requests, the last {}; the post {}",
+                observed.len(),
+                last_served(&observed),
+                described(&outcome)
+            );
             assert!(
                 matches!(outcome, ToolCallEnd::Withdrawn { .. }),
                 "{held_at}: answered as cancelled, but {}",
@@ -1680,12 +1749,8 @@ async fn an_approval_revoked_between_take_and_spend_is_refused_by_its_own_code()
         .await
         .expect("the post reached the held read");
         assert_eq!(
-            server
-                .post_approvals
-                .begin_redeem(&line.batch_id)
-                .err()
-                .as_deref(),
-            Some("import_approval_in_use"),
+            server.post_approvals.begin_redeem(&line.batch_id).err(),
+            Some(ImportApprovalCode::InUse),
             "this call has taken the approval"
         );
         server
@@ -1823,7 +1888,10 @@ async fn a_redemption_ended_before_its_intent_is_not_left_taken() {
 
 fn high_water_read() -> AgentReadRequest {
     AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water("WR2 Unicode Lab"),
+        crate::agent::read_profiles::render_agent_company_high_water(
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("WR2 Unicode Lab")
+                .unwrap(),
+        ),
     )
     .unwrap()
 }
@@ -1960,9 +2028,8 @@ async fn a_redemption_for_anything_else_is_refused_and_lapses() {
         assert_eq!(
             approvals
                 .take_for_dispatch(&line.batch_id, &binding_of(&fresh, preview))
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed"),
+                .err(),
+            Some(ImportApprovalCode::BindingChanged),
             "{case}"
         );
         let note = approvals.lapse_note(&line.batch_id).unwrap();
@@ -1992,11 +2059,8 @@ async fn an_approval_is_spent_once_and_never_after_a_revocation() {
         .take_for_dispatch(&line.batch_id, &binding)
         .unwrap();
     assert_eq!(
-        approvals
-            .take_for_dispatch(&line.batch_id, &binding)
-            .err()
-            .as_deref(),
-        Some("import_approval_in_use")
+        approvals.take_for_dispatch(&line.batch_id, &binding).err(),
+        Some(ImportApprovalCode::InUse)
     );
     approvals.spend(&line.batch_id, taken.id()).unwrap();
     assert_eq!(
@@ -2052,11 +2116,8 @@ async fn an_expired_approval_lapses_with_a_note() {
         .unwrap();
     std::thread::sleep(Duration::from_millis(5));
     assert_eq!(
-        approvals
-            .take_for_dispatch(&line.batch_id, &binding)
-            .err()
-            .as_deref(),
-        Some("import_approval_expired")
+        approvals.take_for_dispatch(&line.batch_id, &binding).err(),
+        Some(ImportApprovalCode::Expired)
     );
 }
 
@@ -2212,7 +2273,7 @@ fn the_dialog_shows_each_narration_exactly_as_the_post_sends_it() {
     };
     let posted = |line: &ImportLedgerLine| {
         let xml = super::super::render_native_vouchers_xml(
-            "Synthetic company",
+            &crate::synthetic_company_name("Synthetic company"),
             line.vouchers.iter().map(|voucher| (voucher, Uuid::nil())),
         );
         let start = xml.find("<NARRATION>").expect("a narration element") + "<NARRATION>".len();
@@ -2340,10 +2401,8 @@ fn the_agent_preview_says_when_the_post_happens() {
     let crowded = vec!["x".to_string(); BATCH_REVIEW_MAX_LINES];
     for line in [&one, &two] {
         assert_eq!(
-            review_preview_with(line, &endpoint, &crowded)
-                .err()
-                .as_deref(),
-            Some("import_review_too_large")
+            review_preview_with(line, &endpoint, &crowded).err(),
+            Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
         );
     }
 }
@@ -2362,8 +2421,14 @@ fn journal_of(saved: &ImportLedgerLine, entries: usize) -> ImportLedgerLine {
     credit.amount = ImportAmount::parse(&(format!("{}.00", entries - 1))).unwrap();
     lines.push(credit);
     line.vouchers[0].entries = lines;
-    line.sha256 =
-        sha256_hex(render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id).as_bytes());
+    line.sha256 = sha256_hex(
+        render_import_xml(
+            &crate::synthetic_company_name("WR2 Unicode Lab"),
+            &line.vouchers,
+            &line.batch_id,
+        )
+        .as_bytes(),
+    );
     line
 }
 
@@ -2391,7 +2456,10 @@ fn build_and_post_agree_on_what_fits_the_dialog() {
         review_preview_for(&eight, &endpoint, PostScope::Vouchers).err(),
         admit_saved_voucher(&eight, &endpoint, PostScope::Vouchers, 1).err(),
     ] {
-        assert_eq!(refused.as_deref(), Some("import_review_too_large"));
+        assert_eq!(
+            refused,
+            Some(FailureCode::from(ImportPostCode::ReviewTooLarge))
+        );
     }
     assert!(admit_saved_voucher(&seven, &endpoint, PostScope::Vouchers, 1).is_ok());
 }
@@ -2412,7 +2480,10 @@ async fn an_approval_is_not_held_for_a_withdrawn_call() {
             approvals.hold_approved(&line.batch_id, binding, request, native, answered)
         })
         .await;
-    assert_eq!(held.err().as_deref(), Some("request_cancelled"));
+    assert_eq!(
+        held.err(),
+        Some(FailureCode::from(ToolRequestCode::RequestCancelled))
+    );
     assert!(!approvals.holds(&line.batch_id));
 }
 
@@ -2472,8 +2543,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
     let refusal = |approvals: &PostApprovals| approvals.begin_redeem(&line.batch_id).err();
 
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_revoked"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::Revoked),
         "nothing held"
     );
 
@@ -2487,8 +2558,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         )
         .unwrap();
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_revoked"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::Revoked),
         "a dialog still open is joined, never redeemed"
     );
     approvals.revoke(&line.batch_id, "test_reset");
@@ -2498,8 +2569,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         .hold_approved(OTHER, binding.clone(), request, native, answered)
         .unwrap();
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_revoked"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::Revoked),
         "another batch's approval"
     );
     approvals.revoke(OTHER, "test_reset");
@@ -2516,8 +2587,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         .take_for_dispatch(&line.batch_id, &binding)
         .unwrap();
     assert_eq!(
-        refusal(&approvals).as_deref(),
-        Some("import_approval_in_use"),
+        refusal(&approvals),
+        Some(ImportApprovalCode::InUse),
         "taken by another call"
     );
     drop(taken);
@@ -2529,8 +2600,8 @@ async fn a_redeem_only_begin_goes_on_only_for_this_batchs_live_approval() {
         .unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert_eq!(
-        expiring.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_expired")
+        expiring.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::Expired)
     );
 }
 
@@ -3303,11 +3374,8 @@ mod masters {
         // A master approval, a voucher redemption.
         hold_masters(&approvals, &batch, &item());
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &voucher_binding)
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed")
+            approvals.take_for_dispatch(&batch, &voucher_binding).err(),
+            Some(ImportApprovalCode::BindingChanged)
         );
         let note = approvals.lapse_note(&batch).unwrap();
         assert_eq!(note["reason"], "approval_binding_changed");
@@ -3326,11 +3394,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &binding(&item()))
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed")
+            approvals.take_for_dispatch(&batch, &binding(&item())).err(),
+            Some(ImportApprovalCode::BindingChanged)
         );
         assert!(matches!(approvals.begin(&batch), Begin::Ask(_)));
     }
@@ -3380,8 +3445,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the approved request is a voucher's"
         );
         // Masters binding and approval, voucher held request.
@@ -3395,8 +3460,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the held request is a voucher's"
         );
         // Everything a master's, but the held bytes are another request's.
@@ -3410,8 +3475,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the held request is not the one approved"
         );
         // Voucher binding, master approval and held request.
@@ -3426,11 +3491,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &voucher_binding)
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &voucher_binding).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "the held request is a master's too"
         );
         // Voucher binding and held request, master approval: only the approved
@@ -3446,11 +3508,8 @@ mod masters {
             )
             .unwrap();
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &voucher_binding)
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &voucher_binding).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "only the approved request is a master's"
         );
     }
@@ -3584,8 +3643,8 @@ mod masters {
             assert_ne!(fresh, binding(&base), "{case} must differ from the base");
             hold_masters(&approvals, &batch, &base);
             assert_eq!(
-                approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-                Some("import_approval_binding_changed"),
+                approvals.take_for_dispatch(&batch, &fresh).err(),
+                Some(ImportApprovalCode::BindingChanged),
                 "{case}"
             );
             let note = approvals.lapse_note(&batch).unwrap();
@@ -3607,8 +3666,8 @@ mod masters {
         hold_masters(&approvals, &batch, &item());
         let (taken, _, _) = approvals.take_for_dispatch(&batch, &fresh).unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_in_use")
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::InUse)
         );
         approvals.spend(&batch, taken.id()).unwrap();
         assert_eq!(
@@ -3656,11 +3715,8 @@ mod masters {
         hold_masters(&approvals, &batch, &item());
         std::thread::sleep(Duration::from_millis(5));
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &binding(&item()))
-                .err()
-                .as_deref(),
-            Some("import_approval_expired")
+            approvals.take_for_dispatch(&batch, &binding(&item())).err(),
+            Some(ImportApprovalCode::Expired)
         );
     }
 
@@ -3677,9 +3733,8 @@ mod masters {
         assert_eq!(
             approvals
                 .hold_approved(OTHER, binding(&item()), request, held, answered())
-                .err()
-                .as_deref(),
-            Some("post_approval_busy")
+                .err(),
+            Some(FailureCode::from(ImportApprovalCode::Busy))
         );
         assert!(matches!(
             approvals.begin(OTHER),
@@ -3741,9 +3796,8 @@ mod masters {
         assert_eq!(
             approvals
                 .take_for_dispatch(&batch, &binding_of(&line, "Synthetic preview"))
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed")
+                .err(),
+            Some(ImportApprovalCode::BindingChanged)
         );
         assert!(matches!(approvals.begin(&batch), Begin::Ask(_)));
     }
@@ -4053,6 +4107,11 @@ fn only_a_text_that_lists_the_vouchers_says_it_lists_them() {
 /// second asks the person for the totals only, and a later call posts what the
 /// person approved. The three calls run the whole path, so a form lost between
 /// the ask, the held approval and the redemption fails here.
+///
+/// Each step waits on an event (#2551): the totals dialog's opening before its
+/// preview is read, and the click's stamp before the third call. The third
+/// call decides to redeem before any Tally request, so how long its checks
+/// then take does not decide whether it posts.
 #[tokio::test]
 async fn a_batch_too_tall_for_the_screen_is_asked_again_as_totals_and_posted_by_a_later_call() {
     let mut plans = before_approval();
@@ -4098,6 +4157,10 @@ async fn a_batch_too_tall_for_the_screen_is_asked_again_as_totals_and_posted_by_
         "pending",
         "{pending}"
     );
+    // The preview is recorded on the dialog's own task as it opens.
+    tokio::time::timeout(HANG_GUARD, held.opened())
+        .await
+        .unwrap_or_else(|_| panic!("the totals dialog did not open within {HANG_GUARD:?}"));
     let totals = held.previews();
     assert_eq!(totals.len(), 1);
     assert!(
@@ -4117,7 +4180,7 @@ async fn a_batch_too_tall_for_the_screen_is_asked_again_as_totals_and_posted_by_
     held.answer(true);
     until_answered(&server, &line.batch_id).await;
     let posted = server.call_tool("post_import", args).await;
-    let observed = sent(simulator);
+    let observed = sent_after(simulator, &posted);
     assert_eq!(result(&posted)["attempt_recorded"], true, "{posted}");
     assert_eq!(
         dispatch_intent(directory.path())["batch_id"],
@@ -4261,18 +4324,15 @@ async fn another_batchs_approval_is_never_this_batchs_time_or_use() {
         "its own approval, just clicked, has most of its time left"
     );
     assert_eq!(
-        approvals
-            .take_for_dispatch(&line.batch_id, &binding)
-            .err()
-            .as_deref(),
-        Some("import_approval_revoked"),
+        approvals.take_for_dispatch(&line.batch_id, &binding).err(),
+        Some(ImportApprovalCode::Revoked),
         "dispatch: another batch's held approval"
     );
 
     let (taken, _, _) = approvals.take_for_dispatch(OTHER, &binding).unwrap();
     assert_eq!(
-        approvals.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_revoked"),
+        approvals.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::Revoked),
         "redeem: another batch's taken approval"
     );
     drop(taken);
@@ -4355,8 +4415,8 @@ async fn a_stale_redemption_releases_nothing_of_a_newer_one() {
         .unwrap();
     drop(stale);
     assert_eq!(
-        approvals.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_in_use"),
+        approvals.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::InUse),
         "the newer redemption is still taken"
     );
     drop(newer);
@@ -4506,8 +4566,8 @@ async fn a_late_redeem_lets_the_approval_go_with_its_note_at_once() {
         .unwrap();
     std::thread::sleep(Duration::from_millis(5));
     assert_eq!(
-        approvals.begin_redeem(&line.batch_id).err().as_deref(),
-        Some("import_approval_expired")
+        approvals.begin_redeem(&line.batch_id).err(),
+        Some(ImportApprovalCode::Expired)
     );
     assert!(!approvals.holds(&line.batch_id), "let go by the redeem");
     assert_eq!(
@@ -4556,7 +4616,7 @@ async fn hold_open(
     approvals: &PostApprovals,
     line: &ImportLedgerLine,
     batch_id: &str,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let dialog = dialog_with(ScriptedApproval::held(), 1).await;
     let native = native_post_request(line, RemoteIds::from_ids(vec![Uuid::new_v4()])).unwrap();
     approvals.hold_pending(
@@ -4576,8 +4636,8 @@ async fn a_second_hold_is_refused_and_the_first_stays() {
     let approvals = PostApprovals::new(directory.path());
     hold_open(&approvals, &line, &line.batch_id).await.unwrap();
     assert_eq!(
-        hold_open(&approvals, &line, OTHER).await.err().as_deref(),
-        Some("post_approval_busy")
+        hold_open(&approvals, &line, OTHER).await.err(),
+        Some(FailureCode::from(ImportApprovalCode::Busy))
     );
     assert!(approvals.holds(&line.batch_id), "the first is still held");
     assert!(matches!(approvals.begin(&line.batch_id), Begin::Join(_)));

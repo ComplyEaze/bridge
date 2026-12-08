@@ -88,7 +88,7 @@ fn reference_bearing_bill_allocation_with_empty_name_fails_closed() {
     );
     assert_eq!(
         parse_agent_rows(&captured, CAPTURED_BILL_ALLOCATION_COMPANY_GUID),
-        Err("bill_allocation_field_missing".into())
+        Err(VoucherReadCode::BillAllocationFieldMissing.into())
     );
 }
 
@@ -236,7 +236,7 @@ fn on_account_carrying_a_name_is_refused_not_silently_unnamed() {
     assert!(captured.contains("<NAME>SET-INV-001</NAME>"));
     assert_eq!(
         parse_agent_rows(&captured, CAPTURED_BILL_ALLOCATION_COMPANY_GUID),
-        Err("bill_reference_forbidden".into())
+        Err(VoucherReadCode::BillReferenceForbidden.into())
     );
 }
 
@@ -258,7 +258,7 @@ fn named_bill_allocation_without_a_type_still_fails_closed() {
     );
     assert_eq!(
         parse_agent_rows(&named_untyped, CAPTURED_BILL_ALLOCATION_COMPANY_GUID),
-        Err("bill_allocation_field_missing".into())
+        Err(VoucherReadCode::BillAllocationFieldMissing.into())
     );
 }
 
@@ -279,7 +279,7 @@ fn incomplete_bill_allocations_are_refused_instead_of_becoming_empty() {
             damaged.replace_range(field_start..field_end, &replacement);
             assert_eq!(
                 parse_agent_rows(&damaged, CAPTURED_BILL_ALLOCATION_COMPANY_GUID),
-                Err("bill_allocation_field_missing".into()),
+                Err(VoucherReadCode::BillAllocationFieldMissing.into()),
                 "{field}"
             );
         }
@@ -387,7 +387,7 @@ fn an_empty_ledger_entry_list_is_an_empty_list_not_a_malformed_entry() {
     );
     assert_eq!(
         parse_agent_rows(&partial, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".into()),
+        Err(ReadCode::ReadProtocolInvalid.into()),
         "a partially populated entry must stay refused"
     );
 }
@@ -396,8 +396,14 @@ fn an_empty_ledger_entry_list_is_an_empty_list_not_a_malformed_entry() {
 fn numeric_voucher_ids_distinguish_absence_from_invalid_observations() {
     let captured = captured_native_vouchers();
     for (field, code) in [
-        ("ALTERID", "voucher_alter_id_invalid"),
-        ("MASTERID", "voucher_master_id_invalid"),
+        (
+            "ALTERID",
+            FailureCode::from(VoucherReadCode::AlterIdInvalid),
+        ),
+        (
+            "MASTERID",
+            FailureCode::from(VoucherReadCode::MasterIdInvalid),
+        ),
     ] {
         let original = format!("<{field} TYPE=\"Number\"> 1</{field}>");
         assert!(captured.contains(&original));
@@ -405,14 +411,14 @@ fn numeric_voucher_ids_distinguish_absence_from_invalid_observations() {
             let damaged = captured.replacen(&original, &format!("<{field}>{invalid}</{field}>"), 1);
             assert_eq!(
                 parse_agent_rows(&damaged, CAPTURED_VOUCHER_COMPANY_GUID),
-                Err(code.into())
+                Err(code)
             );
         }
         for replacement in [format!("<{field}/>"), format!("<{field}></{field}>")] {
             let damaged = captured.replacen(&original, &replacement, 1);
             assert_eq!(
                 parse_agent_rows(&damaged, CAPTURED_VOUCHER_COMPANY_GUID),
-                Err(code.into())
+                Err(code)
             );
         }
         let absent = captured.replacen(&original, "", 1);
@@ -430,13 +436,14 @@ fn numeric_voucher_ids_distinguish_absence_from_invalid_observations() {
     // the row carries the plain number text (#989).
     assert!(captured.contains("> 1</MASTERID>"));
     assert_eq!(rows[0]["master_id"], "1");
-    assert_eq!(parse_optional_tally_u64(None, "invalid"), Ok(None));
+    let invalid = VoucherReadCode::MasterIdInvalid.into();
+    assert_eq!(parse_optional_tally_u64(None, invalid), Ok(None));
     assert_eq!(
-        parse_optional_tally_u64(Some(" 0001 "), "invalid"),
+        parse_optional_tally_u64(Some(" 0001 "), invalid),
         Ok(Some(1))
     );
     assert_eq!(
-        parse_optional_tally_u64(Some("18446744073709551615"), "invalid"),
+        parse_optional_tally_u64(Some(u64::MAX.to_string().as_str()), invalid),
         Ok(Some(u64::MAX))
     );
 }
@@ -478,7 +485,7 @@ fn ordinary_vouchers_preserve_captured_nonposting_state_and_reject_unknown_flags
             assert_ne!(damaged, captured);
             assert_eq!(
                 parse_agent_rows(&damaged, CAPTURED_VOUCHER_COMPANY_GUID),
-                Err("voucher_accounting_state_not_observed".into())
+                Err(VoucherReadCode::AccountingStateNotObserved.into())
             );
         }
         // Simulate a flag transition in captured bytes; neither path may
@@ -521,7 +528,7 @@ fn invalid_calendar_dates_in_captured_vouchers_are_refused_before_filtering() {
                     accounting_state,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("voucher_date_invalid".to_string())
+                Err(VoucherReadCode::DateInvalid.into())
             );
         }
     }
@@ -580,7 +587,7 @@ fn malformed_polarity_in_captured_voucher_is_refused_at_the_parse_boundary() {
                     accounting_state,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("voucher_accounting_state_not_observed".to_string())
+                Err(VoucherReadCode::AccountingStateNotObserved.into())
             );
         }
     }
@@ -615,7 +622,7 @@ fn malformed_amount_in_captured_voucher_is_refused_at_the_parse_boundary() {
                     accounting_state,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("voucher_amount_invalid".to_string()),
+                Err(ReadCode::VoucherAmountInvalid.into()),
                 "{invalid} must not be released as complete accounting evidence"
             );
         }
@@ -666,7 +673,7 @@ fn repeated_scalar_elements_cannot_be_concatenated_into_valid_observations() {
                         accounting_state,
                         CAPTURED_VOUCHER_COMPANY_GUID
                     ),
-                    Err("agent_read_protocol_invalid".into()),
+                    Err(ReadCode::ReadProtocolInvalid.into()),
                     "{field}"
                 );
             }
@@ -703,7 +710,7 @@ fn multiple_native_collections_are_refused_instead_of_merged() {
                 accounting_state,
                 CAPTURED_VOUCHER_COMPANY_GUID
             ),
-            Err("agent_read_protocol_invalid".into())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
     }
 }
@@ -722,13 +729,13 @@ fn scalar_content_preserves_cdata_and_rejects_nested_markup() {
     let malformed = captured.replacen(original, "<AMOUNT>-101<![CDATA[.99]]>.01</AMOUNT>", 1);
     assert_eq!(
         parse_agent_rows(&malformed, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("voucher_amount_invalid".into())
+        Err(ReadCode::VoucherAmountInvalid.into())
     );
     for value in ["-101<NESTED>99</NESTED>.01", "-101<NESTED/>.01"] {
         let nested = captured.replacen(original, &format!("<AMOUNT>{value}</AMOUNT>"), 1);
         assert_eq!(
             parse_agent_rows(&nested, CAPTURED_VOUCHER_COMPANY_GUID),
-            Err("agent_read_protocol_invalid".into())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
     }
 }
@@ -756,7 +763,7 @@ fn captured_remote_id_is_validated_once_and_exposed_only_to_changed_rows() {
                     require_identity,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("agent_read_protocol_invalid".into())
+                Err(ReadCode::ReadProtocolInvalid.into())
             );
         }
     }
@@ -793,7 +800,7 @@ fn repeated_captured_voucher_identities_are_refused_before_selection_or_movement
                     require_identity,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("voucher_source_identity_invalid".into())
+                Err(VoucherReadCode::SourceIdentityInvalid.into())
             );
         }
     }
@@ -821,7 +828,7 @@ fn unexpected_direct_collection_rows_are_not_empty_voucher_reads() {
                     require_identity,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("agent_read_protocol_invalid".into())
+                Err(ReadCode::ReadProtocolInvalid.into())
             );
         }
     }
@@ -853,7 +860,7 @@ fn unexpected_direct_collection_rows_are_not_empty_voucher_reads() {
                     require_identity,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("agent_read_protocol_invalid".into())
+                Err(ReadCode::ReadProtocolInvalid.into())
             );
         }
     }
@@ -891,7 +898,7 @@ fn captured_voucher_guids_must_bind_every_row_to_the_selected_company() {
                     changed,
                     CAPTURED_VOUCHER_COMPANY_GUID
                 ),
-                Err("voucher_company_identity_invalid".into())
+                Err(VoucherReadCode::CompanyIdentityInvalid.into())
             );
         }
         assert_eq!(
@@ -950,7 +957,7 @@ fn effective_date_is_read_for_import_verification_only() {
     let invalid = with_effective_date("<EFFECTIVEDATE TYPE=\"Date\">20261345</EFFECTIVEDATE>");
     assert_eq!(
         parse_import_verification_rows(&invalid, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("voucher_effective_date_invalid".to_string())
+        Err(VoucherReadCode::EffectiveDateInvalid.into())
     );
     // two effective dates on one voucher cannot be compared with one written value
     let repeated = with_effective_date(
@@ -958,7 +965,7 @@ fn effective_date_is_read_for_import_verification_only() {
     );
     assert_eq!(
         parse_import_verification_rows(&repeated, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
 }
 
@@ -1024,7 +1031,7 @@ fn post_dated_is_optional_unlike_cancelled_and_optional() {
         with_injected_voucher_element("<ISPOSTDATED TYPE=\"Logical\">Maybe</ISPOSTDATED>");
     assert_eq!(
         parse_agent_rows(&invalid, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("voucher_post_dated_invalid".to_string())
+        Err(VoucherReadCode::PostDatedInvalid.into())
     );
 
     // Two ISPOSTDATED elements on one voucher cannot be reconciled into one
@@ -1034,7 +1041,7 @@ fn post_dated_is_optional_unlike_cancelled_and_optional() {
     );
     assert_eq!(
         parse_agent_rows(&repeated, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
 }
 
@@ -1121,7 +1128,7 @@ fn reference_is_invoice_and_party_gstin_are_optional_and_non_conflated() {
     let invoice_invalid = captured.replacen(CAPTURED_INVOICE_NO, "<ISINVOICE>Maybe</ISINVOICE>", 1);
     assert_eq!(
         parse_agent_rows(&invoice_invalid, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("voucher_is_invoice_invalid".to_string())
+        Err(VoucherReadCode::IsInvoiceInvalid.into())
     );
 
     // Two ISINVOICE elements on one voucher cannot be reconciled into one
@@ -1133,7 +1140,7 @@ fn reference_is_invoice_and_party_gstin_are_optional_and_non_conflated() {
     );
     assert_eq!(
         parse_agent_rows(&invoice_repeated, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
 
     // A populated PARTYGSTIN was never observed live -- §8.2c's capture found
@@ -1203,7 +1210,7 @@ fn reference_date_is_optional_a_date_when_present_and_refused_otherwise() {
             with_injected_voucher_element(&format!("<REFERENCEDATE>{bad}</REFERENCEDATE>"));
         assert_eq!(
             parse_agent_rows(&malformed, CAPTURED_VOUCHER_COMPANY_GUID),
-            Err("voucher_reference_date_invalid".to_string()),
+            Err(VoucherReadCode::ReferenceDateInvalid.into()),
             "{bad}"
         );
     }
@@ -1211,7 +1218,7 @@ fn reference_date_is_optional_a_date_when_present_and_refused_otherwise() {
     let malformed = with_injected_voucher_element("<REFERENCEDATE>15-Apr-2026</REFERENCEDATE>");
     assert_eq!(
         parse_agent_changed_rows(&malformed, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("voucher_reference_date_invalid".to_string())
+        Err(VoucherReadCode::ReferenceDateInvalid.into())
     );
     // A repeated element is the scalar rule's refusal, as for every other scalar.
     let twice = with_injected_voucher_element(
@@ -1219,7 +1226,7 @@ fn reference_date_is_optional_a_date_when_present_and_refused_otherwise() {
     );
     assert_eq!(
         parse_agent_rows(&twice, CAPTURED_VOUCHER_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
 }
 
@@ -1422,15 +1429,15 @@ fn every_amount_consuming_parse_still_refuses_the_composite_window() {
     // The bill allocation closes before its entry, so it is refused first.
     assert_eq!(
         parse_agent_rows(&captured, FOREX_COMPANY_GUID).unwrap_err(),
-        "bill_allocation_amount_invalid"
+        FailureCode::from(VoucherReadCode::BillAllocationAmountInvalid)
     );
     assert_eq!(
         parse_agent_changed_rows(&captured, FOREX_COMPANY_GUID).unwrap_err(),
-        "bill_allocation_amount_invalid"
+        FailureCode::from(VoucherReadCode::BillAllocationAmountInvalid)
     );
     assert_eq!(
         parse_import_verification_rows(&captured, FOREX_COMPANY_GUID).unwrap_err(),
-        "bill_allocation_amount_invalid"
+        FailureCode::from(VoucherReadCode::BillAllocationAmountInvalid)
     );
 }
 
@@ -1698,7 +1705,7 @@ fn only_a_whole_composite_withholds_anything_else_still_refuses() {
     );
     assert_eq!(
         parse_agent_rows_withholding(&cut_entry, FOREX_COMPANY_GUID).unwrap_err(),
-        "voucher_amount_invalid"
+        FailureCode::from(ReadCode::VoucherAmountInvalid)
     );
     // Not the next occurrence: a VATEXPAMOUNT between them carries one too.
     let allocations = captured.find("<BILLALLOCATIONS.LIST").unwrap();
@@ -1710,7 +1717,7 @@ fn only_a_whole_composite_withholds_anything_else_still_refuses() {
     );
     assert_eq!(
         parse_agent_rows_withholding(&cut_allocation, FOREX_COMPANY_GUID).unwrap_err(),
-        "bill_allocation_amount_invalid"
+        FailureCode::from(VoucherReadCode::BillAllocationAmountInvalid)
     );
     // A plain garbled amount on an ordinary voucher still refuses.
     let garbled = captured_native_vouchers().replacen(
@@ -1720,7 +1727,7 @@ fn only_a_whole_composite_withholds_anything_else_still_refuses() {
     );
     assert_eq!(
         parse_agent_rows_withholding(&garbled, CAPTURED_VOUCHER_COMPANY_GUID).unwrap_err(),
-        "voucher_amount_invalid"
+        FailureCode::from(ReadCode::VoucherAmountInvalid)
     );
     // A structural fault in a withheld voucher still refuses: an entry with
     // no ledger name is refused as in any other voucher.
@@ -1732,7 +1739,7 @@ fn only_a_whole_composite_withholds_anything_else_still_refuses() {
     assert_ne!(unnamed, captured);
     assert_eq!(
         parse_agent_rows_withholding(&unnamed, FOREX_COMPANY_GUID).unwrap_err(),
-        "agent_read_protocol_invalid"
+        FailureCode::from(ReadCode::ReadProtocolInvalid)
     );
 }
 
@@ -1793,12 +1800,11 @@ fn the_captured_request_is_what_vouchers_renders_today() {
     .replacen("PARTYGSTIN</FETCH>", "PARTYGSTIN,REFERENCEDATE</FETCH>", 1);
     assert_eq!(
         render_agent_vouchers(
-            "BRIDGE CORPUS FOREX",
+            &ValidatedCompanyName::new("BRIDGE CORPUS FOREX").unwrap(),
             &tally_date("20260915"),
             &tally_date("20260915"),
             None
-        )
-        .unwrap(),
+        ),
         request
     );
 }
@@ -1814,12 +1820,11 @@ fn the_captured_reference_date_request_is_what_vouchers_renders_today() {
     );
     assert_eq!(
         render_agent_vouchers(
-            "BRIDGE SHAPE LAB",
+            &ValidatedCompanyName::new("BRIDGE SHAPE LAB").unwrap(),
             &tally_date("20260420"),
             &tally_date("20260420"),
             None
-        )
-        .unwrap(),
+        ),
         request
     );
     assert!(request.contains("PARTYGSTIN,REFERENCEDATE</FETCH>"));
@@ -1876,7 +1881,7 @@ fn a_voucher_composite_whose_amounts_differ_in_sign_still_refuses() {
     let mutated = forex_with_party_entry_amount(opposite);
     assert_eq!(
         parse_agent_rows_withholding(&mutated, FOREX_COMPANY_GUID).unwrap_err(),
-        "voucher_amount_invalid"
+        FailureCode::from(ReadCode::VoucherAmountInvalid)
     );
 }
 
@@ -1908,7 +1913,7 @@ fn a_composite_on_an_entry_with_no_bill_allocation_withholds_or_refuses_by_its_o
     assert_eq!(entry_only.matches("<BILLALLOCATIONS.LIST").count(), 1);
     assert_eq!(
         parse_agent_rows(&entry_only, FOREX_COMPANY_GUID).unwrap_err(),
-        "voucher_amount_invalid"
+        FailureCode::from(ReadCode::VoucherAmountInvalid)
     );
     let rows = parse_agent_rows_withholding(&entry_only, FOREX_COMPANY_GUID).unwrap();
     assert_eq!(rows.len(), 1);
@@ -2069,7 +2074,7 @@ fn a_malformed_bill_date_refuses_the_read_and_an_empty_one_is_absent() {
         );
         assert_eq!(
             parse_agent_rows(&invalid, WILDCARD_ALLOCATION_COMPANY_GUID),
-            Err("bill_allocation_date_invalid".to_string()),
+            Err(VoucherReadCode::BillAllocationDateInvalid.into()),
             "{malformed}"
         );
     }
@@ -2184,7 +2189,7 @@ fn a_repeated_or_nested_bill_date_is_a_protocol_error() {
     let repeated = captured.replace(needle, &format!("{needle}{needle}"));
     assert_eq!(
         parse_agent_rows(&repeated, WILDCARD_ALLOCATION_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
     let nested = captured.replace(
         needle,
@@ -2192,7 +2197,7 @@ fn a_repeated_or_nested_bill_date_is_a_protocol_error() {
     );
     assert_eq!(
         parse_agent_rows(&nested, WILDCARD_ALLOCATION_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
     // The same for the credit period.
     let gst = gst_credit_period_vouchers();
@@ -2200,7 +2205,7 @@ fn a_repeated_or_nested_bill_date_is_a_protocol_error() {
     let repeated = gst.replacen(period, &format!("{period}{period}"), 1);
     assert_eq!(
         parse_agent_rows(&repeated, GST_CREDIT_PERIODS_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
     let nested = gst.replacen(
         period,
@@ -2209,7 +2214,7 @@ fn a_repeated_or_nested_bill_date_is_a_protocol_error() {
     );
     assert_eq!(
         parse_agent_rows(&nested, GST_CREDIT_PERIODS_COMPANY_GUID),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
 }
 
@@ -2350,7 +2355,7 @@ fn an_acknowledgement_date_that_is_no_date_refuses_the_read() {
             ASKING_E_INVOICE,
             StockLines::NotAsked,
         ),
-        Err("voucher_irn_ack_date_invalid".to_string())
+        Err(VoucherReadCode::IrnAckDateInvalid.into())
     );
 }
 
@@ -2410,7 +2415,7 @@ fn notes_lab_window_answer(capture: &[u8]) -> Vec<Value> {
     voucher_gst_of(&captured_notes_lab(capture)).unwrap()
 }
 
-fn voucher_gst_of(xml: &str) -> Result<Vec<Value>, String> {
+fn voucher_gst_of(xml: &str) -> Result<Vec<Value>, FailureCode> {
     Ok(parse_agent_rows_reading_gst(
         xml,
         NOTES_LAB_COMPANY_GUID,
@@ -2570,11 +2575,11 @@ fn a_party_note_date_that_is_no_date_refuses_the_read() {
     );
     assert_eq!(
         voucher_gst_of(&xml),
-        Err("voucher_party_note_date_invalid".to_string())
+        Err(VoucherReadCode::PartyNoteDateInvalid.into())
     );
 }
 
-fn dispatch_of(xml: &str) -> Result<Vec<Value>, String> {
+fn dispatch_of(xml: &str) -> Result<Vec<Value>, FailureCode> {
     Ok(parse_agent_rows_reading_gst(
         xml,
         NOTES_LAB_COMPANY_GUID,
@@ -2853,7 +2858,7 @@ fn einvoice_lab_delivery_note_answer() -> String {
     captured_notes_lab(EINVOICE_LAB_DELIVERY_NOTES)
 }
 
-fn delivery_notes_of(xml: &str) -> Result<Vec<Value>, String> {
+fn delivery_notes_of(xml: &str) -> Result<Vec<Value>, FailureCode> {
     Ok(parse_agent_rows_reading_gst(
         xml,
         EINVOICE_LAB_COMPANY_GUID,
@@ -2994,7 +2999,7 @@ fn a_delivery_note_date_that_is_no_date_refuses_the_read() {
     );
     assert_eq!(
         delivery_notes_of(&xml),
-        Err("voucher_delivery_note_date_invalid".to_string())
+        Err(VoucherReadCode::DeliveryNoteDateInvalid.into())
     );
 }
 
@@ -3009,7 +3014,7 @@ fn a_delivery_note_entry_with_an_unmeasured_child_refuses_the_read() {
     );
     assert_eq!(
         delivery_notes_of(&xml),
-        Err("voucher_delivery_note_invalid".to_string())
+        Err(VoucherReadCode::DeliveryNoteInvalid.into())
     );
 }
 
@@ -3024,7 +3029,7 @@ fn a_repeated_or_nested_delivery_note_element_refuses_the_read() {
         let xml = einvoice_lab_delivery_note_answer().replacen(number, &changed, 1);
         assert_eq!(
             delivery_notes_of(&xml),
-            Err("voucher_delivery_note_invalid".to_string())
+            Err(VoucherReadCode::DeliveryNoteInvalid.into())
         );
     }
 }
@@ -3038,7 +3043,7 @@ fn a_lading_date_that_is_no_date_refuses_the_read() {
     );
     assert_eq!(
         dispatch_of(&xml),
-        Err("voucher_lading_date_invalid".to_string())
+        Err(VoucherReadCode::LadingDateInvalid.into())
     );
     let dated = notes_lab_native_answer().replacen(
         "<BILLOFLADINGDATE/>",
@@ -3073,6 +3078,6 @@ fn voucher_gst_elements_are_read_once_at_the_voucher_level() {
     );
     assert_eq!(
         voucher_gst_of(&repeated),
-        Err("agent_read_protocol_invalid".to_string())
+        Err(ReadCode::ReadProtocolInvalid.into())
     );
 }

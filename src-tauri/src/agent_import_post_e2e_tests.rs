@@ -336,7 +336,11 @@ fn saved_batch_of_row(server: &Server, txn: &str, narration: &str) -> (ImportLed
                 {"ledger":"Cash","amount":"12.50","side":"Cr"}]}]
     }))
     .unwrap();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();
@@ -366,7 +370,11 @@ async fn verification_refuses_a_voucher_type_that_is_not_qualified_before_any_re
     let mut line = journal_line.clone();
     line.batch_id = sentinel_batch_id(0x584);
     line.vouchers[0].voucher_type = VoucherType::Sales;
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     server.append_import_ledger(&line).unwrap();
     fs::write(
@@ -425,13 +433,26 @@ fn with_sentinel(mut plans: Vec<ScenarioPlan>) -> Vec<ScenarioPlan> {
 
 /// Data requests a run actually made (a cancel's wake-up connection has no method).
 fn sent(simulator: SequenceSimulator) -> Vec<tally_protocol_simulator::ObservedRequest> {
+    sent_after(simulator, &"not given")
+}
+
+/// `sent`, for a test that already has its own outcome: a simulator that fails
+/// to finish names that outcome as well as its own error (#2551), so a missing
+/// plan is never the only thing the failure shows.
+fn sent_after(
+    simulator: SequenceSimulator,
+    outcome: &dyn std::fmt::Display,
+) -> Vec<tally_protocol_simulator::ObservedRequest> {
     simulator.cancel();
-    simulator
-        .finish()
-        .unwrap()
-        .into_iter()
-        .filter(|request| !request.method.is_empty())
-        .collect()
+    match simulator.finish() {
+        Ok(observed) => observed
+            .into_iter()
+            .filter(|request| !request.method.is_empty())
+            .collect(),
+        Err(error) => {
+            panic!("the simulator did not finish ({error}); the test's outcome: {outcome}")
+        }
+    }
 }
 
 /// With no scripted decision in scope the test build's approval declines at
@@ -745,7 +766,11 @@ fn saved_batch_with_second(
     change(&mut second);
     line.vouchers.push(second);
     line.txn_ids.push("journal-583-2".into());
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();
@@ -1081,7 +1106,7 @@ async fn post_import_refuses_an_amendment_before_any_read_or_approval() {
     amendment.vouchers[0].entries[0].amount = ImportAmount::parse("13.50").unwrap();
     amendment.vouchers[0].entries[1].amount = ImportAmount::parse("13.50").unwrap();
     let rendered = render_import_xml(
-        "WR2 Unicode Lab",
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
         &amendment.vouchers,
         amendment.identity_batch_id(),
     );
@@ -1572,7 +1597,11 @@ fn saved_bank_line(
         "vouchers":vouchers
     }))
     .unwrap();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     line.cash_in_hand_ledgers = serde_json::from_value(cash_in_hand).unwrap();
@@ -3334,7 +3363,11 @@ fn saved_captured_line_edited(
     }))
     .unwrap();
     edit(&mut line);
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();
@@ -4969,7 +5002,10 @@ async fn a_marks_readback_that_failed_for_another_reason_is_sent_once() {
     let directory = tempfile::tempdir().unwrap();
     let server = server_at(simulator.address(), directory.path());
     let request = crate::tally::agent_read_request::AgentReadRequest::parse(
-        super::super::super::read_profiles::render_agent_company_high_water("Test Co"),
+        super::super::super::read_profiles::render_agent_company_high_water(
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("Test Co")
+                .unwrap(),
+        ),
     )
     .unwrap();
     let result = server
@@ -6483,7 +6519,11 @@ fn saved_journal_batch(server: &Server, amounts: &[&str]) -> (ImportLedgerLine, 
         .iter()
         .map(|voucher| voucher.bridge_txn_id.clone())
         .collect();
-    let rendered = render_import_xml("WR2 Unicode Lab", &line.vouchers, &line.batch_id);
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("WR2 Unicode Lab"),
+        &line.vouchers,
+        &line.batch_id,
+    );
     line.sha256 = sha256_hex(rendered.as_bytes());
     bind_to_captured_catalogue(&mut line);
     server.append_import_ledger(&line).unwrap();
@@ -8431,6 +8471,459 @@ async fn a_customer_holding_the_companys_own_gstin_is_refused_through_build_impo
     assert!(!directory.path().join("agent-import-ledger.jsonl").exists());
 }
 
+// ---- A note's original invoice must be in the book (#2346) ----
+//
+// A Credit Note against an invoice of the pilot lab's book, built as a tool
+// on the same answers as the Sales invoice: the build asks what the Sales
+// build asks up to its marks, then reads the original's month for its Sales
+// rows. That read is the request row 2162-M1 sent for August 2026, and its
+// answer is that row's capture (`U`, which holds BP/26-27/0010 live and
+// BP/26-27/0041 cancelled) or its DERIVED edit (`5`,
+// `lab_numbers_august_without_0010`). When these were written no note had been
+// built or posted on this book; one note of each kind has since been posted
+// there by a source build (5 Dec 2026, the run record), but none of its answers
+// is used here. These runs stop before the note's own month reads, whose
+// answers carry the note's class and are not captured here.
+
+/// Test-only: the pilot list with both notes, as the live list holds them.
+const PILOT_NOTES_QUALIFIED: &[VoucherType] = &[
+    VoucherType::Journal,
+    VoucherType::Payment,
+    VoucherType::Receipt,
+    VoucherType::Contra,
+    VoucherType::Sales,
+    VoucherType::CreditNote,
+    VoucherType::DebitNote,
+];
+
+/// What a note's build sends before its original's read: the Sales build's
+/// requests up to and including its marks (`PILOT_ORDER`).
+const PILOT_NOTE_BEFORE_ORIGINAL: &str = "seesesekskseemsmse";
+
+/// The pilot invoice as a Credit Note dated `date` into the predefined
+/// `Credit Note` type, against `number` of `original_date`: every leg on the
+/// other side.
+fn pilot_note_args(date: &str, number: &str, original_date: &str) -> Value {
+    pilot_note_args_as("Credit Note", date, number, original_date)
+}
+
+/// The pilot invoice as a note of `voucher_type` into the predefined type of
+/// that name: a Credit Note has every leg on the other side, a Debit Note
+/// keeps the Sales invoice's sides.
+fn pilot_note_args_as(voucher_type: &str, date: &str, number: &str, original_date: &str) -> Value {
+    let mut args = pilot_args("BRIDGE Walk-in", "25.02", "1051.00");
+    let voucher = &mut args["vouchers"][0];
+    voucher["date"] = json!(date);
+    voucher["voucher_type"] = json!(voucher_type);
+    voucher["voucher_number"] = json!("CN/26-27/0001");
+    voucher["invoice"]["voucher_type_name"] = json!(voucher_type);
+    voucher["invoice"]["original_invoice"] = json!({"number": number, "date": original_date});
+    if voucher_type == "Credit Note" {
+        for entry in voucher["entries"].as_array_mut().unwrap() {
+            let other = if entry["side"] == "Dr" { "Cr" } else { "Dr" };
+            entry["side"] = json!(other);
+        }
+    }
+    args
+}
+
+/// A note's build on `plans` that is refused with `code` alone, under the
+/// list holding both notes: every request it sent is one the Sales build sends
+/// at that place in `order` (so none is an import), it read something, and it
+/// saved no batch.
+async fn assert_note_refused(plans: Vec<ScenarioPlan>, order: &str, args: Value, code: &str) {
+    let (response, observed, journal) = pilot_note_build(plans, args).await;
+    let result = &response["structuredContent"]["result"];
+    assert_eq!(result["state"], "refused", "{code}: {response}");
+    assert_eq!(result["reason"], "invoice_not_admitted", "{response}");
+    let refusals = result["refusals"].as_array().unwrap();
+    assert_eq!(refusals.len(), 1, "{response}");
+    assert_eq!(refusals[0]["code"], code, "{response}");
+    assert_eq!(
+        refusals[0]["remediation"].as_str(),
+        crate::agent::refusal_remediation(code),
+        "{response}"
+    );
+    assert_sent_as_pilot(order, &observed);
+    assert!(!journal, "{code}: no batch is saved");
+}
+
+/// A Credit Note and a Debit Note into the book's predefined note type, whose
+/// one series is numbered Automatic in the captured voucher types (`T`), are
+/// refused by that numbering through the tool, the request after which nothing
+/// is sent being the voucher types' read: a note is built only into a type
+/// numbered Manual with duplicates prevented, as a Sales invoice is (#2346).
+#[tokio::test]
+async fn a_note_into_a_type_not_numbered_manual_is_refused_before_any_write() {
+    let order = concat!(
+        "seesesekskseemsmse",
+        "eUsUse",
+        "ebsbscscsbsbse",
+        "see",
+        "bsbsLsLsPsPsgsgsbsbs",
+        "ese",
+        "eQsQse",
+        "eTsTse"
+    );
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        assert_note_refused(
+            order.chars().map(pilot_plan).collect(),
+            order,
+            pilot_note_args_as(voucher_type, "2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "invoice_voucher_type_numbering_not_manual",
+        )
+        .await;
+    }
+}
+
+/// A Credit Note or Debit Note whose customer has a GSTIN in force on its date
+/// is refused through the tool once the listing is read, before the voucher
+/// types are: no note to a registered customer has been measured (#2346). The
+/// listing is the DERIVED one with the walk-in customer made Regular
+/// (`lab_invoice_listing_with_walk_in_gstin`, under another registration of the
+/// company's PAN, which a Sales invoice is admitted with), and every other
+/// answer is the Sales build's own.
+#[tokio::test]
+async fn a_note_to_a_registered_customer_is_refused_before_its_type_is_read() {
+    let order = concat!(
+        "seesesekskseemsmse",
+        "eUsUse",
+        "ebsbscscsbsbse",
+        "see",
+        "bsbsLsLsPsPsgsgsbsbs",
+        "ese",
+        "eQsQse"
+    );
+    let registered = || {
+        order
+            .chars()
+            .map(|letter| match letter {
+                'L' => pilot_answer(super::super::tests::lab_invoice_listing_with_walk_in_gstin(
+                    "08ZZZZZ0000Z3ZO",
+                )),
+                other => pilot_plan(other),
+            })
+            .collect()
+    };
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        assert_note_refused(
+            registered(),
+            order,
+            pilot_note_args_as(voucher_type, "2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "note_registered_customer_not_supported",
+        )
+        .await;
+    }
+}
+
+/// The pilot Sales invoice saved in `directory` made a note of `voucher_type`
+/// against BP/26-27/0010 of 1 Aug 2026 (its type, its type's name and its
+/// original invoice, and for a Credit Note every leg on the other side), then
+/// rendered and hashed again and saved with its file as a build saves one.
+fn save_the_pilot_invoice_as_a_note(
+    server: &Server,
+    directory: &std::path::Path,
+    voucher_type: &str,
+) {
+    let path = directory.join("agent-import-ledger.jsonl");
+    let text = fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count(), 1, "{text}");
+    let mut value: Value = serde_json::from_str(text.trim_end()).unwrap();
+    let voucher = &mut value["vouchers"][0];
+    voucher["voucher_type"] = json!(voucher_type);
+    voucher["invoice"]["voucher_type_name"] = json!(voucher_type);
+    voucher["invoice"]["original_invoice"] = json!({"number": "BP/26-27/0010", "date": "20260801"});
+    if voucher_type == "Credit Note" {
+        for entry in voucher["entries"].as_array_mut().unwrap() {
+            let other = if entry["side"] == "Dr" { "Cr" } else { "Dr" };
+            entry["side"] = json!(other);
+        }
+    }
+    let mut line: ImportLedgerLine = serde_json::from_value(value).unwrap();
+    let name = line.company.as_ref().unwrap().validated_name().unwrap();
+    let rendered = render_import_xml(&name, &line.vouchers, line.identity_batch_id());
+    line.sha256 = sha256_hex(rendered.as_bytes());
+    fs::remove_file(&path).unwrap();
+    server.append_import_ledger(&line).unwrap();
+    fs::write(
+        server
+            .imports_dir()
+            .unwrap()
+            .join(format!("{}.xml", line.batch_id)),
+        rendered,
+    )
+    .unwrap();
+}
+
+/// A saved Credit Note or Debit Note whose customer has a GSTIN in force when
+/// the post reads the listing again is refused by that re-read, before the
+/// dialog, and nothing is imported (#2346). No note can be built to the end on
+/// captured answers (the book's note types are numbered Automatic), so the
+/// saved note is DERIVED: the pilot Sales invoice is built on the pilot lab's
+/// answers and its saved line made a note (`save_the_pilot_invoice_as_a_note`).
+/// The post's listing answers are the DERIVED listing with the walk-in customer
+/// made Regular, as in the build test above; every other answer is the pilot's
+/// own, the original invoice's read being answered by the captured August. The
+/// post sends what the Sales post sends up to its marks, then the original's
+/// read, then the Sales re-read up to its rates, and nothing after.
+#[tokio::test]
+async fn a_saved_note_to_a_registered_customer_is_refused_by_the_post_before_the_dialog() {
+    const MARKS: &str = "kskseemsmse";
+    const RATES: &str = "eQsQse";
+    // The second marks read is the post's re-read before the dialog; the first
+    // is the build's.
+    let at = PILOT_ORDER.match_indices(MARKS).nth(1).unwrap().0 + MARKS.len();
+    let rest = &PILOT_ORDER[at..];
+    let order = format!(
+        "{}eUsUse{}",
+        &PILOT_ORDER[..at],
+        &rest[..rest.find(RATES).unwrap() + RATES.len()]
+    );
+    for voucher_type in ["Credit Note", "Debit Note"] {
+        let plans = order
+            .chars()
+            .enumerate()
+            .map(|(position, letter)| match letter {
+                'L' if position >= at => pilot_answer(
+                    super::super::tests::lab_invoice_listing_with_walk_in_gstin("08ZZZZZ0000Z3ZO"),
+                ),
+                other => pilot_plan(other),
+            })
+            .collect();
+        let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let server = server_at(simulator.address(), directory.path());
+        let response = TEST_QUALIFIED_VOUCHER_TYPES
+            .scope(PILOT_NOTES_QUALIFIED, async {
+                let built = built_or_panic(
+                    server
+                        .build_import_xml(&pilot_args("BRIDGE Walk-in", "25.02", "1051.00"))
+                        .await,
+                );
+                let batch_id = built.payload["result"]["batch_id"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                save_the_pilot_invoice_as_a_note(&server, directory.path(), voucher_type);
+                SCRIPTED_APPROVAL
+                    .scope(
+                        ScriptedApproval::approving(),
+                        server.call_tool(
+                            "post_import",
+                            json!({"company_guid":PILOT_GUID,"batch_id":batch_id}),
+                        ),
+                    )
+                    .await
+            })
+            .await;
+        let observed = sent_after(simulator, &response);
+        let error = &response["structuredContent"]["result"]["error"];
+        assert_eq!(
+            error["code"], "note_registered_customer_not_supported",
+            "{voucher_type}: {response}"
+        );
+        // Each request matches the kind the order names, and the order holds
+        // no import, so no import was sent.
+        assert_sent_as_pilot(&order, &observed);
+        assert!(!String::from_utf8(journal(directory.path()))
+            .unwrap()
+            .contains("\"dispatch_intent\""));
+    }
+}
+
+/// `build_import_xml` called as a tool on a simulator answering `plans` (and
+/// one more): its response, the requests it sent, and whether it wrote the
+/// import journal.
+async fn pilot_note_build(
+    plans: Vec<ScenarioPlan>,
+    args: Value,
+) -> (Value, Vec<tally_protocol_simulator::ObservedRequest>, bool) {
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let response = TEST_QUALIFIED_VOUCHER_TYPES
+        .scope(
+            PILOT_NOTES_QUALIFIED,
+            server.call_tool("build_import_xml", args),
+        )
+        .await;
+    let observed = sent_after(simulator, &response);
+    let journal = directory.path().join("agent-import-ledger.jsonl").exists();
+    (response, observed, journal)
+}
+
+/// Each request of `observed` that `order` names other than the status probe
+/// is the one the Sales build sends there (`pilot_request_sha256`); the
+/// original's read is row 2162-M1's August request.
+fn assert_sent_as_pilot(order: &str, observed: &[tally_protocol_simulator::ObservedRequest]) {
+    assert_eq!(observed.len(), order.len(), "{order}");
+    for (position, (letter, request)) in order.chars().zip(observed).enumerate() {
+        let letter = if letter == '5' { 'U' } else { letter };
+        if letter != 's' {
+            assert_eq!(
+                request.request_body_sha256,
+                pilot_request_sha256(letter),
+                "{letter} at {position}"
+            );
+        }
+    }
+}
+
+/// A Credit Note's original invoice is read before its masters, as the
+/// Sales-class read of its month that row 2162-M1 sent, and judged on that
+/// row's captured answer through the tool (#2346): an original the book holds
+/// live lets the note go on to its masters, one the book does not hold and one
+/// it holds cancelled each refuse the note under its own code, with nothing
+/// sent after the read and nothing written.
+#[tokio::test]
+async fn a_notes_original_invoice_is_read_as_sales_and_must_be_live_in_the_book() {
+    // Live: BP/26-27/0010 of 1 Aug 2026. The note goes on to the listing,
+    // the rates and the voucher types, each the Sales build's own request,
+    // and is refused there by the predefined type's numbering.
+    let live = concat!(
+        "seesesekskseemsmse",
+        "eUsUse",
+        "ebsbscscsbsbse",
+        "see",
+        "bsbsLsLsPsPsgsgsbsbs",
+        "ese",
+        "eQsQse",
+        "eTsTse"
+    );
+    let cases = [
+        (
+            "live",
+            live,
+            pilot_note_args("2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "invoice_voucher_type_numbering_not_manual",
+        ),
+        // Absent: the captured August with that row removed (DERIVED).
+        (
+            "absent",
+            concat!("seesesekskseemsmse", "e5s5se"),
+            pilot_note_args("2026-08-01", "BP/26-27/0010", "2026-08-01"),
+            "note_original_invoice_not_in_book",
+        ),
+        // Cancelled: BP/26-27/0041 of 20 Aug 2026, as captured.
+        (
+            "cancelled",
+            concat!("seesesekskseemsmse", "eUsUse"),
+            pilot_note_args("2026-08-20", "BP/26-27/0041", "2026-08-20"),
+            "note_original_invoice_cancelled",
+        ),
+    ];
+    for (case, order, args, code) in cases {
+        assert!(order.starts_with(PILOT_NOTE_BEFORE_ORIGINAL));
+        let (response, observed, journal) =
+            pilot_note_build(order.chars().map(pilot_plan).collect(), args).await;
+        let result = &response["structuredContent"]["result"];
+        assert_eq!(result["state"], "refused", "{case}: {response}");
+        assert_eq!(
+            result["reason"], "invoice_not_admitted",
+            "{case}: {response}"
+        );
+        let refusals = result["refusals"].as_array().unwrap();
+        assert_eq!(refusals.len(), 1, "{case}: {response}");
+        assert_eq!(refusals[0]["code"], code, "{case}: {response}");
+        assert!(
+            response["structuredContent"]["evidence"]["bytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes > 0),
+            "{case}: {response}"
+        );
+        assert_sent_as_pilot(order, &observed);
+        assert!(!journal, "{case}: no batch is saved");
+    }
+}
+
+/// A read of a note's original invoice that fails, or whose answer cannot be
+/// read, fails the build under the transport's or the parse's own code, never
+/// as an original not in the book (#2346). The first send of the read fails
+/// both ways the transport can (an HTTP error, a reset before the answer), and
+/// nothing is sent after it; the answer DERIVED from the captured August with
+/// the original's cancelled flag removed fails as unreadable.
+#[tokio::test]
+async fn a_failed_or_unreadable_original_invoice_read_fails_closed() {
+    let args = || pilot_note_args("2026-08-01", "BP/26-27/0010", "2026-08-01");
+    let before = || -> Vec<ScenarioPlan> {
+        format!("{PILOT_NOTE_BEFORE_ORIGINAL}e")
+            .chars()
+            .map(pilot_plan)
+            .collect()
+    };
+    for (how, plan, cause) in [
+        (
+            "an HTTP error",
+            ScenarioPlan::new(Fixture::SyntheticXml("<ENVELOPE/>".into())).with_http_status(500),
+            json!("http_status_failure"),
+        ),
+        // Observed on this read: a reset fails with no cause and no endpoint.
+        (
+            "a reset",
+            pilot_plan('U').with_delivery(Delivery::ResetBeforeBody),
+            Value::Null,
+        ),
+    ] {
+        let mut plans = before();
+        plans.push(plan);
+        let (response, observed, journal) = pilot_note_build(plans, args()).await;
+        let error = &response["structuredContent"]["result"]["error"];
+        // The build's code for any admitted read that failed in transport.
+        assert_eq!(
+            error["code"], "agent_runtime_read_failed",
+            "{how}: {response}"
+        );
+        assert_eq!(error["cause"], cause, "{how}: {response}");
+        assert_eq!(
+            response["structuredContent"]["evidence"]["reason_code"], "agent_runtime_read_failed",
+            "{how}: {response}"
+        );
+        assert!(
+            response["structuredContent"]["result"]["refusals"].is_null(),
+            "{how}: {response}"
+        );
+        assert_sent_as_pilot(&format!("{PILOT_NOTE_BEFORE_ORIGINAL}eU"), &observed);
+        assert!(!journal, "{how}");
+    }
+    // DERIVED: the captured August with the one `ISCANCELLED` element of
+    // BP/26-27/0010's row removed.
+    let august = captured(super::super::tests::lab_number_months()[4].3);
+    let at = august
+        .find("<VOUCHERNUMBER>BP/26-27/0010</VOUCHERNUMBER>")
+        .unwrap();
+    let start = august[..at].rfind("<VOUCHER ").unwrap();
+    let end = at + august[at..].find("</VOUCHER>").unwrap();
+    let flag = "<ISCANCELLED TYPE=\"Logical\">No</ISCANCELLED>";
+    assert_eq!(august[start..end].matches(flag).count(), 1);
+    let unread = format!(
+        "{}{}{}",
+        &august[..start],
+        august[start..end].replacen(flag, "", 1),
+        &august[end..]
+    );
+    let order = format!("{PILOT_NOTE_BEFORE_ORIGINAL}eUsUse");
+    let plans = order
+        .chars()
+        .map(|letter| match letter {
+            'U' => pilot_answer(unread.clone()),
+            other => pilot_plan(other),
+        })
+        .collect();
+    let (response, observed, journal) = pilot_note_build(plans, args()).await;
+    assert_eq!(
+        response["structuredContent"]["result"]["error"]["code"], "invoice_read_malformed",
+        "{response}"
+    );
+    assert!(
+        response["structuredContent"]["evidence"]["bytes"]
+            .as_u64()
+            .is_some_and(|bytes| bytes > 0),
+        "{response}"
+    );
+    assert_sent_as_pilot(&order, &observed);
+    assert!(!journal);
+}
+
 // ---- The queue re-reads the invoice's masters (#1337) ----
 //
 // The build and the re-reads before the post are the pilot lab's own answers.
@@ -9068,7 +9561,7 @@ async fn a_book_over_the_voucher_mark_after_the_approval_is_refused_before_any_i
     assert_eq!(marks.matches(" 16</ALTVCHID>").count(), 1);
     let run = pilot_post_changed(&[Changed {
         positions: vec![at],
-        body: marks.replacen(" 16</ALTVCHID>", " 25001</ALTVCHID>", 1),
+        body: marks.replacen(" 16</ALTVCHID>", " 30001</ALTVCHID>", 1),
     }])
     .await;
     pilot_refused_in_the_queue(&run, "invoice_book_too_many_vouchers", pilot_queue_start());
@@ -9868,3 +10361,97 @@ async fn verify_and_post_refuse_a_marked_company_before_any_request_names_it() {
         );
     }
 }
+
+/// A batch post's check record, written before the POST, holds the batch's
+/// step as pending: a batch whose answer is lost is left with that record, so
+/// its step reads as pending, never as a record with no step at all.
+#[tokio::test]
+async fn a_batch_whose_answer_is_lost_keeps_its_step_pending_in_its_check_record() {
+    let mut plans = before_approval();
+    plans.extend(after_approval(
+        xml(created_one()).with_delivery(Delivery::ResetBeforeBody),
+    ));
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (line, args) = saved_batch_of_two(&server);
+    let response = SCRIPTED_APPROVAL
+        .scope(
+            ScriptedApproval::approving(),
+            server.call_tool("post_import", args),
+        )
+        .await;
+    let _ = sent_after(simulator, &response);
+    let check: Value = serde_json::from_slice(
+        &fs::read(
+            server
+                .imports_dir()
+                .unwrap()
+                .join(format!("{}.masters_check.json", line.batch_id)),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        check,
+        json!({"state":"check_pending","batch_step":{"state":"check_pending"}}),
+        "{response}"
+    );
+}
+
+/// A batch whose check record cannot be read when its masters verdict is
+/// written still has its step recorded as pending beside that verdict: the
+/// post writes the verdict as a batch's. The record is made unreadable after
+/// the step verdict, while the masters are read again after the POST.
+#[tokio::test]
+async fn a_batch_whose_check_record_is_lost_after_its_step_keeps_a_pending_step_with_its_verdict() {
+    let gate = tally_protocol_simulator::DeliveryGate::new();
+    let mut plans = before_approval();
+    plans.extend(after_approval(xml(created_one())));
+    plans.push(xml(masters_moved_to(8)));
+    let mut catalogue = paired(catalogue());
+    catalogue[0] = catalogue[0]
+        .clone()
+        .with_delivery(Delivery::Held(gate.clone()));
+    plans.extend(catalogue);
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (line, args) = saved_batch_of_two(&server);
+    let imports = server.imports_dir().unwrap();
+    let check = imports.join(format!("{}.masters_check.json", line.batch_id));
+    // Once the step verdict is in the record, and while the read after it is
+    // held, the record is replaced by bytes that do not parse.
+    let spoiled = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        let stepped =
+            || fs::read_to_string(&check).is_ok_and(|text| text.contains("target_voucher_step"));
+        while !stepped() && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let stepped = stepped();
+        fs::write(&check, b"not a record").unwrap();
+        gate.open();
+        stepped
+    });
+    let response = SCRIPTED_APPROVAL
+        .scope(
+            ScriptedApproval::approving(),
+            server.call_tool("post_import", args),
+        )
+        .await;
+    assert!(spoiled.join().unwrap(), "no step verdict: {response}");
+    let _ = sent_after(simulator, &response);
+    let verdict: Value = serde_json::from_slice(
+        &fs::read(imports.join(format!("{}.masters_verdict.json", line.batch_id))).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        verdict["batch_step"],
+        json!({"state":"check_pending"}),
+        "{verdict}: {response}"
+    );
+}
+
+#[path = "agent_import_purchase_e2e_tests.rs"]
+mod purchase_e2e_tests;

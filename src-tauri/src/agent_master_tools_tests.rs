@@ -16,7 +16,8 @@ use super::super::master_post::{TEST_LEDGER_INDEX, TEST_LEDGER_INDEX_AFTER_POST}
 use super::verdict::OrderCoverage;
 use super::verify::{judged_next_step, not_read_back_next_step, TEST_ORDER_COVERAGE};
 use super::*;
-use crate::agent::master_writes_effective;
+use crate::agent::failure_code::AgentSettingCode;
+use crate::agent::{master_writes_effective, MASTER_WRITES_PLACEHOLDER, MASTER_WRITES_SETTING_KEY};
 use crate::agent::{Posting, Redaction, Settings};
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
 use crate::tally::approved_import::{ApprovedImport, DispatchLicense};
@@ -466,19 +467,57 @@ fn the_master_writes_setting_is_off_unset_and_on_for_true_and_one() {
 fn the_master_writes_setting_is_validated_even_with_posting_off() {
     use std::env::VarError::NotPresent;
     for writes in [Posting::Off, Posting::On, Posting::RetiredSettingPresent] {
-        for bad in ["yes", "TRUE", "", "2", " true"] {
+        for bad in [
+            "yes",
+            "TRUE",
+            "2",
+            " true",
+            " ",
+            // Another key's placeholder, or this one's altered, is not this key's.
+            "${user_config.enable_posting_2026_10}",
+            "${user_config.enable_master_writes_2026_12} ",
+        ] {
             assert_eq!(
                 master_writes_effective(Ok(bad.into()), writes),
-                Err("boolean_setting_invalid".to_string()),
+                Err(AgentSettingCode::BooleanSettingInvalid),
                 "{bad:?} writes={writes:?}"
             );
         }
     }
     assert_eq!(
         master_writes_effective(Err(std::env::VarError::NotUnicode("x".into())), Posting::On),
-        Err("boolean_setting_invalid".to_string())
+        Err(AgentSettingCode::BooleanSettingInvalid)
     );
     let _ = NotPresent;
+}
+
+/// The extension may pass a key it stores no value for as its unresolved
+/// placeholder or as an empty string: both read as off whatever posting is,
+/// and the placeholder is the one the manifest maps, off by default.
+#[test]
+fn the_master_writes_setting_is_off_when_empty_or_its_placeholder_and_is_the_manifests_own() {
+    for writes in [Posting::Off, Posting::On, Posting::RetiredSettingPresent] {
+        for unset in ["", MASTER_WRITES_PLACEHOLDER] {
+            assert_eq!(
+                master_writes_effective(Ok(unset.into()), writes),
+                Ok(false),
+                "{unset:?} writes={writes:?}"
+            );
+        }
+    }
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../packaging/mcpb/manifest.json")).unwrap();
+    assert_eq!(
+        manifest["server"]["mcp_config"]["env"]["BRIDGE_AGENT_ENABLE_MASTER_WRITES"].as_str(),
+        Some(MASTER_WRITES_PLACEHOLDER)
+    );
+    assert_eq!(
+        MASTER_WRITES_PLACEHOLDER,
+        format!("${{user_config.{MASTER_WRITES_SETTING_KEY}}}")
+    );
+    let setting = &manifest["user_config"][MASTER_WRITES_SETTING_KEY];
+    assert_eq!(setting["type"], "boolean");
+    assert_eq!(setting["default"], false);
 }
 
 #[test]
@@ -532,7 +571,7 @@ fn the_master_tools_are_listed_only_when_master_writes_are_in_force() {
         // Master writes need posting: with it off the setting lists nothing.
         assert_eq!(
             master(&on),
-            if writes { 2 } else { 0 },
+            if writes { 4 } else { 0 },
             "import={import} writes={writes}"
         );
     }
@@ -545,13 +584,18 @@ fn the_master_tools_are_listed_only_when_master_writes_are_in_force() {
     );
 }
 
-const MASTER_WRITE_TOOLS_FOR_TEST: [&str; 2] = ["post_ledger_creates", "prepare_ledger_creates"];
+const MASTER_WRITE_TOOLS_FOR_TEST: [&str; 4] = [
+    "post_ledger_creates",
+    "post_stock_item",
+    "prepare_ledger_creates",
+    "prepare_stock_item",
+];
 
 #[tokio::test]
 async fn tools_list_serves_the_master_tools_only_when_the_setting_is_effective() {
     use crate::agent::agent_protocol::serve_stdio;
     use tokio::io::BufReader;
-    for (master, expected) in [(false, 0), (true, 2)] {
+    for (master, expected) in [(false, 0), (true, 4)] {
         let directory = tempfile::tempdir().unwrap();
         let server = server_with("127.0.0.1:9".parse().unwrap(), directory.path(), master);
         let input = format!(
@@ -582,16 +626,27 @@ async fn tools_list_serves_the_master_tools_only_when_the_setting_is_effective()
     }
 }
 
+/// With master writes off, each of the four master tools, the ledger tools and
+/// the stock-item tools, is refused `master_writes_disabled` before its
+/// arguments are read: nothing reaches Tally, and neither the ledger journal
+/// nor the stock-item journal is written.
 #[tokio::test]
-async fn with_the_setting_off_both_tools_are_refused_master_writes_disabled_before_anything() {
+async fn with_the_setting_off_every_ledger_and_stock_item_tool_is_refused_master_writes_disabled_before_anything(
+) {
     let directory = tempfile::tempdir().unwrap();
     let simulator = SequenceSimulator::spawn(with_sentinel(Vec::new())).unwrap();
     let server = server_with(simulator.address(), directory.path(), false);
     for (tool, args) in [
         ("prepare_ledger_creates", prepare_args(LEDGER)),
         ("post_ledger_creates", json!({"batch_id": "bridge-x"})),
+        (
+            "prepare_stock_item",
+            json!({"company_guid": GUID, "name": "A", "sibling": "B"}),
+        ),
+        ("post_stock_item", json!({"batch_id": "bridge-x"})),
         // Even arguments that would otherwise be refused first.
         ("prepare_ledger_creates", json!({"nonsense": 1})),
+        ("prepare_stock_item", json!({"nonsense": 1})),
     ] {
         let response = server.call_tool(tool, args).await;
         assert_eq!(
@@ -602,6 +657,10 @@ async fn with_the_setting_off_both_tools_are_refused_master_writes_disabled_befo
     }
     assert_eq!(sent(simulator).len(), 0);
     assert!(!journal_path(directory.path()).exists());
+    assert!(!directory
+        .path()
+        .join("agent-master-stock-item.jsonl")
+        .exists());
 }
 
 #[tokio::test]
@@ -794,11 +853,11 @@ fn a_stored_batch_that_is_not_one_admitted_ledger_is_refused() {
     assert!(creates_from_batch(&base(vec![good.clone()])).is_ok());
     assert_eq!(
         creates_from_batch(&base(vec![])),
-        Err("master_batch_invalid".to_string())
+        Err(MasterLedgerCode::BatchInvalid)
     );
     assert_eq!(
         creates_from_batch(&base(vec![good.clone(), good.clone()])),
-        Err("master_batch_invalid".to_string())
+        Err(MasterLedgerCode::BatchInvalid)
     );
     // More ledgers than a request may carry answer their own code.
     let eleven = (0..11)
@@ -806,7 +865,7 @@ fn a_stored_batch_that_is_not_one_admitted_ledger_is_refused() {
         .collect();
     assert_eq!(
         creates_from_batch(&base(eleven)),
-        Err("master_batch_too_large".to_string())
+        Err(MasterLedgerCode::BatchTooLarge)
     );
     // Two ledgers Tally would keep apart are one admitted batch.
     let second = stored_from_item(&item("Second Suspense Ledger"));
@@ -2462,7 +2521,11 @@ fn other_unloaded_guid() -> &'static str {
 
 /// A batch of `name` prepared for the company `company_guid`, left as a call
 /// that sent it would leave it: its intent is recorded and it has no verdict.
-fn dispatched_batch_in(dir: &std::path::Path, name: &str, company_guid: &str) -> MasterBatch {
+pub(super) fn dispatched_batch_in(
+    dir: &std::path::Path,
+    name: &str,
+    company_guid: &str,
+) -> MasterBatch {
     let identity = identity();
     let item = item(name);
     let request = MasterPostRequest::render(item.clone(), &identity);
@@ -4532,7 +4595,7 @@ fn the_dispatch_state_a_cancellation_reads_is_the_masters_journal() {
     // (which needs a company), the answer would be an error, never `Some(false)`.
     assert!(server.recorded_post_attempt("post_import", &args).is_err());
     let cancelled = server
-        .cancelled_post_for_response("post_ledger_creates", &args)
+        .cancelled_post_for_response(PostTool::Ledger, &args)
         .unwrap();
     assert_eq!(cancelled.payload["result"]["attempt_recorded"], false);
     assert_eq!(
@@ -4552,7 +4615,7 @@ fn the_dispatch_state_a_cancellation_reads_is_the_masters_journal() {
         Some(true)
     );
     let cancelled = server
-        .cancelled_post_for_response("post_ledger_creates", &args)
+        .cancelled_post_for_response(PostTool::Ledger, &args)
         .unwrap();
     assert_eq!(cancelled.payload["result"]["attempt_recorded"], true);
     assert_eq!(
@@ -4582,7 +4645,7 @@ fn a_cancelled_post_is_answered_for_nothing_sent_a_send_recorded_and_not_known()
     let (batch, args) = saved_batch(&server, LEDGER);
     let cancelled = |args: &Value| {
         let outcome = server
-            .cancelled_post_for_response("post_ledger_creates", args)
+            .cancelled_post_for_response(PostTool::Ledger, args)
             .unwrap();
         outcome.payload["result"].clone()
     };
@@ -4614,7 +4677,7 @@ fn a_cancelled_post_is_answered_for_nothing_sent_a_send_recorded_and_not_known()
         let other_server = unit_server(other.path());
         saved_batch(&other_server, "Other Ledger");
         other_server
-            .cancelled_post_for_response("post_ledger_creates", &args)
+            .cancelled_post_for_response(PostTool::Ledger, &args)
             .unwrap()
             .payload["result"]
             .clone()
@@ -4776,7 +4839,7 @@ fn recorded_intent_for(request: &MasterPostRequest) -> (RecordedIntent, String) 
 fn only_the_recorded_intent_of_the_same_bytes_and_batch_licenses_a_master_send() {
     let identity = identity();
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
     )
     .unwrap();
     let approved = |name: &str| {
@@ -4810,7 +4873,7 @@ async fn a_call_for_a_batch_the_masters_journal_lacks_leaves_the_approval_slot_a
     let identity = identity();
     let item = item(LEDGER);
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
     )
     .unwrap();
     server
@@ -5390,6 +5453,12 @@ async fn a_reconcile_that_cannot_take_the_observation_lease_is_unconfirmed_never
     assert_eq!(
         result(&busy)["verification"]["reasons"][0],
         "endpoint_dispatch_busy"
+    );
+    // The lease's typed refusal answers with the code it named as a string.
+    assert_eq!(
+        result(&busy)["verification"]["read_back"]["observation_lease"],
+        "unavailable:import_admission_busy",
+        "{busy}"
     );
     assert_eq!(result(&busy)["verification"]["settled"], false);
     assert_eq!(result(&busy)["dispatch"]["resent"], false);
@@ -6110,7 +6179,7 @@ fn a_failed_verdict_append_is_an_error_even_when_the_state_held_the_same_words()
     settle_holder(directory.path(), &batch);
     let before = journal_bytes(directory.path());
     let mut answer_recorded = false;
-    let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded);
+    let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded, read_journal);
     assert_eq!(recorded, Err("master_ledger_invalid".to_string()));
     assert_eq!(journal_bytes(directory.path()), before);
 }
@@ -6350,7 +6419,7 @@ async fn a_journal_that_cannot_be_read_after_the_answer_is_answered_from_what_ta
         assert_eq!(answered["verification"]["attempted"], false);
         assert_eq!(
             answered["verification"]["error"]["code"],
-            "master_journal_unavailable"
+            "master_ledger_unavailable"
         );
         assert_eq!(
             answered["verification"]
@@ -6724,4 +6793,96 @@ fn a_draining_refusal_names_the_ledger_create_next_step() {
         "{step}"
     );
     assert!(step.contains("retry_after_s"), "{step}");
+}
+
+/// The refusal a failed master dispatch becomes keeps the typed cause the
+/// queue's group or ledger index re-read gave, and a queue read that failed in
+/// transport names the transport's code as its cause; a failure past the queue
+/// reads does not borrow a transport code as its cause.
+#[test]
+fn a_failed_master_dispatch_keeps_its_typed_cause() {
+    use bridge_tally_transport::TallyTransportError;
+    let queued = |source: anyhow::Error| {
+        anyhow::Error::from(crate::tally::approved_import::PreIntentQueueRefusal { source })
+    };
+    let cases = [
+        (
+            queued(anyhow::Error::new(
+                ApprovedImportAdmissionError::GroupExportInvalid {
+                    cause: Some("group_name_index_invalid"),
+                },
+            )),
+            "group_export_invalid",
+            Some("group_name_index_invalid"),
+        ),
+        (
+            queued(anyhow::Error::new(
+                ApprovedImportAdmissionError::MasterLedgerIndexUnavailable {
+                    cause: "ledger_catalogue_malformed_response",
+                },
+            )),
+            "master_ledger_index_unavailable",
+            Some("ledger_catalogue_malformed_response"),
+        ),
+        (
+            queued(anyhow::Error::new(TallyTransportError::ResponseTruncated)),
+            "post_queue_read_failed",
+            Some(TallyTransportError::ResponseTruncated.safe_code()),
+        ),
+        (
+            anyhow::Error::new(TallyTransportError::ResponseTruncated),
+            "import_dispatch_outcome_unknown",
+            None,
+        ),
+    ];
+    for (error, code, cause) in cases {
+        let failure = post_failure(error);
+        assert_eq!((failure.code.as_str(), failure.cause), (code, cause));
+    }
+}
+
+/// Another process holds the admission lock exclusively from the dialog on:
+/// the check under the lock is refused busy before it reads the journal, so no
+/// view is kept, and the failure read is refused by the same lock. The answer
+/// is a send not known, with nothing sent, as the stock post's answer is.
+#[tokio::test]
+async fn a_lock_held_exclusively_from_the_dialog_on_keeps_no_view_and_answers_send_not_known() {
+    let mut plans = before_approval();
+    let post_at = plans.len() + after_approval(xml(created_one())).len() - 1;
+    plans.extend(after_approval(xml(created_one())));
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let held: std::sync::Arc<std::sync::Mutex<Option<ExclusiveAdmission>>> =
+        std::sync::Arc::default();
+    let (slot, dir) = (held.clone(), directory.path().to_path_buf());
+    let scripted = ScriptedApproval::approving_after(move || {
+        let lock = ExclusiveAdmission::acquire(&dir).expect("no one holds the lock yet");
+        *slot.lock().unwrap() = Some(lock);
+    });
+    let response = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let lock = held.lock().unwrap().take();
+    assert!(lock.is_some(), "the lock was held through the post");
+    drop(lock);
+    assert_eq!(error_code(&response), "import_admission_busy", "{response}");
+    let answered = result(&response);
+    assert_eq!(
+        answered.get("attempt_recorded"),
+        Some(&Value::Null),
+        "{response}"
+    );
+    assert_eq!(
+        answered["dispatch"]["state"], "reconciliation_required",
+        "{response}"
+    );
+    assert_eq!(answered["dispatch"]["resent"], false, "{response}");
+    assert_eq!(scripted.masters().len(), 1, "asked once");
+    assert_eq!(
+        record_types(directory.path()),
+        ["master_batch"],
+        "no intent for {}",
+        batch.batch_id
+    );
+    assert_eq!(sent(simulator).len(), post_at, "no POST");
 }

@@ -385,21 +385,19 @@ fn the_renderer_reproduces_the_request_the_lab_sent_character_for_character() {
     let sent = decode_utf16(AUGUST_REQUEST);
     let sent = sent.strip_prefix('\u{feff}').expect("a byte order mark");
     let rendered = read_profiles::render_gst_status_window(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &tally_date("20260801"),
         &tally_date("20260831"),
         &type_name(LAB_TYPE),
-    )
-    .unwrap();
+    );
     assert_eq!(rendered, sent);
     // The read built for the tool is the same text.
     let request = read_profiles::gst_status_read(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &tally_date("20260801"),
         &tally_date("20260831"),
         &type_name(LAB_TYPE),
-    )
-    .unwrap();
+    );
     assert_eq!(request.into_xml(), sent);
 }
 
@@ -408,12 +406,11 @@ fn the_earlier_request_differs_only_by_the_cancelled_optional_and_post_dated_fie
     let earlier = decode_utf16(EARLIER_REQUEST);
     let earlier = earlier.strip_prefix('\u{feff}').expect("a byte order mark");
     let rendered = read_profiles::render_gst_status_window(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &tally_date("20260802"),
         &tally_date("20260803"),
         &type_name(LAB_TYPE),
-    )
-    .unwrap();
+    );
     assert_ne!(rendered, earlier);
     assert_eq!(
         rendered,
@@ -470,12 +467,11 @@ fn a_type_name_is_admitted_only_when_it_cannot_break_the_string_literal_it_is_qu
 fn the_renderer_quotes_the_type_name_and_an_unsafe_one_is_refused_at_the_argument() {
     let (from, to) = (tally_date("20260802"), tally_date("20260803"));
     let rendered = read_profiles::render_gst_status_window(
-        LAB_COMPANY,
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
         &from,
         &to,
         &type_name("BRIDGE Sales"),
-    )
-    .unwrap();
+    );
     assert!(
         rendered.contains("AND $VoucherTypeName = \"BRIDGE Sales\"</SYSTEM>"),
         "{rendered}"
@@ -1833,8 +1829,28 @@ async fn arguments_that_cannot_be_read_are_refused_before_any_request_is_sent() 
         let (response, received) = run_expecting_no_read(args.clone()).await;
         assert_eq!(refusal_code(&response), expected, "{args}");
         assert_eq!(received, 0, "{args}");
+        // Only a window over the limit names its days, and April 1 to July 3 is 94.
+        let window_days = &response["structuredContent"]["result"]["error"]["window_days"];
+        if expected == "gst_status_window_too_long" {
+            assert_eq!(*window_days, json!({"asked": 94, "at_most": 93}), "{args}");
+        } else {
+            assert!(window_days.is_null(), "{args}");
+        }
         assert_eq!(receipt(&response)["bytes"], 0, "{args}");
     }
+}
+
+#[tokio::test]
+async fn a_window_over_ninety_three_days_names_the_days_asked_and_the_limit() {
+    // April 1 to September 15 is 168 days.
+    let (response, received) =
+        run_expecting_no_read(arguments("20260401", "20260915", LAB_TYPE)).await;
+    assert_eq!(received, 0);
+    assert_eq!(refusal_code(&response), "gst_status_window_too_long");
+    let error = &response["structuredContent"]["result"]["error"];
+    assert_eq!(error["window_days"], json!({"asked": 168, "at_most": 93}));
+    let remediation = error["remediation"].as_str().expect("a step is named");
+    assert!(remediation.contains("window_days"), "{remediation}");
 }
 
 #[tokio::test]

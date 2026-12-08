@@ -12,7 +12,10 @@
 //! each absent, empty, zero or a value with its text as sent ([`GstRate`], the same reading as a
 //! ledger's own rates), and those are never merged. A zero is what Tally sent (a captured Purchase
 //! with tax charged carries five zero rates), so a zero is not a zero-rated supply, and a
-//! valuation type of `Not Applicable` says the head does not apply. On an item invoice the rates
+//! valuation type of `Not Applicable` says the head does not apply. Tally writes that value on a
+//! Cess head as `&#4; Not Applicable`, and the read's marking rule (protocol reference §1.1(d))
+//! returns it as U+FFFD `#4; Not Applicable`, kept as marked like Tally's other reserved values.
+//! On an item invoice the rates
 //! sit with the goods line, not on the entry. A rate list with no children is not listed. A rate
 //! list nested deeper than the entry (inside a goods line, say) belongs to that line and is not
 //! read here.

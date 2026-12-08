@@ -95,7 +95,8 @@ impl DesktopTerms {
             return Err(AcceptRefusal::StaleVersion);
         }
         let outcome = prepare_folder(&self.data_dir)
-            .and_then(|()| record_acceptance(&self.data_dir, DESKTOP_SOURCE));
+            .map_err(|_| ())
+            .and_then(|()| record_acceptance(&self.data_dir, DESKTOP_SOURCE).map_err(|_| ()));
         let Ok(mut gate) = self.gate.lock() else {
             return Err(AcceptRefusal::RecordUnavailable);
         };

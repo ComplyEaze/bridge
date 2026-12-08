@@ -17,29 +17,32 @@
 //! private to it, are reachable; the protocol crate's builders are pinned in
 //! its own `request_bytes_tests`.
 //!
-//! Three lab write requests are not pinned. `render_master_batch_xml` is
-//! private to `lab::import` and so unreachable here. `render_voucher_batch_xml`
-//! mints a fresh `Uuid::new_v4` for each voucher, so its bytes differ on every
-//! call. `lab_import_masters` calls `render_import_envelope` inline, with no
-//! builder of its own to call. The envelope all three send is the protocol
-//! crate's `render_import_envelope/*` rows.
+//! `render_master_batch_xml` is private to `lab::import`, so its rows are pinned
+//! in that module's tests. Two lab write requests are not pinned.
+//! `render_voucher_batch_xml` mints a fresh `Uuid::new_v4` for each voucher, so
+//! its bytes differ on every call. `lab_import_masters` calls
+//! `render_import_envelope` inline, with no builder of its own to call. The
+//! envelope both send is the protocol crate's `render_import_envelope/*` rows.
 
 use std::collections::BTreeSet;
 
 use bridge_tally_core::TallyDate;
 use bridge_tally_protocol::ledger_guid_part::{LedgerGuid, LedgerGuidPart};
 use bridge_tally_protocol::ledger_scope::LedgerScopeName;
+use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 
 use super::cancel::{render_native_cancel_xml, RemoteId};
 use super::invoice::{
     render_company_registration_request, render_group_hsn_request, render_invoice_number_request,
-    render_invoice_readback_request, render_ledger_rates_request_for_ledgers,
-    render_voucher_types_request, InvoiceNumber, VoucherTypeGuid,
+    render_invoice_readback_request, render_invoice_window_numbers_request,
+    render_ledger_rates_request_for_ledgers, render_voucher_types_request, InvoiceNumber,
+    VoucherTypeGuid,
 };
 use super::tests::{sentinel_batch_id, sentinel_uuid};
 use super::{
     render_import_verification_in_span, render_import_verification_read, render_import_xml,
-    render_native_vouchers_as, render_native_vouchers_xml, ImportVoucher, VoucherAction,
+    render_native_vouchers_as, render_native_vouchers_xml, ImportVoucher, InvoiceClass,
+    VoucherAction,
 };
 use crate::agent::read_profiles::{
     render_agent_class_vouchers_in_span, render_agent_company_high_water,
@@ -47,7 +50,7 @@ use crate::agent::read_profiles::{
     render_agent_movement_vouchers_in_span, render_agent_named_vouchers_in_span,
     render_agent_stock_line_vouchers_in_span, render_agent_voucher_census, render_agent_vouchers,
     render_agent_vouchers_in_span, render_gst_status_window, render_gst_uncertain_window,
-    GstStatusTypeName, LedgerVoucherFields,
+    render_supplier_bill_vouchers, CalendarMonth, GstStatusTypeName, LedgerVoucherFields,
 };
 use crate::agent::voucher_parse::{EInvoiceFields, NamedVoucherFields, VoucherGstFields};
 use crate::agent::voucher_window::AlterIdSpan;
@@ -167,6 +170,10 @@ const TABLE: &[(&str, &str)] = &[
         "005f42a1f477ebb755b9b23f5f7f96b45b2308863bf57ba1c4dbf358fce2f2f3",
     ),
     (
+        "render_supplier_bill_vouchers",
+        "b1576d82b2174725caa7867f3d86b562891dd5342be3bb3c7867f215e5ed1741",
+    ),
+    (
         "render_agent_company_high_water",
         "3ebd4c55a69823a2980947db575bdb50dbbfb542b4ddc7507f4ecf2984be8264",
     ),
@@ -177,6 +184,22 @@ const TABLE: &[(&str, &str)] = &[
     (
         "render_invoice_number_request",
         "bd849e43daa5547b5828b0c029d1c94455167e9b8fe609fa804d580ea56683f6",
+    ),
+    (
+        "render_invoice_window_numbers_request/Sales",
+        "45c5cc308621d6896653c0b59e8817fe7e3e93a164b17d58d59508574de2b9f8",
+    ),
+    (
+        "render_invoice_window_numbers_request/CreditNote",
+        "51f716c42f6b6bf88fa86b4df9909a2441836ac982bb592cf1329e65d10a89e8",
+    ),
+    (
+        "render_invoice_window_numbers_request/DebitNote",
+        "7d7f77e685616e550b3bc0c70e19901418cfdea1e2527213c68e65b70e2566cd",
+    ),
+    (
+        "render_invoice_window_numbers_request/Purchase",
+        "f9a3c3b0e791a9e9f6d1e74dd3cb4c4ec5b04977ec2f4b6829f6bfe54a9ff466",
     ),
     (
         "render_invoice_readback_request",
@@ -321,6 +344,7 @@ fn built_requests() -> Vec<(String, String)> {
     let (from, to) = year();
     let span = Some(SPAN);
     let ledger = ledger();
+    let company = ValidatedCompanyName::new(COMPANY).expect("the table's company name is valid");
     let mut rows: Vec<(String, String)> = Vec::new();
     let mut row = |label: &str, request: Result<String, String>| {
         let request = request.unwrap_or_else(|code| panic!("{label} refused: {code}"));
@@ -329,45 +353,56 @@ fn built_requests() -> Vec<(String, String)> {
 
     row(
         "render_import_verification_read",
-        Ok(render_import_verification_read(COMPANY, &from, &to)),
+        Ok(render_import_verification_read(&company, &from, &to)),
     );
     row(
         "render_import_verification_in_span/span",
         Ok(render_import_verification_in_span(
-            COMPANY, &from, &to, span,
+            &company, &from, &to, span,
         )),
     );
     row(
         "render_agent_voucher_census",
-        render_agent_voucher_census(COMPANY, &from, &to, SPAN),
+        Ok(render_agent_voucher_census(&company, &from, &to, SPAN)),
     );
     row(
         "render_agent_ledger_census",
-        render_agent_ledger_census(COMPANY, &ledger, &from, &to, SPAN),
+        Ok(render_agent_ledger_census(
+            &company, &ledger, &from, &to, SPAN,
+        )),
     );
     row(
         "render_agent_movement_vouchers",
-        render_agent_movement_vouchers(COMPANY, &from, &to),
+        Ok(render_agent_movement_vouchers(&company, &from, &to)),
     );
     row(
         "render_agent_movement_vouchers_in_span/span",
-        render_agent_movement_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_movement_vouchers_in_span(
+            &company, &from, &to, span,
+        )),
     );
     row(
         "render_agent_vouchers/no_alter_id",
-        render_agent_vouchers(COMPANY, &from, &to, None),
+        Ok(render_agent_vouchers(&company, &from, &to, None)),
     );
     row(
         "render_agent_vouchers/alter_id_2",
-        render_agent_vouchers(COMPANY, &from, &to, Some(SPAN.through)),
+        Ok(render_agent_vouchers(
+            &company,
+            &from,
+            &to,
+            Some(SPAN.through),
+        )),
     );
     row(
         "render_agent_vouchers_in_span/span",
-        render_agent_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_vouchers_in_span(&company, &from, &to, span)),
     );
     row(
         "render_agent_class_vouchers_in_span/span",
-        render_agent_class_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_class_vouchers_in_span(
+            &company, &from, &to, span,
+        )),
     );
     // `plain/plain/no_classes` reaches the same request as the
     // `render_agent_vouchers_in_span/span` row, and `plain/plain/classes` the
@@ -382,7 +417,7 @@ fn built_requests() -> Vec<(String, String)> {
                     EInvoiceFields::AskedAsReturned => {
                         let render = |e_invoice| {
                             render_agent_named_vouchers_in_span(
-                                COMPANY,
+                                &company,
                                 &from,
                                 &to,
                                 span,
@@ -401,21 +436,23 @@ fn built_requests() -> Vec<(String, String)> {
                 let c = if classes { "classes" } else { "no_classes" };
                 row(
                     &format!("render_agent_named_vouchers_in_span/span/{e}/{g}/{c}"),
-                    render_agent_named_vouchers_in_span(
-                        COMPANY,
+                    Ok(render_agent_named_vouchers_in_span(
+                        &company,
                         &from,
                         &to,
                         span,
                         NamedVoucherFields { e_invoice, gst },
                         classes,
-                    ),
+                    )),
                 );
             }
         }
     }
     row(
         "render_agent_stock_line_vouchers_in_span/span",
-        render_agent_stock_line_vouchers_in_span(COMPANY, &from, &to, span),
+        Ok(render_agent_stock_line_vouchers_in_span(
+            &company, &from, &to, span,
+        )),
     );
     for fields in every!(LedgerVoucherFields: Movement, Window) {
         let name = match fields {
@@ -424,21 +461,32 @@ fn built_requests() -> Vec<(String, String)> {
         };
         row(
             &format!("render_agent_ledger_vouchers/{name}"),
-            render_agent_ledger_vouchers(COMPANY, &ledger, fields, &from, &to),
+            Ok(render_agent_ledger_vouchers(
+                &company, &ledger, fields, &from, &to,
+            )),
         );
     }
     let type_name = GstStatusTypeName::parse("BRIDGE Sales").expect("an admitted type name");
     row(
         "render_gst_status_window",
-        render_gst_status_window(COMPANY, &from, &to, &type_name),
+        Ok(render_gst_status_window(&company, &from, &to, &type_name)),
     );
     row(
         "render_gst_uncertain_window",
-        render_gst_uncertain_window(COMPANY, &from, &to, &type_name),
+        Ok(render_gst_uncertain_window(
+            &company, &from, &to, &type_name,
+        )),
+    );
+    row(
+        "render_supplier_bill_vouchers",
+        Ok(render_supplier_bill_vouchers(
+            &company,
+            &CalendarMonth::holding(&from).expect("a calendar month"),
+        )),
     );
     row(
         "render_agent_company_high_water",
-        Ok(render_agent_company_high_water(COMPANY)),
+        Ok(render_agent_company_high_water(&company)),
     );
 
     let number = InvoiceNumber::parse("INV/26-27/0042").expect("an admitted invoice number");
@@ -450,20 +498,36 @@ fn built_requests() -> Vec<(String, String)> {
     .expect("a ledger part");
     row(
         "render_voucher_types_request",
-        Ok(render_voucher_types_request(COMPANY)),
+        Ok(render_voucher_types_request(&company)),
     );
     row(
         "render_invoice_number_request",
         Ok(render_invoice_number_request(
-            COMPANY,
+            &company,
             &number,
             (&from, &to),
         )),
     );
+    for class in every!(InvoiceClass: Sales, CreditNote, DebitNote, Purchase) {
+        let name = match class {
+            InvoiceClass::Sales => "Sales",
+            InvoiceClass::CreditNote => "CreditNote",
+            InvoiceClass::DebitNote => "DebitNote",
+            InvoiceClass::Purchase => "Purchase",
+        };
+        row(
+            &format!("render_invoice_window_numbers_request/{name}"),
+            Ok(render_invoice_window_numbers_request(
+                &company,
+                class,
+                (&from, &to),
+            )),
+        );
+    }
     row(
         "render_invoice_readback_request",
         Ok(render_invoice_readback_request(
-            COMPANY,
+            &company,
             &type_guid,
             &number,
             (&from, &to),
@@ -471,19 +535,19 @@ fn built_requests() -> Vec<(String, String)> {
     );
     row(
         "render_company_registration_request",
-        Ok(render_company_registration_request(COMPANY)),
+        Ok(render_company_registration_request(&company)),
     );
     row(
         "render_ledger_rates_request_for_ledgers",
         Ok(render_ledger_rates_request_for_ledgers(
-            COMPANY,
+            &company,
             (&from, &to),
             &ledgers,
         )),
     );
     row(
         "render_group_hsn_request",
-        Ok(render_group_hsn_request(COMPANY)),
+        Ok(render_group_hsn_request(&company)),
     );
 
     // Import builders. Their REMOTEIDs and batch id are the sentinel UUIDs of
@@ -493,7 +557,7 @@ fn built_requests() -> Vec<(String, String)> {
     row(
         "render_import_xml",
         Ok(render_import_xml(
-            COMPANY,
+            &company,
             std::slice::from_ref(&voucher),
             &sentinel_batch_id(1),
         )),
@@ -501,7 +565,7 @@ fn built_requests() -> Vec<(String, String)> {
     row(
         "render_native_vouchers_xml",
         Ok(render_native_vouchers_xml(
-            COMPANY,
+            &company,
             std::iter::once((&voucher, remote_id)),
         )),
     );
@@ -516,7 +580,7 @@ fn built_requests() -> Vec<(String, String)> {
             &format!("render_native_vouchers_as/{name}"),
             Ok(render_native_vouchers_as(
                 action,
-                COMPANY,
+                &company,
                 std::iter::once((&voucher, remote_id)),
             )),
         );
@@ -524,7 +588,7 @@ fn built_requests() -> Vec<(String, String)> {
     let remote = RemoteId::parse(&remote_id.to_string()).expect("a minted REMOTEID");
     row(
         "render_native_cancel_xml",
-        render_native_cancel_xml(COMPANY, &voucher, remote)
+        render_native_cancel_xml(&company, &voucher, remote)
             .map_err(|refusal| format!("{refusal:?}")),
     );
     let identity = VerifiedCompanyIdentity::test_fixture(COMPANY, crate::synthetic_guid(1));
@@ -543,6 +607,7 @@ fn built_requests() -> Vec<(String, String)> {
 /// Every request only a `lab-writes` build has, by label, in table order.
 #[cfg(feature = "lab-writes")]
 fn built_lab_requests() -> Vec<(String, String)> {
+    use crate::agent::failure_code::CompanyReadCode;
     use crate::agent::lab::import::{
         render_master_collection_request, render_voucher_window_request, MasterKind,
     };
@@ -557,6 +622,7 @@ fn built_lab_requests() -> Vec<(String, String)> {
     use bridge_tally_protocol::outstandings_shared::DateBoundaryProfile;
 
     let (from, to) = year();
+    let company = ValidatedCompanyName::new(COMPANY).expect("the table's company name is valid");
     // The book-start period a lab master read carries: both bounds the first day.
     let period = NativeLedgerExportPeriod::new(
         DateBoundaryProfile::ModeAgnostic,
@@ -565,18 +631,20 @@ fn built_lab_requests() -> Vec<(String, String)> {
     )
     .expect("a book-start period");
     let mut rows: Vec<(String, String)> = Vec::new();
-    let mut row = |label: &str, request: Result<String, String>| {
-        let request = request.unwrap_or_else(|code| panic!("{label} refused: {code}"));
+    let mut row = |label: &str, request: Result<String, CompanyReadCode>| {
+        let request = request.unwrap_or_else(|code| panic!("{label} refused: {code:?}"));
         rows.push((label.to_string(), request));
     };
 
     row(
         "render_agent_lab_inventory_vouchers",
-        render_agent_lab_inventory_vouchers(COMPANY, &from, &to),
+        Ok(render_agent_lab_inventory_vouchers(&company, &from, &to)),
     );
     row(
         "render_agent_lab_purchase_identity_vouchers",
-        render_agent_lab_purchase_identity_vouchers(COMPANY, &from, &to),
+        Ok(render_agent_lab_purchase_identity_vouchers(
+            &company, &from, &to,
+        )),
     );
     for kind in every!(MasterKind: Unit, Godown, StockGroup, Group, Ledger, StockItem) {
         let name = match kind {
@@ -668,6 +736,32 @@ fn assert_matches_table(table: &[(&str, &str)], built: &[(String, String)]) {
         );
     }
     assert_eq!(built.len(), table.len());
+}
+
+/// The supplier-bill month read (#628) is, byte for byte as the transport
+/// sends it (a byte order mark, then UTF-16LE), the request the lab sent as row
+/// 628-C0b R1: `requests/r1-narrow-dec.utf16le.xml` of `lab/628-c0b` on the
+/// branch `lab/628-c0-c0b-answers`, 3,330 bytes, whose SHA-256 is its line in
+/// that folder's `SHA256.txt`, copied here by a tool.
+const LAB_628_C0B_R1_SHA256: &str =
+    "55542e89a5a8584efd98727573e95a9b3a39fc6e5c515cb0b402c23e6e27bdc4";
+
+#[test]
+fn the_supplier_bill_month_read_is_the_request_the_lab_sent_as_628_c0b_r1() {
+    let company = ValidatedCompanyName::new("BRIDGE GST LEDGER LAB").expect("a company name");
+    let month = CalendarMonth::holding(&date("20251215")).expect("a calendar month");
+    assert_eq!(
+        (month.first().as_str(), month.last().as_str()),
+        ("20251201", "20251231")
+    );
+    let wire = bridge_tally_protocol::encode_tally_xml_request_utf16le(
+        &render_supplier_bill_vouchers(&company, &month),
+    );
+    assert_eq!(wire.len(), 3_330);
+    assert_eq!(
+        bridge_tally_protocol::sha256_hex(&wire),
+        LAB_628_C0B_R1_SHA256
+    );
 }
 
 #[test]

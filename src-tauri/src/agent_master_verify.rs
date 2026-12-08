@@ -18,7 +18,10 @@
 //! [`judge`] decides; the verdict is appended to the masters journal (the
 //! first terminal verdict of a batch is its last: the journal refuses a later
 //! one), and the answer reports the state, the GUID when found and each check.
-use super::super::master_ledger::{read_pre_image, MasterMark, MasterVerdict, MasterVerdictState};
+use super::super::super::failure_code::MasterLedgerCode;
+use super::super::master_ledger::{
+    read_pre_image, JournalBatchState, JournalRecord, MasterMark, MasterVerdict, MasterVerdictState,
+};
 use super::verdict::{
     judge, party_read_needed, Facts, Judgement, Moment, OrderCoverage, PartyRead, PartyView,
     ReadBack,
@@ -252,7 +255,7 @@ struct Recording {
     answer_recorded: bool,
 }
 
-fn marks_failure(error: &anyhow::Error) -> String {
+pub(super) fn marks_failure(error: &anyhow::Error) -> String {
     use bridge_tally_transport::WireRefusal;
     match crate::endpoint_wire::wire_refusal(error) {
         Some(refusal @ (WireRefusal::Busy | WireRefusal::Draining { .. })) => {
@@ -319,7 +322,9 @@ impl Server {
         // 1. Marks, first: the closest read to the POST.
         let marks: Option<Vec<MasterMark>> = async {
             let request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                crate::agent::read_profiles::render_agent_company_high_water(company),
+                crate::agent::read_profiles::render_agent_company_high_water(
+                    identity.company_name(),
+                ),
             )
             .map_err(|_| "read_failed".to_string())?;
             let text = self
@@ -470,12 +475,12 @@ impl Server {
         call_started: std::time::Instant,
         evidence: &mut Evidence,
         answer: PostedAnswer<'_>,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, MasterLedgerCode> {
         let creates = creates_from_batch(&state.batch)?;
         let intent = state
             .intent
             .as_ref()
-            .ok_or_else(|| "master_intent_missing".to_string())?;
+            .ok_or(MasterLedgerCode::IntentMissing)?;
         let counters = answer.counters;
         let pre_image = read_pre_image(
             &self.settings.data_dir,
@@ -536,7 +541,7 @@ impl Server {
         &self,
         state: &BatchState,
         lease_code: &str,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, MasterLedgerCode> {
         let creates = creates_from_batch(&state.batch)?;
         let judgement = Judgement::open(
             super::verdict::OpenVerdict::MastersAfterPostUnconfirmed,
@@ -568,21 +573,29 @@ impl Server {
     ) -> Recording {
         let verdict = MasterVerdict::judged(&state.batch, judgement);
         let mut answer_recorded = state.response.is_some();
-        let verdict = self.append_under_lock(state, verdict, unrecorded, &mut answer_recorded);
+        let verdict = self.append_under_lock(
+            state,
+            verdict,
+            unrecorded,
+            &mut answer_recorded,
+            read_journal,
+        );
         Recording {
             verdict,
             answer_recorded,
         }
     }
 
-    /// The appends of [`Self::record_master_verdict`]. `answer_recorded` ends as
-    /// what the journal read under the lock holds, once the answer is appended.
-    pub(super) fn append_under_lock(
+    /// The appends of [`Self::record_master_verdict`], to the journal of any
+    /// kind, which `read` reads. `answer_recorded` ends as what the journal
+    /// read under the lock holds, once the answer is appended.
+    pub(super) fn append_under_lock<B: JournalBatch>(
         &self,
-        state: &BatchState,
+        state: &JournalBatchState<B>,
         verdict: MasterVerdict,
         unrecorded: Option<&MasterDispatchResponse>,
         answer_recorded: &mut bool,
+        read: KindReader<B>,
     ) -> Result<bool, String> {
         let data_dir = &self.settings.data_dir;
         // An open verdict the journal already held, in the same words, stays
@@ -596,7 +609,7 @@ impl Server {
                 return Err("import_admission_busy".to_string());
             }
             let lock = ExclusiveAdmission::acquire(data_dir)?;
-            let journal = read_journal(data_dir).map_err(|error| error.code().to_string())?;
+            let journal = read(data_dir).map_err(|error| error.code().to_string())?;
             Ok((lock, journal))
         })();
         let (lock, journal) = match locked {
@@ -605,14 +618,14 @@ impl Server {
             Err(code) => return Err(code),
         };
         let held = journal
-            .state(&state.batch.batch_id)
-            .ok_or_else(|| "master_batch_not_found".to_string())?;
+            .state(state.batch.batch_id())
+            .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
         *answer_recorded = held.response.is_some();
         if let (Some(response), false) = (unrecorded, *answer_recorded) {
             append(
                 data_dir,
                 &lock,
-                MasterRecord::DispatchResponse(response.clone()),
+                JournalRecord::<B>::DispatchResponse(response.clone()),
             )
             .map_err(|error| error.code().to_string())?;
             *answer_recorded = true;
@@ -620,7 +633,7 @@ impl Server {
         if held.verdict.as_ref() == Some(&verdict) {
             return Ok(false);
         }
-        append(data_dir, &lock, MasterRecord::Verdict(verdict))
+        append(data_dir, &lock, JournalRecord::<B>::Verdict(verdict))
             .map_err(|error| error.code().to_string())?;
         Ok(true)
     }

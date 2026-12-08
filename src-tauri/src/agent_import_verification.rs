@@ -5,12 +5,16 @@
 //! classifies every expected voucher, finds duplicates, and renders the proof.
 //! Moved out of `agent_import.rs` with only visibility and `super::` paths changed;
 //! nothing here dispatches to Tally.
+use super::super::failure_code::{
+    FailureCode, ImportBuildCode, ImportVerificationCode, ImportVerifyCode, ReadCode,
+    VoucherReadCode,
+};
 use super::*;
 
 pub(super) fn parse_import_vouchers(
     xml: &str,
     company_guid: &str,
-) -> Result<ImportReadSource, String> {
+) -> Result<ImportReadSource, FailureCode> {
     ImportReadSource::admit(parse_import_voucher_rows(xml, company_guid)?)
 }
 
@@ -24,37 +28,40 @@ pub(super) fn parse_import_vouchers(
 pub(super) fn parse_import_voucher_rows(
     xml: &str,
     company_guid: &str,
-) -> Result<Vec<ReadVoucher>, String> {
+) -> Result<Vec<ReadVoucher>, FailureCode> {
     let parsed =
         super::super::parse_import_verification_rows(xml, company_guid).map_err(|code| {
-            match code.as_str() {
-                // Preserve the import error contract while sharing scalar admission.
-                "agent_read_protocol_invalid"
-                    if super::super::validate_agent_envelope(xml).is_err() =>
-                {
-                    "import_verification_protocol_invalid"
-                }
-                "agent_read_protocol_invalid"
-                | "change_row_core_field_invalid"
-                | "voucher_date_invalid"
-                | "voucher_effective_date_invalid"
-                | "voucher_reference_date_invalid"
-                | "voucher_accounting_state_not_observed" => "import_verification_export_invalid",
-                "change_row_identity_invalid"
-                | "voucher_source_identity_invalid"
-                | "voucher_company_identity_invalid" => "import_verification_identity_invalid",
-                "voucher_amount_invalid" => "import_verification_amount_invalid",
-                "voucher_master_id_invalid" => "import_verification_master_id_invalid",
-                _ => return code,
+            let any_of = |codes: &[FailureCode]| codes.contains(&code);
+            // Preserve the import error contract while sharing scalar admission.
+            if code == ReadCode::ReadProtocolInvalid.into()
+                && super::super::validate_agent_envelope(xml).is_err()
+            {
+                ImportVerificationCode::ProtocolInvalid.into()
+            } else if any_of(&[
+                ReadCode::ReadProtocolInvalid.into(),
+                VoucherReadCode::ChangeRowCoreFieldInvalid.into(),
+                VoucherReadCode::DateInvalid.into(),
+                VoucherReadCode::EffectiveDateInvalid.into(),
+                VoucherReadCode::ReferenceDateInvalid.into(),
+                VoucherReadCode::AccountingStateNotObserved.into(),
+            ]) {
+                ImportVerificationCode::ExportInvalid.into()
+            } else if any_of(&[
+                VoucherReadCode::SourceIdentityInvalid.into(),
+                VoucherReadCode::CompanyIdentityInvalid.into(),
+            ]) {
+                ImportVerifyCode::IdentityInvalid.into()
+            } else if code == ReadCode::VoucherAmountInvalid.into() {
+                ImportVerificationCode::AmountInvalid.into()
+            } else if code == VoucherReadCode::MasterIdInvalid.into() {
+                ImportVerificationCode::MasterIdInvalid.into()
+            } else {
+                code
             }
-            .to_string()
         })?;
     let mut rows: Vec<ReadVoucher> = parsed
         .into_iter()
-        .map(|row| {
-            serde_json::from_value(row)
-                .map_err(|_| "import_verification_export_invalid".to_string())
-        })
+        .map(|row| serde_json::from_value(row).map_err(|_| ImportVerificationCode::ExportInvalid))
         .collect::<Result<_, _>>()?;
     // The shared parser has validated these lexemes; comparisons use canonical
     // Yes/No while preserving original amount strings for proof output.
@@ -74,7 +81,7 @@ pub(super) fn verification_window_identities(
         let date = voucher.date.as_str();
         date < from || date > to
     }) {
-        return Err("window_not_honoured".to_string());
+        return Err(ReadCode::WindowNotHonoured.as_str().to_string());
     }
     observed
         .rows
@@ -110,11 +117,11 @@ pub(super) fn corroborate_verification_window(
     Ok(())
 }
 
-pub(super) fn canonical_verification_amount(value: &str) -> Result<String, String> {
+pub(super) fn canonical_verification_amount(value: &str) -> Result<String, ImportVerificationCode> {
     ExactDecimal::parse(value.to_string())
         .and_then(|amount| amount.checked_add(&ExactDecimal::zero()))
         .map(|amount| amount.as_str().to_string())
-        .map_err(|_| "import_verification_amount_invalid".to_string())
+        .map_err(|_| ImportVerificationCode::AmountInvalid)
 }
 
 /// What a batch voucher and a book row are matched by. Every voucher but a
@@ -339,7 +346,7 @@ pub(super) fn verify_batch(
     line: &ImportLedgerLine,
     observed: &ImportReadSource,
     attribution: Attribution<'_>,
-) -> Result<Value, String> {
+) -> Result<Value, FailureCode> {
     verify_batch_as(line, observed, attribution, InvoiceIdentity::ByNumber)
 }
 
@@ -351,7 +358,7 @@ pub(super) fn verify_batch_as(
     observed: &ImportReadSource,
     attribution: Attribution<'_>,
     invoice_identity: InvoiceIdentity,
-) -> Result<Value, String> {
+) -> Result<Value, FailureCode> {
     let (bindings, tags_attribute) = match attribution {
         Attribution::Tag => (None, true),
         Attribution::Span(bindings) => (bindings, false),
@@ -735,8 +742,18 @@ impl EInvoiceDetailsSent {
 }
 
 fn e_invoice_details_sent(expected: &ImportVoucher) -> Option<EInvoiceDetailsSent> {
-    if expected.voucher_type != VoucherType::Sales {
-        return None;
+    // Only a Sales invoice is e-invoiced by its own company. A note is
+    // refused e-invoice details at the build; a Purchase's IRN, if any, is
+    // the supplier's, so the note's words do not apply to it (#628).
+    match expected.voucher_type {
+        VoucherType::Sales => {}
+        VoucherType::CreditNote
+        | VoucherType::DebitNote
+        | VoucherType::Purchase
+        | VoucherType::Journal
+        | VoucherType::Payment
+        | VoucherType::Receipt
+        | VoucherType::Contra => return None,
     }
     let detail = expected.invoice.as_ref()?;
     // A new field must be looked at here, because it may be e-invoice details.
@@ -744,6 +761,8 @@ fn e_invoice_details_sent(expected: &ImportVoucher) -> Option<EInvoiceDetailsSen
         voucher_type_name: _,
         place_of_supply: _,
         round_off_ledger: _,
+        original_invoice: _,
+        supplier_bill_date: _,
         observed: _,
         e_invoice,
     } = detail;
@@ -762,7 +781,7 @@ fn attributed_status(
     entries_match: bool,
     narration: WrittenNarration<'_>,
     counts: &mut BTreeMap<&'static str, u64>,
-) -> Result<Value, String> {
+) -> Result<Value, VoucherReadCode> {
     let diffs = voucher_diffs(expected, matched, entries_match, narration);
     let mut count = |key: &'static str| {
         counts.entry(key).and_modify(|count| *count += 1);
@@ -984,7 +1003,7 @@ pub(super) fn plain_next_step(status: &str) -> Option<&'static str> {
 /// What a person does about an invoice that is in the book and did not read
 /// back as built. Tally keeps the e-invoice details on the voucher's Statutory
 /// Details screen (TALLY_PROTOCOL_REFERENCE section 8.2j).
-pub(super) const INVOICE_DIVERGENT_NEXT_STEP: &str = "This invoice is in Tally, but it is not confirmed as built. `diffs` says why: a GST field, the reference, the entries (`legs`) or the bill allocation differs; or the invoice was not read back, because the read failed, the company is now over the size limit for that read, or this version does not read invoices of this type back; or another voucher of its type carries the same number, or a Sales voucher of another type does (`invoice_number_in_another_type` names that type); or the voucher found under that number is not the one this post created (`guid`, `alter_id`); or Tally's GSTR-1 does not list it as included (`gst_status_uncertain`, `gst_status_excluded`, `gst_status_not_in_return`; `gst_status_post_dated` when Tally marks it post-dated; `gst_status_not_reported` or `gst_status_unreadable` when its status did not come back or does not read), or a person accepted it there as it stands (`gst_status_overridden`); or Tally did not fill in the HSN/SAC of a sales line (`invoice_line_hsn_unresolved`: `invoice_lines` shows, for every sales line, the code Tally used and the ledger or group it took it from). Or the e-invoice details sent with it are not confirmed: `IRN`, `IRNACKNO` or `IRNACKDATE` when Tally does not hold the IRN, ack number or ack date sent; `e_invoice_not_found` when the read-back of the invoice returned no GUID, or the read of its date found no voucher with it; `e_invoice_not_unique` when that read found more than one; `e_invoice_readback_failed` or `e_invoice_readback_unreadable` when that read failed or did not parse, so the details were not checked. For these, check the IRN, ack number and ack date on the voucher's Statutory Details screen in Tally. Open the invoice in Tally and check it against the source document before relying on it. For `invoice_line_hsn_unresolved`, that line's ledger, its group or the company has no HSN/SAC for the invoice date: set it in Tally. Correcting the master alone did not change an invoice already saved; saving the invoice again did change it on a test company. Saving an invoice that had read back as built again in Tally, unchanged, kept its identity on a test company (one run) and changed, of the fields read, only its AlterID and fields this check does not compare; a later verification judges an invoice on the fields it compares. That was not tried on an invoice that read back divergent. For a GSTR-1 status, open GSTR-1 for the invoice's month in Tally and read the reason there: none comes back with the status. Correcting a ledger or another master does not by itself change the status of an invoice already saved: on a test company an invoice stayed uncertain after its sales ledger's HSN/SAC was set, until the invoice itself was saved again. Accepting it as it stands in GSTR-1 leaves it not confirmed here until a person releases it in ComplyEaze Bridge's own dialog. These statuses were seen only on invoices to an unregistered buyer. Do not post it again.";
+pub(super) const INVOICE_DIVERGENT_NEXT_STEP: &str = "This invoice is in Tally, but it is not confirmed as built. `diffs` says why: a GST field, the reference, the entries (`legs`) or the bill allocation differs; or the invoice was not read back, because the read failed, the company is now over the size limit for that read, or this version does not read invoices of this type back; or another voucher of its type carries the same number, or a voucher of its class in another type does (`invoice_number_in_another_type` names that type); or the voucher found under that number is not the one this post created (`guid`, `alter_id`); or Tally's GST return view for the voucher's period does not list it as included (`gst_status_uncertain`, `gst_status_excluded`, `gst_status_not_in_return`; `gst_status_post_dated` when Tally marks it post-dated; `gst_status_not_reported` or `gst_status_unreadable` when its status did not come back or does not read), or a person accepted it there as it stands (`gst_status_overridden`); or Tally did not fill in the HSN/SAC of a sales or purchase line (`invoice_line_hsn_unresolved`: `invoice_lines` shows, for every such line, the code Tally used and the ledger or group it took it from). Or the e-invoice details sent with it are not confirmed: `IRN`, `IRNACKNO` or `IRNACKDATE` when Tally does not hold the IRN, ack number or ack date sent; `e_invoice_not_found` when the read-back of the invoice returned no GUID, or the read of its date found no voucher with it; `e_invoice_not_unique` when that read found more than one; `e_invoice_readback_failed` or `e_invoice_readback_unreadable` when that read failed or did not parse, so the details were not checked. For these, check the IRN, ack number and ack date on the voucher's Statutory Details screen in Tally. Open the invoice in Tally and check it against the source document before relying on it. For `invoice_line_hsn_unresolved`, that line's ledger, its group or the company has no HSN/SAC for the invoice date: set it in Tally. Correcting the master alone did not change an invoice already saved; saving the invoice again did change it on a test company. Saving an invoice that had read back as built again in Tally, unchanged, kept its identity on a test company (one run) and changed, of the fields read, only its AlterID and fields this check does not compare; a later verification judges an invoice on the fields it compares. That was not tried on an invoice that read back divergent. For a GST status, open Tally's GST return view for the voucher's period and read the reason there: none comes back with the status. Correcting a ledger or another master does not by itself change the status of an invoice already saved: on a test company a Sales invoice stayed uncertain after its sales ledger's HSN/SAC was set, until the invoice itself was saved again. Accepting it as it stands in that view leaves it not confirmed here until a person releases it in ComplyEaze Bridge's own dialog. On Sales invoices these statuses were seen only on invoices to an unregistered buyer; Purchases saved in Tally on a test company with a made-up supplier GSTIN read uncertain too, cause not read. A Purchase's uncertain status alone is not counted here: its verified row shows it as `gst_status`. Do not post it again.";
 
 /// An invoice the standard readback matched, whose own fields did not read back
 /// as built (party, GST header, reference, allocation, or the voucher could not
@@ -1028,6 +1047,27 @@ pub(super) fn mark_invoice_readback(
     counts["posted_divergent"] = json!(counts["posted_divergent"].as_u64().unwrap_or(0) + moved);
 }
 
+/// Beside a posted invoice's verified row, never instead of a finding: the GST
+/// status its class lets stand (`invoice::gst_status_shown`, a Purchase Tally
+/// marks uncertain, #628), as `gst_status`. A row the read-back moved to
+/// divergent carries none.
+pub(super) fn mark_invoice_gst_status(
+    result: &mut Value,
+    bridge_txn_id: &str,
+    gst_status: Option<&Value>,
+) {
+    let Some(gst_status) = gst_status else {
+        return;
+    };
+    if let Some(vouchers) = result["vouchers"].as_array_mut() {
+        for voucher in vouchers {
+            if voucher["bridge_txn_id"] == bridge_txn_id && voucher["status"] == "posted_verified" {
+                voucher["gst_status"] = gst_status.clone();
+            }
+        }
+    }
+}
+
 /// The invoice of a batch whose own read-back is due: the one the standard
 /// readback matched, with its matched row. An invoice of a type this build
 /// does not qualify (a line another build saved) is never read back by a
@@ -1053,7 +1093,9 @@ pub(super) fn invoice_readback_due<'a>(
         mark_invoice_readback(
             result,
             &voucher.bridge_txn_id,
-            &["invoice_type_unqualified".to_string()],
+            &[ImportVerificationCode::InvoiceTypeUnqualified
+                .as_str()
+                .to_string()],
             &[],
         );
         return None;
@@ -1191,11 +1233,13 @@ pub(super) fn content_matches_in_the_accounts(vouchers: &Value) -> usize {
     })
 }
 
-pub(super) fn voucher_is_accounting_effective(voucher: &ReadVoucher) -> Result<bool, String> {
+pub(super) fn voucher_is_accounting_effective(
+    voucher: &ReadVoucher,
+) -> Result<bool, VoucherReadCode> {
     match (voucher.cancelled, voucher.optional) {
         (Some(false), Some(false)) => Ok(true),
         (Some(true), _) | (_, Some(true)) => Ok(false),
-        _ => Err("voucher_accounting_state_not_observed".to_string()),
+        _ => Err(VoucherReadCode::AccountingStateNotObserved),
     }
 }
 
@@ -1573,7 +1617,7 @@ pub(super) fn actual_entry_fingerprint(voucher: &ReadVoucher) -> Vec<String> {
     result
 }
 
-pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String, String> {
+pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String, ImportVerifyCode> {
     voucher
         .guid
         .as_deref()
@@ -1586,7 +1630,7 @@ pub(super) fn observed_voucher_identity(voucher: &ReadVoucher) -> Result<String,
                 .filter(|id| !id.trim().is_empty())
                 .map(|id| format!("master_id:{id}"))
         })
-        .ok_or_else(|| "import_verification_identity_invalid".to_string())
+        .ok_or(ImportVerifyCode::IdentityInvalid)
 }
 
 pub(super) fn duplicates(
@@ -1632,13 +1676,15 @@ pub(super) fn duplicates(
     result
 }
 
-pub(super) fn company_high_water_mark(high_water: &Value) -> Result<PreImportMark, String> {
+pub(super) fn company_high_water_mark(
+    high_water: &Value,
+) -> Result<PreImportMark, ImportBuildCode> {
     let voucher = high_water["altvchid"]
         .as_u64()
-        .ok_or_else(|| "pre_import_mark_unobserved".to_string())?;
+        .ok_or(ImportBuildCode::MarkUnobserved)?;
     let master = high_water["altmstid"]
         .as_u64()
-        .ok_or_else(|| "pre_import_mark_unobserved".to_string())?;
+        .ok_or(ImportBuildCode::MarkUnobserved)?;
     Ok(PreImportMark {
         kind: "company_high_water".to_string(),
         value: Some(voucher),

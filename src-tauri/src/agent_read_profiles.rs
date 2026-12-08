@@ -2,7 +2,6 @@
 use super::*;
 use bridge_tally_core::TallyDate;
 use bridge_tally_protocol::ledger_scope::LedgerScopeName;
-use bridge_tally_protocol::xml_read_profiles::compatibility::static_variables_for_unvalidated_company;
 
 /// The FETCH list for reads that RETURN bill allocations.
 ///
@@ -99,10 +98,10 @@ ALLLEDGERENTRIES.ISDEEMEDPOSITIVE";
 
 /// Windowed voucher read for `ledger_movement`, which does not return allocations.
 pub(super) fn render_agent_movement_vouchers(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<String, String> {
+) -> String {
     render_agent_movement_vouchers_in_span(company, from, to, None)
 }
 
@@ -110,11 +109,11 @@ pub(super) fn render_agent_movement_vouchers(
 /// `None` renders the unnarrowed request byte for byte; `Some` is one part of
 /// a day too heavy for one read (protocol reference §11c).
 pub(super) fn render_agent_movement_vouchers_in_span(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: Option<AlterIdSpan>,
-) -> Result<String, String> {
+) -> String {
     render_windowed_vouchers(
         company,
         from,
@@ -126,11 +125,11 @@ pub(super) fn render_agent_movement_vouchers_in_span(
 }
 
 pub(super) fn render_agent_vouchers(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     alter_id: Option<u64>,
-) -> Result<String, String> {
+) -> String {
     let alter_filter = alter_id
         .map(|value| format!(" AND $AlterID > {value}"))
         .unwrap_or_default();
@@ -141,11 +140,11 @@ pub(super) fn render_agent_vouchers(
 /// renders the unnarrowed request byte for byte; `Some` is one part of a day
 /// too heavy for one read (protocol reference §11c).
 pub(super) fn render_agent_vouchers_in_span(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: Option<AlterIdSpan>,
-) -> Result<String, String> {
+) -> String {
     render_windowed_vouchers(
         company,
         from,
@@ -161,11 +160,11 @@ pub(super) fn render_agent_vouchers_in_span(
 /// `$$Is<Class>` answer per measured class (bridge#625). Sent only by a
 /// `vouchers` call that filters by type, so every other read is unchanged.
 pub(super) fn render_agent_class_vouchers_in_span(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: Option<AlterIdSpan>,
-) -> Result<String, String> {
+) -> String {
     render_windowed_vouchers(
         company,
         from,
@@ -179,13 +178,13 @@ pub(super) fn render_agent_class_vouchers_in_span(
 /// [`render_agent_vouchers_in_span`] or, with `classes`, [`render_agent_class_vouchers_in_span`],
 /// naming `fields` as well, after the plain list and in one order.
 pub(super) fn render_agent_named_vouchers_in_span(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: Option<AlterIdSpan>,
     fields: NamedVoucherFields,
     classes: bool,
-) -> Result<String, String> {
+) -> String {
     let mut fetch = AGENT_VOUCHER_FETCH.to_string();
     if fields.e_invoice.asked() {
         fetch.push_str(AGENT_VOUCHER_E_INVOICE_WORDS);
@@ -212,11 +211,11 @@ pub(super) fn render_agent_named_vouchers_in_span(
 /// resolved as [`render_agent_class_vouchers_in_span`] resolves it: which vouchers' lines are read
 /// depends on the type, and a type can be renamed.
 pub(super) fn render_agent_stock_line_vouchers_in_span(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: Option<AlterIdSpan>,
-) -> Result<String, String> {
+) -> String {
     render_windowed_vouchers(
         company,
         from,
@@ -237,11 +236,11 @@ pub(super) fn render_agent_stock_line_vouchers_in_span(
 /// `span.through - span.after` rows. Every census carries one: a census with no
 /// span cannot be rendered (protocol reference §11c.3, #2145).
 pub(super) fn render_agent_voucher_census(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: AlterIdSpan,
-) -> Result<String, String> {
+) -> String {
     render_voucher_census(company, VoucherScope::Book, from, to, span)
 }
 
@@ -256,12 +255,12 @@ pub(super) fn render_agent_voucher_census(
 /// #485). Not observed: a name that matches no ledger, and whether a voucher
 /// with two lines on the ledger is listed twice.
 pub(super) fn render_agent_ledger_census(
-    company: &str,
+    company: &ValidatedCompanyName,
     ledger: &LedgerScopeName,
     from: &TallyDate,
     to: &TallyDate,
     span: AlterIdSpan,
-) -> Result<String, String> {
+) -> String {
     render_voucher_census(company, VoucherScope::Ledger(ledger), from, to, span)
 }
 
@@ -291,16 +290,14 @@ impl VoucherScope<'_> {
 }
 
 fn render_voucher_census(
-    company: &str,
+    company: &ValidatedCompanyName,
     scope: VoucherScope<'_>,
     from: &TallyDate,
     to: &TallyDate,
     span: AlterIdSpan,
-) -> Result<String, String> {
+) -> String {
     let (collection, type_element) =
         scope.collection("Bridge Agent Voucher Census", "Bridge Agent Ledger Census");
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| "company_name_invalid".to_string())?;
     let span_filter = span.filter();
     // A quoted `$$Date:"…"` literal takes only a date: XML escaping cannot
     // protect it, since Tally decodes `&quot;` before evaluating (#861).
@@ -311,19 +308,19 @@ fn render_voucher_census(
             "<SVFROMDATE TYPE=\"Date\">{from}</SVFROMDATE><SVTODATE TYPE=\"Date\">{to}</SVTODATE>"
         ),
     );
-    Ok(format!(
+    format!(
         "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection}</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><SYSTEM TYPE=\"Formulae\" NAME=\"BridgeAgentCensus\">$Date &gt;= $$Date:\"{from}\" AND $Date &lt;= $$Date:\"{to}\"{span_filter}</SYSTEM><COLLECTION NAME=\"{collection}\" ISMODIFY=\"No\">{type_element}<FETCH>GUID,ALTERID,DATE</FETCH><FILTERS>BridgeAgentCensus</FILTERS></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
-    ))
+    )
 }
 
 fn render_windowed_vouchers(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     alter_filter: &str,
     fetch: &str,
     computes: &str,
-) -> Result<String, String> {
+) -> String {
     render_scoped_vouchers(
         company,
         VoucherScope::Book,
@@ -365,12 +362,12 @@ impl LedgerVoucherFields {
 /// offered. `ledger_movement` sends the movement fields (#485), and the `outstandings` party detail
 /// the window fields (#1356).
 pub(super) fn render_agent_ledger_vouchers(
-    company: &str,
+    company: &ValidatedCompanyName,
     ledger: &LedgerScopeName,
     fields: LedgerVoucherFields,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<String, String> {
+) -> String {
     render_scoped_vouchers(
         company,
         VoucherScope::Ledger(ledger),
@@ -383,18 +380,16 @@ pub(super) fn render_agent_ledger_vouchers(
 }
 
 fn render_scoped_vouchers(
-    company: &str,
+    company: &ValidatedCompanyName,
     scope: VoucherScope<'_>,
     from: &TallyDate,
     to: &TallyDate,
     alter_filter: &str,
     fetch: &str,
     computes: &str,
-) -> Result<String, String> {
+) -> String {
     let (collection, type_element) =
         scope.collection("Bridge Agent Vouchers", "Bridge Agent Ledger Vouchers");
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| "company_name_invalid".to_string())?;
     // A quoted `$$Date:"…"` literal takes only a date: XML escaping cannot
     // protect it, since Tally decodes `&quot;` before evaluating (#861).
     let (from, to) = (from.as_str(), to.as_str());
@@ -404,9 +399,9 @@ fn render_scoped_vouchers(
             "<SVFROMDATE TYPE=\"Date\">{from}</SVFROMDATE><SVTODATE TYPE=\"Date\">{to}</SVTODATE>"
         ),
     );
-    Ok(format!(
+    format!(
         "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection}</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><SYSTEM TYPE=\"Formulae\" NAME=\"BridgeAgentWindow\">$Date &gt;= $$Date:\"{from}\" AND $Date &lt;= $$Date:\"{to}\"{alter_filter}</SYSTEM><COLLECTION NAME=\"{collection}\" ISMODIFY=\"No\">{type_element}<FETCH>{fetch}</FETCH>{computes}<FILTERS>BridgeAgentWindow</FILTERS></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
-    ))
+    )
 }
 
 /// The FETCH list for LAB-ONLY inventory-entry reads (`lab_read_inventory`,
@@ -425,44 +420,97 @@ PARTYLEDGERNAME,NARRATION,GUID,ALTERID,MASTERID,ISCANCELLED,ISOPTIONAL,ALLINVENT
 /// `ledger_movement` -- only the FETCH list differs.
 #[cfg(feature = "lab-writes")]
 pub(super) fn render_agent_lab_inventory_vouchers(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<String, String> {
+) -> String {
     render_windowed_vouchers(company, from, to, "", AGENT_LAB_INVENTORY_VOUCHER_FETCH, "")
 }
 
-/// The candidate FETCH for a check that a supplier invoice is not already in the books (#1904):
-/// [`AGENT_VOUCHER_FETCH`] with its entry wildcard narrowed to the entry fields such a check reads
-/// and the bill allocations, nothing else changed. LAB-ONLY (feature `lab-writes`) until a lab
-/// sitting has compared it with the agent read on the same window: protocol reference §8.2a
-/// measured `ALLLEDGERENTRIES.BILLALLOCATIONS.*` on one 7.1 book only, and this exact list has never
-/// been sent to Tally.
-#[cfg(feature = "lab-writes")]
-const AGENT_LAB_PURCHASE_IDENTITY_FETCH: &str =
-    "DATE,VOUCHERNUMBER,VOUCHERTYPENAME,PARTYLEDGERNAME,\
+/// The FETCH of the check that a supplier's bill is not already in the books (#1904, #628):
+/// [`AGENT_VOUCHER_FETCH`] with its entry wildcard narrowed to the entry fields the check reads and
+/// the bill allocations, nothing else changed. The lab sent it with the class computes over a month
+/// and over a year of a 7.2 Silver book (rows 628-C0b R1 and R4, 27 Oct 2026): both answers whole,
+/// about 9.9 KB a voucher, each party allocation with its NAME, BILLTYPE, BILLDATE and BILLID.
+const SUPPLIER_BILL_FETCH: &str = "DATE,VOUCHERNUMBER,VOUCHERTYPENAME,PARTYLEDGERNAME,\
 NARRATION,GUID,ALTERID,MASTERID,ISCANCELLED,ISOPTIONAL,ISPOSTDATED,ALLLEDGERENTRIES.LEDGERNAME,\
 ALLLEDGERENTRIES.AMOUNT,ALLLEDGERENTRIES.ISDEEMEDPOSITIVE,ALLLEDGERENTRIES.BILLALLOCATIONS.*,\
 REFERENCE,ISINVOICE,PARTYGSTIN,REFERENCEDATE";
 
-/// The candidate narrow read of [`AGENT_LAB_PURCHASE_IDENTITY_FETCH`], in the window shape and with
-/// the voucher-type class computes of [`render_agent_class_vouchers_in_span`], so the FETCH list is
-/// the only difference from the agent read it is compared with.
+/// The narrow read of [`SUPPLIER_BILL_FETCH`] over any window, in the window shape and with the
+/// voucher-type class computes of [`render_agent_class_vouchers_in_span`], so the FETCH list is the
+/// only difference from the agent read it is compared with. LAB-ONLY: the build reads one month at
+/// a time ([`render_supplier_bill_vouchers`]).
 #[cfg(feature = "lab-writes")]
 pub(super) fn render_agent_lab_purchase_identity_vouchers(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<String, String> {
+) -> String {
     render_windowed_vouchers(
         company,
         from,
         to,
         "",
-        AGENT_LAB_PURCHASE_IDENTITY_FETCH,
+        SUPPLIER_BILL_FETCH,
         &voucher_type_class_computes(),
     )
 }
+
+/// One calendar month, from its first day to its last. Made only from a date the month holds, so a
+/// read keyed by it never covers more than one month.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CalendarMonth {
+    first: TallyDate,
+    last: TallyDate,
+}
+
+impl CalendarMonth {
+    /// The month that holds `date`.
+    pub(super) fn holding(date: &TallyDate) -> Option<Self> {
+        let first = TallyDate::parse(format!("{}01", date.as_str().get(..6)?)).ok()?;
+        let mut last = first.clone();
+        loop {
+            let next = last.next_day().ok()?;
+            if next.as_str().get(..6) != first.as_str().get(..6) {
+                break;
+            }
+            last = next;
+        }
+        Some(Self { first, last })
+    }
+
+    pub(super) fn first(&self) -> &TallyDate {
+        &self.first
+    }
+
+    pub(super) fn last(&self) -> &TallyDate {
+        &self.last
+    }
+}
+
+/// The vouchers of one month for a Purchase's supplier-bill check (#628): the request the lab sent
+/// as row 628-C0b R1 for December 2025, keyed by the month.
+pub(super) fn render_supplier_bill_vouchers(
+    company: &ValidatedCompanyName,
+    month: &CalendarMonth,
+) -> String {
+    render_windowed_vouchers(
+        company,
+        month.first(),
+        month.last(),
+        "",
+        SUPPLIER_BILL_FETCH,
+        &voucher_type_class_computes(),
+    )
+}
+
+/// The wire bytes one voucher of [`render_supplier_bill_vouchers`]' answer is assumed to cost,
+/// to judge a month before its read is sent (#628). PARTIAL: lab row 628-C0b R4 measured about
+/// 9.9 KB of UTF-16 a voucher on one small hand-keyed book whose vouchers have 3 or 4 legs, padded
+/// about 1.6 times as the census cost pads its own measurement. No dense book has been measured;
+/// a lab dense-month row moves this value.
+pub(super) const SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER: u64 = 16 * 1024;
 
 /// A voucher type's name as the status read quotes it into a TDL string
 /// literal, where XML escaping cannot protect it (Tally decodes `&quot;` before
@@ -499,11 +547,11 @@ impl GstStatusTypeName {
 /// carried). The type is named, never classed: a type of the same class under
 /// another name is not selected.
 pub(super) fn render_gst_status_window(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     type_name: &GstStatusTypeName,
-) -> Result<String, String> {
+) -> String {
     render_status_window(company, from, to, type_name, StatusFetch::Flags)
 }
 
@@ -514,11 +562,11 @@ pub(super) fn render_gst_status_window(
 /// makes Tally return each voucher's ledger entries as well (about 7.5 KB a
 /// voucher, UTF-16, on the lab's book).
 pub(super) fn render_gst_uncertain_window(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     type_name: &GstStatusTypeName,
-) -> Result<String, String> {
+) -> String {
     render_status_window(company, from, to, type_name, StatusFetch::FlagsPartyAmount)
 }
 
@@ -546,15 +594,13 @@ impl StatusFetch {
 /// The status window read of one voucher type, with the fields of `fetch`
 /// appended to the fields every status read fetches.
 fn render_status_window(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     type_name: &GstStatusTypeName,
     fetch: StatusFetch,
-) -> Result<String, String> {
+) -> String {
     let fetch_tail = fetch.tail();
-    let company = ValidatedCompanyName::new(company.to_string())
-        .map_err(|_| "company_name_invalid".to_string())?;
     // A quoted `$$Date:"…"` literal takes only a date (#861).
     let (from, to) = (from.as_str(), to.as_str());
     let static_variables = company.xml_static_variables(
@@ -563,36 +609,33 @@ fn render_status_window(
             "<SVFROMDATE TYPE=\"Date\">{from}</SVFROMDATE><SVTODATE TYPE=\"Date\">{to}</SVTODATE>"
         ),
     );
-    Ok(format!(
+    format!(
         "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>Bridge Agent Import Verification</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><SYSTEM TYPE=\"Formulae\" NAME=\"BridgeImportWindow\">$Date &gt;= $$Date:\"{from}\" AND $Date &lt;= $$Date:\"{to}\" AND $VoucherTypeName = \"{}\"</SYSTEM><COLLECTION NAME=\"Bridge Agent Import Verification\" ISMODIFY=\"No\"><TYPE>Voucher</TYPE><FETCH>DATE,VOUCHERNUMBER,VOUCHERTYPENAME,MASTERID,ALTERID,VCHGSTSTATUSISINCLUDED,VCHGSTSTATUSISUNCERTAIN,VCHGSTSTATUSISEXCLUDED,ISGSTOVERRIDDEN{fetch_tail}</FETCH><FILTERS>BridgeImportWindow</FILTERS></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
         xml_escape(type_name.as_str())
-    ))
+    )
 }
 
 pub(super) fn gst_uncertain_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     type_name: &GstStatusTypeName,
-) -> Result<ReadRequest, String> {
-    render_gst_uncertain_window(company, from, to, type_name).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(render_gst_uncertain_window(company, from, to, type_name))
 }
 
 pub(super) fn gst_status_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     type_name: &GstStatusTypeName,
-) -> Result<ReadRequest, String> {
-    render_gst_status_window(company, from, to, type_name).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(render_gst_status_window(company, from, to, type_name))
 }
 
-pub(super) fn render_agent_company_high_water(company: &str) -> String {
-    let static_variables = static_variables_for_unvalidated_company(
-        company,
-        "<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>",
-        "",
-    );
+pub(super) fn render_agent_company_high_water(company: &ValidatedCompanyName) -> String {
+    let static_variables =
+        company.xml_static_variables("<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>", "");
     format!(
         "<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>Bridge Agent Company High Water</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><COLLECTION NAME=\"Bridge Agent Company High Water\" ISMODIFY=\"No\"><TYPE>Company</TYPE><FETCH>GUID,ALTVCHID,ALTMSTID</FETCH></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>",
     )
@@ -635,7 +678,7 @@ pub(super) fn voucher_type_catalogue_read(company: &ValidatedCompanyName) -> Rea
     )
 }
 
-pub(super) fn company_high_water_read(company: &str) -> ReadRequest {
+pub(super) fn company_high_water_read(company: &ValidatedCompanyName) -> ReadRequest {
     ReadRequest(render_agent_company_high_water(company))
 }
 
@@ -691,7 +734,7 @@ pub(super) fn native_group_snapshot_read(company: &ValidatedCompanyName) -> Read
 
 /// The voucher types of the book, every field, for an invoice build: the named
 /// type, its parent chain to a reserved class and its series-level numbering.
-pub(super) fn invoice_voucher_types_read(company: &str) -> ReadRequest {
+pub(super) fn invoice_voucher_types_read(company: &ValidatedCompanyName) -> ReadRequest {
     ReadRequest(agent_import::invoice::render_voucher_types_request(company))
 }
 
@@ -699,7 +742,7 @@ pub(super) fn invoice_voucher_types_read(company: &str) -> ReadRequest {
 /// year), with the measured per-row compute of the invoice's class, for the
 /// duplicate-number check: the program compares the numbers (#2162 item 11).
 pub(super) fn invoice_window_numbers_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     class: agent_import::InvoiceClass,
     window: (&TallyDate, &TallyDate),
 ) -> ReadRequest {
@@ -708,9 +751,36 @@ pub(super) fn invoice_window_numbers_read(
     )
 }
 
+/// The vouchers of one month for a Purchase's supplier-bill check (#628).
+pub(super) fn supplier_bill_month_read(
+    company: &ValidatedCompanyName,
+    month: &CalendarMonth,
+) -> ReadRequest {
+    ReadRequest(render_supplier_bill_vouchers(company, month))
+}
+
+/// The vouchers of one month that touch the supplier's ledger, for a Purchase's supplier-bill
+/// check of a month too large for [`supplier_bill_month_read`] (#628): the request the
+/// `outstandings` party detail sends for a ledger (#1356, [`ledger_part_read`] with the window
+/// fields and no span), keyed by the month. No new shape: it is that read, byte for byte, over the
+/// month's dates. Its fields hold no `REFERENCEDATE` and no class computes.
+pub(super) fn supplier_ledger_month_read(
+    company: &ValidatedCompanyName,
+    ledger: &LedgerScopeName,
+    month: &CalendarMonth,
+) -> ReadRequest {
+    ReadRequest(render_agent_ledger_vouchers(
+        company,
+        ledger,
+        LedgerVoucherFields::Window,
+        month.first(),
+        month.last(),
+    ))
+}
+
 /// A posted invoice read back by type and number, every field the build wrote.
 pub(super) fn invoice_readback_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     type_guid: &agent_import::invoice::VoucherTypeGuid,
     number: &agent_import::invoice::InvoiceNumber,
     window: (&TallyDate, &TallyDate),
@@ -725,18 +795,17 @@ pub(super) fn invoice_readback_read(
 /// a window it reads whole (§8.2j, measured on `BRIDGE EINVOICE LAB`), so no new request shape is
 /// sent. Only an invoice that carries details sends it (#2162 item 9).
 pub(super) fn invoice_e_invoice_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     date: &TallyDate,
-) -> Result<ReadRequest, String> {
-    render_agent_named_vouchers_in_span(
+) -> ReadRequest {
+    ReadRequest(render_agent_named_vouchers_in_span(
         company,
         date,
         date,
         None,
         NamedVoucherFields::E_INVOICE_ONLY,
         false,
-    )
-    .map(ReadRequest)
+    ))
 }
 
 /// The ledger listing with each ledger's GST rate and rounding, for the tax
@@ -744,7 +813,7 @@ pub(super) fn invoice_e_invoice_read(
 /// (#1331). Its window is the invoice's financial year start and the invoice
 /// date.
 pub(super) fn invoice_ledger_rates_scoped_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     window: (&TallyDate, &TallyDate),
     part: &bridge_tally_protocol::ledger_guid_part::LedgerGuidPart,
 ) -> ReadRequest {
@@ -755,13 +824,13 @@ pub(super) fn invoice_ledger_rates_scoped_read(
 
 /// The group listing with each group's HSN/SAC rows, for the HSN/SAC check
 /// of an invoice (rows bound to the company by GUID).
-pub(super) fn invoice_group_hsn_read(company: &str) -> ReadRequest {
+pub(super) fn invoice_group_hsn_read(company: &ValidatedCompanyName) -> ReadRequest {
     ReadRequest(agent_import::invoice::render_group_hsn_request(company))
 }
 
 /// The company's GST registrations, for an invoice build (rows bound to the
 /// company by GUID).
-pub(super) fn invoice_company_registration_read(company: &str) -> ReadRequest {
+pub(super) fn invoice_company_registration_read(company: &ValidatedCompanyName) -> ReadRequest {
     ReadRequest(agent_import::invoice::render_company_registration_request(
         company,
     ))
@@ -778,33 +847,33 @@ pub(super) fn company_currency_read(company: &ValidatedCompanyName) -> ReadReque
 
 pub(super) fn voucher_window_part_read(
     shape: super::voucher_window::VoucherReadShape,
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: Option<AlterIdSpan>,
-) -> Result<ReadRequest, String> {
-    shape.render(company, from, to, span).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(shape.render(company, from, to, span))
 }
 
 pub(super) fn voucher_census_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
     span: AlterIdSpan,
-) -> Result<ReadRequest, String> {
-    render_agent_voucher_census(company, from, to, span).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(render_agent_voucher_census(company, from, to, span))
 }
 
 /// The census request for the vouchers of `ledger` (#485): always spanned, the one form the lab
 /// observed. The caller supplies the span even for a book that fits one census request.
 pub(super) fn ledger_census_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     ledger: &LedgerScopeName,
     from: &TallyDate,
     to: &TallyDate,
     span: AlterIdSpan,
-) -> Result<ReadRequest, String> {
-    render_agent_ledger_census(company, ledger, from, to, span).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(render_agent_ledger_census(company, ledger, from, to, span))
 }
 
 /// One part of a read of the vouchers of `ledger`: the movement read (#485), or the window read's
@@ -813,7 +882,7 @@ pub(super) fn ledger_census_read(
 /// before it is rendered, with [`LEDGER_SCOPE_NEEDS_DAY_SPLIT`].
 pub(super) fn ledger_part_read(
     shape: super::voucher_window::VoucherReadShape,
-    company: &str,
+    company: &ValidatedCompanyName,
     ledger: &LedgerScopeName,
     from: &TallyDate,
     to: &TallyDate,
@@ -825,36 +894,40 @@ pub(super) fn ledger_part_read(
         (VoucherReadShape::EntryWildcard, None) => LedgerVoucherFields::Window,
         _ => return Err(super::voucher_window::LEDGER_SCOPE_NEEDS_DAY_SPLIT.to_string()),
     };
-    render_agent_ledger_vouchers(company, ledger, fields, from, to).map(ReadRequest)
+    Ok(ReadRequest(render_agent_ledger_vouchers(
+        company, ledger, fields, from, to,
+    )))
 }
 
 #[cfg(feature = "lab-writes")]
 pub(super) fn lab_inventory_vouchers_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<ReadRequest, String> {
-    render_agent_lab_inventory_vouchers(company, from, to).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(render_agent_lab_inventory_vouchers(company, from, to))
 }
 
 #[cfg(feature = "lab-writes")]
 pub(super) fn lab_purchase_identity_vouchers_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<ReadRequest, String> {
-    render_agent_lab_purchase_identity_vouchers(company, from, to).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(render_agent_lab_purchase_identity_vouchers(
+        company, from, to,
+    ))
 }
 
 /// The agent's class-resolved window read, unnarrowed: what `vouchers` sends when it filters by
 /// type, here the read the candidate narrow read is compared with.
 #[cfg(feature = "lab-writes")]
 pub(super) fn lab_agent_class_vouchers_read(
-    company: &str,
+    company: &ValidatedCompanyName,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<ReadRequest, String> {
-    render_agent_class_vouchers_in_span(company, from, to, None).map(ReadRequest)
+) -> ReadRequest {
+    ReadRequest(render_agent_class_vouchers_in_span(company, from, to, None))
 }
 
 #[cfg(feature = "lab-writes")]
@@ -863,7 +936,7 @@ pub(super) fn lab_voucher_key_probe_read(
     day: &TallyDate,
     term: super::lab::ProbeTerm,
     key: &super::lab::ProbeKey,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::render_lab_voucher_key_probe(company, day, term, key).map(ReadRequest)
 }
 
@@ -872,7 +945,7 @@ pub(super) fn lab_master_collection_read(
     company: &str,
     kind: super::lab::LabMasterKind,
     period: &bridge_tally_protocol::native_outstandings::NativeLedgerExportPeriod,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::render_lab_master_collection(company, kind, period).map(ReadRequest)
 }
 
@@ -881,7 +954,7 @@ pub(super) fn lab_write_master_collection_read(
     company: &str,
     kind: super::lab::import::MasterKind,
     period: &bridge_tally_protocol::native_outstandings::NativeLedgerExportPeriod,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::import::render_master_collection_request(company, kind, period).map(ReadRequest)
 }
 
@@ -890,7 +963,7 @@ pub(super) fn lab_voucher_window_read(
     company: &str,
     from: &TallyDate,
     to: &TallyDate,
-) -> Result<ReadRequest, String> {
+) -> Result<ReadRequest, super::failure_code::CompanyReadCode> {
     super::lab::import::render_voucher_window_request(company, from, to).map(ReadRequest)
 }
 
@@ -910,18 +983,19 @@ mod sealed_read_tests {
             through: 20,
         };
         let (from, to) = (tally_date("20260401"), tally_date("20260430"));
+        let validated = ValidatedCompanyName::new(company).unwrap();
         let mut reads = vec![
-            company_high_water_read(company),
+            company_high_water_read(&validated),
             standard_ledger_catalog_read(company).unwrap(),
-            native_group_snapshot_read(&ValidatedCompanyName::new(company).unwrap()),
-            voucher_census_read(company, &from, &to, span).unwrap(),
+            native_group_snapshot_read(&validated),
+            voucher_census_read(&validated, &from, &to, span),
             gst_status_read(
-                company,
+                &validated,
                 &from,
                 &to,
                 &GstStatusTypeName::parse("Sales").unwrap(),
-            )
-            .unwrap(),
+            ),
+            supplier_bill_month_read(&validated, &CalendarMonth::holding(&from).unwrap()),
         ];
         let named = NamedVoucherFields {
             e_invoice: EInvoiceFields::Asked,
@@ -937,8 +1011,9 @@ mod sealed_read_tests {
             super::super::voucher_window::VoucherReadShape::ClassInventoryWildcard,
         ] {
             for part_span in [None, Some(span)] {
-                reads
-                    .push(voucher_window_part_read(shape, company, &from, &to, part_span).unwrap());
+                reads.push(voucher_window_part_read(
+                    shape, &validated, &from, &to, part_span,
+                ));
             }
         }
         for read in reads {

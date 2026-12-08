@@ -5,7 +5,9 @@ use super::super::approval::{
 };
 use super::super::master_post::MasterPostRequest;
 use super::*;
-use crate::agent::failure_code::{stock_item_outcome_code, stock_item_read_back_code};
+use crate::agent::failure_code::{
+    stock_item_outcome_code, stock_item_read_back_code, ImportApprovalCode,
+};
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
 use crate::tally::approved_import::{Answered, ApprovedImport, PostKind, StockItemDialogRefusal};
 use crate::tally::ledger_create_item::{
@@ -780,7 +782,7 @@ fn shown_read_back(shown: &StockItemDraft<'_>, fresh: &StockItemCatalogue) -> Re
     let guids = before
         .items()
         .iter()
-        .map(|item| item.guid.clone())
+        .map(|item| item.guid().to_owned())
         .collect();
     ReadBackVerdict::of(before.company(), shown.writes(), &guids, fresh)
 }
@@ -858,7 +860,10 @@ fn stock_batch() -> String {
 
 fn stock_marks() -> AgentReadRequest {
     AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(STOCK_COMPANY),
+        crate::agent::read_profiles::render_agent_company_high_water(
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new(STOCK_COMPANY)
+                .unwrap(),
+        ),
     )
     .expect("the marks request is admitted")
 }
@@ -993,14 +998,22 @@ async fn approved_stock_item(
 }
 
 /// [`approved_stock_item`], asked for `batch`.
-async fn approved_stock_item_for(
+pub(in crate::agent::agent_import) async fn approved_stock_item_for(
     new_name: &str,
     batch: String,
 ) -> (ApprovalBinding, HeldRequest, ApprovedImport, Answered) {
-    let shown = shown_stock_item(new_name);
+    approved_shown_for(shown_stock_item(new_name), stock_marks(), batch).await
+}
+
+/// `shown`, asked for `batch` with `marks` and approved by the scripted dialog.
+pub(in crate::agent::agent_import) async fn approved_shown_for(
+    shown: ShownStockItem,
+    marks: AgentReadRequest,
+    batch: String,
+) -> (ApprovalBinding, HeldRequest, ApprovedImport, Answered) {
     let asked = SCRIPTED_APPROVAL
         .scope(ScriptedApproval::approving(), async {
-            shown.ask(stock_marks(), batch)
+            shown.ask(marks, batch)
         })
         .await;
     let (binding, dialog, held) = asked.into_parts();
@@ -1027,7 +1040,7 @@ pub(in crate::agent::agent_import) async fn taken_stock_approval<'a>(
         .expect("the slot is empty");
     let fresh = shown_stock_item("SC Copied Marked").binding();
     let (taken, _, _) = (approvals.take_for_dispatch(batch, &fresh))
-        .unwrap_or_else(|code| panic!("the approval is taken: {code}"));
+        .unwrap_or_else(|code| panic!("the approval is taken: {}", code.as_str()));
     taken
 }
 
@@ -1069,8 +1082,8 @@ async fn one_asks_binding_approval_and_held_request_are_taken_with_a_fresh_bindi
         .unwrap();
     let other = shown_stock_item("SC Copied Other").binding();
     assert_eq!(
-        approvals.take_for_dispatch(&batch, &other).err().as_deref(),
-        Some("import_approval_binding_changed")
+        approvals.take_for_dispatch(&batch, &other).err(),
+        Some(ImportApprovalCode::BindingChanged)
     );
     assert!(matches!(approvals.begin(&batch), Begin::Ask(_)));
 }
@@ -1126,8 +1139,8 @@ async fn a_held_stock_item_approval_is_refused_for_another_binding() {
             .hold_approved(&batch, binding, approved, held, answered)
             .unwrap();
         assert_eq!(
-            approvals.take_for_dispatch(&batch, &fresh).err().as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &fresh).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "{case}"
         );
         let note = approvals.lapse_note(&batch).unwrap();
@@ -1179,11 +1192,8 @@ async fn held_requests_of_other_bytes_and_a_held_ledger_approval_for_a_stock_bin
             .hold_approved(&batch, binding.clone(), approved, held, answered)
             .unwrap();
         assert_eq!(
-            approvals
-                .take_for_dispatch(&batch, &binding)
-                .err()
-                .as_deref(),
-            Some("import_approval_binding_changed"),
+            approvals.take_for_dispatch(&batch, &binding).err(),
+            Some(ImportApprovalCode::BindingChanged),
             "{case}"
         );
         assert!(matches!(approvals.begin(&batch), Begin::Ask(_)), "{case}");
@@ -1206,11 +1216,8 @@ async fn held_requests_of_other_bytes_and_a_held_ledger_approval_for_a_stock_bin
         )
         .unwrap();
     assert_eq!(
-        approvals
-            .take_for_dispatch(&batch, &ledger_binding)
-            .err()
-            .as_deref(),
-        Some("import_approval_binding_changed"),
+        approvals.take_for_dispatch(&batch, &ledger_binding).err(),
+        Some(ImportApprovalCode::BindingChanged),
         "a ledger approval held with a stock item"
     );
     let hold_ledger = |batch: &str| {
@@ -1240,11 +1247,8 @@ async fn held_requests_of_other_bytes_and_a_held_ledger_approval_for_a_stock_bin
     let stock = shown_stock_item("SC Copied Marked").binding();
     assert_eq!(stock.kind(), ledger_binding.kind());
     assert_eq!(
-        approvals
-            .take_for_dispatch(&ledger_batch, &stock)
-            .err()
-            .as_deref(),
-        Some("import_approval_binding_changed"),
+        approvals.take_for_dispatch(&ledger_batch, &stock).err(),
+        Some(ImportApprovalCode::BindingChanged),
         "a held ledger approval, a stock binding"
     );
     assert_eq!(

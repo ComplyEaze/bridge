@@ -59,7 +59,7 @@ impl Server {
             let detail_target = match (detail_request, &party_argument) {
                 (Some(kind), Some(party)) => {
                     let (marks, evidence) = self
-                        .read_company_marks_once(&identity, &company.name)
+                        .read_company_marks_once(&identity)
                         .await?;
                     result_evidence = combine_evidence(result_evidence.clone(), evidence);
                     Some((kind, party, marks))
@@ -316,7 +316,7 @@ pub(super) fn direction_matches(kind: ExposureDirection, requested: &str) -> boo
     requested == "both" || kind.label().eq_ignore_ascii_case(requested)
 }
 
-pub(super) fn outstanding_totals_from_open_bills(bills: &[OpenBillRow]) -> Result<Value, String> {
+pub(super) fn outstanding_totals_from_open_bills(bills: &[OpenBillRow]) -> Result<Value, ReadCode> {
     let mut receivable = "0".to_string();
     let mut payable = "0".to_string();
     for bill in bills {
@@ -333,7 +333,7 @@ pub(super) fn outstanding_totals_from_open_bills(bills: &[OpenBillRow]) -> Resul
     )
 }
 
-pub(super) fn ageing_buckets_from_open_bills(bills: &[OpenBillRow]) -> Result<Value, String> {
+pub(super) fn ageing_buckets_from_open_bills(bills: &[OpenBillRow]) -> Result<Value, ReadCode> {
     let mut unaged = "0".to_string();
     let mut days_0_30 = "0".to_string();
     let mut days_31_60 = "0".to_string();
@@ -362,7 +362,7 @@ pub(super) fn ageing_buckets_from_open_bills(bills: &[OpenBillRow]) -> Result<Va
 
 pub(super) fn unallocated_totals_from_parties(
     parties: &[UnallocatedParty],
-) -> Result<Value, String> {
+) -> Result<Value, ReadCode> {
     let mut receivable = "0".to_string();
     let mut payable = "0".to_string();
     // The same gross amounts split by what the ledger data says about them

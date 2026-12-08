@@ -1,15 +1,17 @@
 //! Admit one company checkpoint without losing fragmented scalar content.
+use super::super::failure_code::{AgentToolCode, CompanyCheckpointCode, FailureCode, ReadCode};
 use super::*;
 use quick_xml::events::Event;
 
 pub(in crate::agent) fn parse_company_high_water(
     xml: &str,
     expected_guid: &str,
-) -> Result<Value, String> {
+) -> Result<Value, FailureCode> {
     let row = company_high_water_row(xml, expected_guid)?;
     // Observe the master axis first. A company that has never held a voucher
     // returns ALTMSTID but omits ALTVCHID entirely, and `pre_import_mark` reads
-    // the resulting `voucher_checkpoint_not_observed` as that empty book.
+    // the resulting `CompanyCheckpointCode::VoucherCheckpointNotObserved` as that
+    // empty book.
     //
     // This row already matched the requested company — `matched` guarantees that
     // whichever order these run in. What the ordering adds is narrower and is the
@@ -17,8 +19,8 @@ pub(in crate::agent) fn parse_company_high_water(
     // a number. Without it, a row carrying NEITHER axis would return the voucher
     // code, and a response Bridge could not read would be reported to the caller
     // as an empty book.
-    let altmstid = observed_checkpoint(row.get("ALTMSTID"), "master")?;
-    let altvchid = observed_checkpoint(row.get("ALTVCHID"), "voucher")?;
+    let altmstid = observed_checkpoint(row.get("ALTMSTID"), CheckpointAxis::Master)?;
+    let altvchid = observed_checkpoint(row.get("ALTVCHID"), CheckpointAxis::Voucher)?;
     Ok(json!({"altvchid": altvchid, "altmstid": altmstid}))
 }
 
@@ -31,7 +33,7 @@ pub(in crate::agent) fn parse_company_high_water(
 pub(in crate::agent) fn parse_company_marks(
     xml: &str,
     expected_guid: &str,
-) -> Result<(u64, u64), String> {
+) -> Result<(u64, u64), FailureCode> {
     // The voucher axis means exactly what every other read-side mark means.
     parse_company_marks_as_answered(xml, expected_guid)
         .map(|(vouchers, masters)| (vouchers.unwrap_or(0), masters))
@@ -44,10 +46,10 @@ pub(in crate::agent) fn parse_company_marks(
 pub(in crate::agent) fn parse_company_marks_as_answered(
     xml: &str,
     expected_guid: &str,
-) -> Result<(Option<u64>, u64), String> {
+) -> Result<(Option<u64>, u64), FailureCode> {
     let vouchers = company_voucher_mark(xml, expected_guid)?;
     let row = company_high_water_row(xml, expected_guid)?;
-    let masters = observed_checkpoint(row.get("ALTMSTID"), "master")?;
+    let masters = observed_checkpoint(row.get("ALTMSTID"), CheckpointAxis::Master)?;
     Ok((vouchers, masters))
 }
 
@@ -59,7 +61,7 @@ pub(in crate::agent) fn parse_company_marks_as_answered(
 fn company_high_water_row(
     xml: &str,
     expected_guid: &str,
-) -> Result<BTreeMap<String, String>, String> {
+) -> Result<BTreeMap<String, String>, FailureCode> {
     let mut matched = None;
     for row in company_high_water_rows(xml)? {
         if row
@@ -67,12 +69,12 @@ fn company_high_water_row(
             .is_some_and(|guid| guid.trim().eq_ignore_ascii_case(expected_guid))
         {
             if matched.is_some() {
-                return Err("company_high_water_identity_ambiguous".into());
+                return Err(CompanyCheckpointCode::HighWaterIdentityAmbiguous.into());
             }
             matched = Some(row);
         }
     }
-    matched.ok_or_else(|| "company_high_water_identity_absent".to_string())
+    matched.ok_or_else(|| CompanyCheckpointCode::HighWaterIdentityAbsent.into())
 }
 
 /// The key under which a row keeps its `NAME` attribute. It cannot collide
@@ -83,11 +85,11 @@ const COMPANY_NAME_ATTRIBUTE: &str = "@NAME";
 /// with its `NAME` attribute. The collection names one company in
 /// `SVCURRENTCOMPANY` but Tally returns a row for every loaded company
 /// (measured 2026-09-21: 25 rows for 25 loaded companies).
-fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, String> {
+fn company_high_water_rows(xml: &str) -> Result<Vec<BTreeMap<String, String>>, ReadCode> {
     let marked = mark_agent_xml(xml);
     let xml = marked.as_ref();
     validate_agent_envelope(xml)?;
-    let invalid = || "agent_read_protocol_invalid".to_string();
+    let invalid = || ReadCode::ReadProtocolInvalid;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut current: Option<BTreeMap<String, String>> = None;
@@ -197,24 +199,24 @@ pub(in crate::agent) struct LoadedCompanyMarks {
 /// master axis is refused, so an unreadable row can never pass as "unchanged".
 pub(in crate::agent) fn parse_all_company_marks(
     xml: &str,
-) -> Result<Vec<LoadedCompanyMarks>, String> {
+) -> Result<Vec<LoadedCompanyMarks>, FailureCode> {
     company_high_water_rows(xml)?
         .into_iter()
         .map(|row| {
             let name = row
                 .get(COMPANY_NAME_ATTRIBUTE)
                 .filter(|name| !name.trim().is_empty())
-                .ok_or_else(|| "company_marks_name_absent".to_string())?
+                .ok_or(CompanyCheckpointCode::MarksNameAbsent)?
                 .clone();
             let guid = row
                 .get("GUID")
                 .map(|guid| guid.trim().to_string())
                 .filter(|guid| !guid.is_empty())
-                .ok_or_else(|| "company_marks_guid_absent".to_string())?;
-            let masters = observed_checkpoint(row.get("ALTMSTID"), "master")?;
+                .ok_or(CompanyCheckpointCode::MarksGuidAbsent)?;
+            let masters = observed_checkpoint(row.get("ALTMSTID"), CheckpointAxis::Master)?;
             let vouchers = match row.get("ALTVCHID") {
                 None => 0,
-                value => observed_checkpoint(value, "voucher")?,
+                value => observed_checkpoint(value, CheckpointAxis::Voucher)?,
             };
             Ok(LoadedCompanyMarks {
                 name,
@@ -230,13 +232,14 @@ pub(in crate::agent) fn parse_all_company_marks(
 ///
 /// A company that has never held a voucher omits ALTVCHID while its master axis
 /// is observed; `parse_company_high_water` reports exactly that case as
-/// `VOUCHER_CHECKPOINT_NOT_OBSERVED`, and for a read it means a mark of 0. Every
-/// other refusal propagates, including a row carrying neither axis, which the
-/// parser keeps distinct by observing the master axis first.
+/// `CompanyCheckpointCode::VoucherCheckpointNotObserved`, and for a read it
+/// means a mark of 0. Every other refusal propagates, including a row carrying
+/// neither axis, which the parser keeps distinct by observing the master axis
+/// first.
 pub(in crate::agent) fn company_voucher_high_water(
     xml: &str,
     expected_guid: &str,
-) -> Result<u64, String> {
+) -> Result<u64, FailureCode> {
     company_voucher_mark(xml, expected_guid).map(|mark| mark.unwrap_or(0))
 }
 
@@ -246,13 +249,17 @@ pub(in crate::agent) fn company_voucher_high_water(
 pub(in crate::agent) fn company_voucher_mark(
     xml: &str,
     expected_guid: &str,
-) -> Result<Option<u64>, String> {
+) -> Result<Option<u64>, FailureCode> {
     match parse_company_high_water(xml, expected_guid) {
         Ok(mark) => mark["altvchid"]
             .as_u64()
             .map(Some)
-            .ok_or_else(|| "voucher_checkpoint_invalid".to_string()),
-        Err(code) if code == VOUCHER_CHECKPOINT_NOT_OBSERVED => Ok(None),
+            .ok_or(AgentToolCode::VoucherCheckpointInvalid.into()),
+        Err(code)
+            if code == FailureCode::from(CompanyCheckpointCode::VoucherCheckpointNotObserved) =>
+        {
+            Ok(None)
+        }
         Err(code) => Err(code),
     }
 }
@@ -283,7 +290,7 @@ mod tests {
             let altered = xml.replacen("101605", replacement, 1);
             assert_eq!(
                 parse_company_high_water(&altered, guid),
-                Err("agent_read_protocol_invalid".into())
+                Err(ReadCode::ReadProtocolInvalid.into())
             );
         }
         let start = xml.find("<COMPANY NAME=").unwrap();
@@ -295,7 +302,7 @@ mod tests {
         );
         assert_eq!(
             parse_company_high_water(&altered, guid),
-            Err("company_high_water_identity_ambiguous".into())
+            Err(CompanyCheckpointCode::HighWaterIdentityAmbiguous.into())
         );
         // A malformed later row takes precedence over the ambiguity: the whole
         // response is parsed before identity is checked. Both refuse.
@@ -306,7 +313,7 @@ mod tests {
         );
         assert_eq!(
             parse_company_high_water(&malformed, guid),
-            Err("agent_read_protocol_invalid".into())
+            Err(ReadCode::ReadProtocolInvalid.into())
         );
     }
 
@@ -332,7 +339,7 @@ mod tests {
         );
         assert_eq!(
             parse_company_high_water(&empty_book, guid),
-            Err(VOUCHER_CHECKPOINT_NOT_OBSERVED.to_string())
+            Err(CompanyCheckpointCode::VoucherCheckpointNotObserved.into())
         );
         // Ordering guard, and the reason the master axis is observed first: with
         // BOTH axes absent this row has not been shown to parse, so the voucher
@@ -345,7 +352,7 @@ mod tests {
         );
         assert_eq!(
             parse_company_high_water(&neither, guid),
-            Err("master_checkpoint_not_observed".to_string())
+            Err(CompanyCheckpointCode::MasterCheckpointNotObserved.into())
         );
     }
 
@@ -365,10 +372,16 @@ mod tests {
             1,
         );
         for (altered, code) in [
-            (&neither, "master_checkpoint_not_observed"),
-            (&invalid_scalar, "agent_read_protocol_invalid"),
-            (&empty_scalar, "voucher_checkpoint_invalid"),
-            (&xml, "company_high_water_identity_absent"),
+            (
+                &neither,
+                FailureCode::from(CompanyCheckpointCode::MasterCheckpointNotObserved),
+            ),
+            (&invalid_scalar, ReadCode::ReadProtocolInvalid.into()),
+            (
+                &empty_scalar,
+                AgentToolCode::VoucherCheckpointInvalid.into(),
+            ),
+            (&xml, CompanyCheckpointCode::HighWaterIdentityAbsent.into()),
         ] {
             let expected_guid = if altered == &xml {
                 "missing-guid"
@@ -377,26 +390,28 @@ mod tests {
             };
             assert_eq!(
                 company_voucher_high_water(altered, expected_guid),
-                Err(code.to_string()),
-                "{code}"
+                Err(code),
+                "{}",
+                code.as_str()
             );
             assert_eq!(
                 parse_company_high_water(altered, expected_guid),
-                Err(code.to_string()),
-                "helper and parser refuse identically: {code}"
+                Err(code),
+                "helper and parser refuse identically: {}",
+                code.as_str()
             );
         }
     }
 
     #[test]
     fn voucher_axis_absence_matches_its_named_code() {
-        // pre_import_mark matches VOUCHER_CHECKPOINT_NOT_OBSERVED as a literal
-        // against what observed_checkpoint formats from its axis argument. Pin
-        // the two together so renaming the axis cannot silently stop the match
-        // and quietly restore the collapsed refusal.
+        // pre_import_mark matches CompanyCheckpointCode::VoucherCheckpointNotObserved
+        // against what observed_checkpoint returns for the voucher axis. Pin the
+        // two together so a change to the axis's codes cannot silently stop the
+        // match and quietly restore the collapsed refusal.
         assert_eq!(
-            observed_checkpoint(None, "voucher"),
-            Err(VOUCHER_CHECKPOINT_NOT_OBSERVED.to_string())
+            observed_checkpoint(None, CheckpointAxis::Voucher),
+            Err(CompanyCheckpointCode::VoucherCheckpointNotObserved.into())
         );
     }
 }

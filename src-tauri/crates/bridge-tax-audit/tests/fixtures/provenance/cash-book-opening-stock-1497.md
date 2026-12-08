@@ -24,6 +24,25 @@ The books are hand-written scenarios, not generated from any data. The maintaine
 
 The three `cash_book_stock_*` goldens were later regenerated at reference commit `4aa48da7` (#1504), which corrects the `opening_difference` definition for books with integrated inventory. Only `definition_text` and `definition_sha256_16` of that figure change in each; the bytes below are the regenerated files', checked against the maintainers' hand-off.
 
+## Declared behaviour difference (#1602)
+
+The reference reads a book's opening stock as a known zero in two cases, and this crate no longer does (parity-spec §12, ruling of 26 October 2026):
+
+- a stock-items part that parses but lists no stock item: the opening stock is unknown, with the reason "not taken: the read's stock items part lists no stock item; if the company keeps no stock, this is nil";
+- a part whose items carry no opening value at all: unknown, with the reason "not taken: no stock item carries an opening value". One item without a value beside valued ones still counts as nothing, and an opening value of 0.00 is a value.
+
+The crate also refuses a total of opening values that does not fit in its paise total ("not taken: the stock items' opening values add up to more than can be held") instead of wrapping it; the reference sums without a bound, so no real book differs there.
+
+No committed golden or edge book reaches either case (edge books set the opening stock directly, and the one committed read has `ISINTEGRATED` set to `No`), so no golden moves and the divergence registry holds no record. The test book is the unit test `book::tests::opening_stock_is_taken_only_for_a_trial_balance_from_the_books_first_day`, on stock-items parts written in the test; it pins the change until a Chartered Accountant's hand-worked answer for such a book is recorded. Not measured: whether Tally omits an opening value of zero, which would make a book with no opening stock read as "no stock item carries an opening value".
+
+## Declared behaviour difference (#1605)
+
+The reference treats a company part with no `ISINTEGRATED` flag, or an empty one, as a company that does not keep inventory integrated with its accounts. This crate no longer does (parity-spec §12, ruling of 26 October 2026): whether or not the read carries stock parts, the opening and closing stock are unknown, each with the reason "not taken: the company's ISINTEGRATED flag was not read". A flag of `Yes` or `No` is read as before.
+
+For `cash_book_integrity` the reference takes no opening stock on such a read (measured on 13 October 2026, recorded on #1605), so its opening-difference finding would carry only its original limit. That finding was not itself measured: the measurement covered the stock terms and the `financial_statements` stock basis. This crate adds a limit: "Whether the company keeps its stock on the stock items (Tally's ISINTEGRATED) was not read, so part of this difference may be opening stock." It does not use the sentence its other unknown reasons give, which says the opening stock is held on the stock items, because the read does not establish that. Nothing is added to the ledger sum, as for the other reasons.
+
+No committed golden or edge book reaches this case (the one committed read has `ISINTEGRATED` set to `No`; edge books set the stock terms directly, and the `stock_quiet` edge book's unknown flag feeds only the `stock` test's own input), so no golden moves and the divergence registry holds no record. The test books are the unit tests `book::tests::opening_stock_is_taken_only_for_a_trial_balance_from_the_books_first_day` and `cash_book_integrity::tests::an_unread_integration_flag_is_named_in_the_findings_limits`, on typed inputs, and `tests/read_store.rs::a_read_whose_integration_flag_was_not_read_takes_no_stock_term`, which removes the flag from the committed synthetic read, and then empties it. Not measured: how often Tally omits the flag, and whether it ever does so for an integrated company.
+
 ## Bytes
 
 | File | Bytes | SHA-256 | Path |

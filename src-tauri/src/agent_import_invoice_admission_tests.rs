@@ -458,12 +458,7 @@ async fn admit_on(
 ) {
     let outcome = match lab
         .server
-        .admit_sales_invoice(
-            &lab.identity,
-            &lab.company,
-            &mut voucher,
-            &pilot_catalogue(),
-        )
+        .admit_sales_invoice(&lab.identity, &mut voucher, &pilot_catalogue())
         .await
     {
         Ok(_) => Ok(()),
@@ -980,7 +975,6 @@ async fn a_re_read_that_finds_the_registration_composition_is_refused_as_not_reg
         .server
         .recheck_sales_invoice(
             &lab.identity,
-            &lab.company,
             &pilot_saved("BP/26-27/0010", true),
             &pilot_catalogue(),
         )
@@ -1132,7 +1126,7 @@ async fn a_re_read_is_a_whole_admission_and_its_refusal_keeps_its_own_code() {
         saved.invoice.as_mut().unwrap().observed = Some(serde_json::from_value(observed).unwrap());
         let result = lab
             .server
-            .recheck_sales_invoice(&lab.identity, &lab.company, &saved, &pilot_catalogue())
+            .recheck_sales_invoice(&lab.identity, &saved, &pilot_catalogue())
             .await;
         assert_eq!(
             result.err().map(|failure| failure.code),
@@ -1207,7 +1201,7 @@ async fn a_read_back_reads_the_marks_then_the_invoice_and_an_absent_invoice_is_a
     ] {
         let lab = pilot_lab_over(READBACK_BEFORE_ORDER);
         let saved = pilot_saved("BP/26-27/0010", observed);
-        let (differences, alter_id, guid, lines, _) = lab
+        let (differences, alter_id, guid, lines, _, _) = lab
             .server
             .read_back_sales_invoice(&lab.identity, &lab.company, &saved)
             .await
@@ -1250,7 +1244,7 @@ async fn a_read_back_of_a_posted_invoice_finds_no_difference_on_its_captured_ans
         ),
     ] {
         let lab = pilot_lab_over(order);
-        let (differences, alter_id, guid, _, evidence) = lab
+        let (differences, alter_id, guid, _, _, evidence) = lab
             .server
             .read_back_sales_invoice(&lab.identity, &lab.company, &pilot_saved(number, true))
             .await
@@ -1314,14 +1308,29 @@ async fn admission_after_a_sent_invoice(
 /// The pilot lab answering `order`, with the journal of
 /// `admission_after_a_sent_invoice`.
 fn lab_after_a_sent_invoice(then: Then, order: &str) -> Lab {
+    lab_after_a_sent_invoice_of(then, order, "BP/26-27/0001", "20260801")
+}
+
+/// As [`lab_after_a_sent_invoice`], the sent invoice numbered `number` and
+/// dated `date`.
+fn lab_after_a_sent_invoice_of(then: Then, order: &str, number: &str, date: &str) -> Lab {
     let lab = pilot_lab_over(order);
     let mut first = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
+    first.voucher_number = Some(number.to_string());
+    first.date = bridge_tally_core::TallyDate::parse(date.to_string()).unwrap();
+    journal_a_sent_invoice(&lab, first, then);
+    lab
+}
+
+/// `lab`'s journal holding `first` (as transaction `t0`, dated as it is)
+/// sent, then `then` appended after it.
+fn journal_a_sent_invoice(lab: &Lab, mut first: ImportVoucher, then: Then) {
     first.bridge_txn_id = "t0".to_string();
-    first.voucher_number = Some("BP/26-27/0001".to_string());
+    let date = first.date.as_str().to_string();
     let line: ImportLedgerLine = serde_json::from_value(json!({
         "batch_id":sentinel_batch_id(1),"identity_scheme":"batch_v1",
         "company_guid":pilot_lab_guid(),"endpoint_origin":"http://127.0.0.1:9000",
-        "company":null,"txn_ids":["t0"],"date_from":"20260801","date_to":"20260801",
+        "company":null,"txn_ids":["t0"],"date_from":date,"date_to":date,
         "sha256":"a".repeat(64),"built_at":"2026-08-01T00:00:00Z","status":"built",
         "on_account_approved":[],
         "pre_import_mark":{"kind":"company_high_water","value":8,"master_value":7},
@@ -1358,7 +1367,6 @@ fn lab_after_a_sent_invoice(then: Then, order: &str) -> Lab {
                 .unwrap();
         }
     }
-    lab
 }
 
 /// A company with an invoice sent and not verified posted is refused before
@@ -1425,12 +1433,7 @@ async fn a_control_the_read_does_not_find_refuses_the_build_naming_its_batch() {
         let mut voucher = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
         let Err(invoice::InvoiceAdmission::Refused(refusals)) = lab
             .server
-            .admit_sales_invoice(
-                &lab.identity,
-                &lab.company,
-                &mut voucher,
-                &pilot_catalogue(),
-            )
+            .admit_sales_invoice(&lab.identity, &mut voucher, &pilot_catalogue())
             .await
         else {
             panic!("{august}: not refused");
@@ -1444,6 +1447,33 @@ async fn a_control_the_read_does_not_find_refuses_the_build_naming_its_batch() {
             "{august}"
         );
     }
+}
+
+/// A verified invoice dated in the year before the invoice's is the number
+/// control, and is looked for in a read of its own month after the year's
+/// twelve. That read answered with no voucher (SYNTHETIC pairing: the lab's
+/// empty April answer in its place, as `K`), the build is refused naming the
+/// control's batch, before the company's tax units are read.
+#[tokio::test]
+async fn a_control_from_the_year_before_is_read_in_its_own_month_and_refuses_when_missing() {
+    let order = ADMISSION_ORDER.replace("ezszse", "ezszseeKsKse");
+    assert_eq!(order.len(), ADMISSION_ORDER.len() + 6);
+    let lab = lab_after_a_sent_invoice_of(
+        Then::Status("posted_verified"),
+        &order,
+        "BP/25-26/0009",
+        "20260315",
+    );
+    let (outcome, _, requests) =
+        admit_on(lab, pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales")).await;
+    assert_eq!(
+        outcome,
+        Err(vec![(
+            "invoice_number_control_missing",
+            sentinel_batch_id(1)
+        )])
+    );
+    assert_eq!(requests.len(), order.find("eCsCse").unwrap());
 }
 
 // ---- #1331: the rate read is restricted to the invoice's ledgers ----
@@ -1604,6 +1634,41 @@ fn a_plan_that_is_not_the_invoices_does_not_fit_it() {
             }
         )
     );
+}
+
+/// Each request the invoice alone decides is held by itself: a plan that
+/// differs from the invoice's in only one of them is a wiring fault. Each is
+/// made to differ by putting another of the plan's requests in its place, a
+/// plan no build makes.
+#[test]
+fn a_plan_differing_in_any_one_request_the_invoice_decides_does_not_fit_it() {
+    use crate::tally::approved_import::ApprovedImportAdmissionError::AdmissionInconsistent;
+    let voucher = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
+    let plan = plan_of(&voucher, &ledger::NumberControl::NoneStanding);
+    let other = &plan.rates;
+    for field in [
+        "voucher_types",
+        "number",
+        "registration",
+        "company_hsn",
+        "group_hsn",
+    ] {
+        let mut carried = plan.clone();
+        let request = match field {
+            "voucher_types" => &mut carried.voucher_types,
+            "number" => &mut carried.number[0],
+            "registration" => &mut carried.registration,
+            "company_hsn" => &mut carried.company_hsn,
+            _ => &mut carried.group_hsn,
+        };
+        *request = other.clone();
+        assert_ne!(format!("{carried:?}"), format!("{plan:?}"), "{field}");
+        assert_eq!(
+            invoice::fit_plan(&plan, &carried),
+            Err(AdmissionInconsistent),
+            "{field}"
+        );
+    }
 }
 
 /// The journal's control moved between the plan and the queue (another invoice
@@ -1864,7 +1929,7 @@ fn the_queue_refuses_a_plan_that_does_not_fit_before_judging_any_answer() {
     let voucher = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
     let catalogue = pilot_catalogue();
     let answers = InvoiceAnswers {
-        marks: Some(pilot_marks(25_001, 223)),
+        marks: Some(pilot_marks(30_001, 223)),
         ..InvoiceAnswers::default()
     };
     let identity = crate::tally::VerifiedCompanyIdentity::test_fixture(PILOT, pilot_lab_guid());
@@ -1919,6 +1984,164 @@ fn the_queue_refuses_a_plan_that_does_not_fit_before_judging_any_answer() {
             })
         );
     }
+}
+
+/// The pilot invoice as a Credit Note of 20 Aug 2026 into the predefined
+/// `Credit Note` type, against `number` of `date`: every leg on the other side.
+fn pilot_note(number: &str, date: &str) -> ImportVoucher {
+    let mut voucher = pilot_invoice("BRIDGE Walk-in", "Credit Note");
+    voucher.voucher_type = VoucherType::CreditNote;
+    voucher.date = bridge_tally_core::TallyDate::parse("20260820".to_string()).unwrap();
+    voucher.voucher_number = Some("CN/26-27/0001".to_string());
+    for entry in &mut voucher.entries {
+        entry.side = match entry.side {
+            EntrySide::Dr => EntrySide::Cr,
+            EntrySide::Cr => EntrySide::Dr,
+        };
+    }
+    voucher.invoice.as_mut().unwrap().original_invoice =
+        serde_json::from_value(json!({"number": number, "date": date})).unwrap();
+    voucher
+}
+
+/// The sha256 of a planned request as the transport sends it (UTF-16LE with
+/// its mark), the form `lab_number_months` pins.
+fn sent_sha(request: &crate::tally::agent_read_request::AgentReadRequest) -> String {
+    let sent = [0xFF, 0xFE]
+        .into_iter()
+        .chain(
+            request
+                .clone()
+                .into_xml()
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect::<Vec<u8>>();
+    crate::agent::sha256_hex(&sent)
+}
+
+/// A note's plan carries the read of its original invoice's month (#2346):
+/// the Sales-class request row 2162-M1 sent for August 2026, byte for byte. It
+/// is a read of its own beside the note's own August read, which carries the
+/// note's class. A Sales invoice's plan carries none, so its reads are the
+/// ones they were.
+#[test]
+fn a_notes_plan_reads_its_originals_month_as_sales_and_a_sales_plan_does_not() {
+    let never = ledger::NumberControl::NoneStanding;
+    let plan = plan_of(&pilot_note("BP/26-27/0010", "20260801"), &never);
+    let original = plan.original_invoice.as_ref().expect("a note's original");
+    assert_eq!(sent_sha(original), super::lab_number_months()[4].2);
+    assert_ne!(sent_sha(&plan.number[4]), super::lab_number_months()[4].2);
+    assert_ne!(original, &plan.number[4]);
+    // The month of the original's date: one of 20 or of 31 Aug 2026 is read
+    // by the same request as one of 1 Aug 2026.
+    for date in ["20260820", "20260831"] {
+        assert_eq!(
+            plan_of(&pilot_note("BP/26-27/0041", date), &never).original_invoice,
+            plan.original_invoice
+        );
+    }
+    let sales = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
+    assert!(plan_of(&sales, &never).original_invoice.is_none());
+}
+
+/// The judge asks for a note's original after the marks and before the
+/// listing, and judges it as it arrives (#2346): a live original lets it ask
+/// for the listing; one the book does not hold, or holds cancelled, refuses
+/// the note under its own code; an answer that cannot be read fails it. The
+/// queue judges the same answers by the same rule, and a plan whose original
+/// read is not the note's own is a wiring fault. Pure: nothing is sent.
+#[test]
+fn the_build_and_the_queue_judge_a_notes_original_invoice_alike() {
+    use crate::tally::approved_import::{
+        ApprovedImportAdmissionError::{
+            AdmissionInconsistent, InvoiceReadUnusable, InvoiceRefused,
+        },
+        QueuedInvoice,
+    };
+    let catalogue = pilot_catalogue();
+    let identity = crate::tally::VerifiedCompanyIdentity::test_fixture(PILOT, pilot_lab_guid());
+    let never = ledger::NumberControl::NoneStanding;
+    let august = utf16(super::lab_number_months()[4].3);
+    let without_0010 = utf16(super::lab_numbers_august_without_0010());
+    let answers = |original: Option<&str>| InvoiceAnswers {
+        marks: Some(pilot_marks(16, 223)),
+        original_invoice: original.map(str::to_string),
+        ..InvoiceAnswers::default()
+    };
+    let judged = |voucher: &ImportVoucher, original: Option<&str>| {
+        InvoiceJudge {
+            identity: &identity,
+            voucher,
+            catalogue: &catalogue,
+            control: &never,
+        }
+        .judge(&answers(original))
+    };
+    let queued = |voucher: &ImportVoucher, plan: &InvoiceReadPlan, original: Option<&str>| {
+        invoice::admit_queued_invoice(
+            voucher,
+            &identity,
+            &catalogue,
+            &never,
+            &today(),
+            &QueuedInvoice {
+                plan,
+                answers: &answers(original),
+            },
+        )
+    };
+    let refused = |code: &str| InvoiceRefused {
+        code: code.to_string(),
+    };
+    let live = pilot_note("BP/26-27/0010", "20260801");
+    let cancelled = pilot_note("BP/26-27/0041", "20260820");
+    // Asked after the marks; a live original goes on to the listing.
+    assert!(matches!(
+        judged(&live, None),
+        Err(invoice::Verdict::Need(invoice::Need::OriginalInvoice))
+    ));
+    assert!(matches!(
+        judged(&live, Some(&august)),
+        Err(invoice::Verdict::Need(invoice::Need::Listing))
+    ));
+    // A Sales invoice never asks for one.
+    assert!(matches!(
+        judged(&pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales"), None),
+        Err(invoice::Verdict::Need(invoice::Need::Listing))
+    ));
+    let plan = plan_of(&live, &never);
+    assert_eq!(
+        queued(&live, &plan, Some(&without_0010)),
+        Err(refused("note_original_invoice_not_in_book"))
+    );
+    assert_eq!(
+        queued(&cancelled, &plan_of(&cancelled, &never), Some(&august)),
+        Err(refused("note_original_invoice_cancelled"))
+    );
+    // An answer that is not a collection fails, never refuses or passes.
+    assert_eq!(
+        queued(
+            &live,
+            &plan,
+            Some("<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA></DATA></ENVELOPE>")
+        ),
+        Err(InvoiceReadUnusable {
+            code: "invoice_read_collection_absent".to_string()
+        })
+    );
+    // A plan whose original read is missing or another read is a wiring fault.
+    let mut other = plan.clone();
+    other.original_invoice = None;
+    assert_eq!(
+        queued(&live, &other, Some(&august)),
+        Err(AdmissionInconsistent)
+    );
+    other.original_invoice = Some(plan.number[4].clone());
+    assert_eq!(
+        queued(&live, &other, Some(&august)),
+        Err(AdmissionInconsistent)
+    );
 }
 
 /// DERIVED, not Tally's bytes: the pilot lab's captured marks (16 vouchers,
@@ -1985,16 +2208,18 @@ fn the_queue_precheck_judges_the_currency_and_the_limits_before_any_read() {
     // refuses a book.
     assert_eq!(at_lab(&pilot_marks(16, 223), &one_currency), Ok(()));
     assert_eq!(at_lab(&pilot_marks(16, 900_000), &one_currency), Ok(()));
+    // At the voucher mark itself: admitted.
+    assert_eq!(at_lab(&pilot_marks(30_000, 223), &one_currency), Ok(()));
     // Over the voucher mark: refused as the build refuses it.
     assert_eq!(
-        at_lab(&pilot_marks(25_001, 223), &one_currency),
+        at_lab(&pilot_marks(30_001, 223), &one_currency),
         Err(Refusal::InvoiceRefused {
             code: "invoice_book_too_many_vouchers".to_string()
         })
     );
     // Two currency masters: the currency's own typed refusal, ahead of the limit.
     assert!(matches!(
-        at_lab(&pilot_marks(25_001, 223), &two_currencies),
+        at_lab(&pilot_marks(30_001, 223), &two_currencies),
         Err(Refusal::MultiCurrencyBook { .. })
     ));
     // Marks that cannot be read are a read that could not be used, not a refusal.
@@ -2147,6 +2372,100 @@ async fn the_queue_holds_a_warned_invoice_to_the_warning_the_build_recorded() {
     let mut moved = recorded_warned.clone();
     moved.hsn_warnings[0].characters += 1;
     assert_eq!(queue(&moved, &warned), changed);
+}
+
+/// Every sales ledger's code is judged, not only the first by name: the
+/// second of the pilot invoice's two, `BRIDGE Svc 998314 5%`, cut to four
+/// digits is warned about, and with both cut both are, in name order. DERIVED,
+/// not Tally's bytes: the scoped rates answer with each named code cut to its
+/// first four digits, as `pilot_rate_listing_with_a_four_digit_code`.
+#[tokio::test]
+async fn every_sales_ledgers_code_is_judged_in_name_order() {
+    let identity = crate::tally::VerifiedCompanyIdentity::test_fixture(PILOT, pilot_lab_guid());
+    let catalogue = pilot_catalogue();
+    let control = ledger::NumberControl::NoneStanding;
+    let voucher = pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales");
+    let cut = |listing: String, code: &str| {
+        let from = format!("<HSNCODE TYPE=\"String\">{code}</HSNCODE>");
+        assert_eq!(listing.matches(&from).count(), 1, "{code}");
+        listing.replace(&from, "<HSNCODE TYPE=\"String\">9983</HSNCODE>")
+    };
+    let judge = InvoiceJudge {
+        identity: &identity,
+        voucher: &voucher,
+        catalogue: &catalogue,
+        control: &control,
+    };
+    let warned_on = |answers: &InvoiceAnswers| {
+        judge
+            .judge(answers)
+            .unwrap_or_else(|verdict| panic!("{verdict:?}"))
+            .hsn_warnings
+            .into_iter()
+            .map(|warning| warning.ledger)
+            .collect::<Vec<_>>()
+    };
+    let second = pilot_queue_answers(cut(pilot_rate_listing(), "998314")).await;
+    assert_eq!(warned_on(&second), ["BRIDGE Svc 998314 5%"]);
+    let both = pilot_queue_answers(cut(cut(pilot_rate_listing(), "998313"), "998314")).await;
+    assert_eq!(
+        warned_on(&both),
+        ["BRIDGE Svc 998313 5%", "BRIDGE Svc 998314 5%"]
+    );
+}
+
+/// The range of the one `<tag>` element of `ledger`'s row in `listing`.
+fn element_of_ledger(listing: &str, ledger: &str, tag: &str) -> std::ops::Range<usize> {
+    let row = format!("<LEDGER NAME=\"{ledger}\"");
+    assert_eq!(listing.matches(&row).count(), 1, "{ledger}");
+    let start = listing.find(&row).unwrap();
+    let end = start + listing[start..].find("</LEDGER>").unwrap();
+    let open_tag = format!("<{tag}>");
+    let close_tag = format!("</{tag}>");
+    assert_eq!(
+        listing[start..end].matches(&open_tag).count(),
+        1,
+        "{ledger}"
+    );
+    let open = start + listing[start..end].find(&open_tag).unwrap();
+    let close = open + listing[open..end].find(&close_tag).unwrap() + close_tag.len();
+    open..close
+}
+
+/// DERIVED, not Tally's bytes: the scoped rates answer with the one HSN/SAC
+/// row of `BRIDGE Svc 998314 5%` replaced by the one row the lab's rates
+/// capture (`pilot-lab-ledger-rates-hsn`) gives `BRIDGE Svc INH2 5%`, a sales
+/// ledger whose row defers to its group: its date and `As per Company/Group`,
+/// with no code.
+fn pilot_rate_listing_deferring_998314() -> String {
+    let capture = utf16(include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/pilot-lab/pilot-lab-ledger-rates-hsn.utf16le.xml"));
+    let deferring = &capture[element_of_ledger(&capture, "BRIDGE Svc INH2 5%", "HSNDETAILS.LIST")];
+    assert!(deferring.contains(">As per Company/Group<") && !deferring.contains("<HSNCODE"));
+    let mut listing = pilot_rate_listing();
+    let own = element_of_ledger(&listing, "BRIDGE Svc 998314 5%", "HSNDETAILS.LIST");
+    assert!(listing[own.clone()].contains(">998314<"));
+    listing.replace_range(own, deferring);
+    listing
+}
+
+/// A sales ledger whose own HSN/SAC row defers to its group (DERIVED, see
+/// `pilot_rate_listing_deferring_998314`) has the build read the groups after
+/// the company object, and the invoice is admitted. The groups answer is the
+/// lab's capture (`pilot-lab-groups-hsn`, served as `G`), where `Sales
+/// Accounts` carries 998342; that the code is taken from the group rather than
+/// the company follows from the fixtures and is not asserted here.
+#[tokio::test]
+async fn a_sales_ledger_deferring_to_its_group_is_admitted() {
+    let order = format!("{ADMISSION_ORDER}eGsGse");
+    let groups = utf16(include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/pilot-lab/pilot-lab-groups-hsn.utf16le.xml"));
+    let lab = pilot_lab_over_replacing(
+        &order,
+        &[('Q', pilot_rate_listing_deferring_998314()), ('G', groups)],
+    );
+    let (outcome, _, requests) =
+        admit_on(lab, pilot_invoice("BRIDGE Walk-in", "BRIDGE Sales")).await;
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(requests.len(), order.len());
 }
 
 /// The two number reads are built only from an `InvoiceNumber`, so a number its
@@ -2414,3 +2733,6 @@ async fn a_parent_the_listing_did_not_return_is_not_a_group_called_not_observed(
         other => panic!("{other:?}"),
     }
 }
+
+#[path = "agent_import_purchase_admission_tests.rs"]
+mod purchase_admission_tests;

@@ -22,12 +22,18 @@ attribution is introduced.
 
 ## Development setup
 
-Use the [supported development hosts](./README.md#supported-development-hosts) and
-[contributor quick start](./README.md#contributor-quick-start) in the README.
+The repository is
+self-contained: build and development commands resolve files relative to the
+clone, not to a developer-specific directory. It holds a Tauri desktop
+application and the MCPB packaging path for Claude Desktop, with
+React/TypeScript and Rust components for Tally and local database
+operations.
+
+Use the [supported development hosts](#supported-development-hosts) and
+[contributor quick start](#contributor-quick-start) below.
 That is the canonical prerequisite and command list; it covers the native
-Tauri, Perl/SQLCipher, and LLVM/libclang requirements without duplicating them
-here. After setup, run the smallest relevant check for the files you changed,
-then the applicable final-candidate checks in [Bridge CI](./.github/workflows/ci.yml).
+Tauri, Perl/SQLCipher, and LLVM/libclang requirements. After setup, run the
+smallest relevant check for the files you changed, then the applicable final-candidate checks in [Bridge CI](./.github/workflows/ci.yml).
 Common application checks are:
 
 ```text
@@ -42,6 +48,122 @@ the complete command reference.
 
 Run `corepack pnpm run tauri:build` on each native target host when validating
 packaging. Do not treat a Windows build as macOS evidence or the reverse.
+
+### Supported development hosts
+
+Bridge is intended to build and run on Windows and macOS 12.4 or later. Run
+platform checks on a native host for each operating system; a successful build
+on one operating system does not verify the other.
+
+Shared prerequisites:
+
+- Node.js 24 (>=24.15.0) and Corepack (`.node-version` pins the CI baseline)
+- the Rust toolchain pinned by `rust-toolchain.toml`
+- Perl 5 with `Locale::Maketext::Simple` for the bundled SQLCipher/OpenSSL build
+- LLVM/libclang for SQLCipher binding generation (`LIBCLANG_PATH` may be required)
+- the operating-system dependencies listed in the
+  [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+
+On Windows, install the Microsoft C++ build tools, WebView2 components, and a
+complete Perl distribution such as Strawberry Perl. If another incomplete
+`perl.exe` appears first on `PATH`, set `OPENSSL_SRC_PERL` to the complete Perl
+executable. Install LLVM as well; if `libclang.dll` is not discoverable, set
+`LIBCLANG_PATH` to its directory (commonly `C:\Program Files\LLVM\bin`). On
+macOS, install Xcode Command Line Tools. Bridge's macOS bundles require macOS
+12.4 or later.
+
+### Contributor quick start
+
+Run these commands from the repository root in PowerShell, Command Prompt, or a
+POSIX-compatible shell:
+
+```text
+corepack pnpm install --frozen-lockfile
+corepack pnpm exec playwright install chromium webkit
+corepack pnpm test
+corepack pnpm run build
+corepack pnpm run cargo:check
+corepack pnpm run tauri:dev
+```
+
+`pnpm test` includes Chromium and WebKit evidence-drawer focus suites; installing
+the lock-pinned browsers after dependencies is therefore required once for each
+developer environment. `tauri:dev` starts the Vite development server and
+desktop application. It does not require a fixed checkout location. The first
+Rust build can take several minutes.
+
+For a release build, run `corepack pnpm run tauri:build` on each target host.
+CI-produced bundles are unsigned smoke artifacts only. Do not redistribute a
+desktop installer until the signing, notarization, provenance, and rollback
+gates in [the release runbook](./docs/release-process.md) are complete.
+
+### Platform verification
+
+Before claiming support for a platform, run the following on that platform:
+
+```text
+corepack pnpm install --frozen-lockfile
+corepack pnpm run build
+corepack pnpm run cargo:check
+corepack pnpm run tauri:build
+```
+
+Also manually exercise the affected Tally workflows.
+Vendor integrations may require host-specific software even though repository
+paths and project commands are portable.
+
+### The desktop app
+
+**The extension is built from the same source library as the desktop app.**
+Packages up to 0.3.0 contained an unfinished document-upload feature and an
+AXAL sign-in, which no tool of the extension reached. That code was removed
+([#914](https://github.com/ComplyEaze/bridge/pull/914)) and releases from 0.4.0 on do
+not contain it; the only network client in ComplyEaze Bridge's own code
+connects to Tally on your own computer. No desktop installer is published.
+See [Security and privacy](./docs/security-and-privacy.md).
+
+The Bridge **desktop application** is a separate program and has no published
+installer; building it from source is described under *Contributor quick start*
+above.
+
+The desktop also offers [local XML draft preparation](./docs/source-drafts.md) through **Prepare file**. It preserves source observations beside editable proposals and saves a local draft for later review.
+
+### Integration trust boundaries
+
+Bridge restricts native network and file access even if the renderer is
+compromised:
+
+- Tally connections are loopback-only (`localhost`, `127.0.0.0/8`, or `::1`).
+  Remote plaintext Tally hosts are intentionally rejected.
+- Showing an export in the file manager accepts only a file ComplyEaze Bridge
+  exported since it started; any other path the renderer sends is refused
+  before anything is launched.
+
+### Privacy and safe diagnostics
+
+Do not commit or attach real customer, company, tax, certificate, credential,
+financial, or document data. Before sharing logs, screenshots, fixtures, or
+reproduction steps, replace personal and customer data with synthetic values
+and remove local usernames and absolute paths. See [SECURITY.md](./SECURITY.md)
+for private reporting and handling requirements.
+
+### Repository map
+
+- `src/` - React UI and API bindings
+- `src-tauri/` - Rust core and Tauri configuration
+- `docs/` - architecture, roadmap, and operational guidance
+- `.github/` - issue and pull-request templates plus CI configuration
+
+### Governance
+
+- [Agent responsibilities](./AGENTS.md)
+- [Review checklist](./review-checklist.md)
+- [Security policy](./SECURITY.md)
+- [Rectification guidelines](./docs/rectify-guidelines.md)
+- [Roadmap](./docs/step-by-step-roadmap.md)
+- [Managed Git guidance](./docs/bootstrap/managed-git.md)
+- [Source and asset provenance](./docs/provenance.md)
+- [Release process](./docs/release-process.md)
 
 ## Before you push
 

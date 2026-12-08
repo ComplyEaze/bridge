@@ -497,6 +497,13 @@ pub(super) struct StatusGate {
     pub(super) evidence: Evidence,
 }
 
+impl StatusGate {
+    /// The verified company's name, for the requests of the reads behind this gate.
+    pub(super) fn company_name(&self) -> &ValidatedCompanyName {
+        self.identity.company_name()
+    }
+}
+
 /// The arguments of a status read: `company_guid`, the window and the voucher
 /// type's name. Argument refusals cost no read.
 pub(super) fn status_arguments(args: &Value) -> Result<StatusArguments<'_>, ToolFailure> {
@@ -510,7 +517,8 @@ pub(super) fn status_arguments(args: &Value) -> Result<StatusArguments<'_>, Tool
         read_profiles::GstStatusTypeName::parse(required_string(args, "voucher_type_name")?)
             .ok_or(GstStatusCode::TypeNameInvalid)?;
     if days > STATUS_MAX_WINDOW_DAYS {
-        return Err(GstStatusCode::WindowTooLong.into());
+        return Err(ToolFailure::from(GstStatusCode::WindowTooLong)
+            .with_window_days(days, STATUS_MAX_WINDOW_DAYS));
     }
     Ok(StatusArguments {
         guid,
@@ -527,14 +535,12 @@ impl Server {
     pub(super) async fn status_gate(&self, guid: &str) -> Result<StatusGate, ToolFailure> {
         let (company, identity, prior) = self.verified_company(guid).await?;
         let (marks_xml, marks_evidence) = self
-            .post_read(&identity, company_high_water_read(&company.name))
+            .post_read(&identity, company_high_water_read(identity.company_name()))
             .await
             .map_err(|failure| failure.with_prior_evidence(prior.clone()))?;
         let evidence = combine_evidence(prior, marks_evidence);
-        let (vouchers, _) =
-            parse_company_marks(&marks_xml, identity.company_guid()).map_err(|code| {
-                ToolFailure::from(code.to_string()).with_prior_evidence(evidence.clone())
-            })?;
+        let (vouchers, _) = parse_company_marks(&marks_xml, identity.company_guid())
+            .map_err(|code| ToolFailure::from(code).with_prior_evidence(evidence.clone()))?;
         if vouchers > STATUS_MAX_VOUCHER_MARK {
             return Err(
                 ToolFailure::from(GstStatusCode::BookTooLarge).with_prior_evidence(evidence)
@@ -602,9 +608,7 @@ impl Server {
         let limit =
             arg_positive_usize(args, "limit", self.settings.max_rows)?.min(self.settings.max_rows);
         let gate = self.status_gate(arguments.guid).await?;
-        let request = gst_status_read(&gate.company.name, from, to, type_name).map_err(|code| {
-            ToolFailure::from(code.to_string()).with_prior_evidence(gate.evidence.clone())
-        })?;
+        let request = gst_status_read(gate.company_name(), from, to, type_name);
         let (rows, mut evidence) = self
             .read_status_window(&gate, &arguments, request, gate.evidence.clone(), |_| ())
             .await?;

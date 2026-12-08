@@ -149,6 +149,8 @@ fn every_shipped_tool_is_classified_annotated_and_says_what_it_writes() {
         ("acknowledge_post_review", false, "Writes one acknowledgement record to ComplyEaze Bridge's local folder on this computer, and verifies the batch before and after the review, so it also adds proof files and status records there, replacing and deleting nothing; writes nothing to Tally."),
         // A new record of the prepared ledger each call, replacing nothing: additive.
         ("prepare_ledger_creates", false, "Reads the company's ledger and group names from Tally once, then writes one record of the prepared ledger to ComplyEaze Bridge's local folder on this computer; writes nothing to Tally."),
+        // A new record of the prepared stock item each call, replacing nothing: additive.
+        ("prepare_stock_item", false, "Reads the company's stock items, stock groups and units from Tally once, then writes one record of the prepared stock item to ComplyEaze Bridge's local folder on this computer; writes nothing to Tally."),
     ];
     let definitions = registered_tool_definitions(true, true);
     let published: Vec<&str> = definitions
@@ -162,6 +164,7 @@ fn every_shipped_tool_is_classified_annotated_and_says_what_it_writes() {
     expected.extend(LOCAL_WRITERS.iter().map(|(name, _, _)| *name));
     expected.push("post_import");
     expected.push("post_ledger_creates");
+    expected.push("post_stock_item");
     let mut published_sorted = published.clone();
     published_sorted.sort_unstable();
     expected.sort_unstable();
@@ -221,10 +224,13 @@ fn every_shipped_tool_is_classified_annotated_and_says_what_it_writes() {
             );
             assert!(!description.contains(READ_SENTENCE), "{name}");
         } else {
-            // post_import and post_ledger_creates: each long description says it
-            // posts to Tally, and takes no appended sentence.
+            // post_import, post_ledger_creates and post_stock_item: each long
+            // description says it posts to Tally, and takes no appended sentence.
             assert!(
-                matches!(name, "post_import" | "post_ledger_creates"),
+                matches!(
+                    name,
+                    "post_import" | "post_ledger_creates" | "post_stock_item"
+                ),
                 "{name}"
             );
             assert_eq!(annotation(tool, "readOnlyHint"), json!(false), "{name}");
@@ -1784,7 +1790,7 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// `listed_tool_definitions` serves it: the extension default (the list every
 /// desktop extension user carries, its settings read from the manifest below),
 /// then import and posting on, then import, posting and the tax audit on, then
-/// all of those and master writes (the two ledger tools) on. The
+/// all of those and master writes (the ledger and stock item tools) on. The
 /// answer is sent whole at the start of every session, so its size is a cost to
 /// every conversation; raising a budget is argued in the pull request that
 /// needs it. Each must also stay under the control-message ceiling, or
@@ -1879,9 +1885,45 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// up by 609, so the margins stayed 431, 263, 254 and 377. Merged with master at d5b34fd1 the
 /// same day, they measured 214,931, 241,099, 243,608 and 248,985, leaving margins of 578, 410,
 /// 401 and 524.
+/// On 27 Nov 2026 the stock item pair (#1381) entered the master-writes list only: its
+/// entries are 1,987 bytes (`prepare_stock_item`) and 1,599 (`post_stock_item`), with a
+/// comma each, 3,588 in all. The lists measured 214,930, 241,098, 243,607 and 248,984
+/// before and 214,930, 241,098, 243,607 and 252,572 after. Only the fourth budget went up,
+/// by those 3,588 bytes, so its margin stayed 525.
+/// On 4 Dec 2026 the two notes (#2346) entered the voucher type enum, with the
+/// sentence that describes them, the invoice object's `original_invoice` and
+/// their names in the `build_import_xml` text (and in `post_import`'s, which the
+/// first list does not carry). On master at d54f394f with this change but
+/// without the notes on the list or in the tool text, the lists measured
+/// 215,293, 241,461, 243,970 and 252,935, and with them 215,905, 242,100,
+/// 244,609 and 253,574: 612 bytes more in the first and 639 in each other.
+/// Each budget went up by its list's growth, so the margins stayed 216, 48, 39
+/// and 162.
+/// On 5 Dec 2026 Purchase (#628) entered the live list: the voucher type enum,
+/// the sentence that describes it, the invoice object's `supplier_bill_date`
+/// and its class-neutral `voucher_type_name` text, and its name in the
+/// `build_import_xml` text (and in `post_import`'s and the invoice stop's in
+/// `acknowledge_post_review`, which the first list does not carry). On master
+/// at 71171ba9 the lists measured 215,905, 242,100, 244,609 and 253,574, and
+/// with this change 216,964, 243,222, 245,731 and 254,696: 1,059 bytes more in
+/// the first and 1,122 in each other. Each budget went up by its list's growth,
+/// so the margins stayed 216, 48, 39 and 162. The same day `post_import`'s
+/// closing sentence stopped saying it posts no purchase or tax: it now says no
+/// purchase other than one GST Purchase and no tax entry other than on one of
+/// the invoices it names. That took the last three lists to 243,302, 245,811
+/// and 254,776, 80 bytes more each, and their budgets up by 80.
+/// Also on 5 Dec 2026 the `from` and `to` descriptions of `gst_status` and
+/// `gst_uncertain_vouchers` began to say "At most 93 days from to to.": 28 bytes
+/// in each of 4 descriptions, 112 more in every list (216,964 to 217,076,
+/// 243,302 to 243,414, 245,811 to 245,923 and 254,776 to 254,888). Each budget
+/// went up by 112. The same day the `vouchers` `include_gst_details`
+/// description began to name the reserved-value marker on a Cess valuation
+/// type: 31 bytes more in every list, measured at 217,107, 243,445, 245,954 and
+/// 254,919. Each budget went up by 31 as well, so the margins stayed 216, 48,
+/// 39 and 162.
 /// A budget is a ceiling, not a size: the lists grow only as changes merge, and
 /// the next change that needs more says so in its own pull request.
-const TOOL_LIST_BUDGETS: [usize; 4] = [215_509, 241_509, 244_009, 249_509];
+const TOOL_LIST_BUDGETS: [usize; 4] = [217_323, 243_493, 245_993, 255_081];
 const _: () = {
     let ceiling = super::super::agent_protocol::CONTROL_RESPONSE_MAX_BYTES;
     assert!(TOOL_LIST_BUDGETS[0] < ceiling);
@@ -1909,8 +1951,7 @@ fn each_tool_list_stays_within_its_byte_budget() {
         true,
         default_of(super::super::POSTING_SETTING_KEY),
         default_of(super::super::AUDIT_SETTING_KEY),
-        // master writes are not an extension setting
-        false,
+        default_of(super::super::MASTER_WRITES_SETTING_KEY),
     );
     let settings = [
         extension_default,

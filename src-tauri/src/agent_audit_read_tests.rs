@@ -413,7 +413,7 @@ async fn a_lab_build_writes_the_admitted_read_as_a_directory_that_loads_the_same
     opened
         .check(
             &audit.engagement.period,
-            audit.engagement.allow_unbracketed_read,
+            false,
             audit.engagement.company_pin.as_ref(),
         )
         .unwrap();
@@ -425,7 +425,7 @@ async fn a_lab_build_writes_the_admitted_read_as_a_directory_that_loads_the_same
 
     assert_eq!(
         super::super::lab::write_audit_read(&reads, &audit.stored),
-        Err("lab_audit_read_exists".to_string())
+        Err(super::super::failure_code::LabToolCode::AuditReadExists)
     );
     let escaping = StoredRead {
         read_id: "r".to_string(),
@@ -436,7 +436,7 @@ async fn a_lab_build_writes_the_admitted_read_as_a_directory_that_loads_the_same
     };
     assert_eq!(
         super::super::lab::write_audit_read(&reads, &escaping),
-        Err("lab_evidence_write_failed".to_string())
+        Err(super::super::failure_code::LabToolCode::EvidenceWriteFailed)
     );
     // Refused before anything is written: not even the read's folder.
     assert!(!reads.join("e".repeat(64)).exists());

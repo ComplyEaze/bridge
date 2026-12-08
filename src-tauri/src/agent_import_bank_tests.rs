@@ -383,7 +383,7 @@ fn rendered(voucher_type: &str, dr: &str, cr: &str) -> String {
     let date = normalized_date(&voucher.date).unwrap();
     let entries = voucher.parsed_entries().expect("an import amount");
     render_import_xml(
-        "Synthetic Book",
+        &crate::synthetic_company_name("Synthetic Book"),
         &[voucher.admitted(date, entries)],
         "batch-render",
     )
@@ -443,7 +443,7 @@ fn a_bank_voucher_renders_its_debit_first_whatever_order_the_caller_used() {
     let entries = credit_first.parsed_entries().expect("an import amount");
     let credit_first = credit_first.admitted(date, entries);
     let xml = render_import_xml(
-        "Synthetic Book",
+        &crate::synthetic_company_name("Synthetic Book"),
         std::slice::from_ref(&credit_first),
         "batch-render",
     );
@@ -459,7 +459,7 @@ fn a_bank_voucher_renders_its_debit_first_whatever_order_the_caller_used() {
     let mut journal = credit_first.clone();
     journal.voucher_type = VoucherType::Journal;
     let xml = render_import_xml(
-        "Synthetic Book",
+        &crate::synthetic_company_name("Synthetic Book"),
         std::slice::from_ref(&journal),
         "batch-render",
     );
@@ -480,7 +480,7 @@ fn a_batch_mixing_the_two_rendered_shapes_is_refused() {
     mixed.vouchers[1].voucher_type = VoucherType::Payment;
     assert_eq!(
         payload_verdict(&mixed),
-        Err("voucher_type_shapes_mixed".to_string())
+        Err(ImportPayloadCode::ShapesMixed.into())
     );
     // Within a family, mixing stays allowed in both directions.
     for (first, second) in [
@@ -2537,7 +2537,7 @@ async fn a_parsed_statement_builds_an_import_file_by_proposals_id() {
 #[test]
 fn the_verification_read_fetches_the_effective_date_and_not_the_party() {
     let request = render_import_verification_read(
-        "Synthetic Book",
+        &ValidatedCompanyName::new("Synthetic Book").expect("a valid company name"),
         &crate::agent::tally_date("20260901"),
         &crate::agent::tally_date("20260901"),
     );
@@ -2713,7 +2713,11 @@ fn a_shared_voucher_names_its_first_counterparty_as_the_party() {
         ),
     ] {
         let batch = multi_entry_batch(voucher_type, &entries);
-        let xml = render_import_xml("Synthetic Accounts", &batch.vouchers, "bridge-466-party");
+        let xml = render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &batch.vouchers,
+            "bridge-466-party",
+        );
         assert_eq!(
             xml.matches("<PARTYLEDGERNAME>").count(),
             1,
@@ -2733,7 +2737,11 @@ fn a_shared_voucher_names_its_first_counterparty_as_the_party() {
             (bank, "500.00", "Cr"),
         ],
     );
-    let xml = render_import_xml("Synthetic Accounts", &contra.vouchers, "bridge-466-contra");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Synthetic Accounts"),
+        &contra.vouchers,
+        "bridge-466-contra",
+    );
     assert!(!xml.contains("PARTYLEDGERNAME"));
 }
 

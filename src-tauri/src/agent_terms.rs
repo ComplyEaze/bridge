@@ -27,6 +27,7 @@
 //! in the app's own data folder, a line with `source` `desktop_app`. A line counts only for the
 //! source that wrote it, so an acceptance made in the extension does not open the app.
 use super::egress::{append_egress_line_unless, read_egress_tail, EgressTail};
+use super::failure_code::EgressCode;
 use chrono::{SecondsFormat, Utc};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -87,7 +88,7 @@ impl TermsGate {
 /// "not accepted". A torn last line is never an acceptance: it is left for the next acceptance to
 /// repair (#2172). An unreadable file, or a line that is neither a record nor vouched for as torn,
 /// is an error, and the caller refuses.
-pub(crate) fn acceptance_recorded(data_dir: &Path, source: &str) -> Result<bool, String> {
+pub(crate) fn acceptance_recorded(data_dir: &Path, source: &str) -> Result<bool, EgressCode> {
     let path = data_dir.join(RECORD_FILE);
     let tail = read_egress_tail(&path, RECORD_SCAN_LINES)?;
     Ok(accepts(&tail, source))
@@ -107,7 +108,7 @@ fn accepts(tail: &EgressTail, source: &str) -> bool {
 /// Appends the acceptance of [`TERMS_VERSION`] from `source` once. A version already recorded for
 /// that source is not recorded again. The repair of a torn last line, the check and the append
 /// happen under one exclusive lock, so the desktop app and the MCP server cannot both append.
-pub(crate) fn record_acceptance(data_dir: &Path, source: &str) -> Result<(), String> {
+pub(crate) fn record_acceptance(data_dir: &Path, source: &str) -> Result<(), EgressCode> {
     let record = json!({
         "terms_version": TERMS_VERSION,
         "accepted_at": Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true),

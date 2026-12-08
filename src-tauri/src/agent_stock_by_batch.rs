@@ -193,12 +193,12 @@ impl Server {
         let as_of = normalized_date(required_string(args, "as_of")?)?;
         // The month-end rule is stock_summary's; its refusal is named for this tool.
         let as_of = StockSummaryAsOf::new(as_of)
-            .map_err(|_| "stock_by_batch_as_of_not_measured".to_string())?;
+            .map_err(|_| super::failure_code::StockAsOfCode::BatchNotMeasured)?;
         let items = item_guids(args, MAX_STOCK_BY_BATCH_ITEMS)?
             .ok_or_else(|| "argument_invalid:items".to_string())?;
         let (company, identity, prior) = self.verified_company(guid).await?;
-        let today =
-            TallyDate::parse(tally_host_today()).map_err(|_| "current_date_invalid".to_string())?;
+        let today = TallyDate::parse(tally_host_today())
+            .map_err(|_| super::failure_code::ReadCode::CurrentDateInvalid)?;
         let read = self
             .runtime
             .fetch_stock_by_batch(self.tally_config(), &identity, as_of, items, today)

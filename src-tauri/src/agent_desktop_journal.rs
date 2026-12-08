@@ -1,4 +1,7 @@
 //! Desktop Journal service: persisted-record admission and shared runtime operations.
+use super::super::failure_code::{
+    AgentSettingCode, DesktopJournalCode, ImportFileCode, ImportPostCode, ToolRequestCode,
+};
 use super::super::{
     default_data_dir, ensure_private_directory, DirectoryAdmissionError, EvidenceStore, Redaction,
     Settings,
@@ -24,7 +27,7 @@ pub(crate) struct DesktopJournalService {
 }
 
 impl DesktopJournalService {
-    pub(crate) fn new(config: TallyConfig, runtime: TallyRuntime) -> Result<Self, String> {
+    pub(crate) fn new(config: TallyConfig, runtime: TallyRuntime) -> Result<Self, FailureCode> {
         Ok(Self {
             server: Server::with_runtime(Settings::for_desktop_journal(config)?, runtime),
         })
@@ -35,21 +38,21 @@ impl DesktopJournalService {
     pub(super) fn review_selected_xml(
         &self,
         selected: &[u8],
-    ) -> Result<DesktopJournalReview, String> {
+    ) -> Result<DesktopJournalReview, FailureCode> {
         if selected.len() > MAX_SELECTED_JOURNAL_BYTES {
-            return Err("import_selected_file_too_large".into());
+            return Err(DesktopJournalCode::SelectedFileTooLarge.into());
         }
         let selected_sha256 = sha256_hex(selected);
         let snapshot = self
             .snapshot_for_sha256(&selected_sha256)?
-            .ok_or_else(|| "import_selected_file_not_found".to_string())?;
+            .ok_or(DesktopJournalCode::SelectedFileNotFound)?;
         if snapshot.batch.sha256 != selected_sha256 {
-            return Err("import_batch_changed".into());
+            return Err(ImportPostCode::BatchChanged.into());
         }
         let review = self.review_snapshot(snapshot)?;
         let persisted = self.read_persisted_xml(&review.batch_id)?;
         if persisted != selected {
-            return Err("import_selected_file_not_exact".into());
+            return Err(DesktopJournalCode::SelectedFileNotExact.into());
         }
         Ok(review)
     }
@@ -91,7 +94,7 @@ impl DesktopJournalService {
         match self.server.reconcile_import(&args, sha256).await {
             Ok(outcome) => DesktopJournalOperation::from_outcome(outcome),
             Err(failure) => {
-                let no_attempt_recorded = failure.code == "import_not_dispatched";
+                let no_attempt_recorded = failure.code == ImportPostCode::NotDispatched.as_str();
                 let message = if no_attempt_recorded {
                     "No posting attempt is recorded for this original Journal."
                 } else if failure.code == super::post::DESKTOP_LEDGER_LINE_BREAK {
@@ -108,14 +111,20 @@ impl DesktopJournalService {
         }
     }
 
-    fn snapshot_for_sha256(&self, sha256: &str) -> Result<Option<ledger::BatchSnapshot>, String> {
+    fn snapshot_for_sha256(
+        &self,
+        sha256: &str,
+    ) -> Result<Option<ledger::BatchSnapshot>, FailureCode> {
         let _lock = self.server.lock_import_admission_shared()?;
         let batch_id = match self.server.import_journal_while_admitted()? {
             Some(reader) => ledger::find_batch_id_by_sha256(reader, sha256)?,
             None => None,
         };
         match batch_id {
-            Some(batch_id) => self.server.import_snapshot_while_admitted(Some(&batch_id)),
+            Some(batch_id) => self
+                .server
+                .import_snapshot_while_admitted(Some(&batch_id))
+                .map_err(FailureCode::from),
             None => Ok(None),
         }
     }
@@ -123,7 +132,7 @@ impl DesktopJournalService {
     fn review_snapshot(
         &self,
         snapshot: ledger::BatchSnapshot,
-    ) -> Result<DesktopJournalReview, String> {
+    ) -> Result<DesktopJournalReview, FailureCode> {
         if snapshot.dispatched {
             let _ = admit_saved_journal_integrity(&snapshot.batch, &self.server.settings.endpoint)?;
             super::post::refuse_a_line_break_name_on_the_desktop(&snapshot.batch)?;
@@ -134,7 +143,7 @@ impl DesktopJournalService {
             .batch
             .vouchers
             .first()
-            .ok_or_else(|| "import_post_requires_one_journal".to_string())?;
+            .ok_or(ImportPostCode::RequiresOneJournal)?;
         let marks = OnAccountMarks::of(&snapshot.batch);
         let ledgers = || voucher.entries.iter().map(|entry| entry.ledger.as_str());
         let on_account_note = Some(marks.legend(ledgers()))
@@ -144,7 +153,7 @@ impl DesktopJournalService {
         let company = snapshot
             .batch
             .company
-            .ok_or_else(|| "import_post_company_missing".to_string())?;
+            .ok_or(ImportPostCode::CompanyMissing)?;
         let (total_debit, total_credit) = totals(&snapshot.batch.vouchers)?;
         let details = DesktopJournalDetails {
             date: voucher.date.as_str().to_owned(),
@@ -185,7 +194,7 @@ impl DesktopJournalService {
         })
     }
 
-    fn read_persisted_xml(&self, batch_id: &str) -> Result<Vec<u8>, String> {
+    fn read_persisted_xml(&self, batch_id: &str) -> Result<Vec<u8>, ImportFileCode> {
         self.server.read_persisted_import_xml(batch_id)
     }
 }
@@ -280,18 +289,18 @@ fn bounded_action_text(value: &Value, max_bytes: usize) -> Option<&str> {
 }
 
 impl Settings {
-    fn for_desktop_journal(endpoint: TallyConfig) -> Result<Self, String> {
-        canonical_loopback_origin(&endpoint).map_err(|_| "host_setting_invalid".to_string())?;
+    fn for_desktop_journal(endpoint: TallyConfig) -> Result<Self, FailureCode> {
+        canonical_loopback_origin(&endpoint).map_err(|_| ToolRequestCode::HostSettingInvalid)?;
         let data_dir = env::var_os("BRIDGE_AGENT_DATA_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(default_data_dir);
         if data_dir.to_str().is_none() {
-            return Err("agent_data_dir_encoding_invalid".into());
+            return Err(AgentSettingCode::DataDirEncodingInvalid.into());
         }
         ensure_private_directory(&data_dir).map_err(|error| match error {
-            DirectoryAdmissionError::Unavailable => "agent_data_dir_unavailable".to_string(),
+            DirectoryAdmissionError::Unavailable => AgentSettingCode::DataDirUnavailable,
             #[cfg(unix)]
-            DirectoryAdmissionError::Permissions => "agent_data_dir_permissions_failed".to_string(),
+            DirectoryAdmissionError::Permissions => AgentSettingCode::DataDirPermissionsFailed,
         })?;
         Ok(Self {
             endpoint,

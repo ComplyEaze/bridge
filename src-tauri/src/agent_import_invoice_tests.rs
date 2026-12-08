@@ -34,6 +34,8 @@ fn detail() -> InvoiceDetail {
         place_of_supply: RAJ.to_string(),
         round_off_ledger: None,
         e_invoice: None,
+        original_invoice: None,
+        supplier_bill_date: None,
         observed: None,
     }
 }
@@ -174,6 +176,43 @@ fn gstin_check_digit_is_the_published_scheme() {
     assert_eq!(gstin_state(GSTIN_RJ), Some(RAJ));
 }
 
+/// Each format rule refuses a GSTIN by itself: one that breaks only that rule,
+/// its check digit computed for its own first 14 characters (by the script
+/// that gave the fixtures above), is refused, so no rule leans on the check
+/// digit to refuse it.
+#[test]
+fn a_gstin_breaking_one_format_rule_is_refused_though_its_check_digit_is_right() {
+    for (gstin, rule) in [
+        ("Z7ZZZZZ0000Z1ZT", "the first character is a digit"),
+        ("2ZZZZZZ0000Z1Z5", "the second character is a digit"),
+        ("27ZZ1ZZ0000Z1ZO", "the third to seventh are letters"),
+        ("27ZZZZZ00Z0Z1ZR", "the eighth to eleventh are digits"),
+        ("27ZZZZZ000001ZP", "the twelfth is a letter"),
+        ("27ZZZZZ0000Z0ZR", "the thirteenth is not 0"),
+        ("27ZZZZZ0000Z1XU", "the fourteenth is Z"),
+    ] {
+        assert!(!gstin_valid(gstin), "{rule}: {gstin}");
+    }
+}
+
+/// The party is the debit that is not the round off, wherever the caller put
+/// it among the entries: a credit listed before it, or a round-off debit, is
+/// not the party.
+#[test]
+fn the_party_is_the_debit_that_is_not_the_round_off_wherever_it_stands() {
+    let party = |v: &ImportVoucher| party_entry(v).map(|entry| entry.ledger.clone());
+    let mut credit_first = voucher();
+    credit_first.entries.rotate_left(1);
+    assert_eq!(credit_first.entries[0].ledger, "Sales");
+    assert_eq!(party(&credit_first), Some("Customer A".to_string()));
+    let mut round_off_first = voucher();
+    round_off_first.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".to_string());
+    round_off_first
+        .entries
+        .insert(0, entry("Round Off", "0.40", EntrySide::Dr));
+    assert_eq!(party(&round_off_first), Some("Customer A".to_string()));
+}
+
 #[test]
 fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
     assert_eq!(validate_invoice_voucher(&voucher()), Ok(()));
@@ -182,7 +221,10 @@ fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
         change(&mut v);
         validate_invoice_voucher(&v).unwrap_err()
     };
-    assert_eq!(mutated(&|v| v.invoice = None), "invoice_detail_required");
+    assert_eq!(
+        mutated(&|v| v.invoice = None),
+        InvoiceInputCode::DetailRequired
+    );
     // What Tally returned is refused on the way in, and required on a saved record.
     let mut supplied = voucher();
     supplied.invoice.as_mut().unwrap().observed = Some(observed());
@@ -193,16 +235,16 @@ fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
     );
     assert_eq!(
         refuse_supplied_observed(&[supplied]),
-        Err("invoice_observed_not_input".to_string())
+        Err(InvoiceInputCode::ObservedNotInput)
     );
     assert_eq!(refuse_supplied_observed(&[voucher()]), Ok(()));
     assert_eq!(
         mutated(&|v| v.voucher_number = Some("A\"B".into())),
-        "invoice_number_invalid"
+        InvoiceInputCode::NumberInvalid
     );
     assert_eq!(
         mutated(&|v| v.voucher_number = Some(" 278".into())),
-        "invoice_number_invalid"
+        InvoiceInputCode::NumberInvalid
     );
     assert_eq!(
         validate_invoice_voucher(&{
@@ -216,44 +258,44 @@ fn structure_admits_the_plain_invoice_and_refuses_each_defect() {
     for bad in ["INV 0042", "INV.0042", "INV_0042", &"1".repeat(17)] {
         assert_eq!(
             mutated(&|v| v.voucher_number = Some(bad.into())),
-            "invoice_number_invalid",
+            InvoiceInputCode::NumberInvalid,
             "{bad}"
         );
     }
     assert_eq!(
         mutated(&|v| v.voucher_number = None),
-        "invoice_number_required"
+        InvoiceInputCode::NumberRequired
     );
     assert_eq!(
         mutated(&|v| v.reference = Some("r".into())),
-        "invoice_reference_not_for_sales"
+        InvoiceInputCode::ReferenceNotForSales
     );
     assert_eq!(
         mutated(&|v| v.invoice.as_mut().unwrap().place_of_supply = "Rajastan".into()),
-        "invoice_place_of_supply_unknown"
+        InvoiceInputCode::PlaceOfSupplyUnknown
     );
     assert_eq!(
         mutated(&|v| v.invoice.as_mut().unwrap().voucher_type_name = " Sales".into()),
-        "invoice_voucher_type_name_invalid"
+        InvoiceInputCode::VoucherTypeNameInvalid
     );
     assert_eq!(
         mutated(&|v| v.invoice.as_mut().unwrap().round_off_ledger = Some("Absent".into())),
-        "invoice_round_off_ledger_invalid"
+        InvoiceInputCode::RoundOffLedgerInvalid
     );
     assert_eq!(
         mutated(&|v| v.entries.push(entry("Sales", "1.00", EntrySide::Dr))),
-        "invoice_ledger_repeated"
+        InvoiceInputCode::LedgerRepeated
     );
     assert_eq!(
         mutated(&|v| v.entries.truncate(3)),
-        "invoice_entry_shape_invalid"
+        InvoiceInputCode::EntryShapeInvalid
     );
     // A non-invoice voucher must not carry invoice detail.
     let mut journal = voucher();
     journal.voucher_type = VoucherType::Journal;
     assert_eq!(
         validate_invoice_voucher(&journal),
-        Err("invoice_detail_on_non_invoice".to_string())
+        Err(InvoiceInputCode::DetailOnNonInvoice)
     );
 }
 
@@ -696,6 +738,7 @@ fn observed() -> InvoiceObserved {
         company_state: RAJ.to_string(),
         sales_ledgers: vec!["Sales".to_string()],
         hsn_warnings: Vec::new(),
+        supplier_ledger_months: Vec::new(),
     }
 }
 
@@ -989,7 +1032,11 @@ fn an_invoice_with_nothing_observed_has_no_cancel_request() {
     };
     let id = RemoteId::parse(&uuid::Uuid::new_v4().to_string()).unwrap();
     assert_eq!(
-        render_native_cancel_xml("Synthetic company", &voucher(), id),
+        render_native_cancel_xml(
+            &crate::synthetic_company_name("Synthetic company"),
+            &voucher(),
+            id
+        ),
         Err(CancelRenderRefusal::VoucherNotRenderable)
     );
 }
@@ -1611,7 +1658,7 @@ fn an_absent_repeated_or_unreadable_voucher_is_never_a_pass() {
         wire::parse_invoice_readback(empty),
         Ok(wire::Readback::Absent)
     );
-    let none = |difference: &str| (vec![difference.to_string()], None, None, Vec::new());
+    let none = |difference: &str| (vec![difference.to_string()], None, None, Vec::new(), None);
     assert_eq!(
         readback_outcome(wire::parse_invoice_readback(empty), &v, "20260310"),
         none("invoice_not_found")
@@ -1647,7 +1694,7 @@ fn an_absent_repeated_or_unreadable_voucher_is_never_a_pass() {
         none("invoice_number_not_unique")
     );
     // The one voucher: its differences (none), and its AlterID and GUID as read.
-    let (differences_found, alter_id, guid, _) =
+    let (differences_found, alter_id, guid, _, _) =
         readback_outcome(wire::parse_invoice_readback(&good), &v, "20260310");
     assert_eq!(differences_found, Vec::<String>::new());
     assert_eq!(
@@ -1661,6 +1708,27 @@ fn an_absent_repeated_or_unreadable_voucher_is_never_a_pass() {
     // came back with LEDGERENTRIES only has no legs, which is a difference.
     let renamed = good.replace("ALLLEDGERENTRIES.LIST", "LEDGERENTRIES.LIST");
     assert!(differences(&v, &renamed).contains(&"legs".to_string()));
+}
+
+/// The legs are compared whatever else differs, and legs that could not be
+/// read are named as that alone, never also as legs that differ.
+#[test]
+fn legs_are_compared_beside_other_differences_and_unreadable_legs_are_named_alone() {
+    let v = observed_voucher();
+    let good = readback_xml(&v);
+    let leg = "<AMOUNT>900.00</AMOUNT></ALLLEDGERENTRIES.LIST><ALLLEDGERENTRIES.LIST><LEDGERNAME>Output SGST";
+    let date = "<DATE>20260310</DATE>";
+    assert_eq!(
+        (good.matches(leg).count(), good.matches(date).count()),
+        (1, 1)
+    );
+    let both = good
+        .replace(leg, &leg.replace("900.00", "901.00"))
+        .replace(date, "<DATE>20260311</DATE>");
+    assert_eq!(differences(&v, &both), vec!["DATE", "legs"]);
+    let no_side = good.replace("<ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>", "");
+    assert_ne!(no_side, good);
+    assert_eq!(differences(&v, &no_side), vec!["legs_unreadable"]);
 }
 
 #[test]
@@ -2101,11 +2169,13 @@ fn an_invoice_number_refusal_names_rule_46b_and_what_it_allows() {
     assert_eq!(invalid["detail"], "INV 0042");
     assert_eq!(
         invalid["remediation"],
-        "An invoice number must follow GST rule 46(b): at most 16 characters, made only of \
-         letters, digits, the hyphen (-) and the slash (/), and unique in the financial year. \
-         This number is longer than that or has a space or another character the rule does not \
-         allow, so ComplyEaze Bridge refuses it. Do not shorten or change the number yourself: \
-         tell the user the rule and ask which invoice number to use."
+        "A voucher number of an invoice must be at most 16 characters, made only of letters, \
+         digits, the hyphen (-) and the slash (/). For a Sales invoice, Credit Note or Debit \
+         Note that is GST rule 46(b), which also needs it unique in the financial year; a \
+         Purchase's is the company's own voucher number, held to the same form. This number is \
+         longer than that or has a space or another character not allowed, so ComplyEaze Bridge \
+         refuses it. Do not shorten or change the number yourself: tell the user the rule and \
+         ask which number to use."
     );
     let used = refuse_value("invoice_number_already_used", "278").to_json();
     assert_eq!(
@@ -2130,6 +2200,96 @@ fn an_invoice_number_refusal_names_rule_46b_and_what_it_allows() {
         plain,
         json!({"code": "invoice_party_missing", "detail": ""})
     );
+}
+
+/// Each refusal of a note, and of a Sales invoice that names an original
+/// invoice, carries its own next step (#2346): what the rule is, that nothing
+/// was posted, and what to ask the user, never to pick an invoice or a type
+/// for them. The judge's two codes and the registered customer's carry it on
+/// the refusal itself, beside their detail.
+#[test]
+fn each_note_refusal_says_its_rule_and_what_to_ask() {
+    let texts = [
+        (
+            "invoice_original_not_for_sales",
+            "A Sales invoice does not name an original invoice: original_invoice is only for a \
+             Credit Note or Debit Note, to name the Sales invoice it adjusts. This Sales voucher \
+             names one, so it was refused and nothing was posted. Remove original_invoice and \
+             build it again. If the user meant a note, ask them; do not change the voucher type \
+             yourself.",
+        ),
+        (
+            "note_original_invoice_required",
+            "A Credit Note or Debit Note must name the Sales invoice it adjusts, in \
+             invoice.original_invoice, with that invoice's number and date as Tally shows them. \
+             This note names none, so it was refused and nothing was posted. Ask the user which \
+             Sales invoice the note adjusts; do not choose one yourself.",
+        ),
+        (
+            "note_original_invoice_after_note",
+            "The Sales invoice a note adjusts must be dated on or before the note. This note's \
+             original_invoice is dated after it, so it was refused and nothing was posted. Ask \
+             the user to check both dates; do not change either yourself.",
+        ),
+        (
+            "note_original_invoice_other_year",
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only against a Sales invoice of \
+             the same financial year (1 April to 31 March). This note's original_invoice is dated \
+             in another financial year, so it was refused and nothing was posted. Ask the user to \
+             check the original invoice's date. If it is right, tell the user this note has to be \
+             entered in Tally itself.",
+        ),
+        (
+            "note_e_invoice_not_supported",
+            "ComplyEaze Bridge does not send e-invoice details (IRN, ack number and ack date) on \
+             a Credit Note or Debit Note: they have not been checked against Tally on a note. This \
+             note carries e_invoice, so it was refused and nothing was posted. Ask the user \
+             whether to build the note again without e_invoice; ComplyEaze Bridge then neither \
+             sends nor checks them, and any e-invoice details of the note are for the user to \
+             enter in Tally.",
+        ),
+        (
+            "note_original_invoice_not_in_book",
+            "The Sales invoice this note names in its original_invoice is not in the book: the \
+             read of its month held no Sales voucher of that exact number and date. The note was \
+             refused and nothing was posted. Ask the user to check the original invoice's number \
+             and date as Tally shows them; do not name another invoice yourself.",
+        ),
+        (
+            "note_original_invoice_cancelled",
+            "The Sales invoice this note names in its original_invoice is cancelled in the book, \
+             so ComplyEaze Bridge does not build a note against it. The note was refused and \
+             nothing was posted. Tell the user; do not name another invoice in its place \
+             yourself.",
+        ),
+        (
+            "note_registered_customer_not_supported",
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only for a customer with no \
+             GSTIN in force on the note's date: a note to a registered customer has not been \
+             checked against Tally. The customer ledger of this note has one, so the note was \
+             refused and nothing was posted. Tell the user this note has to be entered in Tally \
+             itself.",
+        ),
+    ];
+    for (code, text) in texts {
+        assert_eq!(
+            crate::agent::refusal_remediation(code),
+            Some(text),
+            "{code}"
+        );
+    }
+    let absent = refuse_value("note_original_invoice_not_in_book", "BP/26-27/0010").to_json();
+    assert_eq!(absent["detail"], "BP/26-27/0010");
+    assert_eq!(absent["remediation"], texts[5].1);
+    let cancelled = refuse_value("note_original_invoice_cancelled", "BP/26-27/0041").to_json();
+    assert_eq!(cancelled["remediation"], texts[6].1);
+    let registered =
+        refuse_ledger("note_registered_customer_not_supported", "Customer A").to_json();
+    assert_eq!(
+        registered["detail"],
+        json!(crate::agent::party_name("Customer A"))
+    );
+    assert_eq!(registered["remediation"], texts[7].1);
 }
 
 /// A control the read misses is refused naming its batch, and the refusal
@@ -2201,12 +2361,12 @@ fn every_month_holds_its_first_and_last_day() {
 
 #[test]
 fn the_book_size_guard_admits_at_each_bound_and_refuses_one_past_it() {
-    assert_eq!(voucher_mark_refusal(Some(25_000)), None);
+    assert_eq!(voucher_mark_refusal(Some(30_000)), None);
     assert_eq!(
-        voucher_mark_refusal(Some(25_001)),
+        voucher_mark_refusal(Some(30_001)),
         Some(refuse_value(
             "invoice_book_too_many_vouchers",
-            "voucher mark 25001"
+            "voucher mark 30001"
         ))
     );
     assert_eq!(
@@ -2293,6 +2453,7 @@ fn what_the_build_records_follows_the_customers_evidence() {
         RAJ.into(),
         vec!["Sales".into()],
         Vec::new(),
+        Vec::new(),
     );
     assert_eq!(
         registered,
@@ -2305,6 +2466,7 @@ fn what_the_build_records_follows_the_customers_evidence() {
             company_state: RAJ.into(),
             sales_ledgers: vec!["Sales".into()],
             hsn_warnings: Vec::new(),
+            supplier_ledger_months: Vec::new(),
         }
     );
     let unregistered = observe(
@@ -2313,6 +2475,7 @@ fn what_the_build_records_follows_the_customers_evidence() {
         false,
         RAJ.into(),
         vec!["Sales".into()],
+        Vec::new(),
         Vec::new(),
     );
     assert_eq!(
@@ -2644,28 +2807,29 @@ fn refusal_details_follow_the_masking_setting() {
 #[test]
 fn an_invoice_is_built_alone_and_never_amended() {
     use crate::agent::agent_import::refuse_mixed_shapes;
+    use crate::agent::failure_code::ImportPayloadCode;
     let mut journal = voucher();
     journal.voucher_type = VoucherType::Journal;
     journal.invoice = None;
     assert_eq!(refuse_mixed_shapes(&[voucher()]), Ok(()));
     assert_eq!(
         refuse_mixed_shapes(&[voucher(), voucher()]),
-        Err("invoice_one_per_batch".to_string())
+        Err(ImportPayloadCode::InvoiceOnePerBatch)
     );
     assert_eq!(
         refuse_mixed_shapes(&[voucher(), journal.clone()]),
-        Err("voucher_type_shapes_mixed".to_string())
+        Err(ImportPayloadCode::ShapesMixed)
     );
     // Each refusal tells the caller how to split the batch.
     assert!(crate::agent::refusal_remediation("invoice_one_per_batch")
         .is_some_and(|step| step.contains("batch of its own")));
     assert!(
         crate::agent::refusal_remediation("voucher_type_shapes_mixed")
-            .is_some_and(|step| step.contains("one Sales invoice alone"))
+            .is_some_and(|step| step.contains("one invoice alone: a Sales invoice, Credit"))
     );
     assert_eq!(
         refuse_invoice_amendment(&[voucher()]),
-        Err("invoice_amendment_not_supported".to_string())
+        Err(InvoiceInputCode::AmendmentNotSupported)
     );
     assert_eq!(refuse_invoice_amendment(&[journal]), Ok(()));
 }
@@ -2843,7 +3007,7 @@ fn several_sales_legs_share_one_pair_of_tax_heads() {
         .push(entry("Sales D", "1000.00", EntrySide::Cr));
     assert_eq!(
         validate_invoice_voucher(&four),
-        Err("invoice_too_many_entries".to_string())
+        Err(InvoiceInputCode::TooManyEntries)
     );
     let mut with_round_off = three.clone();
     with_round_off.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".into());
@@ -2852,7 +3016,7 @@ fn several_sales_legs_share_one_pair_of_tax_heads() {
         .push(entry("Round Off", "0.10", EntrySide::Cr));
     assert_eq!(
         validate_invoice_voucher(&with_round_off),
-        Err("invoice_too_many_entries".to_string())
+        Err(InvoiceInputCode::TooManyEntries)
     );
     // Two sales legs and a round off are within the cap.
     let mut two_and_round = two.clone();
@@ -3044,6 +3208,16 @@ fn each_doubt_about_a_sales_ledgers_rate_has_its_own_code() {
     let mut padded = sales_rates("2.50", "5");
     padded.gst_rows[0].states[0].heads[0].rate = Some("2.50".into());
     assert_eq!(sales_rate_milli(&padded, AS_OF), Ok(2_500));
+}
+
+/// A rate's whole part and its decimals are digits only: a sign in either is
+/// no rate, though an integer parse would take one.
+#[test]
+fn a_rate_with_a_sign_in_its_whole_part_or_its_decimals_is_no_rate() {
+    assert_eq!(rate_milli("2.50"), Some(2_500));
+    for text in ["+5", "-5", "5.+5", "5.-5", "5.+"] {
+        assert_eq!(rate_milli(text), None, "{text}");
+    }
 }
 
 /// Only the rates the lab measured on this path are admitted: 5 percent (2.5
@@ -3542,10 +3716,98 @@ fn without(xml: &str, tag: &str) -> String {
 }
 
 fn codes_of(fields: &BTreeMap<String, String>) -> Vec<&'static str> {
-    gst_status_differences(fields)
+    codes_of_class(InvoiceClass::Sales, fields)
+}
+
+fn codes_of_class(class: InvoiceClass, fields: &BTreeMap<String, String>) -> Vec<&'static str> {
+    gst_status_differences(class, fields)
         .into_iter()
         .map(GstStatusDifference::code)
         .collect()
+}
+
+/// The status codes and the shown status of the one voucher a read-back answer
+/// holds, for an invoice of `class`.
+fn class_status(xml: &str, class: InvoiceClass) -> (Vec<&'static str>, Option<serde_json::Value>) {
+    match wire::parse_invoice_readback(xml).unwrap() {
+        wire::Readback::One(read) => (
+            codes_of_class(class, &read.fields),
+            gst_status_shown(class, &read.fields),
+        ),
+        other => panic!("one voucher expected, got {other:?}"),
+    }
+}
+
+/// The GST status comparison takes the invoice's class (#628). For a Purchase
+/// alone, uncertain is not a difference and is shown beside the row; every
+/// other finding is a difference for a Purchase as for Sales and the notes,
+/// and Sales and the notes keep uncertain a difference. DERIVED from the lab's
+/// captured read-backs, each edited only in its flags (counted).
+#[test]
+fn only_a_purchase_lets_an_uncertain_status_stand() {
+    let uncertain = with_post_dated_no(STATUS_UNCERTAIN);
+    let included = utf16le(STATUS_INCLUDED);
+    let excluded = with_flag(
+        &with_flag(&included, "VCHGSTSTATUSISINCLUDED", "No"),
+        "VCHGSTSTATUSISEXCLUDED",
+        "Yes",
+    );
+    let (codes, shown) = class_status(&uncertain, InvoiceClass::Purchase);
+    assert!(codes.is_empty(), "{codes:?}");
+    let shown = shown.expect("an uncertain Purchase shows its status");
+    assert_eq!(shown["status"], "uncertain");
+    assert_eq!(
+        shown["note"].as_str(),
+        Some(PURCHASE_GST_STATUS_UNCERTAIN_NOTE)
+    );
+    for class in [
+        InvoiceClass::Sales,
+        InvoiceClass::CreditNote,
+        InvoiceClass::DebitNote,
+    ] {
+        assert_eq!(
+            class_status(&uncertain, class),
+            (vec!["gst_status_uncertain"], None),
+            "{class:?}"
+        );
+    }
+    for class in [
+        InvoiceClass::Sales,
+        InvoiceClass::CreditNote,
+        InvoiceClass::DebitNote,
+        InvoiceClass::Purchase,
+    ] {
+        for (xml, code) in [
+            (excluded.clone(), "gst_status_excluded"),
+            (
+                with_flag(&included, "VCHGSTSTATUSISINCLUDED", "No"),
+                "gst_status_not_in_return",
+            ),
+            (utf16le(STATUS_POST_DATED), "gst_status_post_dated"),
+            (
+                with_flag(&included, "ISGSTOVERRIDDEN", "Yes"),
+                "gst_status_overridden",
+            ),
+            (
+                with_flag(&included, "VCHGSTSTATUSISUNCERTAIN", "Yes"),
+                "gst_status_unreadable",
+            ),
+            (utf16le(STATUS_NOT_ASKED), "gst_status_not_reported"),
+        ] {
+            assert_eq!(
+                class_status(&xml, class),
+                (vec![code], None),
+                "{class:?} {code}"
+            );
+        }
+        assert_eq!(class_status(&included, class), (vec![], None), "{class:?}");
+    }
+    // Uncertain and accepted together: the acceptance stays a difference for
+    // a Purchase, and the uncertain status is still shown.
+    let both = with_flag(&uncertain, "ISGSTOVERRIDDEN", "Yes");
+    let (codes, shown) = class_status(&both, InvoiceClass::Purchase);
+    assert_eq!(codes, ["gst_status_overridden"]);
+    assert!(shown.is_some());
 }
 
 /// The status codes of the one voucher a read-back answer holds.
@@ -3793,6 +4055,8 @@ fn pilot_invoice(
                 .find(|(ledger, _)| *ledger == "BRIDGE Round Off")
                 .map(|(ledger, _)| ledger.to_string()),
             e_invoice: None,
+            original_invoice: None,
+            supplier_bill_date: None,
             observed: Some(InvoiceObserved {
                 voucher_type_guid: "6b43e498-430c-4d5c-bfef-d32e2ab93c85-000000ce".to_string(),
                 party_gstin: None,
@@ -3802,6 +4066,7 @@ fn pilot_invoice(
                 company_state: RAJ.to_string(),
                 sales_ledgers: sales.iter().map(|ledger| ledger.to_string()).collect(),
                 hsn_warnings: Vec::new(),
+                supplier_ledger_months: Vec::new(),
             }),
         }),
         entries,
@@ -3852,7 +4117,8 @@ fn pilot_0021() -> ImportVoucher {
 fn hsn_outcome(v: &ImportVoucher, xml: &str) -> (Vec<String>, Vec<serde_json::Value>) {
     let date = v.date.as_str().to_string();
     let xml = with_registration(xml);
-    let (differences, _, _, lines) = readback_outcome(wire::parse_invoice_readback(&xml), v, &date);
+    let (differences, _, _, lines, _) =
+        readback_outcome(wire::parse_invoice_readback(&xml), v, &date);
     (differences, lines)
 }
 
@@ -4611,3 +4877,677 @@ fn a_customer_made_sez_on_screen_is_refused_from_the_date_of_its_new_entry() {
     assert!(judged("20260914").is_ok());
     assert_eq!(codes(judged("20260915")), vec!["invoice_party_not_regular"]);
 }
+
+/// The other side.
+fn flip(side: &EntrySide) -> EntrySide {
+    match side {
+        EntrySide::Dr => EntrySide::Cr,
+        EntrySide::Cr => EntrySide::Dr,
+    }
+}
+
+/// An original invoice, as a caller names it.
+fn original(number: &str, date: &str) -> Option<OriginalInvoice> {
+    Some(OriginalInvoice {
+        number: InvoiceNumber::parse(number).expect("an invoice number"),
+        date: TallyDate::parse(date).expect("a YYYYMMDD date"),
+    })
+}
+
+/// The fixture invoice as a note of `class`: a Credit Note mirrors every side,
+/// a Debit Note keeps the Sales invoice's. It adjusts invoice `270` of 1 March
+/// 2026, nine days before it and in its financial year (#2346).
+fn note(class: VoucherType) -> ImportVoucher {
+    let mut v = voucher();
+    if class == VoucherType::CreditNote {
+        for entry in &mut v.entries {
+            entry.side = flip(&entry.side);
+        }
+    }
+    let detail = v.invoice.as_mut().unwrap();
+    detail.voucher_type_name = class.as_str().to_string();
+    detail.original_invoice = original("270", "20260301");
+    v.voucher_type = class;
+    v
+}
+
+/// Each invoice class has one row of the side table, the tool spells its type
+/// as Tally's reserved name, and both notes are qualified (#2346).
+#[test]
+fn each_invoice_class_has_its_own_row_of_the_side_table() {
+    use crate::agent::agent_import::{
+        refuse_unqualified_types, InvoiceReference, LIVE_QUALIFIED_VOUCHER_TYPES,
+        PRE_NOTES_QUALIFIED_VOUCHER_TYPES,
+    };
+    use crate::agent::failure_code::ImportPayloadCode;
+    use crate::agent::voucher_type_class::ReservedVoucherClass;
+    let rows = [
+        (
+            VoucherType::Sales,
+            InvoiceClass::Sales,
+            ReservedVoucherClass::Sales,
+            EntrySide::Dr,
+            InvoiceReference::OwnNumber,
+            "Sales invoice",
+        ),
+        (
+            VoucherType::CreditNote,
+            InvoiceClass::CreditNote,
+            ReservedVoucherClass::CreditNote,
+            EntrySide::Cr,
+            InvoiceReference::OriginalInvoice,
+            "Credit Note",
+        ),
+        (
+            VoucherType::DebitNote,
+            InvoiceClass::DebitNote,
+            ReservedVoucherClass::DebitNote,
+            EntrySide::Dr,
+            InvoiceReference::OriginalInvoice,
+            "Debit Note",
+        ),
+    ];
+    for (voucher_type, class, reserved, side, reference, label) in rows {
+        assert_eq!(voucher_type.invoice_class(), Some(class));
+        assert_eq!(class.reserved(), reserved);
+        assert_eq!(class.party_side(), side);
+        assert_eq!(class.reference(), reference);
+        assert_eq!(class.label(), label);
+        assert!(voucher_type.bank_shape().is_none(), "{label}");
+        // The input spelling is the reserved name, both ways.
+        assert_eq!(voucher_type.as_str(), reserved.name());
+        assert_eq!(
+            serde_json::to_value(&voucher_type).unwrap(),
+            json!(reserved.name())
+        );
+        assert_eq!(
+            serde_json::from_value::<VoucherType>(json!(reserved.name())).unwrap(),
+            voucher_type
+        );
+    }
+    for spelling in ["CreditNote", "DebitNote", "Credit note"] {
+        assert!(serde_json::from_value::<VoucherType>(json!(spelling)).is_err());
+    }
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        assert!(LIVE_QUALIFIED_VOUCHER_TYPES.contains(&class));
+        assert_eq!(
+            refuse_unqualified_types(&[note(class.clone())], LIVE_QUALIFIED_VOUCHER_TYPES),
+            Ok(())
+        );
+        assert_eq!(
+            refuse_unqualified_types(&[note(class)], PRE_NOTES_QUALIFIED_VOUCHER_TYPES),
+            Err(ImportPayloadCode::VoucherTypeUnqualified)
+        );
+    }
+}
+
+/// A note's party is its entry on its class's side that is not the round off,
+/// and its structure is one party entry on that side and at least three on
+/// the other. A voucher that is not an invoice has no party.
+#[test]
+fn a_notes_party_and_shape_follow_its_classs_side() {
+    let party = |v: &ImportVoucher| party_entry(v).map(|entry| entry.ledger.clone());
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let mut v = note(class.clone());
+        assert_eq!(party(&v), Some("Customer A".to_string()), "{class:?}");
+        assert_eq!(validate_invoice_voucher(&v), Ok(()), "{class:?}");
+        // With its round off on the party's side, listed first.
+        v.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".to_string());
+        let side = v.entries[0].side.clone();
+        v.entries.insert(0, entry("Round Off", "0.40", side));
+        assert_eq!(party(&v), Some("Customer A".to_string()), "{class:?}");
+        assert_eq!(validate_invoice_voucher(&v), Ok(()), "{class:?}");
+    }
+    assert_eq!(note(VoucherType::CreditNote).entries[0].side, EntrySide::Cr);
+    // Each note with the other class's sides is refused.
+    let mut sales_sided = note(VoucherType::CreditNote);
+    sales_sided.entries = voucher().entries;
+    let mut credit_sided = note(VoucherType::DebitNote);
+    credit_sided.entries = note(VoucherType::CreditNote).entries;
+    for v in [sales_sided, credit_sided] {
+        assert_eq!(
+            validate_invoice_voucher(&v),
+            Err(InvoiceInputCode::EntryShapeInvalid)
+        );
+    }
+    let mut journal = voucher();
+    journal.voucher_type = VoucherType::Journal;
+    assert_eq!(party(&journal), None);
+}
+
+/// A note classifies to the same roles as the Sales invoice it mirrors, and a
+/// leg on the wrong side is refused under its class's own code: Sales keeps
+/// its codes, so none changes meaning.
+#[test]
+fn a_note_is_classified_by_its_classs_sides_under_its_own_codes() {
+    let classify = |v: &ImportVoucher| classify_sales_invoice(v, &good_facts(), RAJ, AS_OF);
+    let roles = classify(&voucher()).unwrap();
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        assert_eq!(
+            classify(&note(class.clone())),
+            Ok(roles.clone()),
+            "{class:?}"
+        );
+    }
+    for (class, expected) in [
+        (
+            VoucherType::Sales,
+            [
+                "invoice_party_must_be_debit",
+                "invoice_sales_must_be_credit",
+                "invoice_tax_must_be_credit",
+            ],
+        ),
+        (
+            VoucherType::CreditNote,
+            [
+                "note_party_must_be_credit",
+                "note_sales_must_be_debit",
+                "note_tax_must_be_debit",
+            ],
+        ),
+        (
+            VoucherType::DebitNote,
+            [
+                "note_party_must_be_debit",
+                "note_sales_must_be_credit",
+                "note_tax_must_be_credit",
+            ],
+        ),
+    ] {
+        for (index, code) in expected.into_iter().enumerate() {
+            let mut v = note(class.clone());
+            v.entries[index].side = flip(&v.entries[index].side);
+            assert_eq!(codes(classify(&v)), vec![code], "{class:?} {index}");
+        }
+    }
+}
+
+/// The round off moves the party's amount by the side it stands on: opposite
+/// the party it raises the amount, on the party's side it lowers it. On a
+/// Credit Note a debit round off raises what is owed to the customer.
+#[test]
+fn a_round_off_counts_by_the_partys_side_of_each_class() {
+    let with = |class: VoucherType, side: EntrySide, party: &str| {
+        let mut facts = good_facts();
+        facts.get_mut("Round Off").unwrap().rates = Some(lab_row("BRIDGE Round Off"));
+        let mut v = note(class);
+        v.invoice.as_mut().unwrap().round_off_ledger = Some("Round Off".into());
+        v.entries[0].amount = ImportAmount::parse(party).unwrap();
+        v.entries.push(entry("Round Off", "0.40", side));
+        classify_sales_invoice(&v, &facts, RAJ, AS_OF).map(|roles| roles.round_off)
+    };
+    let closes = Ok(Some(4));
+    let open = Err(vec![refuse("invoice_party_amount_does_not_close")]);
+    for (class, raises) in [
+        (VoucherType::Sales, EntrySide::Cr),
+        (VoucherType::DebitNote, EntrySide::Cr),
+        (VoucherType::CreditNote, EntrySide::Dr),
+    ] {
+        let lowers = flip(&raises);
+        assert_eq!(
+            with(class.clone(), raises.clone(), "11800.40"),
+            closes,
+            "{class:?}"
+        );
+        assert_eq!(
+            with(class.clone(), lowers.clone(), "11799.60"),
+            closes,
+            "{class:?}"
+        );
+        assert_eq!(with(class.clone(), lowers, "11800.40"), open, "{class:?}");
+        assert_eq!(with(class.clone(), raises, "11799.60"), open, "{class:?}");
+    }
+}
+
+/// A note's reference is the Sales invoice it adjusts: it renders and reads
+/// back against that invoice's number and date, never its own. A note that
+/// names none, or whose customer reads bill-wise, renders nothing, and a note
+/// never writes or expects a New Ref. A Sales invoice that names an original
+/// renders nothing either (#2346).
+#[test]
+fn a_notes_reference_is_its_original_invoice_and_it_carries_no_bill_allocation() {
+    let id = sentinel_uuid(0x1a);
+    let render =
+        |v: &ImportVoucher| render_sales_invoice_xml(v, id, "20260310", "", VoucherAction::Create);
+    let bill_wise = |v: &mut ImportVoucher, on: bool| {
+        v.invoice
+            .as_mut()
+            .unwrap()
+            .observed
+            .as_mut()
+            .unwrap()
+            .party_bill_wise = on;
+    };
+    let mut sales = observed_voucher();
+    bill_wise(&mut sales, false);
+    let xml = readback_xml(&sales);
+    assert_eq!(differences(&sales, &xml), Vec::<String>::new());
+    let own = "<REFERENCEDATE>20260310</REFERENCEDATE><REFERENCE>278</REFERENCE>";
+    assert!(render(&sales).unwrap().contains(own));
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let mut v = note(class.clone());
+        v.invoice.as_mut().unwrap().observed = Some(observed());
+        bill_wise(&mut v, false);
+        let rendered = render(&v).unwrap();
+        // The original's number and date, in the place a Sales invoice has its
+        // own; the note's own date and number stay where they are.
+        assert!(
+            rendered.contains("<DATE>20260310</DATE><EFFECTIVEDATE>20260310</EFFECTIVEDATE><REFERENCEDATE>20260301</REFERENCEDATE><REFERENCE>270</REFERENCE>"),
+            "{class:?}: {rendered}"
+        );
+        assert!(rendered.contains("<VOUCHERNUMBER>278</VOUCHERNUMBER>"));
+        assert!(!rendered.contains("BILLALLOCATIONS"), "{class:?}");
+        assert_eq!(new_ref_party(&v), None, "{class:?}");
+        // Naming no original, it renders nothing.
+        let mut bare = v.clone();
+        bare.invoice.as_mut().unwrap().original_invoice = None;
+        assert_eq!(render(&bare), None, "{class:?}");
+        // Bill-wise as observed: nothing rather than a note On Account.
+        let mut on_bills = v.clone();
+        bill_wise(&mut on_bills, true);
+        assert_eq!(render(&on_bills), None, "{class:?}");
+        assert_eq!(new_ref_party(&on_bills), None, "{class:?}");
+    }
+    let mut sales_with_original = sales.clone();
+    sales_with_original
+        .invoice
+        .as_mut()
+        .unwrap()
+        .original_invoice = original("270", "20260301");
+    assert_eq!(render(&sales_with_original), None);
+    assert_eq!(new_ref_party(&observed_voucher()), Some("Customer A"));
+    // The Sales invoice's own answer, expected as a Debit Note (whose sides
+    // are the Sales invoice's): naming that invoice's own number and date as
+    // its original, nothing differs; naming another, or none, both reference
+    // fields differ, and a number or a date alone differs alone.
+    let mut as_note = sales.clone();
+    as_note.voucher_type = VoucherType::DebitNote;
+    let expect = |as_note: &mut ImportVoucher, named: Option<OriginalInvoice>| {
+        as_note.invoice.as_mut().unwrap().original_invoice = named;
+        differences(as_note, &xml)
+    };
+    assert_eq!(
+        expect(&mut as_note, original("278", "20260310")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        expect(&mut as_note, original("270", "20260301")),
+        vec!["REFERENCE", "REFERENCEDATE"]
+    );
+    assert_eq!(
+        expect(&mut as_note, original("270", "20260310")),
+        vec!["REFERENCE"]
+    );
+    assert_eq!(
+        expect(&mut as_note, original("278", "20260301")),
+        vec!["REFERENCEDATE"]
+    );
+    assert_eq!(
+        expect(&mut as_note, None),
+        vec!["REFERENCE", "REFERENCEDATE"]
+    );
+    // A Sales invoice that names an original has no reference to compare.
+    assert_eq!(
+        differences(&sales_with_original, &xml),
+        vec!["REFERENCE", "REFERENCEDATE"]
+    );
+    // The answer of a Sales invoice to a bill-wise customer carries its New
+    // Ref, which a note never expects, whatever the customer was observed as.
+    let on_bills = observed_voucher();
+    let bills_xml = readback_xml(&on_bills);
+    assert_eq!(differences(&on_bills, &bills_xml), Vec::<String>::new());
+    let mut bills_note = on_bills;
+    bills_note.voucher_type = VoucherType::DebitNote;
+    bills_note.invoice.as_mut().unwrap().original_invoice = original("278", "20260310");
+    assert_eq!(
+        differences(&bills_note, &bills_xml),
+        vec!["bill_allocation"]
+    );
+}
+
+/// A note must name the Sales invoice it adjusts, dated on or before the note
+/// and in the note's financial year, and carries no e-invoice details; a Sales
+/// invoice names none. A voucher `reference` stays refused on every class.
+/// Each is refused under its own code, before any read (#2346).
+#[test]
+fn a_notes_original_invoice_is_required_dated_on_or_before_it_in_its_year() {
+    let judged = |mut v: ImportVoucher, edit: &dyn Fn(&mut ImportVoucher)| {
+        edit(&mut v);
+        validate_invoice_voucher(&v)
+    };
+    let named = |number: &'static str, date: &'static str| {
+        move |v: &mut ImportVoucher| {
+            v.invoice.as_mut().unwrap().original_invoice = original(number, date);
+        }
+    };
+    for class in [VoucherType::CreditNote, VoucherType::DebitNote] {
+        let make = || note(class.clone());
+        assert_eq!(judged(make(), &|_| {}), Ok(()), "{class:?}");
+        // The note is dated 10 March 2026, in the year from 1 April 2025.
+        for (date, expected) in [
+            ("20260310", Ok(())),
+            ("20250401", Ok(())),
+            (
+                "20260311",
+                Err(InvoiceInputCode::NoteOriginalInvoiceAfterNote),
+            ),
+            (
+                "20250331",
+                Err(InvoiceInputCode::NoteOriginalInvoiceOtherYear),
+            ),
+            (
+                "20240310",
+                Err(InvoiceInputCode::NoteOriginalInvoiceOtherYear),
+            ),
+        ] {
+            assert_eq!(
+                judged(make(), &named("270", date)),
+                expected,
+                "{class:?} {date}"
+            );
+        }
+        assert_eq!(
+            judged(make(), &|v| v.invoice.as_mut().unwrap().original_invoice =
+                None),
+            Err(InvoiceInputCode::NoteOriginalInvoiceRequired),
+            "{class:?}"
+        );
+        assert_eq!(
+            judged(make(), &|v| v.invoice.as_mut().unwrap().e_invoice =
+                Some(irn9_e_invoice())),
+            Err(InvoiceInputCode::NoteEInvoiceNotSupported),
+            "{class:?}"
+        );
+        assert_eq!(
+            judged(make(), &|v| v.reference = Some("R-1".to_string())),
+            Err(InvoiceInputCode::ReferenceNotForSales),
+            "{class:?}"
+        );
+    }
+    // A note dated 1 April is in the year that starts that day: an original of
+    // 31 March is in another.
+    let mut april = note(VoucherType::CreditNote);
+    april.date = TallyDate::parse("20260401").unwrap();
+    assert_eq!(
+        judged(april.clone(), &named("270", "20260331")),
+        Err(InvoiceInputCode::NoteOriginalInvoiceOtherYear)
+    );
+    assert_eq!(judged(april, &named("270", "20260401")), Ok(()));
+    assert_eq!(validate_invoice_voucher(&voucher()), Ok(()));
+    assert_eq!(
+        judged(voucher(), &named("270", "20260301")),
+        Err(InvoiceInputCode::OriginalNotForSales)
+    );
+}
+
+/// The original invoice is parsed at the edge: its number in GST rule 46(b)'s
+/// alphabet, its date a calendar date written as a voucher's is, kept as
+/// `YYYYMMDD`; both required, nothing else admitted. A saved Sales invoice,
+/// which names none, serialises byte for byte as before the field existed and
+/// reads back to itself (#2346).
+#[test]
+fn an_original_invoice_is_parsed_at_the_edge_and_a_saved_sales_invoice_serialises_as_before() {
+    for date in ["2026-08-01", "20260801"] {
+        let parsed: OriginalInvoice =
+            serde_json::from_value(json!({"number":"BP/26-27/0010","date":date})).unwrap();
+        assert_eq!(parsed, original("BP/26-27/0010", "20260801").unwrap());
+        assert_eq!(
+            serde_json::to_value(&parsed).unwrap(),
+            json!({"number":"BP/26-27/0010","date":"20260801"})
+        );
+    }
+    for refused in [
+        json!({"number":"BP 0010","date":"2026-08-01"}),
+        json!({"number":"","date":"2026-08-01"}),
+        // Seventeen characters, each in the alphabet: refused for its length.
+        json!({"number":"BP/26-27/00010-AB","date":"2026-08-01"}),
+        json!({"number":"BP/26-27/0010","date":"2026-02-30"}),
+        json!({"number":"BP/26-27/0010","date":"1-Aug-2026"}),
+        json!({"number":"BP/26-27/0010"}),
+        json!({"date":"2026-08-01"}),
+        json!({"number":"BP/26-27/0010","date":"2026-08-01","party":"X"}),
+    ] {
+        assert!(
+            serde_json::from_value::<OriginalInvoice>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    let saved = r#"{"bridge_txn_id":"t1","date":"20260801","voucher_type":"Sales","narration":null,"reference":null,"voucher_number":"BP/26-27/0010","invoice":{"voucher_type_name":"BRIDGE Sales","place_of_supply":"Rajasthan","round_off_ledger":"BRIDGE Round Off","observed":{"voucher_type_guid":"6b43e498-430c-4d5c-bfef-d32e2ab93c85-000000ce","party_state":"Rajasthan","party_registration_type":"Unregistered/Consumer","party_bill_wise":false,"company_state":"Rajasthan","sales_ledgers":["BRIDGE Svc 998313 5%","BRIDGE Svc 998314 5%"]}},"entries":[{"ledger":"BRIDGE Walk-in","amount":"1051.00","side":"Dr"},{"ledger":"BRIDGE Svc 998313 5%","amount":"600.40","side":"Cr"},{"ledger":"BRIDGE Svc 998314 5%","amount":"400.40","side":"Cr"},{"ledger":"BRIDGE CGST 2.5%","amount":"25.02","side":"Cr"},{"ledger":"BRIDGE SGST 2.5%","amount":"25.02","side":"Cr"},{"ledger":"BRIDGE Round Off","amount":"0.16","side":"Cr"}]}"#;
+    let sales = pilot_posted("BP/26-27/0010");
+    assert_eq!(serde_json::to_string(&sales).unwrap(), saved);
+    let read: ImportVoucher = serde_json::from_str(saved).unwrap();
+    assert_eq!(read.invoice, sales.invoice);
+    assert_eq!(serde_json::to_string(&read).unwrap(), saved);
+    // A note's detail carries its original, and reads back to itself.
+    let mut credit = note(VoucherType::CreditNote);
+    credit.invoice.as_mut().unwrap().observed = Some(observed());
+    let written = serde_json::to_string(&credit).unwrap();
+    assert!(written.contains(r#""original_invoice":{"number":"270","date":"20260301"}"#));
+    let read: ImportVoucher = serde_json::from_str(&written).unwrap();
+    assert_eq!(read.invoice, credit.invoice);
+    assert_eq!(serde_json::to_string(&read).unwrap(), written);
+}
+
+/// The approval digest covers the original invoice: a note naming another
+/// number or date is another approval, and a Sales invoice's digest is the
+/// one it was before the field existed (it names none, so nothing is added).
+#[test]
+fn the_approval_digest_covers_a_notes_original_invoice() {
+    let encoded = |detail: &InvoiceDetail| {
+        let mut fields = Vec::new();
+        encode_detail(&mut |field| fields.push(field.to_vec()), detail);
+        fields
+    };
+    let sales = observed_voucher();
+    let sales_fields = encoded(sales.invoice.as_ref().unwrap());
+    assert!(!sales_fields
+        .iter()
+        .any(|field| field == b"original_invoice"));
+    let mut credit = note(VoucherType::CreditNote);
+    credit.invoice.as_mut().unwrap().observed = Some(observed());
+    let base = encoded(credit.invoice.as_ref().unwrap());
+    for (number, date) in [("271", "20260301"), ("270", "20260302")] {
+        let mut other = credit.clone();
+        other.invoice.as_mut().unwrap().original_invoice = original(number, date);
+        assert_ne!(
+            encoded(other.invoice.as_ref().unwrap()),
+            base,
+            "{number} {date}"
+        );
+    }
+    // The note's fields are those without it, with the original's three
+    // inserted just before what was observed (whose first field is "0" when
+    // nothing was).
+    let mut without = credit.invoice.clone().unwrap();
+    without.original_invoice = None;
+    let at = encoded(&InvoiceDetail {
+        observed: None,
+        ..without.clone()
+    })
+    .len()
+        - 1;
+    let mut expected = encoded(&without);
+    expected.splice(
+        at..at,
+        [
+            b"original_invoice".to_vec(),
+            b"270".to_vec(),
+            b"20260301".to_vec(),
+        ],
+    );
+    assert_eq!(base, expected);
+}
+
+/// A note to a bill-wise customer is refused as a Sales invoice to one is, with
+/// the same code, for each class: `new_ref_party` and the render rely on it.
+#[test]
+fn a_note_to_a_bill_wise_customer_is_refused_with_the_sales_invoices_code() {
+    let mut facts = good_facts();
+    facts.get_mut("Customer A").unwrap().bill_wise = Some(true);
+    for class in [
+        VoucherType::Sales,
+        VoucherType::CreditNote,
+        VoucherType::DebitNote,
+    ] {
+        let v = if class == VoucherType::Sales {
+            voucher()
+        } else {
+            note(class.clone())
+        };
+        assert_eq!(
+            classify_sales_invoice(&v, &facts, RAJ, AS_OF),
+            Err(vec![InvoiceRefusal {
+                code: "invoice_party_bill_wise_not_supported",
+                detail: RefusalDetail::Ledger("Customer A".into()),
+            }]),
+            "{class:?}"
+        );
+    }
+}
+
+// ---- Row 2346-N134: a Credit Note sent and read back (11 Nov 2026) ----
+
+/// The request that created `CN/26-27/0001` on the pilot lab's book (its
+/// PROVENANCE table is beside the fixtures).
+const N134_REQUEST: &[u8] = include_bytes!(
+    "../crates/bridge-tally-protocol/tests/fixtures/agent/pilot-lab/pilot-lab-credit-note-request.utf16le.xml"
+);
+/// Tally's read-back of that note at once after the import's answer.
+const N134_READBACK: &[u8] = include_bytes!(
+    "../crates/bridge-tally-protocol/tests/fixtures/agent/pilot-lab/pilot-lab-credit-note-readback.utf16le.xml"
+);
+
+/// Row 2346-N134's Credit Note as a build would save it: `CN/26-27/0001` in
+/// `BRIDGE Credit Note Manual` (GUID ending `-000000e8`), against
+/// `BP/26-27/0010` of 1 Aug 2026, to the walk-in customer, unregistered and
+/// not bill-wise: `BP/26-27/0010`'s legs, each on the other side.
+fn n134_credit_note() -> ImportVoucher {
+    let mut v = pilot_0010();
+    for entry in &mut v.entries {
+        entry.side = flip(&entry.side);
+    }
+    v.voucher_type = VoucherType::CreditNote;
+    v.voucher_number = Some("CN/26-27/0001".to_string());
+    let detail = v.invoice.as_mut().unwrap();
+    detail.voucher_type_name = "BRIDGE Credit Note Manual".to_string();
+    detail.original_invoice = original("BP/26-27/0010", "20260801");
+    detail.observed.as_mut().unwrap().voucher_type_guid = format!("{}-000000e8", pilot_lab_guid());
+    v
+}
+
+/// The native request for row 2346-N134's Credit Note, under the REMOTEID the
+/// row sent, is byte for byte the request Tally created the note from: the
+/// encoding, the envelope, the class's sides, and the original invoice as its
+/// reference. The row's note was dated the day of its original, so the same
+/// render with the original's date moved shows which date goes where: the
+/// note's own `DATE` stays, only `REFERENCEDATE` moves (DERIVED, not sent).
+#[test]
+fn row_n134s_credit_note_renders_byte_for_byte_as_the_request_tally_took() {
+    use crate::agent::agent_import::render_native_vouchers_xml;
+    let company =
+        bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new("BRIDGE PILOT LAB")
+            .unwrap();
+    let remote_id = sentinel_uuid(0x0e31);
+    let note = n134_credit_note();
+    assert_eq!(validate_invoice_voucher(&note), Ok(()));
+    let xml = render_native_vouchers_xml(&company, std::iter::once((&note, remote_id)));
+    let sent = bridge_tally_protocol::encode_tally_xml_request_utf16le(&xml);
+    assert_eq!(utf16le(&sent), utf16le(N134_REQUEST));
+    assert_eq!(sent, N134_REQUEST);
+    let mut earlier = note.clone();
+    earlier.invoice.as_mut().unwrap().original_invoice = original("BP/26-27/0010", "20260731");
+    let moved = render_native_vouchers_xml(&company, std::iter::once((&earlier, remote_id)));
+    assert_eq!(
+        moved,
+        xml.replacen(
+            "<REFERENCEDATE>20260801</REFERENCEDATE>",
+            "<REFERENCEDATE>20260731</REFERENCEDATE>",
+            1
+        )
+    );
+    assert!(moved.contains("<DATE>20260801</DATE><EFFECTIVEDATE>20260801</EFFECTIVEDATE>"));
+}
+
+/// Tally's read-back of row 2346-N134's Credit Note compares with the note as
+/// a build saves it with no difference. The comparer had read only Sales
+/// invoices' answers before. The row's request predates the fetch of
+/// `GSTREGISTRATION` and `CMPGSTIN`, so the answer holds neither:
+/// `pilot_differences` adds them with `with_registration` (DERIVED), as for the
+/// Sales answers. The controls show the comparison can fail on each field the
+/// class decides: the reference's number and date, and the bill allocation.
+#[test]
+fn row_n134s_read_back_of_its_credit_note_has_no_difference() {
+    let note = n134_credit_note();
+    let xml = with_registration(&utf16le(N134_READBACK));
+    let wire::Readback::One(read) = wire::parse_invoice_readback(&xml).unwrap() else {
+        panic!("one voucher expected");
+    };
+    assert_eq!(
+        read.fields.get("REFERENCE").map(String::as_str),
+        Some("BP/26-27/0010")
+    );
+    assert_eq!(
+        read.fields.get("REFERENCEDATE").map(String::as_str),
+        Some("20260801")
+    );
+    assert_eq!(
+        read.fields.get("VOUCHERNUMBER").map(String::as_str),
+        Some("CN/26-27/0001")
+    );
+    assert_eq!(read.legs.len(), 6);
+    assert_eq!(
+        pilot_differences(&note, N134_READBACK, "20260801"),
+        Vec::<String>::new()
+    );
+    let with = |edit: &dyn Fn(&mut ImportVoucher)| {
+        let mut v = n134_credit_note();
+        edit(&mut v);
+        pilot_differences(&v, N134_READBACK, "20260801")
+    };
+    let named = |number: &'static str, date: &'static str| {
+        move |v: &mut ImportVoucher| {
+            v.invoice.as_mut().unwrap().original_invoice = original(number, date);
+        }
+    };
+    assert_eq!(with(&named("BP/26-27/0011", "20260801")), vec!["REFERENCE"]);
+    assert_eq!(
+        with(&named("BP/26-27/0010", "20260731")),
+        vec!["REFERENCEDATE"]
+    );
+    // The note's own number as its reference, as a Sales invoice has it, differs.
+    assert_eq!(with(&named("CN/26-27/0001", "20260801")), vec!["REFERENCE"]);
+    // Observed bill-wise, a note still expects no allocation: the answer has none.
+    assert_eq!(
+        with(&|v| v
+            .invoice
+            .as_mut()
+            .unwrap()
+            .observed
+            .as_mut()
+            .unwrap()
+            .party_bill_wise = true),
+        Vec::<String>::new()
+    );
+    // An allocation on the customer's leg is a difference.
+    let customer_leg = "<LEDGERNAME>BRIDGE Walk-in</LEDGERNAME>";
+    let raw = utf16le(N134_READBACK);
+    assert_eq!(raw.matches(customer_leg).count(), 1);
+    let allocated = raw.replacen(
+        customer_leg,
+        &format!("{customer_leg}<BILLALLOCATIONS.LIST><NAME>CN/26-27/0001</NAME><BILLTYPE>New Ref</BILLTYPE><AMOUNT>1051.00</AMOUNT></BILLALLOCATIONS.LIST>"),
+        1,
+    );
+    let wire::Readback::One(read) =
+        wire::parse_invoice_readback(&with_registration(&allocated)).unwrap()
+    else {
+        panic!("one voucher expected");
+    };
+    assert_eq!(
+        invoice_readback_differences(&note, &read, "20260801"),
+        vec!["bill_allocation"]
+    );
+}
+
+#[path = "agent_import_purchase_tests.rs"]
+mod purchase_tests;

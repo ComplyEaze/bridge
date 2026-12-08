@@ -1,0 +1,6 @@
+package.json
+pnpm-lock.yaml
+src-tauri/Cargo.lock
+src-tauri/Cargo.toml
+src-tauri/crates/bridge-bank-statement/Cargo.toml
+reviewer: lamemustafa

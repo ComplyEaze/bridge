@@ -50,6 +50,8 @@ pub mod entity_269st_gap;
 pub mod error;
 pub mod financial_statements;
 pub mod findings;
+pub mod gst_ledgers_3b;
+pub mod gst_outward_books;
 pub mod high_value_register;
 pub mod invariants;
 pub mod knock_off_candidates;
@@ -104,11 +106,6 @@ pub struct Engagement {
     pub label: String,
     pub assessment_year: String,
     pub period: Window,
-    /// The directory of the read. Empty for an engagement built for a book the caller holds
-    /// ([`Engagement::from_toml_for_read`]); never give that to `Read::open`. [`load_book`] refuses
-    /// such an engagement, and the field stays `pub` until the engagement is split into two types.
-    pub read_dir: PathBuf,
-    pub allow_unbracketed_read: bool,
     /// `[client.tally]` `company_guid` + `books_from`: the company every read must come from
     /// (C5-client), or `None` when the config does not pin one.
     pub company_pin: Option<CompanyPin>,
@@ -234,17 +231,59 @@ pub struct Engagement {
     /// `clause44`-only: its three name locations, bound. Filled by [`Engagement::bind`]; see
     /// [`Clause44Config`].
     pub clause44: Clause44Config,
+    /// `gst_ledgers_3b`-only: its two name locations, bound. Filled by [`Engagement::bind`]; see
+    /// [`GstLedgers3bConfig`].
+    pub gst_ledgers_3b: GstLedgers3bConfig,
     /// The parsed config, kept only so [`Engagement::bind`] can read `[ledger_ids]`/
     /// `[group_ids]` (`binding::bind`) without re-parsing the source text. Not part of this
     /// struct's public contract: a field a caller should read directly (`cash_groups` and the
     /// rest above) is exposed as its own field instead.
     raw_cfg: toml::Table,
-    /// The directory `[snapshot].path` and a legacy trade-creditor source are relative to.
-    base_dir: PathBuf,
-    /// Built by [`Engagement::from_toml_for_read`]: no `[snapshot]`, no directory. [`load_book`]
-    /// refuses such an engagement, so it cannot reach a directory by any path; its book comes from
-    /// the caller, and the tests run on it through [`registry`].
-    in_memory: bool,
+    /// What a `legacy_json` trade-creditor source in this config's own `[roles]` read, when the
+    /// engagement was parsed with a directory ([`Engagement::from_toml`]); `None` otherwise. An
+    /// engagement holds no path, so this is the only file it can ever have read.
+    legacy_read: Option<LegacyRead>,
+}
+
+/// A `legacy_json` trade-creditor source and what reading it gave: the ledger names, or the
+/// message of the `AuditError::Config` the read refused with (an error is not `Clone`, and binding
+/// runs once per test).
+#[derive(Debug, Clone)]
+struct LegacyRead {
+    source: toml::Value,
+    names: std::result::Result<Vec<String>, String>,
+}
+
+/// An engagement whose book is read from a directory ([`Engagement::from_toml`]): the
+/// configuration both kinds share (an [`Engagement`], through `Deref` and `DerefMut`), and the
+/// read's directory. Changing or replacing the shared configuration cannot give it a path: an
+/// `Engagement` holds none. Only this type can be given to
+/// [`load_book`] and [`registry::run_canonical`]; an engagement for a book the caller holds
+/// ([`Engagement::from_toml_for_read`]) is a plain [`Engagement`] and has no directory to give.
+///
+/// ```compile_fail
+/// let held = bridge_tax_audit::Engagement::from_toml_for_read("").unwrap();
+/// let _ = bridge_tax_audit::load_book(&held);
+/// ```
+#[derive(Debug, Clone)]
+pub struct DirectoryEngagement {
+    engagement: Engagement,
+    /// The directory of the read: `[snapshot].path` under the config's directory.
+    pub read_dir: PathBuf,
+    pub allow_unbracketed_read: bool,
+}
+
+impl std::ops::Deref for DirectoryEngagement {
+    type Target = Engagement;
+    fn deref(&self) -> &Engagement {
+        &self.engagement
+    }
+}
+
+impl std::ops::DerefMut for DirectoryEngagement {
+    fn deref_mut(&mut self) -> &mut Engagement {
+        &mut self.engagement
+    }
 }
 
 /// `[loans]` from the client config, bound. Empty when the config has no `[loans]` table: the
@@ -415,27 +454,8 @@ impl BookKeepingQualityConfig {
                 .cloned()
                 .collect())
         };
-        let heads = match &self.tax_ledgers {
-            None => return Err(missing("tax_ledgers")),
-            Some(TaxLedgers::NotATable) => {
-                return Err(AuditError::Config(
-                    "book_keeping_quality: [roles].tax_ledgers is not a table".to_string(),
-                ))
-            }
-            Some(TaxLedgers::Heads(heads)) => heads,
-        };
-        let mut tax_ledgers_by_head: BTreeMap<String, String> = BTreeMap::new();
-        for (head, ledgers) in heads {
-            for ledger in ledgers {
-                if let Some(other) = tax_ledgers_by_head.insert(ledger.clone(), head.clone()) {
-                    if other != *head {
-                        return Err(AuditError::Config(format!(
-                            "book_keeping_quality: ledger {ledger:?} is listed under GST heads {other:?} and {head:?}; the reference keeps the one later in the file, which is not known here"
-                        )));
-                    }
-                }
-            }
-        }
+        let tax_ledgers_by_head =
+            tax_ledgers_by_head(self.tax_ledgers.as_ref(), "book_keeping_quality")?;
         let payment_channel_debtors =
             set(&self.payment_channel_debtors, "payment_channel_debtors")?;
         let gst_payment_ledgers = set(&self.gst_payment_ledgers, "gst_payment_ledgers")?;
@@ -467,6 +487,52 @@ impl BookKeepingQualityConfig {
             writeoff_discount_ledgers,
         })
     }
+}
+
+/// `[roles].tax_ledgers` flattened to ledger -> GST head, as the reference's `tax_ledgers_by_head`
+/// flattens it, for `test`: refused when absent or not a table. One divergence, a refusal: a
+/// ledger listed under two different heads. The reference keeps the head that comes last in the
+/// file; the parsed TOML here does not keep the file's order, so which head is last cannot be known.
+fn tax_ledgers_by_head(
+    tax_ledgers: Option<&TaxLedgers>,
+    test: &str,
+) -> Result<BTreeMap<String, String>> {
+    let heads = match tax_ledgers {
+        None => {
+            return Err(AuditError::Config(
+                "client config missing required key 'roles.tax_ledgers'".to_string(),
+            ))
+        }
+        Some(TaxLedgers::NotATable) => {
+            return Err(AuditError::Config(format!(
+                "{test}: [roles].tax_ledgers is not a table"
+            )))
+        }
+        Some(TaxLedgers::Heads(heads)) => heads,
+    };
+    let mut by_head: BTreeMap<String, String> = BTreeMap::new();
+    for (head, ledgers) in heads {
+        for ledger in ledgers {
+            if let Some(other) = by_head.insert(ledger.clone(), head.clone()) {
+                if other != *head {
+                    return Err(AuditError::Config(format!(
+                        "{test}: ledger {ledger:?} is listed under GST heads {other:?} and {head:?}; the reference keeps the one later in the file, which is not known here"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(by_head)
+}
+
+/// `gst_ledgers_3b`'s own name locations, bound by [`Engagement::bind`]; each `None` when absent,
+/// and the test then refuses, as the reference's `role_ledger_set` requires the key.
+#[derive(Debug, Clone, Default)]
+pub struct GstLedgers3bConfig {
+    /// `[roles].payable_ledgers`.
+    pub payable_ledgers: Option<Vec<String>>,
+    /// `[roles].rcm_tax_ledgers`.
+    pub rcm_tax_ledgers: Option<Vec<String>>,
 }
 
 /// `clause44`'s own name locations, bound by [`Engagement::bind`]; empty before binding. The two
@@ -562,20 +628,30 @@ const LEGACY_SNAPSHOT_KEYS: [&str; 10] = [
 ];
 
 impl Engagement {
-    /// Parse a client config; `[snapshot].path` is relative to `base_dir`.
-    pub fn from_toml(text: &str, base_dir: &Path) -> Result<Self> {
-        Self::parse(text, Some(base_dir))
+    /// Parse a client config; `[snapshot].path`, and the file a `legacy_json` trade-creditor
+    /// source names, are relative to `base_dir`. That file is read here, and what it gave is
+    /// returned by [`Engagement::bind`] at the point the reference reads it.
+    pub fn from_toml(text: &str, base_dir: &Path) -> Result<DirectoryEngagement> {
+        let (engagement, read_dir, allow_unbracketed_read) = Self::parse(text, Some(base_dir))?;
+        Ok(DirectoryEngagement {
+            engagement,
+            read_dir,
+            allow_unbracketed_read,
+        })
     }
 
     /// Parse a client config for a book the caller already holds (a read Bridge made itself): no
     /// `[snapshot]` table is allowed, there is no directory, and the result can never be given to
-    /// [`load_book`]. Everything else is read and refused exactly as [`Engagement::from_toml`] does,
-    /// except a `legacy_json` trade-creditor source, which names a file and so is refused here.
+    /// [`load_book`] (it is not a [`DirectoryEngagement`]). Everything else is read and refused
+    /// exactly as [`Engagement::from_toml`] does, except a `legacy_json` trade-creditor source,
+    /// which names a file and so is refused here.
     pub fn from_toml_for_read(text: &str) -> Result<Self> {
-        Self::parse(text, None)
+        Self::parse(text, None).map(|(engagement, _, _)| engagement)
     }
 
-    fn parse(text: &str, base_dir: Option<&Path>) -> Result<Self> {
+    /// The shared configuration, the read's directory and whether an unbracketed read is allowed
+    /// (an empty directory and `false` with no `base_dir`).
+    fn parse(text: &str, base_dir: Option<&Path>) -> Result<(Self, PathBuf, bool)> {
         let cfg: toml::Table = toml::from_str(text)
             .map_err(|e| AuditError::Config(format!("engagement TOML: {e}")))?;
         let table = |name: &str| {
@@ -947,18 +1023,25 @@ not YYYY-MM-DD"
                 }
             }
         }
-        Ok(Self {
+        let read_dir = base_dir.map_or_else(PathBuf::new, |b| b.join(path));
+        let allow_unbracketed_read = snapshot
+            .get("allow_unbracketed_read")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(false);
+        let legacy_read = base_dir.and_then(|b| {
+            let source = roles.get("trade_creditors_source")?;
+            is_legacy(Some(source)).then(|| LegacyRead {
+                source: source.clone(),
+                names: read_legacy_names(source, b),
+            })
+        });
+        let engagement = Self {
             label: string(client, "label")?,
             assessment_year: string(client, "assessment_year")?,
             period: Window {
                 from: date(period, "start")?,
                 to: date(period, "end")?,
             },
-            read_dir: base_dir.map_or_else(PathBuf::new, |b| b.join(path)),
-            allow_unbracketed_read: snapshot
-                .get("allow_unbracketed_read")
-                .and_then(toml::Value::as_bool)
-                .unwrap_or(false),
             company_pin,
             cash_groups: strings(roles, "cash_groups")?,
             bank_groups: strings(roles, "bank_groups")?,
@@ -992,6 +1075,7 @@ not YYYY-MM-DD"
             tds,
             book_keeping_quality: BookKeepingQualityConfig::default(),
             clause44: Clause44Config::default(),
+            gst_ledgers_3b: GstLedgers3bConfig::default(),
             client_state: tds_payees::read_client_state(client)?,
             deductor_activity: tds_payees::read_deductor_activity(&cfg)?,
             entity_type: client
@@ -1018,10 +1102,10 @@ not YYYY-MM-DD"
             clause21a: cfg.get("clause21a").cloned(),
             creditor_ageing: CreditorAgeingConfig::default(),
             statutory_dues: StatutoryDuesConfig::default(),
-            base_dir: base_dir.map_or_else(PathBuf::new, Path::to_path_buf),
-            in_memory,
+            legacy_read,
             raw_cfg: cfg,
-        })
+        };
+        Ok((engagement, read_dir, allow_unbracketed_read))
     }
 
     /// Bind this engagement's ledger and group names to `book` by Tally identity, or refuse.
@@ -1033,26 +1117,36 @@ not YYYY-MM-DD"
     }
 
     /// The ledger names a `legacy_json` trade-creditor source reads, or `None` for any other
-    /// source. This is the one place an engagement reads such a file, and a held-book engagement
-    /// refuses to: its source can be set after parsing (the field is public), and the parse-time
-    /// refusal (`CFG-legacy-for-read`) cannot see that.
+    /// source: what the read made at parse time gave, for the source this config's own `[roles]`
+    /// named. Any other `legacy_json` source (the field is public, so one can be set after parsing,
+    /// and a held-book engagement read none) is refused: the engagement holds no path to read it
+    /// from.
     pub(crate) fn legacy_creditor_names(
         &self,
         source: Option<&toml::Value>,
     ) -> Result<Option<Vec<String>>> {
-        let legacy = source
-            .and_then(toml::Value::as_table)
-            .and_then(|t| t.get("kind"))
-            .and_then(toml::Value::as_str)
-            == Some("legacy_json");
-        if self.in_memory && legacy {
-            return Err(AuditError::refused(
-                "CFG-no-directory",
-                "a legacy_json trade-creditor source names a file, and this engagement has no directory",
-            ));
+        if !is_legacy(source) {
+            return Ok(None);
         }
-        legacy_trade_creditor_names(source, &self.base_dir)
+        match &self.legacy_read {
+            Some(read) if Some(&read.source) == source => {
+                read.names.clone().map(Some).map_err(AuditError::Config)
+            }
+            _ => Err(AuditError::refused(
+                "CFG-no-directory",
+                "a legacy_json trade-creditor source names a file this engagement did not read: only its own [roles], parsed with a directory, is read",
+            )),
+        }
     }
+}
+
+/// Whether a trade-creditor source is a `legacy_json` one.
+fn is_legacy(source: Option<&toml::Value>) -> bool {
+    source
+        .and_then(toml::Value::as_table)
+        .and_then(|t| t.get("kind"))
+        .and_then(toml::Value::as_str)
+        == Some("legacy_json")
 }
 
 /// The ledger names a `legacy_json` trade-creditor source reads (`derived.fs.trade_creditors[]
@@ -1062,13 +1156,24 @@ pub fn legacy_trade_creditor_names(
     source: Option<&toml::Value>,
     base_dir: &Path,
 ) -> Result<Option<Vec<String>>> {
-    let Some(src) = source.and_then(toml::Value::as_table) else {
-        return Ok(None);
-    };
-    if src.get("kind").and_then(toml::Value::as_str) != Some("legacy_json") {
-        return Ok(None);
+    match source {
+        Some(src) if is_legacy(source) => read_legacy_names(src, base_dir)
+            .map(Some)
+            .map_err(AuditError::Config),
+        _ => Ok(None),
     }
-    let bad = |what: String| AuditError::Config(format!("legacy trade-creditor source: {what}"));
+}
+
+/// Read a `legacy_json` source's file: its ledger names, or the message of the config error that
+/// refuses it.
+fn read_legacy_names(
+    source: &toml::Value,
+    base_dir: &Path,
+) -> std::result::Result<Vec<String>, String> {
+    let src = source
+        .as_table()
+        .ok_or("legacy trade-creditor source: not a table")?;
+    let bad = |what: String| format!("legacy trade-creditor source: {what}");
     let path = src
         .get("path")
         .and_then(toml::Value::as_str)
@@ -1087,8 +1192,7 @@ pub fn legacy_trade_creditor_names(
                 .map(str::to_string)
                 .ok_or_else(|| bad(format!("{path}: a row has no ledger name")))
         })
-        .collect::<Result<Vec<_>>>()
-        .map(Some)
+        .collect()
 }
 
 /// The trade creditors `creditor_ageing_43bh` ages: the reference's `trade_creditors`, on a bound
@@ -1168,13 +1272,7 @@ pub fn rules_for(engagement: &Engagement) -> Result<Rules> {
 }
 
 /// Read and verify the engagement's read, and build its book (C1-C10).
-pub fn load_book(engagement: &Engagement) -> Result<book::Book> {
-    if engagement.in_memory {
-        return Err(AuditError::refused(
-            "CFG-no-directory",
-            "this engagement was built for a book the caller holds and names no read directory",
-        ));
-    }
+pub fn load_book(engagement: &DirectoryEngagement) -> Result<book::Book> {
     let read = Read::open(&engagement.read_dir)?;
     read.check(
         &engagement.period,
@@ -1198,7 +1296,10 @@ pub fn cash_44ab_on(
 }
 
 /// Read, verify, build the book, run `cash_44ab` and return its canonical parity dump.
-pub fn cash_44ab_canonical(engagement: &Engagement, rules: &Rules) -> Result<serde_json::Value> {
+pub fn cash_44ab_canonical(
+    engagement: &DirectoryEngagement,
+    rules: &Rules,
+) -> Result<serde_json::Value> {
     cash_44ab_on(engagement, &load_book(engagement)?, rules)
 }
 
@@ -1247,7 +1348,7 @@ pub fn counter_cheques_40a3_on(
 
 /// Read, verify, build the book, run `counter_cheques_40a3` and return its canonical parity dump.
 pub fn counter_cheques_40a3_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
 ) -> Result<serde_json::Value> {
     counter_cheques_40a3_on(engagement, &load_book(engagement)?, rules)
@@ -1255,7 +1356,7 @@ pub fn counter_cheques_40a3_canonical(
 
 /// Read, verify, build the book, run `cash_payments_40a3` and return its canonical parity dump.
 pub fn cash_payments_40a3_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
 ) -> Result<serde_json::Value> {
     cash_payments_40a3_on(engagement, &load_book(engagement)?, rules)
@@ -1349,7 +1450,10 @@ pub fn loans_interest_on(
 }
 
 /// Read, verify, build the book, run `depreciation` and return its canonical parity dump.
-pub fn depreciation_canonical(engagement: &Engagement, rules: &Rules) -> Result<serde_json::Value> {
+pub fn depreciation_canonical(
+    engagement: &DirectoryEngagement,
+    rules: &Rules,
+) -> Result<serde_json::Value> {
     depreciation_on(engagement, &load_book(engagement)?, rules)
 }
 
@@ -1712,7 +1816,7 @@ pub fn read_scope_on(book: &book::Book, rules: &Rules) -> Result<serde_json::Val
 
 /// Read, verify, build the book, run `cash_book_integrity` and return its canonical parity dump.
 pub fn cash_book_integrity_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
 ) -> Result<serde_json::Value> {
     cash_book_integrity_on(engagement, &load_book(engagement)?, rules)
@@ -1735,7 +1839,7 @@ pub fn ledger_scrutiny_on(
 
 /// Read, verify, build the book, run `ledger_scrutiny` and return its canonical parity dump.
 pub fn ledger_scrutiny_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
 ) -> Result<serde_json::Value> {
     ledger_scrutiny_on(engagement, &load_book(engagement)?, rules)
@@ -1776,7 +1880,7 @@ pub fn book_keeping_quality_on(
 
 /// Read, verify, build the book, run `stale_balances_41_1` and return its canonical parity dump.
 pub fn stale_balances_41_1_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
 ) -> Result<serde_json::Value> {
     stale_balances_41_1_on(engagement, &load_book(engagement)?, rules)
@@ -1784,7 +1888,7 @@ pub fn stale_balances_41_1_canonical(
 
 /// Read, verify, build the book, run `trial_balance` and return its canonical parity dump.
 pub fn trial_balance_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
 ) -> Result<serde_json::Value> {
     trial_balance_on(engagement, &load_book(engagement)?, rules)
@@ -1811,7 +1915,7 @@ pub fn financial_statements_on(
 
 /// Read, verify, build the book, run `financial_statements` and return its canonical parity dump.
 pub fn financial_statements_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
     report_totals: Option<&financial_statements::ReportTotals>,
 ) -> Result<serde_json::Value> {
@@ -2108,6 +2212,67 @@ pub fn clause44_on(
     canonical::canonical_test_result(book, &result, Some(module_check))
 }
 
+/// `gst_ledgers_3b`'s inputs from a bound engagement, refused in the order the reference's pack
+/// reads them: `[roles].tax_ledgers`, `.round_off_ledgers`, `.payable_ledgers` (before any test),
+/// `.rcm_tax_ledgers`, the GSTR-3B document, then `[tds].goods_carriage_ledgers` (each mapped to
+/// 194C). An engagement whose `[documents].gstr3b` holds anything but an empty string, or whose
+/// caller holds a GSTR-3B, is refused, and so is one whose `[documents]` is not a table
+/// ([`gst_ledgers_3b::no_gstr3b`], which also records where that refuses more than the reference:
+/// a falsy `[documents].gstr3b`, a GSTR-3B with no row in the period).
+fn gst_ledgers_3b_inputs(
+    bound: &Engagement,
+    caller: &registry::CallerData,
+) -> Result<(gst_ledgers_3b::Inputs, gst_ledgers_3b::NoGstr3b)> {
+    let missing =
+        |key: &str| AuditError::Config(format!("client config missing required key 'roles.{key}'"));
+    let tax_ledgers = tax_ledgers_by_head(
+        bound.book_keeping_quality.tax_ledgers.as_ref(),
+        gst_ledgers_3b::TEST_ID,
+    )?;
+    let roles = bound.raw_cfg.get("roles").and_then(toml::Value::as_table);
+    if !roles.is_some_and(|r| r.contains_key("round_off_ledgers")) {
+        return Err(missing("round_off_ledgers"));
+    }
+    let set = |v: &Option<Vec<String>>, key: &str| -> Result<BTreeSet<String>> {
+        Ok(v.as_ref()
+            .ok_or_else(|| missing(key))?
+            .iter()
+            .cloned()
+            .collect())
+    };
+    let payable_ledgers = set(&bound.gst_ledgers_3b.payable_ledgers, "payable_ledgers")?;
+    let rcm_tax_ledgers = set(&bound.gst_ledgers_3b.rcm_tax_ledgers, "rcm_tax_ledgers")?;
+    let none = gst_ledgers_3b::no_gstr3b(bound, caller)?;
+    let goods_carriage_ledgers = match &bound.tds {
+        None => BTreeSet::new(),
+        Some(tds) => tds_payees::goods_carriage_ledgers(tds)?.clone(),
+    };
+    let inputs = gst_ledgers_3b::Inputs {
+        tax_ledgers,
+        payable_ledgers,
+        rcm_tax_ledgers,
+        round_off_ledgers: bound.round_off_ledgers.iter().cloned().collect(),
+        goods_carriage_ledgers,
+    };
+    Ok((inputs, none))
+}
+
+/// Run `gst_ledgers_3b` on an already-built book, for an engagement with no GSTR-3B: its
+/// canonical parity dump, with its module check (LEDGER-1 to LEDGER-3). See
+/// `gst_ledgers_3b_inputs` for what is required and refused.
+pub fn gst_ledgers_3b_on(
+    engagement: &Engagement,
+    book: &book::Book,
+    rules: &Rules,
+    caller: &registry::CallerData,
+) -> Result<serde_json::Value> {
+    let (bound, _report) = engagement.bind(book)?;
+    let (inputs, none) = gst_ledgers_3b_inputs(&bound, caller)?;
+    let result = gst_ledgers_3b::run(book, rules, &bound.period, &inputs, none)?;
+    let module_check = gst_ledgers_3b::check_invariants(book, &result)?;
+    canonical::canonical_test_result(book, &result, Some(module_check))
+}
+
 /// Run `related_parties_cl23` on an already-built book: its canonical parity dump, with its
 /// module check (SUM-1, XCL-1).
 pub fn related_parties_cl23_on(
@@ -2185,13 +2350,16 @@ pub fn tds_interest_201_on(
 }
 
 /// Read, verify, build the book, run `tds_payees` and return its canonical parity dump.
-pub fn tds_payees_canonical(engagement: &Engagement, rules: &Rules) -> Result<serde_json::Value> {
+pub fn tds_payees_canonical(
+    engagement: &DirectoryEngagement,
+    rules: &Rules,
+) -> Result<serde_json::Value> {
     tds_payees_on(engagement, &load_book(engagement)?, rules)
 }
 
 /// Read, verify, build the book, run `applicability_44ab` and return its canonical parity dump.
 pub fn applicability_44ab_canonical(
-    engagement: &Engagement,
+    engagement: &DirectoryEngagement,
     rules: &Rules,
     comparisons: &applicability_44ab::TurnoverInputs,
 ) -> Result<serde_json::Value> {
@@ -2536,5 +2704,154 @@ mod clause44_inputs_tests {
             refused("Composition", "Bank_Charges"),
             ("clause44.money_category_by_ledger", "Bank Int".to_string())
         );
+    }
+}
+
+#[cfg(test)]
+mod gst_ledgers_3b_inputs_tests {
+    use super::*;
+
+    const HEAD: &str = "[client]\nlabel = \"T\"\nassessment_year = \"2026-27\"\n\n[period]\n\
+                        start = \"2025-04-01\"\nend = \"2026-03-31\"\n\n[roles]\ncash_groups = []\n\
+                        bank_groups = []\n";
+
+    fn engagement(text: &str) -> Engagement {
+        let names = ["Cgst", "Pay", "Rcm", "Round", "Freight"];
+        let book = book::Book {
+            ledgers: names
+                .iter()
+                .map(|n| {
+                    let ledger = book::Ledger {
+                        name: (*n).to_string(),
+                        parent: "Indirect Expenses".to_string(),
+                        chain: vec!["Indirect Expenses".to_string()],
+                        chain_complete: true,
+                        master_opening_paise: 0,
+                        pan: String::new(),
+                        gstin: String::new(),
+                        guid: String::new(),
+                        masterid: None,
+                    };
+                    ((*n).to_string(), ledger)
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let e = Engagement::from_toml_for_read(text).unwrap();
+        e.bind(&book).unwrap().0
+    }
+
+    fn inputs(roles: &str, tables: &str) -> Result<gst_ledgers_3b::Inputs> {
+        let e = engagement(&format!("{HEAD}{roles}\n{tables}"));
+        gst_ledgers_3b_inputs(&e, &registry::CallerData::default()).map(|(i, _)| i)
+    }
+
+    const ROLES: &str = "tax_ledgers = { cgst = [\"Cgst\"] }\nround_off_ledgers = [\"Round\"]\n\
+                         payable_ledgers = [\"Pay\"]\nrcm_tax_ledgers = [\"Rcm\"]";
+    const TDS: &str = "[tds]\npayee_aliases = {}\ngoods_carriage_ledgers = [\"Freight\"]\n\
+                       [tds.nature_by_ledger]\nFreight = \"194C\"\n";
+
+    fn refused_3b(r: Result<gst_ledgers_3b::Inputs>) -> bool {
+        matches!(
+            r,
+            Err(AuditError::DocumentNotPorted {
+                test: "gst_ledgers_3b",
+                document: "GSTR-3B"
+            })
+        )
+    }
+
+    /// Each bound role reaches its own input; with no `[tds]` there is no goods-carriage ledger.
+    #[test]
+    fn each_role_reaches_its_own_input() {
+        let set = |n: &str| BTreeSet::from([n.to_string()]);
+        let i = inputs(ROLES, TDS).unwrap();
+        assert_eq!(
+            i.tax_ledgers,
+            BTreeMap::from([("Cgst".to_string(), "cgst".to_string())])
+        );
+        assert_eq!(
+            (
+                i.payable_ledgers,
+                i.rcm_tax_ledgers,
+                i.round_off_ledgers,
+                i.goods_carriage_ledgers
+            ),
+            (set("Pay"), set("Rcm"), set("Round"), set("Freight"))
+        );
+        assert!(inputs(ROLES, "").unwrap().goods_carriage_ledgers.is_empty());
+    }
+
+    /// The four required keys are refused in the order the reference's pack reads them; a ledger
+    /// under two heads and a goods-carriage ledger not mapped to 194C are refused.
+    #[test]
+    fn missing_roles_two_heads_and_an_unmapped_goods_ledger_are_refused() {
+        let lines: Vec<&str> = ROLES.lines().collect();
+        let config = |r: Result<gst_ledgers_3b::Inputs>| match r {
+            Err(AuditError::Config(m)) => m,
+            other => panic!("not a config refusal: {other:?}"),
+        };
+        for (n, key) in [
+            "tax_ledgers",
+            "round_off_ledgers",
+            "payable_ledgers",
+            "rcm_tax_ledgers",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(
+                config(inputs(&lines[..n].join("\n"), "")),
+                format!("client config missing required key 'roles.{key}'")
+            );
+        }
+        let two = ROLES.replace(
+            "{ cgst = [\"Cgst\"] }",
+            "{ a = [\"Cgst\"], b = [\"Cgst\"] }",
+        );
+        assert!(config(inputs(&two, "")).starts_with(
+            "gst_ledgers_3b: ledger \"Cgst\" is listed under GST heads \"a\" and \"b\""
+        ));
+        let unmapped = TDS.replace("\"194C\"", "\"194I\"");
+        assert!(config(inputs(ROLES, &unmapped)).contains("not mapped to 194C"));
+    }
+
+    /// A GSTR-3B named in `[documents]` is refused, failing closed on a falsy value the reference
+    /// reads as no document (`false`); an empty name is no document. A `[documents]` that is not a
+    /// table (a value, or an array of tables), which ends the reference's run, is refused as a
+    /// client config error. A GSTR-3B the caller holds, named as loaded or as a comparison
+    /// turnover, is refused.
+    #[test]
+    fn a_gstr3b_named_or_held_is_refused() {
+        let named = |value: &str| inputs(ROLES, &format!("[documents]\ngstr3b = {value}\n"));
+        assert!(refused_3b(named("\"gst/3b.xls\"")));
+        assert!(refused_3b(named("false")));
+        assert!(named("\"\"").is_ok());
+        for text in [
+            format!("documents = \"x\"\n{HEAD}{ROLES}\n"),
+            format!("{HEAD}{ROLES}\n[[documents]]\ngstr3b = \"\"\n"),
+        ] {
+            let e = engagement(&text);
+            assert!(matches!(
+                gst_ledgers_3b_inputs(&e, &registry::CallerData::default()),
+                Err(AuditError::Config(m)) if m == "client config [documents] is not a table"
+            ));
+        }
+        let e = engagement(&format!("{HEAD}{ROLES}\n"));
+        let caller = registry::CallerData {
+            named_documents: [books_examined::CallerNamedDocument::Gstr3b].into(),
+            ..Default::default()
+        };
+        assert!(refused_3b(
+            gst_ledgers_3b_inputs(&e, &caller).map(|(i, _)| i)
+        ));
+        let mut caller = registry::CallerData::default();
+        caller.turnover_inputs.gstr3b = Some(applicability_44ab::ComparisonTurnover {
+            turnover_paise: 1,
+            coverage: "full".to_string(),
+        });
+        assert!(refused_3b(
+            gst_ledgers_3b_inputs(&e, &caller).map(|(i, _)| i)
+        ));
     }
 }

@@ -10,6 +10,7 @@
 //! capture printed, `Auto Retain`, unless a test sets one with
 //! [`with_sub_method`].
 use super::post::numbering::{admit_numbering, OwnNumber};
+use crate::agent::failure_code::AgentResponseCode;
 use crate::agent::responses::{
     enforce_jsonrpc_response_byte_cap, enforce_mcp_result_byte_cap, enforce_response_byte_cap,
 };
@@ -122,7 +123,7 @@ pub(in crate::agent) fn four_types_through_the_caps(
     mut structured: Value,
     at: &str,
     max_bytes: usize,
-) -> Result<Value, String> {
+) -> Result<Value, AgentResponseCode> {
     let automatic = |sub_method| VoucherTypeNumbering::Observed {
         method: SeriesNumberingMethod::Automatic(sub_method),
         duplicates: DuplicateSetting::NotPrevented,

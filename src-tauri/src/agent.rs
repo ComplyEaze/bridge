@@ -51,6 +51,7 @@ mod cash_flow;
 mod company_features;
 #[path = "agent_failure_code.rs"]
 mod failure_code;
+use failure_code::{AgentSettingCode, AgentToolCode};
 #[path = "agent_gst_status.rs"]
 mod gst_status;
 #[path = "agent_gst_uncertain.rs"]
@@ -484,24 +485,24 @@ enum Redaction {
 }
 
 impl Redaction {
-    fn from_env() -> Result<Self, String> {
+    fn from_env() -> Result<Self, AgentSettingCode> {
         match env::var("BRIDGE_AGENT_REDACTION") {
             Ok(value) => Self::from_setting(Some(&value)),
             Err(env::VarError::NotPresent) => Self::from_setting(None),
-            Err(_) => Err("redaction_setting_invalid".to_string()),
+            Err(_) => Err(AgentSettingCode::RedactionSettingInvalid),
         }
     }
 
-    fn from_setting(value: Option<&str>) -> Result<Self, String> {
+    fn from_setting(value: Option<&str>) -> Result<Self, AgentSettingCode> {
         value.map_or(Ok(Self::None), Self::parse)
     }
 
-    fn parse(value: &str) -> Result<Self, String> {
+    fn parse(value: &str) -> Result<Self, AgentSettingCode> {
         match value {
             "none" => Ok(Self::None),
             "mask_parties" => Ok(Self::MaskParties),
             "drop_narration" => Ok(Self::DropNarration),
-            _ => Err("redaction_setting_invalid".to_string()),
+            _ => Err(AgentSettingCode::RedactionSettingInvalid),
         }
     }
 
@@ -525,9 +526,9 @@ struct Settings {
     posting: Posting,
     /// `BRIDGE_AGENT_ENABLE_MASTER_WRITES`, in force only together with
     /// posting (`BRIDGE_AGENT_ENABLE_WRITES`, `Posting::On`): lets
-    /// `prepare_ledger_creates` and `post_ledger_creates` be listed and
-    /// called. Off by default and not in the extension's settings until a
-    /// one-ledger create through Bridge is proved on a live book.
+    /// `prepare_ledger_creates`, `post_ledger_creates`, `prepare_stock_item`
+    /// and `post_stock_item` be listed and called. Off by default; the
+    /// extension maps its own setting to it.
     master_writes_enabled: bool,
     /// Whether the tax-audit tool (`audit_test_run`) is listed and callable. Off by default:
     /// the extension's setting turns it on.
@@ -585,11 +586,12 @@ impl Settings {
         let port = tally_port(match env::var("BRIDGE_TALLY_PORT") {
             Ok(port) => Some(port),
             Err(env::VarError::NotPresent) => None,
-            Err(_) => return Err("port_setting_invalid".to_string()),
-        })?;
+            Err(_) => return Err(AgentSettingCode::PortSettingInvalid.as_str().to_string()),
+        })
+        .map_err(|code| code.as_str().to_string())?;
         let endpoint = TallyEndpointConfig { host, port };
         canonical_loopback_origin(&endpoint).map_err(|_| "host_setting_invalid".to_string())?;
-        let redaction = Redaction::from_env()?;
+        let redaction = Redaction::from_env().map_err(|code| code.as_str().to_string())?;
         let max_rows = bounded_env("BRIDGE_AGENT_MAX_ROWS", 500, 1, 10_000)?;
         let max_bytes = bounded_env("BRIDGE_AGENT_MAX_BYTES", 200_000, 256, 5_000_000)?;
         // The transport remains the authoritative hard cap.  The agent cap only
@@ -600,14 +602,21 @@ impl Settings {
         // Published artifact paths must be representable in the JSON response.
         // Admit the resolved override or default before creating any local state.
         if data_dir.to_str().is_none() {
-            return Err("agent_data_dir_encoding_invalid".to_string());
+            return Err(AgentSettingCode::DataDirEncodingInvalid
+                .as_str()
+                .to_string());
         }
         ensure_private_directory(&data_dir).map_err(|error| match error {
-            DirectoryAdmissionError::Unavailable => "agent_data_dir_unavailable".to_string(),
+            DirectoryAdmissionError::Unavailable => {
+                AgentSettingCode::DataDirUnavailable.as_str().to_string()
+            }
             #[cfg(unix)]
-            DirectoryAdmissionError::Permissions => "agent_data_dir_permissions_failed".to_string(),
+            DirectoryAdmissionError::Permissions => AgentSettingCode::DataDirPermissionsFailed
+                .as_str()
+                .to_string(),
         })?;
-        let posting = posting_from_env(process_variable)?;
+        let posting =
+            posting_from_env(process_variable).map_err(|code| code.as_str().to_string())?;
         let writes_enabled = posting.enabled();
         Ok(Self {
             endpoint,
@@ -615,48 +624,69 @@ impl Settings {
             max_rows,
             max_bytes,
             redaction,
-            import_enabled: enabled_setting("BRIDGE_AGENT_ENABLE_IMPORT")? || writes_enabled,
+            import_enabled: enabled_setting("BRIDGE_AGENT_ENABLE_IMPORT")
+                .map_err(|code| code.as_str().to_string())?
+                || writes_enabled,
             posting,
             master_writes_enabled: master_writes_effective(
                 env::var("BRIDGE_AGENT_ENABLE_MASTER_WRITES"),
                 posting,
-            )?,
-            audit_enabled: audit_from_env(process_variable)?,
+            )
+            .map_err(|code| code.as_str().to_string())?,
+            audit_enabled: audit_from_env(process_variable)
+                .map_err(|code| code.as_str().to_string())?,
         })
     }
 }
 
-fn enabled_setting(name: &str) -> Result<bool, String> {
+fn enabled_setting(name: &str) -> Result<bool, AgentSettingCode> {
     enabled_value(env::var(name))
 }
 
-fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, String> {
+fn enabled_value(value: Result<String, env::VarError>) -> Result<bool, AgentSettingCode> {
     match value {
         Err(env::VarError::NotPresent) => boolean_setting(None),
         Ok(value) => boolean_setting(Some(&value)),
-        Err(env::VarError::NotUnicode(_)) => Err("boolean_setting_invalid".into()),
+        Err(env::VarError::NotUnicode(_)) => Err(AgentSettingCode::BooleanSettingInvalid),
     }
 }
 
 /// Whether master writes are in force: the setting is on and posting is
 /// `Posting::On`. A retired batch setting still present keeps them off, as it
 /// keeps `post_import` refusing. The setting is validated first and always, so
-/// a typo never hides behind a posting switch that is off.
+/// a typo never hides behind a posting switch that is off. Empty or the
+/// extension's unresolved placeholder is off, as for the posting setting.
 fn master_writes_effective(
     setting: Result<String, env::VarError>,
     posting: Posting,
-) -> Result<bool, String> {
-    Ok(enabled_value(setting)? && posting == Posting::On)
+) -> Result<bool, AgentSettingCode> {
+    let value = match setting {
+        Err(env::VarError::NotPresent) => None,
+        Ok(value) => Some(value),
+        Err(env::VarError::NotUnicode(_)) => return Err(AgentSettingCode::BooleanSettingInvalid),
+    };
+    Ok(extension_switch(value.as_deref(), MASTER_WRITES_PLACEHOLDER)? && posting == Posting::On)
+}
+
+/// An extension switch's raw value: the extension may pass a key it stores no
+/// value for as its unresolved placeholder or as an empty string, and both read
+/// as off. Anything else that is not a plain boolean fails loud.
+fn extension_switch(value: Option<&str>, placeholder: &str) -> Result<bool, AgentSettingCode> {
+    match value {
+        Some("") => Ok(false),
+        Some(value) if value == placeholder => Ok(false),
+        other => boolean_setting(other),
+    }
 }
 
 /// A boolean setting's raw value: absent is off, and anything but `true`,
 /// `false`, `1` or `0` fails loud.
-fn boolean_setting(value: Option<&str>) -> Result<bool, String> {
+fn boolean_setting(value: Option<&str>) -> Result<bool, AgentSettingCode> {
     match value {
         None => Ok(false),
         Some("1" | "true") => Ok(true),
         Some("0" | "false") => Ok(false),
-        Some(_) => Err("boolean_setting_invalid".into()),
+        Some(_) => Err(AgentSettingCode::BooleanSettingInvalid),
     }
 }
 
@@ -675,11 +705,8 @@ const RETIRED_BATCH_POST_SETTING: &str = "BRIDGE_AGENT_ENABLE_BATCH_POST";
 /// so a host may pass its placeholder unresolved, or an empty string: both read
 /// as off, so the upgrader starts with posting off and every read keeps working.
 /// Anything else that is not a plain boolean still fails loud.
-fn posting_setting(value: Option<&str>) -> Result<bool, String> {
-    match value {
-        Some("" | POSTING_PLACEHOLDER) => Ok(false),
-        other => boolean_setting(other),
-    }
+fn posting_setting(value: Option<&str>) -> Result<bool, AgentSettingCode> {
+    extension_switch(value, POSTING_PLACEHOLDER)
 }
 
 /// The extension's tax-audit setting, named after the version of what it offers, as the posting
@@ -692,19 +719,25 @@ pub(super) const AUDIT_SETTING_VARIABLE: &str = "BRIDGE_AGENT_ENABLE_TAX_AUDIT";
 
 /// The tax-audit setting, read through `var` as [`posting_from_env`] reads posting: absent,
 /// empty or the unresolved placeholder is off; anything but a plain boolean fails loud.
-fn audit_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<bool, String> {
+fn audit_from_env(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<bool, AgentSettingCode> {
     let value = var(AUDIT_SETTING_VARIABLE)
         .map(|value| {
             value
                 .into_string()
-                .map_err(|_| "boolean_setting_invalid".to_string())
+                .map_err(|_| AgentSettingCode::BooleanSettingInvalid)
         })
         .transpose()?;
-    match value.as_deref() {
-        Some("" | AUDIT_PLACEHOLDER) => Ok(false),
-        other => boolean_setting(other),
-    }
+    extension_switch(value.as_deref(), AUDIT_PLACEHOLDER)
 }
+
+/// The extension's master-writes setting, named after the version of what it
+/// offers, as the posting one is. A test ties the key and its placeholder to
+/// `packaging/mcpb/manifest.json`.
+#[cfg(test)]
+pub(super) const MASTER_WRITES_SETTING_KEY: &str = "enable_master_writes_2026_12";
+const MASTER_WRITES_PLACEHOLDER: &str = "${user_config.enable_master_writes_2026_12}";
 
 fn process_variable(name: &str) -> Option<std::ffi::OsString> {
     env::var_os(name)
@@ -712,12 +745,14 @@ fn process_variable(name: &str) -> Option<std::ffi::OsString> {
 
 /// The posting setting and whether the retired batch setting is present, read
 /// through `var`: the process environment in `Settings::from_env`, a map in tests.
-fn posting_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<Posting, String> {
+fn posting_from_env(
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) -> Result<Posting, AgentSettingCode> {
     let writes = var("BRIDGE_AGENT_ENABLE_WRITES")
         .map(|value| {
             value
                 .into_string()
-                .map_err(|_| "boolean_setting_invalid".to_string())
+                .map_err(|_| AgentSettingCode::BooleanSettingInvalid)
         })
         .transpose()?;
     Ok(Posting::from_settings(
@@ -726,14 +761,14 @@ fn posting_from_env(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Result<
     ))
 }
 
-fn tally_port(value: Option<String>) -> Result<u16, String> {
+fn tally_port(value: Option<String>) -> Result<u16, AgentSettingCode> {
     match value {
         None => Ok(9000),
         Some(value) => value
             .parse::<u16>()
             .ok()
             .filter(|port| *port > 0)
-            .ok_or_else(|| "port_setting_invalid".to_string()),
+            .ok_or(AgentSettingCode::PortSettingInvalid),
     }
 }
 
@@ -753,8 +788,8 @@ fn parse_bounded_limit(name: &str, value: &str, min: usize, max: usize) -> Resul
         .ok_or_else(|| format!("limit_setting_invalid:{name}"))
 }
 
-fn endpoint_origin(endpoint: &TallyEndpointConfig) -> Result<String, String> {
-    canonical_loopback_origin(endpoint).map_err(|_| "endpoint_invalid".to_string())
+fn endpoint_origin(endpoint: &TallyEndpointConfig) -> Result<String, AgentSettingCode> {
+    canonical_loopback_origin(endpoint).map_err(|_| AgentSettingCode::EndpointInvalid)
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -895,6 +930,12 @@ struct ReadDetail {
     /// The named ledger a several-currency movement set aside, and the rule's code (#683). The
     /// ledger is shown as a party name, so `mask_parties` masks it; no figure is carried.
     set_aside: Option<(String, &'static str)>,
+    /// The month a Purchase's supplier bill could not be checked in, and why (#628): dates,
+    /// codes and counts only, as the build's refusal words it.
+    supplier_bills: Option<String>,
+    /// The days a window asked for against the most days the tool reads:
+    /// two numbers, for a refusal that named the limit only in a schema.
+    window_days: Option<(i64, i64)>,
 }
 
 /// See [`ReadDetail::window_scope`]: whether the refusal is that of the read by the party's ledger
@@ -952,6 +993,22 @@ impl ToolFailure {
                 .get_or_insert_with(Box::default)
                 .inconsistent_row = Some(row);
         }
+        self
+    }
+
+    /// A window refused as longer than the tool reads: the days asked and the most it reads.
+    fn with_window_days(mut self, asked: i64, at_most: i64) -> Self {
+        self.read_detail
+            .get_or_insert_with(Box::default)
+            .window_days = Some((asked, at_most));
+        self
+    }
+
+    /// A `purchase_supplier_bills_not_checked` refusal with the month and why.
+    fn with_supplier_bills(mut self, detail: String) -> Self {
+        self.read_detail
+            .get_or_insert_with(Box::default)
+            .supplier_bills = Some(detail);
         self
     }
 
@@ -1474,6 +1531,12 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              and shows the change from it only as a debit. Tell the user which ledger and the gap. \
              No change to the book was seen during the read, so retrying gives the same refusal. \
              Do not retry.",
+        ),
+        "gst_status_window_too_long" => Some(
+            "Nothing was read from Tally: the window asked for is longer than this tool reads, and \
+             `window_days` gives the days asked and the most it reads. Call again with a \
+             window of at most that many days, from and to included; for a longer period, make \
+             several calls over consecutive windows.",
         ),
         "voucher_mark_contradiction" => Some(
             "Tally gave this company's voucher mark earlier in this check and then twice without it, \
@@ -2205,26 +2268,31 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         // §9.8 and §9.13), and no file mixing them has been imported (#1082).
         "voucher_type_shapes_mixed" => Some(
             "A batch holds Journals only, or Payment, Receipt and Contra vouchers only \
-             (those three may share a batch), or one Sales invoice alone. Split the vouchers \
-             into one batch of each kind and build them separately; nothing was written or \
-             sent.",
+             (those three may share a batch), or one invoice alone: a Sales invoice, Credit \
+             Note, Debit Note or Purchase. Split the vouchers into one batch of each kind and \
+             build them separately; nothing was written or sent.",
         ),
         // An invoice's masters, its type's numbering and its party are read
         // for that one voucher (`refuse_mixed_shapes`).
         "invoice_one_per_batch" => Some(
-            "A Sales invoice is built and posted alone. Build each invoice as a batch of its \
-             own; nothing was written or sent.",
+            "An invoice (a Sales invoice, Credit Note, Debit Note or Purchase) is built and \
+             posted alone. Build each one as a batch of its own; nothing was written or sent.",
         ),
         // A Sales invoice's number is the document number GSTR-1 reports, and
-        // rule 46(b) of the CGST Rules fixes what it may be. Neither text says
-        // what was or was not written: the first code is also a build refusal,
-        // the second also a refusal of a post whose number came into use.
+        // rule 46(b) of the CGST Rules fixes what it may be. A Purchase's is
+        // the company's own voucher number, held to the same form, so the
+        // first text names the rule for the sales side only (#628). Neither
+        // text says what was or was not written: the first code is also a
+        // build refusal, the second also a refusal of a post whose number came
+        // into use.
         "invoice_number_invalid" => Some(
-            "An invoice number must follow GST rule 46(b): at most 16 characters, made only of \
-             letters, digits, the hyphen (-) and the slash (/), and unique in the financial \
-             year. This number is longer than that or has a space or another character the rule \
-             does not allow, so ComplyEaze Bridge refuses it. Do not shorten or change the \
-             number yourself: tell the user the rule and ask which invoice number to use.",
+            "A voucher number of an invoice must be at most 16 characters, made only of \
+             letters, digits, the hyphen (-) and the slash (/). For a Sales invoice, Credit \
+             Note or Debit Note that is GST rule 46(b), which also needs it unique in the \
+             financial year; a Purchase's is the company's own voucher number, held to the \
+             same form. This number is longer than that or has a space or another character \
+             not allowed, so ComplyEaze Bridge refuses it. Do not shorten or change the number \
+             yourself: tell the user the rule and ask which number to use.",
         ),
         "invoice_number_already_used" => Some(
             "GST rule 46(b) needs an invoice number to be unique in the financial year (1 April \
@@ -2314,6 +2382,235 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              names, to check the number read, so the build is refused. Tell the user and \
              stop.",
         ),
+        // A note's own refusals (#2346). Each also refuses a saved note at
+        // post_import, so none says that no file was written.
+        "invoice_original_not_for_sales" => Some(
+            "A Sales invoice does not name an original invoice: original_invoice is only for \
+             a Credit Note or Debit Note, to name the Sales invoice it adjusts. This Sales \
+             voucher names one, so it was refused and nothing was posted. Remove \
+             original_invoice and build it again. If the user meant a note, ask them; do not \
+             change the voucher type yourself.",
+        ),
+        "note_original_invoice_required" => Some(
+            "A Credit Note or Debit Note must name the Sales invoice it adjusts, in \
+             invoice.original_invoice, with that invoice's number and date as Tally shows \
+             them. This note names none, so it was refused and nothing was posted. Ask the \
+             user which Sales invoice the note adjusts; do not choose one yourself.",
+        ),
+        "note_original_invoice_after_note" => Some(
+            "The Sales invoice a note adjusts must be dated on or before the note. This \
+             note's original_invoice is dated after it, so it was refused and nothing was \
+             posted. Ask the user to check both dates; do not change either yourself.",
+        ),
+        "note_original_invoice_other_year" => Some(
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only against a Sales invoice \
+             of the same financial year (1 April to 31 March). This note's original_invoice \
+             is dated in another financial year, so it was refused and nothing was posted. \
+             Ask the user to check the original invoice's date. If it is right, tell the user \
+             this note has to be entered in Tally itself.",
+        ),
+        "note_e_invoice_not_supported" => Some(
+            "ComplyEaze Bridge does not send e-invoice details (IRN, ack number and ack date) \
+             on a Credit Note or Debit Note: they have not been checked against Tally on a \
+             note. This note carries e_invoice, so it was refused and nothing was posted. Ask \
+             the user whether to build the note again without e_invoice; ComplyEaze Bridge \
+             then neither sends nor checks them, and any e-invoice details of the note are \
+             for the user to enter in Tally.",
+        ),
+        "note_original_invoice_not_in_book" => Some(
+            "The Sales invoice this note names in its original_invoice is not in the book: \
+             the read of its month held no Sales voucher of that exact number and date. The \
+             note was refused and nothing was posted. Ask the user to check the original \
+             invoice's number and date as Tally shows them; do not name another invoice \
+             yourself.",
+        ),
+        "note_original_invoice_cancelled" => Some(
+            "The Sales invoice this note names in its original_invoice is cancelled in the \
+             book, so ComplyEaze Bridge does not build a note against it. The note was refused \
+             and nothing was posted. Tell the user; do not name another invoice in its place \
+             yourself.",
+        ),
+        "note_registered_customer_not_supported" => Some(
+            "ComplyEaze Bridge builds a Credit Note or Debit Note only for a customer with no \
+             GSTIN in force on the note's date: a note to a registered customer has not been \
+             checked against Tally. The customer ledger of this note has one, so the note was \
+             refused and nothing was posted. Tell the user this note has to be entered in \
+             Tally itself.",
+        ),
+        // A Purchase's own refusals (#628), and the Purchase spellings of the
+        // invoice judge's codes whose Sales text speaks of a customer or a
+        // sale (`PURCHASE_CODES`).
+        "invoice_supplier_bill_date_not_for_sales" => Some(
+            "Only a Purchase carries invoice.supplier_bill_date, the date of the supplier's \
+             bill. This voucher is not a Purchase and names one, so it was refused and \
+             nothing was posted. Remove supplier_bill_date and build it again; if the user \
+             meant a Purchase, ask them, and do not change the voucher type yourself.",
+        ),
+        "purchase_supplier_bill_required" => Some(
+            "A Purchase must carry the supplier's bill number in reference, exactly as the \
+             supplier's bill shows it. This Purchase has none, so it was refused and nothing \
+             was posted. Ask the user for the bill number; do not make one up.",
+        ),
+        "purchase_supplier_bill_invalid" => Some(
+            "The supplier's bill number in this Purchase's reference is not one ComplyEaze \
+             Bridge can carry: it has no letter or digit, has a space at either end, or holds \
+             a character Tally would not keep as written. It was refused and nothing was \
+             posted. Ask the user for the bill number exactly as the supplier's bill shows \
+             it.",
+        ),
+        "purchase_supplier_bill_date_required" => Some(
+            "A Purchase must carry the date of the supplier's bill in \
+             invoice.supplier_bill_date. This Purchase has none, so it was refused and \
+             nothing was posted. Ask the user for the bill's date; do not use the voucher \
+             date in its place.",
+        ),
+        "purchase_supplier_bill_after_voucher" => Some(
+            "The supplier's bill must be dated on or before the Purchase that records it. \
+             This Purchase's supplier_bill_date is after the voucher date, so it was refused \
+             and nothing was posted. Ask the user to check both dates; do not change either \
+             yourself.",
+        ),
+        "purchase_supplier_bill_other_year" => Some(
+            "ComplyEaze Bridge builds a Purchase only for a supplier's bill of the same \
+             financial year (1 April to 31 March). This Purchase's supplier_bill_date is in \
+             another financial year, so it was refused and nothing was posted. Ask the user \
+             to check the bill's date. If it is right, tell the user this Purchase has to be \
+             entered in Tally itself.",
+        ),
+        "purchase_original_invoice_not_supported" => Some(
+            "A Purchase does not name an original invoice: original_invoice is only for a \
+             Credit Note or Debit Note. This Purchase names one, so it was refused and nothing \
+             was posted. Remove original_invoice and build it again; if the user meant \
+             another voucher type, ask them.",
+        ),
+        "purchase_e_invoice_not_supported" => Some(
+            "ComplyEaze Bridge does not send e-invoice details on a Purchase: an IRN on a \
+             purchase is the supplier's, and none has been checked against Tally on a \
+             Purchase. This Purchase carries e_invoice, so it was refused and nothing was \
+             posted. Ask the user whether to build it again without e_invoice.",
+        ),
+        "purchase_supplier_other_state" => Some(
+            "ComplyEaze Bridge builds a Purchase only from a supplier registered in the \
+             company's own state, with CGST and state tax: a supplier in another state \
+             charges IGST, which it does not build. This supplier's GSTIN is of another \
+             state, so the Purchase was refused and nothing was posted. Tell the user this \
+             Purchase has to be entered in Tally itself.",
+        ),
+        "purchase_supplier_unregistered" => Some(
+            "ComplyEaze Bridge builds a Purchase only from a supplier registered Regular: a \
+             purchase from an unregistered supplier may fall under reverse charge, which it \
+             does not build. This supplier's ledger says it is unregistered, so the Purchase \
+             was refused and nothing was posted. Tell the user this Purchase has to be \
+             entered in Tally itself.",
+        ),
+        "purchase_supplier_not_regular" => Some(
+            "ComplyEaze Bridge builds a Purchase only from a supplier registered Regular. \
+             This supplier's GST registration in Tally is of another type, such as \
+             Composition, so the Purchase was refused and nothing was posted. Tell the user \
+             this Purchase has to be entered in Tally itself.",
+        ),
+        "purchase_supplier_gstin_is_company_own" => Some(
+            "This supplier's ledger in Tally holds the company's own GSTIN, so ComplyEaze \
+             Bridge does not post the Purchase. Nothing was posted. Ask the user to check the \
+             GSTIN in the supplier's GST registration details in Tally: if the supplier has \
+             its own GSTIN, correct it there and build again; if the purchase is from the \
+             company itself, it is not a Purchase to post here.",
+        ),
+        "purchase_supplier_bill_wise_not_supported" => Some(
+            "This supplier keeps its balance bill by bill in Tally, and ComplyEaze Bridge does \
+             not post a Purchase to such a supplier yet. Nothing was posted. Ask the user to \
+             enter this Purchase in Tally, or, if the supplier's bills are not tracked, to \
+             turn off its bill-by-bill setting in Tally and build again.",
+        ),
+        "purchase_supplier_bill_wise_unknown" => Some(
+            "Tally's ledger list did not name this supplier's ledger exactly once, so whether \
+             it keeps its balance bill by bill is not known and the Purchase was not built. \
+             Nothing was posted. Check that the supplier's ledger name matches Tally's \
+             exactly, then build again.",
+        ),
+        "purchase_supplier_registration_not_in_force" => Some(
+            "This supplier's GST registration details in Tally apply from a date after the \
+             Purchase date, so nothing says what the supplier was on that day. Ask the user \
+             to check the Purchase date and the date the supplier's GST registration applies \
+             from in Tally. Then build again.",
+        ),
+        "purchase_supplier_registration_type_not_reported" => Some(
+            "Tally's ledger for this supplier does not say what kind of GST registration it \
+             holds on the Purchase date, so it is read neither as Regular nor as \
+             unregistered. Ask the user to check the supplier's GST registration details in \
+             Tally: the registration type, the GSTIN and the date they apply from. Then \
+             build again.",
+        ),
+        "purchase_company_gst_off" => Some(
+            "GST is turned off for this company in Tally, and ComplyEaze Bridge does not post \
+             a GST Purchase into a company with GST off. Nothing was posted. Tell the user, \
+             and ask them to confirm that this is the right company. Whether GST should be on \
+             for it is the user's decision, made in Tally, not yours.",
+        ),
+        "purchase_number_already_used" | "purchase_number_already_used_with_irn" => Some(
+            "The read of this financial year's Purchase vouchers found this voucher number \
+             already in use, so ComplyEaze Bridge refuses it. The voucher that has the number \
+             may be this same Purchase, already in the book: open it in Tally first, and if an \
+             earlier batch for it was sent, run verify_import on it. Only if it is another \
+             voucher, tell the user the number is in use and ask which number to use. Do not \
+             pick another number yourself.",
+        ),
+        "purchase_number_control_missing" => Some(
+            "Before trusting that this Purchase's number is not in use, ComplyEaze Bridge read \
+             the month holding an earlier Purchase it posted in this company and verified, \
+             and that month's answer did not show it, so the read cannot be trusted and the \
+             build is refused. Run verify_import on the batch the detail names. If it still \
+             reads posted and verified, tell the user that ComplyEaze Bridge cannot check \
+             Purchase numbers on this company at present.",
+        ),
+        "purchase_supplier_bill_already_booked" => Some(
+            "This supplier's bill is already in the book: a Purchase of the same supplier, by \
+             its ledger or its GSTIN, in the same financial year carries the same bill \
+             number and bill date, and the detail names that voucher. Posting it again would \
+             claim its input tax credit twice, so it was refused and nothing was posted. Ask \
+             the user to open that voucher in Tally. Do not change the bill number or date to \
+             get past this.",
+        ),
+        "purchase_supplier_bill_possibly_booked" => Some(
+            "This supplier's bill may already be in the book: a Purchase of the same supplier, \
+             by its ledger or its GSTIN, in the same financial year carries a bill that may \
+             be this one (the same number written another way, a bill named only in its bill \
+             allocation, a voucher with no bill date, or an optional voucher), and the detail \
+             names that voucher. It was refused and nothing was posted. A person must check \
+             that voucher in Tally; ComplyEaze Bridge cannot release this yet. Do not change \
+             the bill number or date to get past this.",
+        ),
+        "purchase_supplier_bills_not_checked" => Some(
+            "ComplyEaze Bridge reads this financial year's vouchers one month at a time to \
+             check that the supplier's bill is not already in the book, and the answer for \
+             the month the detail names was not asked for, could not be read whole or did not \
+             hold every Purchase of that month, so the bill was not checked and the Purchase \
+             was refused. Nothing \
+             was posted. If the detail says supplier_bills_month_too_large, that month holds \
+             too many vouchers to read whole and was not checked by the supplier's ledger \
+             instead (where the detail names a supplier's-ledger read, that read was too large \
+             as well or the supplier's ledger name cannot be sent in it): tell the user the month is too large to check and that \
+             this Purchase must be entered in Tally itself, and do not build it again. If it \
+             says supplier_bills_month_too_slow, Tally did not answer for that \
+             month in time: build it again once, later; if it is refused the same way, tell \
+             the user to enter this Purchase in Tally itself. Otherwise build it again once; \
+             if it is refused the same way, tell the user the bill could not be checked and \
+             that this Purchase has to be entered in Tally itself.",
+        ),
+        "purchase_ledger_hsn_unresolved" => Some(
+            "The named purchase ledger has no HSN/SAC code on the Purchase date: not on the \
+             ledger, not on any group above it, and not at company level. Nothing was \
+             posted. Ask the user to set the code in Tally on the ledger, a group or the \
+             company, dated on or before the Purchase date, then build again. ComplyEaze \
+             Bridge does not choose or suggest the code.",
+        ),
+        "purchase_ledger_hsn_source_not_measured" => Some(
+            "The HSN/SAC code of the named purchase ledger, or the company's GST settings for \
+             it, are set up in a way ComplyEaze Bridge has not checked against Tally, so it \
+             cannot confirm that Tally will accept the code. Nothing was posted. Tell the user \
+             which ledger it is and ask them to check its HSN/SAC details and the company's \
+             GST details in Tally. Do not change the Purchase to get past this.",
+        ),
         // The qualified list (`LIVE_QUALIFIED_VOUCHER_TYPES`) is what
         // `voucher_schema` offers. The text names no type, so it stays true as
         // the list grows.
@@ -2330,7 +2627,7 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         // (`import_review_*`) also refuse a Journal, Payment, Receipt or
         // Contra, whose advice is not this one.
         "invoice_review_layout_text" | "invoice_review_format_text" => Some(
-            "A name or text in this invoice (the company, a ledger, the customer, the narration \
+            "A name or text in this invoice (the company, a ledger, the party, the narration \
              or the reference) holds a line break or a character the approval dialog cannot \
              show faithfully, so it cannot be approved or posted, and no file was written. \
              Ask the user to correct that text, then build the invoice again; do not offer to \
@@ -2341,6 +2638,17 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              cannot be approved or posted, and no file was written. Ask the user to shorten \
              the narration or reference, then build the invoice again; do not offer to import \
              it by hand.",
+        ),
+        // A Purchase's reference is the supplier's bill number (#628), which the
+        // user must not shorten to make the approval text fit.
+        "purchase_review_too_large" => Some(
+            "The approval text for this Purchase does not fit in one native dialog, so it \
+             cannot be approved or posted, and no file was written. Its reference is the \
+             supplier's bill number, which must stay exactly as the bill shows it: do not ask \
+             the user to shorten or change it. If the Purchase has a narration, ask the user \
+             whether to shorten the narration, then build the Purchase again. If it has none, \
+             or it still does not fit, tell the user this Purchase has to be entered in Tally \
+             itself. Do not offer to import it by hand.",
         ),
         // The details' route in Tally is the one TALLY_PROTOCOL_REFERENCE section 8.2j measured
         // on invoices keyed there, not on one posted from here (#2574).
@@ -2364,8 +2672,8 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         ),
         "import_invoice_masters_changed" => Some(
             "Since this invoice was built, what Tally says about it has changed: the \
-             customer's GSTIN, state, registration type or bill-wise setting, the voucher \
-             type, the sales ledgers or the HSN/SAC warnings on their codes, or the state of \
+             party's GSTIN, state, registration type or bill-wise setting, the voucher type, \
+             the ledgers of its lines or the HSN/SAC warnings on their codes, or the state of \
              the company's GST registration. Nothing was posted. Build the invoice again, so it \
              is checked against the book as it is now, and show the user the new approval \
              text.",
@@ -2417,9 +2725,9 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         ),
         "invoice_company_gst_unstated" => Some(
             "Tally's answer about the company did not say whether GST is on for it, so \
-             ComplyEaze Bridge cannot issue a tax invoice in it. Nothing was written to Tally. \
-             Check that the company is still open in Tally, then build again; if it repeats, \
-             report it rather than retrying.",
+             ComplyEaze Bridge cannot post a Sales invoice, Credit Note, Debit Note or Purchase \
+             in it. Nothing was written to Tally. Check that the company is still open in Tally, \
+             then build again; if it repeats, report it rather than retrying.",
         ),
         "invoice_company_registration_unread" | "invoice_tax_unit_without_guid" => Some(
             "Tally's answer about the company's GST registrations could not be read: it \
@@ -2490,7 +2798,7 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              report it rather than retrying.",
         ),
         "invoice_book_too_many_vouchers" => Some(
-            "ComplyEaze Bridge builds an invoice only on a company with a voucher mark of 25,000 \
+            "ComplyEaze Bridge builds an invoice only on a company with a voucher mark of 30,000 \
              or less. `detail` gives the mark. Building again gives the same refusal while the \
              company is that size. Tell the user this invoice has to be entered in Tally itself.",
         ),
@@ -3405,6 +3713,7 @@ impl Server {
                     inconsistent_row,
                     failed_request,
                     set_aside,
+                    window_days,
                 ) = read_detail
                     .map(|detail| {
                         (
@@ -3416,9 +3725,15 @@ impl Server {
                             detail.inconsistent_row,
                             detail.failed_request,
                             detail.set_aside,
+                            detail.window_days,
                         )
                     })
                     .unwrap_or_default();
+                if let Some((asked, at_most)) = window_days {
+                    if self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET {
+                        error["window_days"] = json!({"asked": asked, "at_most": at_most});
+                    }
+                }
                 if let Some((ledger, rule)) = set_aside {
                     if self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET {
                         error["ledger"] = party_name_value(ledger);
@@ -3548,12 +3863,12 @@ impl Server {
                 Ok(value) => value,
                 Err(code) => {
                     evidence.state = "partial";
-                    evidence.reason_code = Some(code.clone());
+                    evidence.reason_code = Some(code.as_str().to_string());
                     return ToolResponse {
                         recovery_batch_id,
                         value: response_too_large(
                             name,
-                            batch_error_code.as_deref().unwrap_or(&code),
+                            batch_error_code.as_deref().unwrap_or(code.as_str()),
                         ),
                         egress: EgressContext {
                             evidence: Some(evidence),
@@ -3577,10 +3892,13 @@ impl Server {
             surviving_rows,
         ) {
             evidence.state = "partial";
-            evidence.reason_code = Some(code.clone());
+            evidence.reason_code = Some(code.as_str().to_string());
             return ToolResponse {
                 recovery_batch_id,
-                value: response_too_large(name, batch_error_code.as_deref().unwrap_or(&code)),
+                value: response_too_large(
+                    name,
+                    batch_error_code.as_deref().unwrap_or(code.as_str()),
+                ),
                 egress: EgressContext {
                     evidence: Some(evidence),
                     tool: name.to_string(),
@@ -3627,18 +3945,23 @@ impl Server {
         if matches!(name, "post_import" | "acknowledge_post_review")
             && !self.settings.posting.enabled()
         {
-            return Err("import_posting_disabled".to_string().into());
+            return Err(AgentToolCode::ImportPostingDisabled.into());
         }
         if name == "post_import" && self.settings.posting == Posting::RetiredSettingPresent {
-            return Err("setting_retired".to_string().into());
+            return Err(AgentSettingCode::SettingRetired.into());
         }
-        if matches!(name, "post_ledger_creates" | "prepare_ledger_creates")
-            && !self.settings.master_writes_enabled
+        if matches!(
+            name,
+            "post_ledger_creates"
+                | "post_stock_item"
+                | "prepare_ledger_creates"
+                | "prepare_stock_item"
+        ) && !self.settings.master_writes_enabled
         {
-            return Err("master_writes_disabled".to_string().into());
+            return Err(AgentToolCode::MasterWritesDisabled.into());
         }
         if name == "audit_test_run" && !self.settings.audit_enabled {
-            return Err("audit_tool_disabled".to_string().into());
+            return Err(AgentToolCode::AuditToolDisabled.into());
         }
         #[cfg(feature = "lab-writes")]
         if matches!(
@@ -3681,7 +4004,7 @@ impl Server {
                     truncated: false,
                 })
             }
-            "local_data_report" => self.local_data_report().map_err(Into::into),
+            "local_data_report" => Ok(self.local_data_report()),
             "masters" => in_own_frame(|| self.masters(args)).await,
             "month_register" => in_own_frame(|| self.month_register(args)).await,
             "negative_ledgers" => in_own_frame(|| self.negative_ledgers(args)).await,
@@ -3696,7 +4019,19 @@ impl Server {
             }
             "post_import" => in_own_frame(|| self.post_import(args)).await,
             "post_ledger_creates" => in_own_frame(|| self.post_ledger_creates(args)).await,
+            "post_stock_item" => {
+                let batch_id = required_string(args, "batch_id")?;
+                in_own_frame(|| self.post_stock_item(batch_id)).await
+            }
             "prepare_ledger_creates" => in_own_frame(|| self.prepare_ledger_creates(args)).await,
+            "prepare_stock_item" => {
+                let guid = required_string(args, "company_guid")?;
+                let (name, sibling) = (
+                    required_string(args, "name")?,
+                    required_string(args, "sibling")?,
+                );
+                in_own_frame(|| self.prepare_stock_item(guid, name, sibling)).await
+            }
             "profit_and_loss" => in_own_frame(|| self.profit_and_loss(args)).await,
             "purchase_register" => {
                 in_own_frame(|| self.register(register::RegisterKind::Purchase, args)).await
@@ -3723,7 +4058,7 @@ impl Server {
             "verify_import" => in_own_frame(|| self.verify_import(args)).await,
             "voucher_presence" => in_own_frame(|| self.voucher_presence(args)).await,
             "voucher_read_cost" => in_own_frame(|| self.voucher_read_cost(args)).await,
-            "voucher_schema" => self.voucher_schema().map_err(Into::into),
+            "voucher_schema" => Ok(self.voucher_schema()),
             "vouchers" => in_own_frame(|| self.vouchers(args)).await,
             #[cfg(feature = "lab-writes")]
             "lab_read_inventory" => in_own_frame(|| lab::lab_read_inventory(self, args)).await,
@@ -3739,25 +4074,25 @@ impl Server {
             "lab_import_masters" => in_own_frame(|| lab::lab_import_masters(self, args)).await,
             #[cfg(feature = "lab-writes")]
             "lab_import_vouchers" => in_own_frame(|| lab::lab_import_vouchers(self, args)).await,
-            _ => Err("tool_not_found".to_string().into()),
+            _ => Err(AgentToolCode::ToolNotFound.into()),
         }
     }
 
-    fn import_enabled(&self) -> Result<(), String> {
+    fn import_enabled(&self) -> Result<(), AgentToolCode> {
         self.settings
             .import_enabled
             .then_some(())
-            .ok_or_else(|| "import_unverified_on_live_tally".to_string())
+            .ok_or(AgentToolCode::ImportUnverifiedOnLiveTally)
     }
 
-    fn read_evidence(&self, args: &Value) -> Result<ToolOutcome, String> {
+    fn read_evidence(&self, args: &Value) -> Result<ToolOutcome, AgentToolCode> {
         let take = arg_positive_usize(args, "limit", 20)?
             .min(self.settings.max_rows)
             .min(MAX_EVIDENCE_RECORDS);
         let store = self
             .evidence
             .lock()
-            .map_err(|_| "evidence_store_unavailable".to_string())?;
+            .map_err(|_| AgentToolCode::EvidenceStoreUnavailable)?;
         let truncated = store.evicted || store.records.len() > take;
         let values = store
             .records
@@ -3787,7 +4122,7 @@ impl Server {
     /// import journal is settled. Reads Bridge's own data folder and the per-user
     /// lease-lock folder, and names no path: the result enters the AI conversation. The call is logged in the
     /// egress log like any tool call.
-    fn local_data_report(&self) -> Result<ToolOutcome, String> {
+    fn local_data_report(&self) -> ToolOutcome {
         let (payload, incomplete) = agent_import::local_data::tool_payload(&self.settings.data_dir);
         let evidence = Evidence {
             request_sha256: sha256_hex(b"local_data_report"),
@@ -3804,15 +4139,15 @@ impl Server {
             duration_ms: None,
             reason_code: incomplete.map(str::to_string),
         };
-        Ok(ToolOutcome {
+        ToolOutcome {
             payload: json!({"result": payload}),
             evidence,
             company_guid: None,
             truncated: false,
-        })
+        }
     }
 
-    fn egress_log(&self, args: &Value) -> Result<ToolOutcome, String> {
+    fn egress_log(&self, args: &Value) -> Result<ToolOutcome, failure_code::FailureCode> {
         let take = arg_positive_usize(args, "limit", 20)?
             .min(self.settings.max_rows)
             .min(MAX_EVIDENCE_RECORDS);
@@ -3903,8 +4238,8 @@ pub(crate) async fn desktop_selected_vouchers(
         },
         runtime.clone(),
     );
-    let normalized_from = normalized_date(&from)?;
-    let normalized_to = normalized_date(&to)?;
+    let normalized_from = normalized_date(&from).map_err(|code| code.as_str().to_string())?;
+    let normalized_to = normalized_date(&to).map_err(|code| code.as_str().to_string())?;
     let company_guid = identity.company_guid().to_string();
     let company = TallyCompany {
         name: identity.display_name().to_string(),
@@ -3939,14 +4274,14 @@ pub(crate) async fn desktop_selected_vouchers(
         "truncated": outcome.truncated,
         "result": outcome.payload["result"].clone(),
     });
-    enforce_response_byte_cap(response, server.settings.max_bytes).map(
-        |(mut bounded, byte_truncated, _)| {
+    enforce_response_byte_cap(response, server.settings.max_bytes)
+        .map_err(|code| code.as_str().to_string())
+        .map(|(mut bounded, byte_truncated, _)| {
             if byte_truncated {
                 bounded["truncated"] = Value::Bool(true);
             }
             bounded
-        },
-    )
+        })
 }
 
 fn ledger_master_fields(fields: &str) -> Result<bool, String> {
@@ -3977,10 +4312,10 @@ fn page_is_truncated(total: usize, offset: usize, page_len: usize) -> bool {
 fn ensure_movement_window_within_books(
     from: &bridge_tally_core::TallyDate,
     books_from: &bridge_tally_core::TallyDate,
-) -> Result<(), String> {
+) -> Result<(), AgentToolCode> {
     (from >= books_from)
         .then_some(())
-        .ok_or_else(|| "window_precedes_books_from".to_string())
+        .ok_or(AgentToolCode::WindowPrecedesBooksFrom)
 }
 
 /// Letters and digits only, lower-cased. It never resolves a name (#1076): it
@@ -4168,9 +4503,9 @@ fn validate_then_filter_voucher_rows(
     from: &str,
     to: &str,
     selected_ledger: Option<&str>,
-) -> Result<Vec<Value>, String> {
+) -> Result<Vec<Value>, failure_code::ReadCode> {
     if !window_honoured(&rows, from, to) {
-        return Err("window_not_honoured".to_string());
+        return Err(failure_code::ReadCode::WindowNotHonoured);
     }
     match selected_ledger {
         Some(ledger) => Ok(filter_voucher_rows_for_ledger(rows, ledger)),
@@ -4193,9 +4528,9 @@ fn corroborate_empty_by_days(
     any_in_window: bool,
     any_in_widened: bool,
     company_high_water: Option<u64>,
-) -> Result<(bool, Option<&'static str>), String> {
+) -> Result<(bool, Option<&'static str>), AgentToolCode> {
     if any_in_window {
-        return Err("window_contradicted".to_string());
+        return Err(AgentToolCode::WindowContradicted);
     }
     if any_in_widened {
         // Boundary-day rows only prove that this wider read returned *some*
@@ -4208,7 +4543,7 @@ fn corroborate_empty_by_days(
     match company_high_water {
         Some(0) => Ok((false, Some("company_has_no_vouchers"))),
         Some(_) => Ok((true, Some("empty_uncorroborated"))),
-        None => Err("voucher_checkpoint_invalid".to_string()),
+        None => Err(AgentToolCode::VoucherCheckpointInvalid),
     }
 }
 
@@ -4230,7 +4565,7 @@ fn widened_window(
         match stepped {
             Ok(date) => Ok(date),
             Err(bridge_tally_core::TallyError::InvalidData { code }) => Err(code),
-            Err(_) => Err("invalid_date".to_string()),
+            Err(_) => Err(failure_code::ReadCode::InvalidDate.as_str().to_string()),
         }
     };
     Ok((step(from.previous_day())?, step(to.next_day())?))
@@ -4295,7 +4630,11 @@ fn negotiate_protocol(requested: &str) -> Result<&'static str, String> {
         .into_iter()
         .find(|version| *version == requested)
         .or_else(|| SUPPORTED_PROTOCOL_VERSIONS.first().copied())
-        .ok_or_else(|| "unsupported_protocol_version".to_string())
+        .ok_or_else(|| {
+            AgentToolCode::UnsupportedProtocolVersion
+                .as_str()
+                .to_string()
+        })
 }
 
 fn sha256_json<T: Serialize>(value: &T) -> String {
@@ -4323,37 +4662,44 @@ fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| format!("{key}_required"))
 }
-fn arg_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
+fn arg_usize(args: &Value, key: &str, default: usize) -> Result<usize, AgentToolCode> {
     match args.get(key) {
         None => Ok(default),
         Some(Value::Number(value)) => value
             .as_u64()
             .and_then(|value| usize::try_from(value).ok())
-            .ok_or_else(|| "pagination_invalid".to_string()),
-        Some(_) => Err("pagination_invalid".to_string()),
+            .ok_or(AgentToolCode::PaginationInvalid),
+        Some(_) => Err(AgentToolCode::PaginationInvalid),
     }
 }
-fn arg_positive_usize(args: &Value, key: &str, default: usize) -> Result<usize, String> {
+fn arg_positive_usize(args: &Value, key: &str, default: usize) -> Result<usize, AgentToolCode> {
     let value = arg_usize(args, key, default)?;
     (value > 0)
         .then_some(value)
-        .ok_or_else(|| "pagination_invalid".to_string())
+        .ok_or(AgentToolCode::PaginationInvalid)
 }
 /// A tool's date argument, parsed once at the boundary: every `-` is dropped, and
 /// the rest must be a valid `YYYYMMDD` date.
-fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, String> {
+fn normalized_date(value: &str) -> Result<bridge_tally_core::TallyDate, failure_code::ReadCode> {
     bridge_tally_core::TallyDate::parse(value.replace('-', ""))
-        .map_err(|_| "invalid_date".to_string())
+        .map_err(|_| failure_code::ReadCode::InvalidDate)
 }
 
-fn add_decimal(left: &str, right: &str) -> Result<String, String> {
-    let left = bridge_tally_core::ExactDecimal::parse(left.to_string())
-        .map_err(|_| "voucher_amount_invalid".to_string())?;
-    let right = bridge_tally_core::ExactDecimal::parse(right.to_string())
-        .map_err(|_| "voucher_amount_invalid".to_string())?;
+fn add_decimal(left: &str, right: &str) -> Result<String, failure_code::ReadCode> {
+    sum_decimal(left, right)
+}
+
+/// The exact sum of two decimal texts, or the declared code of an amount that does not parse or a
+/// sum out of range.
+fn sum_decimal(left: &str, right: &str) -> Result<String, failure_code::ReadCode> {
+    fn invalid<E>(_: E) -> failure_code::ReadCode {
+        failure_code::ReadCode::VoucherAmountInvalid
+    }
+    let left = bridge_tally_core::ExactDecimal::parse(left.to_string()).map_err(invalid)?;
+    let right = bridge_tally_core::ExactDecimal::parse(right.to_string()).map_err(invalid)?;
     left.checked_add(&right)
         .map(|value| value.as_str().to_string())
-        .map_err(|_| "voucher_amount_invalid".to_string())
+        .map_err(invalid)
 }
 
 /// A refusal's `candidates`: the longest prefix whose serialised size fits

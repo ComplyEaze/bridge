@@ -97,7 +97,7 @@ fn stop(server: &Server) -> Option<String> {
 
 fn control(server: &Server) -> ledger::NumberControl {
     server
-        .import_invoice_number_control(GUID, ("20260401", "20270331"))
+        .import_invoice_number_control(GUID, InvoiceClass::Sales, ("20260401", "20270331"))
         .unwrap()
 }
 
@@ -899,7 +899,7 @@ fn the_build_asks_the_stop_under_its_lock_before_it_writes_a_file() {
         .rfind("voucher.voucher_type.invoice_class().is_some()")
         .expect("and only for an invoice batch");
     let refused = build
-        .find("\"invoice_company_stopped\"")
+        .find("ImportBuildCode::InvoiceCompanyStopped")
         .expect("and refuses it by its own code");
     let lineage = build
         .find("let lineage = match payload.amends_batch_id")
@@ -1011,7 +1011,7 @@ fn an_invoice_without_a_native_post_route_is_refused_before_a_read_and_before_a_
         .find("persistence::persist_build(")
         .expect("the file is written");
     let refusal = build[eligible..]
-        .find("return Err(invoice_route_refusal(code).into())")
+        .find("return Err(invoice_route_refusal(code, purchase).into())")
         .expect("with the post's own code");
     assert!(invoice_batch < eligible && eligible + refusal < file);
 
@@ -1091,12 +1091,40 @@ fn the_already_posted_texts_send_a_declined_invoice_again_under_its_number() {
 #[test]
 fn the_approval_text_refusals_of_an_invoice_build_do_not_reach_other_vouchers() {
     use super::super::super::invoice_route_refusal;
-    for (post_code, invoice_code) in [
-        ("import_review_layout_text", "invoice_review_layout_text"),
-        ("import_review_format_text", "invoice_review_format_text"),
-        ("import_review_too_large", "invoice_review_too_large"),
+    use crate::agent::failure_code::{FailureCode, ImportPostCode, StockItemCreateCode};
+    for (code, post_code, invoice_code) in [
+        (
+            FailureCode::from(StockItemCreateCode::ReviewLayoutText),
+            "import_review_layout_text",
+            "invoice_review_layout_text",
+        ),
+        (
+            StockItemCreateCode::ReviewFormatText.into(),
+            "import_review_format_text",
+            "invoice_review_format_text",
+        ),
+        (
+            ImportPostCode::ReviewTooLarge.into(),
+            "import_review_too_large",
+            "invoice_review_too_large",
+        ),
     ] {
-        assert_eq!(invoice_route_refusal(post_code.to_string()), invoice_code);
+        assert_eq!(code.as_str(), post_code);
+        assert_eq!(invoice_route_refusal(code, false).as_str(), invoice_code);
+        // A Purchase's text too large has its own code (#628), whose advice
+        // keeps the supplier's bill number; its other refusals are the
+        // invoice's.
+        let purchase_code = match post_code {
+            "import_review_too_large" => "purchase_review_too_large",
+            _ => invoice_code,
+        };
+        assert_eq!(invoice_route_refusal(code, true).as_str(), purchase_code);
+        let purchase_advice = crate::agent::refusal_remediation(purchase_code)
+            .unwrap_or_else(|| panic!("{purchase_code} has advice"));
+        assert!(
+            purchase_advice.contains("no file was written"),
+            "{purchase_advice}"
+        );
         let advice = crate::agent::refusal_remediation(invoice_code)
             .unwrap_or_else(|| panic!("{invoice_code} has advice"));
         assert!(advice.contains("invoice"), "{advice}");
@@ -1109,11 +1137,20 @@ fn the_approval_text_refusals_of_an_invoice_build_do_not_reach_other_vouchers() 
         );
     }
     // Any other code passes through as the post's own.
-    for code in [
-        "import_post_requires_one_voucher",
-        "import_invoice_not_observed",
+    for (code, text) in [
+        (
+            FailureCode::from(ImportPostCode::RequiresOneVoucher),
+            "import_post_requires_one_voucher",
+        ),
+        (
+            ImportPostCode::InvoiceNotObserved.into(),
+            "import_invoice_not_observed",
+        ),
     ] {
-        assert_eq!(invoice_route_refusal(code.to_string()), code);
+        for purchase in [false, true] {
+            assert_eq!(invoice_route_refusal(code, purchase), code);
+        }
+        assert_eq!(code.as_str(), text);
     }
 }
 

@@ -32,12 +32,16 @@
 //! whether the answer is on file. The call that got Tally's answer never says
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
+use super::super::failure_code::{
+    FailureCode, ImportPostCode, MasterJournalCode, MasterLedgerCode,
+};
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
     append, append_intent, read_journal, remove_pre_image, write_pre_image, BatchState,
-    BlockingBatch, ExclusiveAdmission, MasterBatch, MasterClass, MasterCompany, MasterCounters,
-    MasterDispatchIntent, MasterDispatchResponse, MasterJournal, MasterLedgerError, MasterRecord,
-    PreImage, RecordedIntent, StoredLedgerCreate, StoredLedgerKind,
+    BlockingBatch, ExclusiveAdmission, Journal, JournalBatch, MasterBatch, MasterClass,
+    MasterCompany, MasterCounters, MasterDispatchIntent, MasterDispatchResponse, MasterJournal,
+    MasterLedgerError, MasterRecord, PreImage, RecordedIntent, StoredLedgerCreate,
+    StoredLedgerKind,
 };
 use super::master_post::{
     check_name_free, recheck_master_for_dispatch, MasterAim, MasterPostRequest,
@@ -45,6 +49,7 @@ use super::master_post::{
 use super::master_review::{masked_review_text, master_review_text};
 use super::post::{refusal_cause, refusal_code, ApprovalTarget, Entry, Pass, Step};
 use super::*;
+use crate::agent::agent_protocol::PostTool;
 use crate::agent::evidence_from_runtime_read;
 use crate::agent::read_profiles::{ledger_name_index_read, native_group_snapshot_read};
 use crate::agent::shown_cause;
@@ -57,6 +62,7 @@ use crate::tally::ledger_create_item::{
     LedgerCreateItem, PartySide, VerifiedGstin,
 };
 use crate::tally::master_name::{MasterName, MasterNameError};
+use crate::tally::VerifiedCompanyIdentity;
 use bridge_tally_protocol::GstDutyHead;
 use std::sync::Mutex;
 
@@ -104,6 +110,25 @@ const CANCELLED_SEND_RECORDED_MESSAGE: &str = "The request was cancelled after a
 /// was recorded is not known.
 const CANCELLED_SEND_NOT_KNOWN_MESSAGE: &str = "The request was cancelled, and whether a send of this batch was recorded is not known: the journal could not be read just now, or holds no such batch. Check the company's ledgers in Tally.";
 
+/// The texts of a cancelled master post's three cases, by kind: the message
+/// for nothing sent, a send recorded and not known, and the step for the last
+/// two.
+struct CancelledTexts {
+    not_sent: &'static str,
+    sent: &'static str,
+    not_known: &'static str,
+    sent_step: &'static str,
+    not_known_step: &'static str,
+}
+
+const LEDGER_CANCELLED: CancelledTexts = CancelledTexts {
+    not_sent: CANCELLED_NOT_SENT_MESSAGE,
+    sent: CANCELLED_SEND_RECORDED_MESSAGE,
+    not_known: CANCELLED_SEND_NOT_KNOWN_MESSAGE,
+    sent_step: NEXT_UNCONFIRMED,
+    not_known_step: NEXT_SEND_NOT_KNOWN,
+};
+
 /// The refusal code of a [`MasterNameError`].
 fn master_name_code(error: MasterNameError) -> &'static str {
     match error {
@@ -148,11 +173,11 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
     let (side, gstin, duty_head) = (text("side")?, text("gstin")?, text("duty_head")?);
     let kind = match kind {
         "party" | "suspense" | "gst_duty" => kind,
-        _ => return Err("master_kind_not_admitted".into()),
+        _ => return Err(MasterLedgerCode::KindNotAdmitted.as_str().into()),
     };
     let name = MasterName::new(text("name")?.ok_or_else(invalid)?)
         .map_err(|error| master_name_code(error).to_string())?;
-    let not_for_kind = || "ledger_field_not_for_kind".to_string();
+    let not_for_kind = || MasterLedgerCode::FieldNotForKind.as_str().to_string();
     let kind = match kind {
         "party" => {
             if duty_head.is_some() {
@@ -161,8 +186,8 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
             let side = match side {
                 Some("sundry_debtors") => PartySide::SundryDebtors,
                 Some("sundry_creditors") => PartySide::SundryCreditors,
-                Some(_) => return Err("party_side_invalid".into()),
-                None => return Err("party_side_required".into()),
+                Some(_) => return Err(MasterLedgerCode::PartySideInvalid.as_str().into()),
+                None => return Err(MasterLedgerCode::PartySideRequired.as_str().into()),
             };
             let gstin = gstin
                 .map(VerifiedGstin::new)
@@ -184,14 +209,22 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
             if side.is_some() || gstin.is_some() || bill_wise.is_some() {
                 return Err(not_for_kind());
             }
-            let spelled = duty_head.ok_or_else(|| "gst_duty_head_required".to_string())?;
+            let spelled = duty_head
+                .ok_or_else(|| MasterLedgerCode::GstDutyHeadRequired.as_str().to_string())?;
             let head = GstDutyHead::ALL
                 .into_iter()
                 .find(|head| head.tally_spelling() == spelled)
-                .ok_or_else(|| "gst_duty_head_not_admitted".to_string())?;
+                .ok_or_else(|| {
+                    MasterLedgerCode::GstDutyHeadNotAdmitted
+                        .as_str()
+                        .to_string()
+                })?;
             AdmittedLedgerKind::GstDuty {
-                head: AdmittedDutyHead::new(head)
-                    .map_err(|_| "gst_duty_head_not_admitted".to_string())?,
+                head: AdmittedDutyHead::new(head).map_err(|_| {
+                    MasterLedgerCode::GstDutyHeadNotAdmitted
+                        .as_str()
+                        .to_string()
+                })?,
             }
         }
     };
@@ -199,13 +232,13 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
 }
 
 /// The code a refused batch answers with. `TooMany` cannot come from the tool,
-/// whose published schema caps `ledgers` at the same limit; it is the code of a
-/// stored batch re-read with more ledgers than a request may carry
-/// ([`creates_from_batch`]).
+/// whose published schema caps `ledgers` at the same limit; a stored batch
+/// re-read with more ledgers than a request may carry answers the same code
+/// from [`creates_from_batch`].
 fn batch_code(error: LedgerCreateBatchError) -> &'static str {
     match error {
         LedgerCreateBatchError::Empty => "argument_invalid:ledgers",
-        LedgerCreateBatchError::TooMany => "master_batch_too_large",
+        LedgerCreateBatchError::TooMany => MasterLedgerCode::BatchTooLarge.as_str(),
         LedgerCreateBatchError::MixedParents => "master_batch_mixed_parents",
         LedgerCreateBatchError::NamesMayBeOneMaster => "master_batch_names_may_be_one_master",
     }
@@ -220,7 +253,7 @@ fn parse_ledger_creates(args: &Value) -> Result<LedgerCreateBatch, String> {
             .iter()
             .map(parse_ledger_item)
             .collect::<Result<Vec<_>, _>>()?,
-        (None, None) => return Err("ledger_required".into()),
+        (None, None) => return Err(MasterLedgerCode::LedgerRequired.as_str().into()),
         _ => return Err("argument_invalid:ledgers".into()),
     };
     LedgerCreateBatch::new(items).map_err(|error| batch_code(error).to_string())
@@ -262,26 +295,23 @@ fn stored_from_item(item: &LedgerCreateItem) -> StoredLedgerCreate {
 /// Every item of a stored batch, parsed through the same constructors as a
 /// caller's input and admitted as one batch again: a record that no longer
 /// parses as an admitted batch is refused, not sent.
-fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, String> {
+fn creates_from_batch(batch: &MasterBatch) -> Result<LedgerCreateBatch, MasterLedgerCode> {
     let items = batch
         .items
         .iter()
         .map(item_from_stored)
         .collect::<Result<Vec<_>, _>>()?;
-    LedgerCreateBatch::new(items).map_err(|error| {
-        match error {
-            LedgerCreateBatchError::TooMany => batch_code(error),
-            _ => "master_batch_invalid",
-        }
-        .to_string()
+    LedgerCreateBatch::new(items).map_err(|error| match error {
+        LedgerCreateBatchError::TooMany => MasterLedgerCode::BatchTooLarge,
+        _ => MasterLedgerCode::BatchInvalid,
     })
 }
 
 /// One stored item, parsed as a caller's input is.
-fn item_from_stored(stored: &StoredLedgerCreate) -> Result<LedgerCreateItem, String> {
-    let refused = || "master_batch_invalid".to_string();
+fn item_from_stored(stored: &StoredLedgerCreate) -> Result<LedgerCreateItem, MasterLedgerCode> {
+    let refused = || MasterLedgerCode::BatchInvalid;
     let name = MasterName::new(&stored.name).map_err(|_| refused())?;
-    let party = |side| -> Result<AdmittedLedgerKind, String> {
+    let party = |side| -> Result<AdmittedLedgerKind, MasterLedgerCode> {
         Ok(AdmittedLedgerKind::Party {
             side,
             gstin: stored
@@ -390,18 +420,27 @@ fn verdict_state_code(state: super::master_ledger::MasterVerdictState) -> &'stat
 
 impl Server {
     /// The masters journal as it stands, read under the shared admission lock.
-    fn read_master_journal(&self) -> Result<MasterJournal, String> {
-        let _lock = self.lock_import_admission_shared()?;
-        read_journal(&self.settings.data_dir).map_err(|error| error.code().to_string())
+    fn read_master_journal(&self) -> Result<MasterJournal, FailureCode> {
+        self.read_kind_journal_shared(read_journal)
     }
 
-    /// The journal read of the check that precedes the dialog.
-    fn read_master_journal_for_hold_check(&self) -> Result<MasterJournal, String> {
+    /// The journal `read` reads, under the shared admission lock.
+    fn read_kind_journal_shared<B>(&self, read: KindReader<B>) -> Result<Journal<B>, FailureCode> {
+        let _lock = self.lock_import_admission_shared()?;
+        read(&self.settings.data_dir).map_err(|error| error.journal_code().into())
+    }
+
+    /// The journal read of the check that precedes the dialog, of the kind
+    /// `read` reads.
+    fn read_master_journal_for_hold_check<B>(
+        &self,
+        read: KindReader<B>,
+    ) -> Result<Journal<B>, FailureCode> {
         #[cfg(test)]
         if super::master_ledger::test_fault_fires("hold_check_read_busy") {
-            return Err("import_admission_busy".to_string());
+            return Err(ImportFileCode::AdmissionBusy.into());
         }
-        self.read_master_journal()
+        self.read_kind_journal_shared(read)
     }
 
     /// The one journal read of a failed post, which says whether a send was
@@ -409,10 +448,10 @@ impl Server {
     /// journal is an answer too: a refusal under the lock made after that check
     /// read the journal then answers from what it read (#2083), and any other
     /// failure leaves the fields it would fill out.
-    fn read_master_journal_for_failure(&self) -> Result<MasterJournal, String> {
+    fn read_master_journal_for_failure(&self) -> Result<MasterJournal, FailureCode> {
         #[cfg(test)]
         if super::master_ledger::test_fault_fires("failure_read_busy") {
-            return Err("import_admission_busy".to_string());
+            return Err(ImportFileCode::AdmissionBusy.into());
         }
         self.read_master_journal()
     }
@@ -424,24 +463,30 @@ impl Server {
     /// read with no lock. A lockless read of an append in progress fails closed
     /// on a torn last line. Nothing here may fail the call: the caller answers
     /// from what it cannot read.
-    fn read_master_journal_after_answer(&self) -> Result<MasterJournal, String> {
+    fn read_master_journal_after_answer(&self) -> Result<MasterJournal, FailureCode> {
+        self.read_kind_journal_after_answer(read_journal)
+    }
+
+    /// [`Self::read_master_journal_after_answer`] for the journal `read` reads.
+    fn read_kind_journal_after_answer<B>(
+        &self,
+        read: KindReader<B>,
+    ) -> Result<Journal<B>, FailureCode> {
         #[cfg(test)]
         if super::master_ledger::test_fault_fires("answer_read_failed") {
-            return Err("master_journal_unavailable".to_string());
+            return Err(MasterJournalCode::Unavailable.into());
         }
-        let shared = self.read_master_journal();
+        let shared = self.read_kind_journal_shared(read);
         #[cfg(test)]
         let shared = if super::master_ledger::test_fault_fires("answer_read_busy") {
-            Err("import_admission_busy".to_string())
+            Err(ImportFileCode::AdmissionBusy.into())
         } else if super::master_ledger::test_fault_fires("answer_read_lock_unavailable") {
-            Err("import_admission_lock_unavailable".to_string())
+            Err(ImportFileCode::AdmissionLockUnavailable.into())
         } else {
             shared
         };
         match shared {
-            Err(_) => {
-                read_journal(&self.settings.data_dir).map_err(|error| error.code().to_string())
-            }
+            Err(_) => read(&self.settings.data_dir).map_err(|error| error.journal_code().into()),
             other => other,
         }
     }
@@ -455,11 +500,13 @@ impl Server {
     ) -> Result<Option<bool>, ToolFailure> {
         let batch_id = required_string(args, "batch_id")?;
         if !valid_batch_id(batch_id) {
-            return Err("import_batch_identifier_invalid".to_string().into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         match self.read_master_journal() {
             Ok(journal) => Ok(journal.state(batch_id).map(|state| state.intent.is_some())),
-            Err(error) if error == "import_admission_busy" => Err(error.into()),
+            Err(error) if error == FailureCode::from(ImportFileCode::AdmissionBusy) => {
+                Err(error.into())
+            }
             Err(_) => Ok(None),
         }
     }
@@ -470,43 +517,57 @@ impl Server {
         tool: &str,
         args: &Value,
     ) -> Result<Option<bool>, ToolFailure> {
-        if tool == "post_ledger_creates" {
-            self.recorded_master_attempt(args)
-        } else {
-            self.recorded_import_attempt(args)
+        match PostTool::of(tool) {
+            Some(PostTool::Vouchers) => self.recorded_import_attempt(args),
+            Some(PostTool::Ledger) => self.recorded_master_attempt(args),
+            Some(PostTool::Stock) => self.recorded_stock_attempt(args),
+            // Not known, so the post drains: never the voucher journal's answer.
+            None => {
+                debug_assert!(false, "{tool} is not a post tool");
+                Ok(None)
+            }
         }
     }
 
-    /// The answer to a post withdrawn before its intent, by tool.
+    /// The answer to a post withdrawn before its intent, by tool. Both master
+    /// kinds answer it here, each from its own journal and with its own texts.
     pub(in crate::agent) fn cancelled_post_for_response(
         &self,
-        tool: &str,
+        tool: PostTool,
         args: &Value,
     ) -> Result<ToolOutcome, ToolFailure> {
-        if tool != "post_ledger_creates" {
-            return self.cancelled_import_for_response(args);
-        }
+        let (attempted, company_guid, texts) = match tool {
+            PostTool::Vouchers => return self.cancelled_import_for_response(args),
+            PostTool::Ledger => {
+                let batch_id = required_string(args, "batch_id")?;
+                let attempted = self.recorded_master_attempt(args)?;
+                let company_guid = self.read_master_journal().ok().and_then(|journal| {
+                    journal
+                        .state(batch_id)
+                        .map(|state| state.batch.company.guid.clone())
+                });
+                (attempted, company_guid, &LEDGER_CANCELLED)
+            }
+            PostTool::Stock => {
+                let (attempted, company_guid) = self.cancelled_stock_facts(args)?;
+                (attempted, company_guid, &stock_tools::STOCK_CANCELLED)
+            }
+        };
         let batch_id = required_string(args, "batch_id")?;
-        let attempted = self.recorded_master_attempt(args)?;
-        let company_guid = self.read_master_journal().ok().and_then(|journal| {
-            journal
-                .state(batch_id)
-                .map(|state| state.batch.company.guid.clone())
-        });
         let mut evidence = empty_evidence();
         evidence.state = "partial";
         evidence.reason_code = Some("request_cancelled".into());
         // The three cases a failure answer has: nothing sent, a send recorded,
         // and a journal that could not be read, which does not know.
         let mut error = json!({"code": "request_cancelled", "message": match attempted {
-            Some(false) => CANCELLED_NOT_SENT_MESSAGE,
-            Some(true) => CANCELLED_SEND_RECORDED_MESSAGE,
-            None => CANCELLED_SEND_NOT_KNOWN_MESSAGE,
+            Some(false) => texts.not_sent,
+            Some(true) => texts.sent,
+            None => texts.not_known,
         }});
         match attempted {
             Some(false) => {}
-            Some(true) => error["next_step"] = json!(NEXT_UNCONFIRMED),
-            None => error["next_step"] = json!(NEXT_SEND_NOT_KNOWN),
+            Some(true) => error["next_step"] = json!(texts.sent_step),
+            None => error["next_step"] = json!(texts.not_known_step),
         }
         Ok(ToolOutcome {
             payload: json!({"result":{
@@ -609,47 +670,38 @@ impl Server {
         &self,
         args: &Value,
     ) -> Result<ToolOutcome, ToolFailure> {
-        match self.post_ledger_creates_entry(args, Entry::Fresh).await? {
-            Pass::Done(outcome) => Ok(outcome),
-            // At most one more pass: a redeem-only pass never joins, so it
-            // never hands on another redeem.
+        self.master_post_passes(move |entry| self.post_ledger_creates_pass(args, entry))
+            .await
+    }
+
+    /// The passes of one master post call: a fresh pass and, when its Join
+    /// found a click to redeem, at most one redeem-only pass, which never joins
+    /// and so never hands on another redeem (#725).
+    async fn master_post_passes<P, F>(&self, pass: P) -> Result<ToolOutcome, ToolFailure>
+    where
+        P: Fn(Entry) -> F,
+        F: std::future::Future<Output = Result<Pass, ToolFailure>>,
+    {
+        let (evidence, call_started) = match pass(Entry::Fresh).await? {
+            Pass::Done(outcome) => return Ok(outcome),
             Pass::Redeem {
                 evidence,
                 call_started,
-            } => match self
-                .post_ledger_creates_entry(
-                    args,
-                    Entry::RedeemOnly {
-                        evidence,
-                        call_started,
-                    },
-                )
-                .await?
-            {
-                Pass::Done(outcome) => Ok(outcome),
-                Pass::Redeem { .. } => Err("import_approval_revoked".to_string().into()),
-            },
-        }
-    }
-
-    async fn post_ledger_creates_entry(
-        &self,
-        args: &Value,
-        entry: Entry,
-    ) -> Result<Pass, ToolFailure> {
-        let Entry::RedeemOnly { call_started, .. } = &entry else {
-            return self.post_ledger_creates_pass(args, entry).await;
+            } => (evidence, call_started),
         };
         // A redeem-only pass runs on the wire-wait budget the call has left, as
         // the voucher post's does (#893).
         let shared_left = crate::tally::runtime::operation_wire_budget_remaining()
             .unwrap_or_else(|| self.runtime.wire_gate_config().retry().total());
         let budget = super::post::redeem_pass_wire_budget(call_started.elapsed(), shared_left);
-        crate::tally::runtime::with_operation_wire_budget_of(
-            budget,
-            self.post_ledger_creates_pass(args, entry),
-        )
-        .await
+        let redeemed = pass(Entry::RedeemOnly {
+            evidence,
+            call_started,
+        });
+        match crate::tally::runtime::with_operation_wire_budget_of(budget, redeemed).await? {
+            Pass::Done(outcome) => Ok(outcome),
+            Pass::Redeem { .. } => Err("import_approval_revoked".to_string().into()),
+        }
     }
 
     async fn post_ledger_creates_pass(
@@ -670,14 +722,14 @@ impl Server {
         // withdraw, and must not withdraw a voucher batch's: it is refused
         // without touching the approval slot.
         if !valid_batch_id(batch_id) {
-            return Err("import_batch_identifier_invalid".to_string().into());
+            return Err(ImportFileCode::BatchIdentifierInvalid.into());
         }
         let admitted: Result<BatchState, ToolFailure> = (|| {
             let journal = self.read_master_journal()?;
             let state = journal
                 .state(batch_id)
                 .cloned()
-                .ok_or_else(|| "master_batch_not_found".to_string())?;
+                .ok_or(MasterLedgerCode::BatchNotFound)?;
             Ok(state)
         })();
         let state = admitted?;
@@ -718,20 +770,14 @@ impl Server {
             };
             let (company, identity, identity_evidence) = self.verified_company(&guid).await?;
             accumulated = combine_evidence(accumulated.clone(), identity_evidence);
-            if company.name != batch.company.name
-                || identity.company_number() != batch.company.number
-                || identity.books_from_yyyymmdd() != batch.company.books_from
-                || !identity
-                    .company_guid()
-                    .eq_ignore_ascii_case(&batch.company.guid)
-            {
+            if !same_company(&company.name, &identity, &batch.company) {
                 return Err("company_identity_mismatch".to_string().into());
             }
             // Rendered once. Its digest must be the batch's, so a record the
             // journal holds that no longer renders to its own digest is not sent.
             let request = MasterPostRequest::render(creates.clone(), &identity);
             if request.sha256() != batch.batch_sha256 {
-                return Err("import_batch_changed".to_string().into());
+                return Err(ImportPostCode::BatchChanged.into());
             }
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
                 .map_err(|_| "host_setting_invalid".to_string())?;
@@ -764,7 +810,7 @@ impl Server {
             // A read that fails here skips this check and goes on as the post
             // did before it existed: the check under the lock decides, and this
             // read adds no failure and withdraws no approval.
-            if let Ok(fresh) = self.read_master_journal_for_hold_check() {
+            if let Ok(fresh) = self.read_master_journal_for_hold_check(read_journal) {
                 let view = overlap_view(Some(&fresh), batch_id, &guid);
                 if !matches!(view, OverlapView::Settled) {
                     self.post_approvals.revoke_unredeemed_of(
@@ -783,7 +829,7 @@ impl Server {
             let preview = master_review_text(&creates, &identity, &origin)
                 .map_err(|error| ToolFailure::from(error.code().to_string()))?;
             let company_marks_request = crate::tally::agent_read_request::AgentReadRequest::parse(
-                super::super::read_profiles::render_agent_company_high_water(&company.name),
+                super::super::read_profiles::render_agent_company_high_water(identity.company_name()),
             )
             .map_err(|error| error.to_string())?;
             let binding =
@@ -822,7 +868,8 @@ impl Server {
             if held != request || !approved.sends_exactly(request.xml()) {
                 return Err("import_approval_binding_changed".to_string().into());
             }
-            let _endpoint_dispatch_lease = dispatch_lease::acquire(&self.settings.endpoint)?;
+            let _endpoint_dispatch_lease =
+                dispatch_lease::acquire(&self.settings.endpoint).map_err(lease_refusal)?;
             let posted = self
                 .runtime
                 .post_approved_import(
@@ -839,32 +886,7 @@ impl Server {
             // Whatever the outcome, the book may have changed: no ledger
             // listing of this company is continued from before it (#630).
             self.drop_listing_snapshots(identity.company_guid());
-            let posted = posted.map_err(|error| {
-                let code = refusal_code(&error);
-                let transport = (code == "post_queue_read_failed")
-                    .then(|| {
-                        error.chain().find_map(|cause| {
-                            cause
-                                .downcast_ref::<bridge_tally_transport::TallyTransportError>()
-                                .map(bridge_tally_transport::TallyTransportError::safe_code)
-                        })
-                    })
-                    .flatten();
-                let group = error.chain().find_map(|cause| {
-                    match cause.downcast_ref::<ApprovedImportAdmissionError>() {
-                        Some(ApprovedImportAdmissionError::GroupExportInvalid { cause }) => *cause,
-                        Some(ApprovedImportAdmissionError::MasterLedgerIndexUnavailable {
-                            cause,
-                        }) => Some(*cause),
-                        _ => None,
-                    }
-                });
-                let mut failure = ToolFailure::from_runtime(code, error);
-                if failure.cause.is_none() {
-                    failure.cause = refusal_cause(&failure.code, group, transport);
-                }
-                failure
-            })?;
+            let posted = posted.map_err(post_failure)?;
             accumulated = combine_evidence(
                 accumulated.clone(),
                 evidence_from_runtime_read(posted.admission_evidence.clone()),
@@ -918,10 +940,11 @@ impl Server {
                             },
                         )
                         .await
+                        .map_err(FailureCode::from)
                     }
-                    None => Err("master_batch_not_found".to_string()),
+                    None => Err(MasterLedgerCode::BatchNotFound.into()),
                 },
-                Err(code) => Err(code.clone()),
+                Err(code) => Err(*code),
             };
             let payload = payload.unwrap_or_else(|code| {
                 let mut result = json!({
@@ -931,7 +954,7 @@ impl Server {
                     "answer_recorded": appended.is_ok(),
                     "dispatch": {"state": "dispatched", "resent": false},
                     "counters": counters_json(response.counters.as_ref()),
-                    "verification": {"attempted": false, "error": {"code": code}},
+                    "verification": {"attempted": false, "error": {"code": code.as_str()}},
                     "note": if appended.is_ok() { POSTED_UNVERIFIED_NOTE } else { ANSWER_UNRECORDED_NOTE },
                     "next_step": fallback_next_step(appended.is_ok()),
                 });
@@ -1069,7 +1092,7 @@ impl Server {
             .check_intent_admissible(&current.batch, &aimed.marks)
             .map_err(|error| match journal_refusal(error) {
                 Ok(refusal) => refused(refusal),
-                Err(code) => Other(code),
+                Err(code) => Other(code.as_str().to_string()),
             })?;
         // Spent here, once, under this lock and before the intent: a revoked
         // approval (the call was cancelled) or a second redemption writes no
@@ -1099,7 +1122,7 @@ impl Server {
             },
             // The intent may be in the file: the batch is treated as sent, and
             // the sidecar its digest names is kept.
-            Err(code) => Other(code),
+            Err(code) => Other(code.as_str().to_string()),
         })
     }
 
@@ -1125,8 +1148,12 @@ impl Server {
         // nothing is read and the outcome stays unconfirmed.
         let _observation = match dispatch_lease::acquire_observation(&self.settings.endpoint) {
             Ok(lease) => lease,
-            Err(code) => {
-                return match self.unconfirmed_while_dispatch_is_busy(state, &code) {
+            Err(refusal) => {
+                let code = lease_refusal(refusal).as_str();
+                return match self
+                    .unconfirmed_while_dispatch_is_busy(state, code)
+                    .map_err(|code| code.as_str().to_string())
+                {
                     Ok(payload) => ToolOutcome {
                         payload,
                         evidence,
@@ -1140,13 +1167,7 @@ impl Server {
         let verified = match self.verified_company(&state.batch.company.guid).await {
             Ok((company, identity, identity_evidence)) => {
                 evidence = combine_evidence(evidence, identity_evidence);
-                if company.name != state.batch.company.name
-                    || identity.company_number() != state.batch.company.number
-                    || identity.books_from_yyyymmdd() != state.batch.company.books_from
-                    || !identity
-                        .company_guid()
-                        .eq_ignore_ascii_case(&state.batch.company.guid)
-                {
+                if !same_company(&company.name, &identity, &state.batch.company) {
                     Err("company_identity_mismatch".to_string())
                 } else {
                     Ok(identity)
@@ -1155,8 +1176,8 @@ impl Server {
             Err(failure) => Err(failure.code),
         };
         let payload = match verified {
-            Ok(identity) => {
-                self.verify_master_batch(
+            Ok(identity) => self
+                .verify_master_batch(
                     state,
                     Moment::Reconcile,
                     &identity,
@@ -1165,7 +1186,7 @@ impl Server {
                     PostedAnswer::recorded(state),
                 )
                 .await
-            }
+                .map_err(|code| code.as_str().to_string()),
             Err(code) => Err(code),
         };
         match payload {
@@ -1248,7 +1269,9 @@ impl Server {
 /// How the master journal's refusal of a dispatch intent is told apart: `Ok` for
 /// one raised before any byte of the intent was written (nothing is recorded),
 /// `Err` with its code for one after which the intent may be in the file.
-pub(super) fn journal_refusal(error: MasterLedgerError) -> Result<UnderLockRefusal, String> {
+pub(super) fn journal_refusal(
+    error: MasterLedgerError,
+) -> Result<UnderLockRefusal, MasterJournalCode> {
     match error {
         MasterLedgerError::OpenDispatchOverlaps => Ok(UnderLockRefusal::MasterOverlapsOpenDispatch),
         MasterLedgerError::DuplicateDispatch => Ok(UnderLockRefusal::AlreadyAttempted),
@@ -1258,9 +1281,20 @@ pub(super) fn journal_refusal(error: MasterLedgerError) -> Result<UnderLockRefus
         | MasterLedgerError::UseAppendIntent => Ok(UnderLockRefusal::MasterJournalRefused),
         MasterLedgerError::Unavailable
         | MasterLedgerError::RollbackFailed
-        | MasterLedgerError::DirectorySyncFailed => Err(error.code().to_string()),
+        | MasterLedgerError::DirectorySyncFailed => Err(error.journal_code()),
     }
 }
+
+/// Whether the company verified now, named `name`, is the one `stored` records.
+fn same_company(name: &str, identity: &VerifiedCompanyIdentity, stored: &MasterCompany) -> bool {
+    name == stored.name
+        && identity.company_number() == stored.number
+        && identity.books_from_yyyymmdd() == stored.books_from
+        && identity.company_guid().eq_ignore_ascii_case(&stored.guid)
+}
+
+/// A reader of one kind's journal in a data directory.
+type KindReader<B> = fn(&std::path::Path) -> Result<Journal<B>, MasterLedgerError>;
 
 /// The refusal code of a dispatch that an unsettled batch's ledger name blocks.
 const OVERLAP_CODE: &str = MasterLedgerError::OpenDispatchOverlaps.code();
@@ -1385,8 +1419,8 @@ impl OverlapView {
 
 /// What `journal` shows of `batch_id` refused for its ledger name. `None` is a
 /// journal that could not be read.
-fn overlap_view(
-    journal: Option<&MasterJournal>,
+fn overlap_view<B: JournalBatch>(
+    journal: Option<&Journal<B>>,
     batch_id: &str,
     company_guid: &str,
 ) -> OverlapView {
@@ -1543,6 +1577,34 @@ fn master_unanswered_next_step(reason: &str) -> Option<&'static str> {
         "request_deadline_exceeded" => Some(NEXT_TALLY_BUSY),
         _ => None,
     }
+}
+
+/// The refusal a master post's failed dispatch becomes.
+fn post_failure(error: anyhow::Error) -> ToolFailure {
+    let code = refusal_code(&error);
+    let transport = (code == "post_queue_read_failed")
+        .then(|| {
+            error.chain().find_map(|cause| {
+                cause
+                    .downcast_ref::<bridge_tally_transport::TallyTransportError>()
+                    .map(bridge_tally_transport::TallyTransportError::safe_code)
+            })
+        })
+        .flatten();
+    let group = error.chain().find_map(|cause| {
+        match cause.downcast_ref::<ApprovedImportAdmissionError>() {
+            Some(ApprovedImportAdmissionError::GroupExportInvalid { cause }) => *cause,
+            Some(ApprovedImportAdmissionError::MasterLedgerIndexUnavailable { cause }) => {
+                Some(*cause)
+            }
+            _ => None,
+        }
+    });
+    let mut failure = ToolFailure::from_runtime(code, error);
+    if failure.cause.is_none() {
+        failure.cause = refusal_cause(&failure.code, group, transport);
+    }
+    failure
 }
 
 /// The refusal a name check's typed error becomes.

@@ -3,7 +3,7 @@
   "name": "io.github.ComplyEaze/bridge-tally",
   "title": "ComplyEaze Bridge",
   "description": "Reads books; proposes vouchers from four Indian banks' statement PDFs; posting off by default.",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "websiteUrl": "https://bridge.complyeaze.com",
   "repository": {
     "url": "https://github.com/ComplyEaze/bridge",
@@ -13,16 +13,16 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ComplyEaze/bridge/releases/download/mcp-v0.7.0/bridge-tally-mcp-v0.7.0-windows-x64.mcpb",
-      "fileSha256": "291a4ed95c758fad9fa04cd21a66be889e90a2fd03960fbceeec2c2a7242d4ec",
+      "identifier": "https://github.com/ComplyEaze/bridge/releases/download/mcp-v0.9.0/bridge-tally-mcp-v0.9.0-windows-x64.mcpb",
+      "fileSha256": "8a94c211b1e47eab71e241159ca67a0f973056fdcbf962fb3a60503bc4795e53",
       "transport": {
         "type": "stdio"
       }
     },
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/ComplyEaze/bridge/releases/download/mcp-v0.7.0/bridge-tally-mcp-v0.7.0-macos-arm64.mcpb",
-      "fileSha256": "4895dfa1a567526aa74114424af7769b597852fad1af8a6bfd7e6ad72b245a5f",
+      "identifier": "https://github.com/ComplyEaze/bridge/releases/download/mcp-v0.9.0/bridge-tally-mcp-v0.9.0-macos-arm64.mcpb",
+      "fileSha256": "5afa64579fafd3f3593292e3f55eb65293b1b96bd3eb09f494c19489d7e7f978",
       "transport": {
         "type": "stdio"
       }

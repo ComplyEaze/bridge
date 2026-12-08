@@ -2,6 +2,7 @@
 //! TallyPrime 7.2 (`FOREXGROUP_FIRST_DAY_CAPTURE_PROVENANCE.md`; reference §8.2n). The book's base
 //! is identified from its own captured currency reads, as Bridge identifies it.
 use super::*;
+use crate::agent::failure_code::VoucherReadCode;
 use bridge_tally_protocol::native_outstandings::{
     parse_company_currency_name, parse_currency_master_list,
 };
@@ -785,7 +786,7 @@ fn only_the_movement_policy_keeps_a_composite_entry_and_none_keeps_a_typed_compo
     let book = utf16(BOOK_WINDOW);
     assert_eq!(
         parse_agent_changed_rows(&book, FOREXGROUP).unwrap_err(),
-        "voucher_amount_invalid"
+        FailureCode::from(ReadCode::VoucherAmountInvalid)
     );
     let rows = parse_agent_changed_rows_naming_composite_ledgers(&book, FOREXGROUP).unwrap();
     assert_eq!(rows.len(), 11);
@@ -810,10 +811,10 @@ fn only_the_movement_policy_keeps_a_composite_entry_and_none_keeps_a_typed_compo
     );
     assert_eq!(
         parse_agent_changed_rows_naming_composite_ledgers(&typed, FOREXGROUP).unwrap_err(),
-        "bill_allocation_amount_invalid"
+        FailureCode::from(VoucherReadCode::BillAllocationAmountInvalid)
     );
     assert_eq!(
         parse_agent_changed_rows(&typed, FOREXGROUP).unwrap_err(),
-        "bill_allocation_amount_invalid"
+        FailureCode::from(VoucherReadCode::BillAllocationAmountInvalid)
     );
 }

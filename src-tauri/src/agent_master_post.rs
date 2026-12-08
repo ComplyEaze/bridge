@@ -55,7 +55,6 @@ struct StockItemRecheckInput<'a> {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) enum StockItemRecheckError {
     #[error("stock reads are for another company")]
     OtherCompany,
@@ -130,7 +129,7 @@ pub(crate) async fn recheck_shown_stock_item(
 ) -> anyhow::Result<()> {
     let company = prepared.company();
     let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-        crate::agent::read_profiles::render_agent_company_high_water(company.display_name()),
+        crate::agent::read_profiles::render_agent_company_high_water(company.company_name()),
     )?;
     let recheck = |reads: StockItemRecheckReads| {
         let (candidate, groups, units, at_binding, at_aim) = reads.into_parts();
@@ -154,9 +153,8 @@ pub(crate) async fn recheck_shown_stock_item(
 /// under its lock rebuild the approved draft ([`recheck_stock_item_admission`]),
 /// the prepared writes digest to the bytes the POST sends, and the candidate
 /// read and the aim give the pre-image and marks the intent records. Anything
-/// but a queued stock item is `AdmissionInconsistent`. No shipped caller passes
-/// it to the queue yet.
-#[cfg_attr(not(test), allow(dead_code))]
+/// but a queued stock item is `AdmissionInconsistent`. The stock post passes
+/// it to the queue.
 pub(super) fn recheck_stock_item_for_dispatch(
     queued: QueuedAdmission<'_>,
 ) -> anyhow::Result<StockItemRecheckPassed> {
@@ -175,7 +173,7 @@ pub(super) fn recheck_stock_item_for_dispatch(
     })?;
     let create_sha256 = sent_digest(stock.prepared(), stock.xml_sha256())?;
     let items = candidate.catalogue().items().iter();
-    let pre_image = PreImage::new(items.map(|item| (item.guid.clone(), item.alter_id)))
+    let pre_image = PreImage::new(items.map(|item| (item.guid().to_owned(), item.alter_id())))
         .map_err(StockItemRecheckError::PreImage)?;
     let marks = aim_master_marks(stock.company_marks())?;
     Ok(StockItemRecheckPassed {

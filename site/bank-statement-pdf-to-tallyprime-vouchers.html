@@ -57,7 +57,7 @@
   <section class="page-hero">
     <div class="page-hero__inner">
       <h1>How do I turn a bank statement PDF into TallyPrime vouchers?</h1>
-      <p>With ComplyEaze&nbsp;Bridge in Claude&nbsp;Desktop, you give Claude a password-protected statement PDF from State Bank of India, HDFC Bank, Union Bank of India or Bank of Baroda. ComplyEaze&nbsp;Bridge reads it and proposes Payment, Receipt and Contra vouchers. Once every ledger name is exact, it writes them to one file that you import in TallyPrime yourself. Preparing the file writes nothing to Tally. Checked against release 0.7.0 on <time datetime="2026-10-30">30 October 2026</time>. This page describes that release and changes with later ones; the Releases page says which release is the latest.</p>
+      <p>With ComplyEaze&nbsp;Bridge in Claude&nbsp;Desktop, you give Claude a password-protected statement PDF from State Bank of India, HDFC Bank, Union Bank of India or Bank of Baroda. ComplyEaze&nbsp;Bridge reads it and proposes Payment, Receipt and Contra vouchers. Once every ledger name is exact, it writes them to one file that you import in TallyPrime yourself. Preparing the file writes nothing to Tally. Checked against release 0.9.0 on <time datetime="2026-12-05">5 December 2026</time>. This page describes that release and changes with later ones; the Releases page says which release is the latest.</p>
     </div>
   </section>
 
@@ -108,7 +108,7 @@
     <section class="page-section">
       <h2>What it does not do</h2>
       <ul class="faq-next">
-        <li>Read statements from other banks, or Excel statements. A CSV statement tool is installed, but today it refuses every file and proposes no vouchers.</li>
+        <li>Read statements from other banks, or Excel statements. A CSV statement export is read from one private bank only, in the one layout measured, and that was tested on synthetic rows.</li>
         <li>Use a Cash-in-Hand ledger as the statement&rsquo;s bank ledger, or make Journal vouchers from a statement.</li>
         <li>Recognise cash text other than SBI &ldquo;ATM WDL&rdquo; and Union Bank &ldquo;BY CASH&rdquo;; other text goes to the suspense ledger or is treated as an ordinary party.</li>
         <li>Create a ledger from a statement (the statement path creates none, and the extension offers no ledger creation), or undo a voucher that was posted.</li>

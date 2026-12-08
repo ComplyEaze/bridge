@@ -52,6 +52,7 @@
 //! the moment of the read.
 use super::location::{self, LoadedCompanyMarks};
 use super::*;
+use crate::agent::failure_code::ImportBuildCode;
 use crate::tally::approved_import::ApprovedImportAdmissionError;
 use crate::tally::runtime::VoucherNumberingRead;
 use crate::tally::VerifiedCompanyIdentity;
@@ -503,7 +504,7 @@ impl Server {
             .map_err(NumberingFailure::Read)?;
         *accumulated = combine_evidence(accumulated.clone(), evidence);
         let master_mark = mark.master_value.ok_or_else(|| {
-            NumberingFailure::Read(ToolFailure::from("pre_import_mark_unobserved".to_string()))
+            NumberingFailure::Read(ToolFailure::from(ImportBuildCode::MarkUnobserved))
         })?;
         self.admit_voucher_numbering(
             identity,

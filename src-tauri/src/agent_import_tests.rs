@@ -55,7 +55,7 @@ fn admitted_payload() -> ImportPayload {
 }
 
 /// `validate_payload`'s verdict on a batch, without the batch it returns.
-fn payload_verdict<D: PayloadDate + Clone>(payload: &ImportPayload<D>) -> Result<(), String> {
+fn payload_verdict<D: PayloadDate + Clone>(payload: &ImportPayload<D>) -> Result<(), FailureCode> {
     validate_payload(payload.clone()).map(drop)
 }
 
@@ -168,7 +168,7 @@ async fn a_batch_with_several_defects_reports_the_validation_defect_before_the_n
     both.vouchers[1].entries[0].ledger = String::new();
     assert_eq!(
         payload_verdict(&both),
-        Err("voucher_entry_invalid".to_string())
+        Err(ImportPayloadCode::EntryInvalid.into())
     );
     let failure = build(&both).await;
     assert_eq!(failure.code, "voucher_entry_invalid");
@@ -211,7 +211,7 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
         input.vouchers[0].date = text.into();
         assert_eq!(
             payload_verdict(&input),
-            Err("invalid_date".to_string()),
+            Err(ReadCode::InvalidDate.into()),
             "{text}"
         );
     }
@@ -221,7 +221,7 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
     input.vouchers[1].date = "20260431".into();
     assert_eq!(
         payload_verdict(&input),
-        Err("voucher_entries_too_few".to_string())
+        Err(ImportPayloadCode::EntriesTooFew.into())
     );
     // Within one voucher, the transaction id is checked before the date...
     let mut input = payload();
@@ -229,13 +229,13 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
     input.vouchers[0].date = "20260431".into();
     assert_eq!(
         payload_verdict(&input),
-        Err("bridge_txn_id_invalid_or_duplicate".to_string())
+        Err(ImportPayloadCode::TxnIdInvalidOrDuplicate.into())
     );
     // ...and the date before the entries.
     let mut input = payload();
     input.vouchers[0].date = "20260431".into();
     input.vouchers[0].entries.truncate(1);
-    assert_eq!(payload_verdict(&input), Err("invalid_date".to_string()));
+    assert_eq!(payload_verdict(&input), Err(ReadCode::InvalidDate.into()));
 }
 
 /// The saved-batch check (`admit_saved_voucher_integrity`) runs
@@ -245,51 +245,56 @@ fn a_tool_date_is_parsed_where_validate_payload_checks_it() {
 #[test]
 fn a_saved_batch_gets_every_non_date_refusal_a_tool_payload_gets() {
     type Edit = fn(&mut ImportPayload<String>);
-    let cases: [(&str, Edit); 17] = [
-        ("voucher_type_shapes_mixed", |input| {
+    let cases: [(FailureCode, Edit); 17] = [
+        (ImportPayloadCode::ShapesMixed.into(), |input| {
             input.vouchers[1].voucher_type = VoucherType::Journal;
         }),
-        ("voucher_count_invalid", |input| {
+        (ImportPayloadCode::CountInvalid.into(), |input| {
             input.company_guid = " ".into()
         }),
-        ("voucher_count_invalid", |input| input.vouchers.clear()),
-        ("voucher_count_invalid", |input| {
+        (ImportPayloadCode::CountInvalid.into(), |input| {
+            input.vouchers.clear()
+        }),
+        (ImportPayloadCode::CountInvalid.into(), |input| {
             input.vouchers = vec![input.vouchers[0].clone(); MAX_VOUCHERS + 1];
         }),
-        ("bridge_txn_id_invalid_or_duplicate", |input| {
+        (ImportPayloadCode::TxnIdInvalidOrDuplicate.into(), |input| {
             input.vouchers[1].bridge_txn_id = input.vouchers[0].bridge_txn_id.clone();
         }),
-        ("voucher_entries_too_few", |input| {
+        (ImportPayloadCode::EntriesTooFew.into(), |input| {
             input.vouchers[0].entries.truncate(1);
         }),
-        ("narration_reserved_marker", |input| {
+        (ImportPayloadCode::NarrationReservedMarker.into(), |input| {
             input.vouchers[0].narration = Some("[BRIDGE:forged]".into());
         }),
-        ("voucher_text_invalid", |input| {
+        (ImportPayloadCode::TextInvalid.into(), |input| {
             input.vouchers[0].narration = Some(String::new());
         }),
-        ("voucher_text_invalid", |input| {
+        (ImportPayloadCode::TextInvalid.into(), |input| {
             input.vouchers[0].voucher_number = Some("PV\u{1}".into());
         }),
-        ("voucher_number_invalid", |input| {
+        (ImportPayloadCode::NumberInvalid.into(), |input| {
             input.vouchers[0].voucher_number = Some("PV$1".into());
         }),
-        ("voucher_entry_invalid", |input| {
+        (ImportPayloadCode::EntryInvalid.into(), |input| {
             input.vouchers[0].entries[0].ledger = String::new();
         }),
-        ("voucher_unique_ledger_limit_exceeded", |input| {
-            let entry = input.vouchers[0].entries[0].clone();
-            input.vouchers[0].entries = (0..=MAX_MASTER_NAMES)
-                .map(|index| ImportEntry {
-                    ledger: format!("Ledger {index}"),
-                    ..entry.clone()
-                })
-                .collect();
-        }),
-        ("voucher_not_balanced", |input| {
+        (
+            ImportPayloadCode::UniqueLedgerLimitExceeded.into(),
+            |input| {
+                let entry = input.vouchers[0].entries[0].clone();
+                input.vouchers[0].entries = (0..=MAX_MASTER_NAMES)
+                    .map(|index| ImportEntry {
+                        ledger: format!("Ledger {index}"),
+                        ..entry.clone()
+                    })
+                    .collect();
+            },
+        ),
+        (ImportPayloadCode::NotBalanced.into(), |input| {
             input.vouchers[0].entries[0].amount = "13.50".into();
         }),
-        ("voucher_amount_overflow", |input| {
+        (ImportPostCode::VoucherAmountOverflow.into(), |input| {
             let huge = format!("{}.99", "9".repeat(253));
             let entry = input.vouchers[0].entries[0].clone();
             input.vouchers[0].entries.push(ImportEntry {
@@ -300,28 +305,31 @@ fn a_saved_batch_gets_every_non_date_refusal_a_tool_payload_gets() {
                 entry.amount = huge.clone();
             }
         }),
-        ("voucher_entry_ledger_repeated", |input| {
+        (ImportPayloadCode::EntryLedgerRepeated.into(), |input| {
             input.vouchers[0].entries[1].ledger = input.vouchers[0].entries[0].ledger.clone();
         }),
-        ("voucher_number_unqualified_for_type", |input| {
-            input.vouchers[0].voucher_number = Some("PV-1".into());
-        }),
-        ("voucher_reference_unqualified_for_type", |input| {
-            input.vouchers[0].reference = Some("REF-1".into());
-        }),
+        (
+            ImportPayloadCode::NumberUnqualifiedForType.into(),
+            |input| {
+                input.vouchers[0].voucher_number = Some("PV-1".into());
+            },
+        ),
+        (
+            ImportPayloadCode::ReferenceUnqualifiedForType.into(),
+            |input| {
+                input.vouchers[0].reference = Some("REF-1".into());
+            },
+        ),
     ];
     for (code, edit) in cases {
         let mut wire = payload();
         edit(&mut wire);
-        assert_eq!(
-            payload_verdict(&wire),
-            Err(code.to_string()),
-            "tool: {code}"
-        );
+        assert_eq!(payload_verdict(&wire), Err(code), "tool: {}", code.as_str());
         assert_eq!(
             payload_verdict(&saved(&wire)),
-            Err(code.to_string()),
-            "saved: {code}"
+            Err(code),
+            "saved: {}",
+            code.as_str()
         );
     }
     assert_eq!(payload_verdict(&saved(&payload())), Ok(()));
@@ -334,7 +342,7 @@ fn a_saved_batch_gets_every_non_date_refusal_a_tool_payload_gets() {
 #[test]
 fn the_hand_import_file_of_the_sample_batch_is_pinned_byte_for_byte() {
     let xml = render_import_xml(
-        "Synthetic Accounts",
+        &crate::synthetic_company_name("Synthetic Accounts"),
         &admitted_payload().vouchers,
         "bridge-batch-pin",
     );
@@ -358,7 +366,11 @@ fn the_hand_import_file_of_the_sample_batch_is_pinned_byte_for_byte() {
     }
     let compact = validate_payload(compact).unwrap();
     assert_eq!(
-        render_import_xml("Synthetic Accounts", &compact.vouchers, "bridge-batch-pin"),
+        render_import_xml(
+            &crate::synthetic_company_name("Synthetic Accounts"),
+            &compact.vouchers,
+            "bridge-batch-pin"
+        ),
         xml
     );
 }
@@ -370,14 +382,14 @@ fn narration_and_reference_reject_reserved_markers_after_entity_decoding() {
         input.vouchers[0].narration = Some(text.to_string());
         assert_eq!(
             payload_verdict(&input),
-            Err("narration_reserved_marker".to_string())
+            Err(ImportPayloadCode::NarrationReservedMarker.into())
         );
 
         let mut input = payload();
         input.vouchers[0].reference = Some(text.to_string());
         assert_eq!(
             payload_verdict(&input),
-            Err("narration_reserved_marker".to_string())
+            Err(ImportPayloadCode::NarrationReservedMarker.into())
         );
     }
 }
@@ -417,7 +429,7 @@ fn import_ledger_append_rolls_back_a_partial_failing_write() {
     };
     assert_eq!(
         append_import_ledger_bytes(&mut writer, b"after\n"),
-        Err("import_ledger_unavailable".to_string())
+        Err(ImportLedgerCode::Unavailable.into())
     );
     assert_eq!(writer.bytes, b"before\n");
 }
@@ -456,7 +468,7 @@ fn external_import_ledger_read_refuses_busy_admission_without_waiting() {
     drop(append_admission); // Release even if the assertion fails, so no reader is stranded.
     assert_eq!(
         result.expect("reader must not wait for the lock").err(),
-        Some("import_admission_busy".into())
+        Some(ImportFileCode::AdmissionBusy.into())
     );
     assert!(server.import_ledger().unwrap().is_empty());
     reader.join().expect("reader thread");
@@ -558,7 +570,7 @@ fn concurrent_verifications_publish_one_proof_and_status_under_one_admission() {
     for result in results {
         assert_eq!(
             result.expect("busy writer must return"),
-            Err("import_admission_busy".into())
+            Err(ImportFileCode::AdmissionBusy.into())
         );
     }
     for (index, verdict) in verdicts.into_iter().enumerate() {
@@ -568,7 +580,7 @@ fn concurrent_verifications_publish_one_proof_and_status_under_one_admission() {
         if index == 0 {
             result.unwrap();
         } else {
-            assert_eq!(result, Err("import_verification_conflict_retry".into()));
+            assert_eq!(result, Err(ImportVerifyCode::ConflictRetry.into()));
         }
     }
     let [json_path, md_path] = server.current_proof_paths("batch-proof");
@@ -669,7 +681,7 @@ fn schema_balance_matcher_rendering_and_ledger_append_are_fail_closed() {
     unbalanced.vouchers[0].entries[1].amount = ImportAmount::parse("12.49").unwrap();
     assert_eq!(
         payload_verdict(&unbalanced),
-        Err("voucher_not_balanced".to_string())
+        Err(ImportPayloadCode::NotBalanced.into())
     );
     // The generic agent catalogue carries no scope-qualified fold authority.
     // It may offer the observed spelling, but only byte equality is `exact`.
@@ -714,7 +726,11 @@ fn schema_balance_matcher_rendering_and_ledger_append_are_fail_closed() {
         near["candidates"][0]["name"][super::super::PARTY_NAME_MARKER],
         "Bank Charges"
     );
-    let xml = render_import_xml("Book & Co", &input.vouchers, "batch-render");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Book & Co"),
+        &input.vouchers,
+        "batch-render",
+    );
     assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
     assert!(xml.contains(&format!(
         "<NARRATION>Paid &amp; settled [BRIDGE:{}]</NARRATION>",
@@ -788,7 +804,7 @@ fn schema_balance_matcher_rendering_and_ledger_append_are_fail_closed() {
     let accepted = results.iter().filter(|result| result.is_ok()).count();
     assert!(accepted >= 1);
     for result in results.into_iter().filter_map(Result::err) {
-        assert_eq!(result, "import_admission_busy");
+        assert_eq!(result, FailureCode::from(ImportFileCode::AdmissionBusy));
     }
     let lines = server.import_ledger().expect("parseable ledger lines");
     assert_eq!(lines.len(), 1 + accepted);
@@ -1029,11 +1045,11 @@ fn verification_reports_absence_divergence_and_duplicate_fingerprints() {
     assert_eq!(result["duplicates"].as_array().map(Vec::len), Some(1));
     assert_eq!(
         parse_import_vouchers("", CAPTURED_GUID),
-        Err("import_verification_protocol_invalid".to_string())
+        Err(ImportVerificationCode::ProtocolInvalid.into())
     );
     assert_eq!(
         parse_import_vouchers("<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><RESPONSE>error</RESPONSE></BODY></ENVELOPE>", CAPTURED_GUID),
-        Err("import_verification_protocol_invalid".to_string())
+        Err(ImportVerificationCode::ProtocolInvalid.into())
     );
 }
 
@@ -1150,7 +1166,7 @@ fn unwritable_ledger_path_removes_the_written_import_file() {
     let result = persistence::persist_build(&imports, &line, b"xml", || {
         server.append_import_ledger_while_admitted(&line)
     });
-    assert_eq!(result, Err("import_ledger_unavailable".into()));
+    assert_eq!(result, Err(ImportLedgerCode::Unavailable.into()));
     assert!(!imports.join("batch-unwritable.xml").exists());
     assert_eq!(persistence::require_settled(&imports), Ok(()));
 }
@@ -1461,7 +1477,7 @@ fn a_cancelled_copy_of_a_batch_marker_is_refused_before_the_duplicate_check() {
     ] {
         assert_eq!(
             verify_observed_batch(&line, &observed),
-            Err("import_verification_tag_ambiguous".into())
+            Err(ImportVerifyCode::TagAmbiguous.into())
         );
     }
     // With the marker only on A, the unrelated cancel does not touch the verdict.
@@ -2075,7 +2091,7 @@ fn verified_import_vouchers_require_observed_effective_accounting_flags() {
     missing.optional = None;
     assert_eq!(
         verify_observed_batch(&line, &[missing]),
-        Err("voucher_accounting_state_not_observed".to_string())
+        Err(VoucherReadCode::AccountingStateNotObserved.into())
     );
 }
 
@@ -2114,7 +2130,7 @@ fn the_oversized_window_codes_match_the_transport_vocabulary() {
 fn company_high_water_mark_refuses_voucher_scan_shapes_and_preserves_attribution_boundary() {
     assert_eq!(
         company_high_water_mark(&json!({"vouchers":[{"alter_id":999}]})),
-        Err("pre_import_mark_unobserved".to_string())
+        Err(ImportBuildCode::MarkUnobserved)
     );
     let mark =
         company_high_water_mark(&json!({"altvchid":10,"altmstid":7})).expect("company high water");
@@ -2127,8 +2143,8 @@ fn company_high_water_mark_refuses_voucher_scan_shapes_and_preserves_attribution
 fn only_the_empty_book_parse_failure_is_named_distinctly() {
     // An empty book is the one cause with a next step the caller can take.
     assert_eq!(
-        pre_import_mark_refusal(VOUCHER_CHECKPOINT_NOT_OBSERVED),
-        "empty_book_first_import"
+        pre_import_mark_refusal(CompanyCheckpointCode::VoucherCheckpointNotObserved.into()),
+        ImportBuildCode::EmptyBookFirstImport
     );
     // Every other cause parse_company_high_water can report must keep the
     // general refusal. Enumerated rather than sampled: promoting any of these
@@ -2136,17 +2152,18 @@ fn only_the_empty_book_parse_failure_is_named_distinctly() {
     // the response, and the documented remedy — post a first voucher — would
     // then be wrong advice acted on against a book that already has some.
     for cause in [
-        "master_checkpoint_not_observed",
-        "voucher_checkpoint_invalid",
-        "master_checkpoint_invalid",
-        "agent_read_protocol_invalid",
-        "company_high_water_identity_absent",
-        "company_high_water_identity_ambiguous",
+        FailureCode::from(CompanyCheckpointCode::MasterCheckpointNotObserved),
+        crate::agent::failure_code::AgentToolCode::VoucherCheckpointInvalid.into(),
+        CompanyCheckpointCode::MasterCheckpointInvalid.into(),
+        ReadCode::ReadProtocolInvalid.into(),
+        CompanyCheckpointCode::HighWaterIdentityAbsent.into(),
+        CompanyCheckpointCode::HighWaterIdentityAmbiguous.into(),
     ] {
         assert_eq!(
             pre_import_mark_refusal(cause),
-            "pre_import_mark_unobserved",
-            "{cause} must not be reported as an empty book"
+            ImportBuildCode::MarkUnobserved,
+            "{} must not be reported as an empty book",
+            cause.as_str()
         );
     }
 }
@@ -2170,7 +2187,7 @@ fn verification_rejects_unknown_entities_in_ledger_and_narration_fragments() {
     ] {
         assert_eq!(
             parse_import_vouchers(xml, CAPTURED_GUID),
-            Err("import_verification_export_invalid".to_string())
+            Err(ImportVerificationCode::ExportInvalid.into())
         );
     }
 }
@@ -2187,7 +2204,7 @@ fn verification_rejects_incomplete_ledger_entries() {
         );
         assert_eq!(
             parse_import_vouchers(&xml, CAPTURED_GUID),
-            Err("import_verification_export_invalid".to_string())
+            Err(ImportVerificationCode::ExportInvalid.into())
         );
     }
 }
@@ -2196,13 +2213,17 @@ fn verification_rejects_incomplete_ledger_entries() {
 fn optional_voucher_number_is_rendered_only_when_valid_and_supplied() {
     let mut input = admitted_payload();
     input.vouchers[0].voucher_number = Some("PV-0001".to_string());
-    let rendered = render_import_xml("Book", &input.vouchers, "batch-render");
+    let rendered = render_import_xml(
+        &crate::synthetic_company_name("Book"),
+        &input.vouchers,
+        "batch-render",
+    );
     assert!(rendered.contains("<VOUCHERNUMBER>PV-0001</VOUCHERNUMBER>"));
     assert_eq!(rendered.matches("<VOUCHERNUMBER>").count(), 1);
     input.vouchers[0].voucher_number = Some("bad$number".to_string());
     assert_eq!(
         payload_verdict(&input),
-        Err("voucher_number_invalid".to_string())
+        Err(ImportPayloadCode::NumberInvalid.into())
     );
 }
 
@@ -2222,19 +2243,19 @@ fn voucher_number_length_counts_unicode_characters_and_preserves_safety_checks()
         assert_eq!(payload_verdict(&input), Ok(()));
     }
     for (number, code) in [
-        ("क".repeat(33), "voucher_number_invalid"),
-        ("A".repeat(33), "voucher_number_invalid"),
-        ("bad$number".into(), "voucher_number_invalid"),
-        ("PV-1 ".into(), "voucher_number_invalid"),
-        (" PV-1".into(), "voucher_number_invalid"),
-        ("PV-1\u{a0}".into(), "voucher_number_invalid"),
-        (" ".into(), "voucher_number_invalid"),
-        ("bad\nnumber".into(), "voucher_text_invalid"),
-        ("bad\u{007f}number".into(), "voucher_text_invalid"),
-        (String::new(), "voucher_text_invalid"),
+        ("क".repeat(33), ImportPayloadCode::NumberInvalid),
+        ("A".repeat(33), ImportPayloadCode::NumberInvalid),
+        ("bad$number".into(), ImportPayloadCode::NumberInvalid),
+        ("PV-1 ".into(), ImportPayloadCode::NumberInvalid),
+        (" PV-1".into(), ImportPayloadCode::NumberInvalid),
+        ("PV-1\u{a0}".into(), ImportPayloadCode::NumberInvalid),
+        (" ".into(), ImportPayloadCode::NumberInvalid),
+        ("bad\nnumber".into(), ImportPayloadCode::TextInvalid),
+        ("bad\u{007f}number".into(), ImportPayloadCode::TextInvalid),
+        (String::new(), ImportPayloadCode::TextInvalid),
     ] {
         input.vouchers[0].voucher_number = Some(number);
-        assert_eq!(payload_verdict(&input), Err(code.to_string()));
+        assert_eq!(payload_verdict(&input), Err(code.into()));
     }
 }
 
@@ -2297,14 +2318,14 @@ fn text_that_would_read_back_changed_is_refused_before_posting() {
         changed.vouchers[0].voucher_number = Some(text.to_string());
         assert_eq!(
             payload_verdict(&changed),
-            Err("voucher_text_invalid".to_string()),
+            Err(ImportPayloadCode::TextInvalid.into()),
             "{text:?}"
         );
         let mut changed = input.clone();
         changed.vouchers[0].entries[0].ledger = text.to_string();
         assert_eq!(
             payload_verdict(&changed),
-            Err("voucher_entry_invalid".to_string()),
+            Err(ImportPayloadCode::EntryInvalid.into()),
             "{text:?}"
         );
         // The narration is refused at build, or the post's binding would be
@@ -2316,7 +2337,7 @@ fn text_that_would_read_back_changed_is_refused_before_posting() {
         assert_eq!(payload_verdict(&changed), Ok(()), "{text:?}");
         assert_eq!(
             refuse_rewritten_narration(&changed.vouchers),
-            Err("voucher_text_invalid".to_string()),
+            Err(ImportPayloadCode::TextInvalid),
             "{text:?}"
         );
         let mut changed = input.clone();
@@ -2358,7 +2379,7 @@ fn a_narration_holding_a_character_that_draws_nothing_is_refused_before_posting(
         assert_eq!(payload_verdict(&changed), Ok(()), "{text:?}");
         assert_eq!(
             refuse_rewritten_narration(&changed.vouchers),
-            Err("voucher_text_invalid".to_string()),
+            Err(ImportPayloadCode::TextInvalid),
             "{text:?}"
         );
         let mut changed = input.clone();
@@ -2910,7 +2931,10 @@ fn august_without_0010(august: &str) -> String {
 fn the_lab_month_reads_are_the_sent_ones_and_the_derived_august_drops_one_row() {
     for (from, to, pinned, _) in lab_number_months() {
         let rendered = invoice::render_invoice_window_numbers_request(
-            "BRIDGE PILOT LAB",
+            &bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName::new(
+                "BRIDGE PILOT LAB",
+            )
+            .unwrap(),
             InvoiceClass::Sales,
             (&stored_date(from), &stored_date(to)),
         );
@@ -3419,7 +3443,7 @@ async fn import_bounds_distinct_ledger_names_before_tally_without_reducing_vouch
     assert_eq!(payload_verdict(&at_limit), Ok(()));
     assert_eq!(
         payload_verdict(&unique),
-        Err("voucher_unique_ledger_limit_exceeded".into())
+        Err(ImportPayloadCode::UniqueLedgerLimitExceeded.into())
     );
     let directory = tempfile::tempdir().unwrap();
     let server = Server::new(super::super::Settings {
@@ -3691,7 +3715,10 @@ fn a_copy_must_carry_the_cancelled_vouchers_own_content_left_unconsumed() {
     );
 }
 
-fn verify_observed_batch(line: &ImportLedgerLine, rows: &[ReadVoucher]) -> Result<Value, String> {
+fn verify_observed_batch(
+    line: &ImportLedgerLine,
+    rows: &[ReadVoucher],
+) -> Result<Value, FailureCode> {
     verify_batch(
         line,
         &ImportReadSource::admit(rows.to_vec())?,
@@ -3837,17 +3864,24 @@ async fn built_batch_guidance_matches_the_saved_native_admission() {
 async fn built_batch_warning_names_the_admission_refusal_post_import_returns() {
     // (vouchers, edit, refusal the build must name)
     type Edit = fn(&mut ImportPayload<String>);
-    let cases: [(usize, Edit, Option<&str>); 3] = [
+    type Refusal = Option<(FailureCode, &'static str)>;
+    let cases: [(usize, Edit, Refusal); 3] = [
         (2, |_| {}, None),
         (
             1,
             |input| input.vouchers[0].voucher_number = Some("TEST-1".into()),
-            Some("import_post_numbered_journal_unsupported"),
+            Some((
+                ImportPostCode::NumberedJournalUnsupported.into(),
+                "import_post_numbered_journal_unsupported",
+            )),
         ),
         (
             1,
             |input| input.vouchers[0].narration = Some("line one\u{2028}line two".into()),
-            Some("import_review_layout_text"),
+            Some((
+                crate::agent::failure_code::StockItemCreateCode::ReviewLayoutText.into(),
+                "import_review_layout_text",
+            )),
         ),
     ];
     for (voucher_count, edit, refusal) in cases {
@@ -3883,7 +3917,8 @@ async fn built_batch_warning_names_the_admission_refusal_post_import_returns() {
                 first.contains("call post_import; the local user approves it"),
                 "{first}"
             ),
-            Some(code) => {
+            Some((refused, code)) => {
+                assert_eq!(refused.as_str(), code);
                 assert!(
                     first.contains(&format!("refuse it as {code} (")),
                     "the warning must name {code}: {first}"
@@ -3902,9 +3937,8 @@ async fn built_batch_warning_names_the_admission_refusal_post_import_returns() {
                         post::PostScope::Vouchers,
                         server.post_voucher_limit(post::PostScope::Vouchers),
                     )
-                    .err()
-                    .as_deref(),
-                    Some(code)
+                    .err(),
+                    Some(refused)
                 );
             }
         }
@@ -3921,7 +3955,9 @@ async fn built_batch_warning_names_the_admission_refusal_post_import_returns() {
 fn refusal_reason_states_the_current_voucher_limit() {
     let on = native_post_refusal_reason("import_post_requires_one_voucher");
     assert!(
-        on.contains("native posting takes one Sales invoice, or 1 to 50 vouchers,"),
+        on.contains(
+            "native posting takes one invoice (a Sales invoice, Credit Note, Debit Note or Purchase), or 1 to 50 vouchers,"
+        ),
         "{on}"
     );
     let numbered = native_post_refusal_reason("import_post_numbered_journal_unsupported");
@@ -3967,8 +4003,9 @@ fn corroborate_observed_window(
     to: &str,
 ) -> Result<(), String> {
     corroborate_verification_window(
-        &ImportReadSource::admit(observed.to_vec())?,
-        &ImportReadSource::admit(corroboration.to_vec())?,
+        &ImportReadSource::admit(observed.to_vec()).map_err(|code| code.as_str().to_string())?,
+        &ImportReadSource::admit(corroboration.to_vec())
+            .map_err(|code| code.as_str().to_string())?,
         from,
         to,
     )
@@ -3983,7 +4020,7 @@ mod index_tests;
 #[path = "agent_import_number_identity_tests.rs"]
 mod number_identity_tests;
 
-fn test_duplicates(observed: &[ReadVoucher]) -> Result<Vec<Value>, String> {
+fn test_duplicates(observed: &[ReadVoucher]) -> Result<Vec<Value>, ImportVerifyCode> {
     let identities = observed
         .iter()
         .map(observed_voucher_identity)
@@ -4147,6 +4184,9 @@ mod invoice_admission_tests;
 #[path = "agent_import_amount_pin_tests.rs"]
 mod amount_pin_tests;
 
+#[path = "agent_import_supplier_bill_answers.rs"]
+pub(super) mod supplier_bill_answers;
+
 #[test]
 fn voucher_and_import_read_filters_use_literal_dates_independently_of_static_periods() {
     // The recorded Education refusal affected ##SVFromDate/##SVToDate predicates.
@@ -4157,9 +4197,15 @@ fn voucher_and_import_read_filters_use_literal_dates_independently_of_static_per
         &crate::agent::tally_date(from),
         &crate::agent::tally_date(to),
     );
+    let company = ValidatedCompanyName::new("Synthetic Book").expect("a valid company name");
     let requests = [
-        render_import_verification_read("Synthetic Book", typed.0, typed.1),
-        super::super::render_agent_vouchers("Synthetic Book", typed.0, typed.1, None).unwrap(),
+        render_import_verification_read(&company, typed.0, typed.1),
+        super::super::render_agent_vouchers(
+            &ValidatedCompanyName::new("Synthetic Book").unwrap(),
+            typed.0,
+            typed.1,
+            None,
+        ),
     ];
     for request in requests {
         let mut reader = quick_xml::Reader::from_str(&request);
@@ -5054,7 +5100,7 @@ async fn a_split_verification_replays_with_its_witness_and_refuses_the_whole_pre
                 Err(failure) => failure,
                 Ok(_) => panic!("the whole window Tally refused must not be admitted"),
             };
-            assert_eq!(failure.code, post::IMPORT_POST_WINDOW_NOT_BOUNDED);
+            assert_eq!(failure.code, ImportPostCode::WindowNotBounded.as_str());
             assert!(failure.evidence.is_some());
         } else {
             let proof = server.verify_import(&args).await.expect("verify");
@@ -5288,7 +5334,11 @@ fn only_one_trailing_crlf_makes_a_live_spelling_importable() {
 fn a_ledger_line_break_is_written_as_character_references() {
     let mut input = admitted_captured_payload();
     input.vouchers[0].entries[0].ledger = "Bridge Nested Debtor WR4\r\n".to_string();
-    let xml = render_import_xml("Company", &input.vouchers, "bridge-batch");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name("Company"),
+        &input.vouchers,
+        "bridge-batch",
+    );
     assert!(
         !xml.contains("WR4\r") && !xml.contains("WR4\n"),
         "never raw"
@@ -5817,7 +5867,11 @@ fn shipped_write_path_round_trips_reserved_characters_and_a_ledger_crlf() {
     payload_verdict(&input).expect("reserved characters and a trailing ledger CR LF are valid");
 
     let company = "BRIDGE & <SYNTHETIC> \"BOOK\" 'X'";
-    let xml = render_import_xml(company, &saved(&input).vouchers, "batch-escape");
+    let xml = render_import_xml(
+        &crate::synthetic_company_name(company),
+        &saved(&input).vouchers,
+        "batch-escape",
+    );
 
     // The whole rendered request must be well-formed XML: an escaping bug can
     // make it exactly not that.
@@ -5868,7 +5922,7 @@ fn shipped_write_path_round_trips_a_party_ledger_crlf() {
     payload_verdict(&input).expect("a party ledger with reserved characters and CR LF is valid");
 
     let xml = render_import_xml(
-        "BRIDGE SYNTHETIC BOOK",
+        &crate::synthetic_company_name("BRIDGE SYNTHETIC BOOK"),
         &saved(&input).vouchers,
         "batch-party-escape",
     );
@@ -7138,4 +7192,73 @@ async fn an_unmarked_company_builds_beside_a_marked_one() {
         QUALIFIED_BUILD_REQUESTS,
         "the same reads as before"
     );
+}
+
+/// Each dispatch lease refusal answers with its declared code, and the failure it makes carries
+/// the same bytes as the string the lease returned before it was typed (#1942).
+#[test]
+fn a_dispatch_lease_refusal_answers_with_its_declared_admission_code() {
+    for (refusal, code, text) in [
+        (
+            LockSetError::Busy,
+            ImportFileCode::AdmissionBusy,
+            "import_admission_busy",
+        ),
+        (
+            LockSetError::Unavailable,
+            ImportFileCode::AdmissionLockUnavailable,
+            "import_admission_lock_unavailable",
+        ),
+    ] {
+        assert_eq!(lease_refusal(refusal), code);
+        let failure = super::super::ToolFailure::from(lease_refusal(refusal));
+        assert_eq!(failure.code, text);
+        assert_eq!(
+            failure.code,
+            super::super::ToolFailure::from(text.to_string()).code
+        );
+    }
+}
+
+/// What `live_evidence` names for each invoice class: a Credit Note, a Debit
+/// Note and a Purchase rest on the one post of each that a source build made
+/// and verified on a synthetic lab book on 5 Dec 2026 (#2346, #628); a Sales
+/// invoice keeps its hand-keyed reads and hand imports.
+#[test]
+fn live_evidence_names_the_lab_post_for_each_note_and_the_purchase() {
+    let voucher = |kind: &str| -> ImportVoucher {
+        serde_json::from_value(json!({
+            "bridge_txn_id": "evidence-1", "date": "20260801", "voucher_type": kind,
+            "entries": []
+        }))
+        .expect(kind)
+    };
+    for (kind, observation, report) in [
+        (
+            "Credit Note",
+            "one_bridge_post_verified_on_one_synthetic_lab_book",
+            "docs/agent/README.md",
+        ),
+        (
+            "Debit Note",
+            "one_bridge_post_verified_on_one_synthetic_lab_book",
+            "docs/agent/README.md",
+        ),
+        (
+            "Purchase",
+            "one_bridge_post_verified_on_one_synthetic_lab_book",
+            "docs/agent/README.md",
+        ),
+        (
+            "Sales",
+            "hand_keyed_reads_and_hand_imports_not_bridge_posted",
+            "docs/tally/TALLY_PROTOCOL_REFERENCE_VOUCHER_WRITES.md",
+        ),
+    ] {
+        assert_eq!(
+            live_evidence(&[voucher(kind)]),
+            vec![json!({"observation": observation, "report": report, "voucher_types": [kind]})],
+            "{kind}"
+        );
+    }
 }

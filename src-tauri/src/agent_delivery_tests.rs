@@ -399,6 +399,70 @@ async fn a_late_response_keeps_only_its_whitelisted_error_in_the_receipt() {
     }
 }
 
+/// #1942: a summary refused over a ledger it cannot place keeps the code and the
+/// cause in the receipt, and nothing of the ledger's name, however much the name
+/// looks like a code or holds colons: the name is a field of the refusal, and
+/// the receipt keeps no field but the code and the cause.
+#[tokio::test]
+async fn an_unplaced_ledger_refusal_keeps_its_code_and_cause_and_no_part_of_the_name() {
+    use crate::agent::voucher_groups::PlacementGap;
+    use crate::agent::voucher_summary::SummaryRefusal;
+    use bridge_tally_protocol::group_ancestry::AncestryGap;
+    let directory = tempfile::tempdir().unwrap();
+    let server = server(directory.path());
+    for (name, parts) in [
+        ("no_parent:Cash", &["no_parent:Cash", "Cash"][..]),
+        (
+            "Acme: North, Ltd: Unit 2",
+            &["Acme", "North", "Ltd", "Unit 2"][..],
+        ),
+    ] {
+        for (refusal, cause) in [
+            (
+                SummaryRefusal::LedgerUnplaced {
+                    ledger: name.to_string(),
+                    gap: PlacementGap::Walk(AncestryGap::NoParent),
+                },
+                "no_parent",
+            ),
+            (
+                SummaryRefusal::LedgerNotInCatalogue {
+                    ledger: name.to_string(),
+                },
+                "ledger_not_in_catalogue",
+            ),
+        ] {
+            let failure = crate::agent::vouchers::summary_failure(refusal);
+            assert_eq!(
+                failure
+                    .read_detail
+                    .as_ref()
+                    .and_then(|detail| detail.unplaced_ledger.as_deref()),
+                Some(name)
+            );
+            let response = server.finish_tool_response(
+                "vouchers",
+                &json!({}),
+                chrono::Utc::now(),
+                Err(failure),
+            );
+            let receipt = late_receipt(response.value["structuredContent"].clone()).await;
+            assert_eq!(
+                receipt["error"],
+                json!({"code": "summary_group_unresolved", "cause": cause}),
+                "{name}"
+            );
+            let text = receipt.to_string();
+            for part in parts {
+                assert!(!text.contains(part), "{name}: {text}");
+            }
+            if cause == "ledger_not_in_catalogue" {
+                assert!(!text.contains("no_parent"), "{name}: {text}");
+            }
+        }
+    }
+}
+
 /// bridge#1916: a tax-audit rule code and an argument refusal are codes too,
 /// so their receipts keep them, as a code or a cause and from a JSON-RPC
 /// message; no other text passes, nor anything in capitals the engine does

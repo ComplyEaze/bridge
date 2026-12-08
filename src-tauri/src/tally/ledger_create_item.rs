@@ -285,7 +285,7 @@ impl LedgerCreateBatch {
             .map(LedgerCreateItem::render_message)
             .collect();
         let xml =
-            render_import_envelope(company.display_name(), ImportReport::AllMasters, &messages);
+            render_import_envelope(company.company_name(), ImportReport::AllMasters, &messages);
         let sha256 = sha256_hex(xml.as_bytes());
         RenderedLedgerCreate { xml, sha256 }
     }

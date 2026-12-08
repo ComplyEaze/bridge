@@ -15,7 +15,7 @@
 //! Every estimate here is a planning figure, not a bound (§12a.8). The transport
 //! cap stays the final safeguard; this only stops Bridge from *asking* for a
 //! response it already expects to be too large.
-use super::failure_code::CensusReuseCode;
+use super::failure_code::{CensusReuseCode, FailureCode, ReadCode, VoucherReadCode};
 use super::*;
 use bridge_tally_core::book_presence::WindowRead;
 use bridge_tally_core::{DateSpan, TallyDate};
@@ -161,18 +161,16 @@ impl VoucherReadShape {
     /// as it was before the bound existed.
     pub(super) fn render(
         self,
-        company: &str,
+        company: &ValidatedCompanyName,
         from: &TallyDate,
         to: &TallyDate,
         span: Option<AlterIdSpan>,
-    ) -> Result<String, String> {
+    ) -> String {
         match (self, span) {
-            (Self::ImportVerification, None) => Ok(
-                super::agent_import::render_import_verification_read(company, from, to),
-            ),
-            (Self::ImportVerification, Some(_)) => Ok(
-                super::agent_import::render_import_verification_in_span(company, from, to, span),
-            ),
+            (Self::ImportVerification, _) => {
+                // `None` is `render_import_verification_read` byte for byte.
+                super::agent_import::render_import_verification_in_span(company, from, to, span)
+            }
             (Self::Movement, None) => render_agent_movement_vouchers(company, from, to),
             (Self::Movement, Some(_)) => {
                 render_agent_movement_vouchers_in_span(company, from, to, span)
@@ -251,7 +249,7 @@ impl AlterIdSpan {
 /// caller, the bill trail's window start (`agent_bill_trail.rs`), and carried as
 /// a [`TallyDate`] into every request rendered from it (#861).
 pub(super) fn parse_window_date(value: &str) -> Result<TallyDate, ToolFailure> {
-    TallyDate::parse(value).map_err(|_| ToolFailure::from("invalid_date_range".to_string()))
+    TallyDate::parse(value).map_err(|_| ToolFailure::from(ReadCode::InvalidDateRange))
 }
 
 /// One request of a divided window: a date range, and for a part of one day, the
@@ -565,11 +563,10 @@ impl FreshMarks {
     async fn read<R: WindowReader>(
         reader: &R,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         evidence: &mut Option<Evidence>,
         boundary: &mut Option<DateBoundaryProfile>,
     ) -> Result<Self, ToolFailure> {
-        read_marks(reader, identity, company, evidence, boundary)
+        read_marks(reader, identity, evidence, boundary)
             .await
             .map(Self)
     }
@@ -930,7 +927,7 @@ impl WindowCensus {
     ) -> Result<bool, ToolFailure> {
         let (from, to) = (day_of(from)?, day_of(to)?);
         if from > to {
-            return Err(ToolFailure::from("invalid_date_range".to_string()));
+            return Err(ToolFailure::from(ReadCode::InvalidDateRange));
         }
         Ok(self.days.range(from..=to).next().is_some())
     }
@@ -1500,7 +1497,7 @@ pub(super) trait WindowRow {
     fn window_alter_id(&self) -> Option<u64>;
     fn window_guid(&self) -> Option<&str>;
     /// `Err` when a master ID is present but not a number.
-    fn window_master_id(&self) -> Result<Option<u64>, String>;
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode>;
 }
 
 impl WindowRow for Value {
@@ -1513,7 +1510,7 @@ impl WindowRow for Value {
     fn window_guid(&self) -> Option<&str> {
         self["guid"].as_str()
     }
-    fn window_master_id(&self) -> Result<Option<u64>, String> {
+    fn window_master_id(&self) -> Result<Option<u64>, VoucherReadCode> {
         master_id_of(match &self["master_id"] {
             Value::String(value) => Some(value.as_str()),
             Value::Number(value) => return Ok(value.as_u64()),
@@ -1523,13 +1520,13 @@ impl WindowRow for Value {
 }
 
 /// A master ID as Tally renders it, padded with a leading space.
-pub(super) fn master_id_of(value: Option<&str>) -> Result<Option<u64>, String> {
+pub(super) fn master_id_of(value: Option<&str>) -> Result<Option<u64>, VoucherReadCode> {
     value
         .map(|value| {
             value
                 .trim()
                 .parse::<u64>()
-                .map_err(|_| "voucher_master_id_invalid".to_string())
+                .map_err(|_| VoucherReadCode::MasterIdInvalid)
         })
         .transpose()
 }
@@ -1824,7 +1821,7 @@ const TALLY_DATE_OVERFLOW: &str = "tally_date_overflow";
 /// the typed refusal rather than a panic should that ever change.
 fn day_of(date: &TallyDate) -> Result<NaiveDate, ToolFailure> {
     NaiveDate::parse_from_str(date.as_str(), "%Y%m%d")
-        .map_err(|_| ToolFailure::from("invalid_date_range".to_string()))
+        .map_err(|_| ToolFailure::from(ReadCode::InvalidDateRange))
 }
 
 /// A planning day as the date a request carries. `NaiveDate` reaches far
@@ -1994,7 +1991,6 @@ impl<'a> AuditWindowReader<'a> {
     pub(super) async fn read_window<T, P>(
         self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -2003,12 +1999,11 @@ impl<'a> AuditWindowReader<'a> {
     ) -> AuditWindowRead<T>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         let outcome = read_voucher_window_with(
             &self,
             identity,
-            company,
             from,
             to,
             shape,
@@ -2201,7 +2196,6 @@ impl Server {
     pub(super) async fn read_voucher_window<T, P>(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -2211,12 +2205,11 @@ impl Server {
     ) -> Result<WindowReadOutcome<T>, ToolFailure>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         self.read_scoped_voucher_window(
             identity,
             WindowScope::Book,
-            company,
             from,
             to,
             shape,
@@ -2234,7 +2227,6 @@ impl Server {
         &self,
         identity: &VerifiedCompanyIdentity,
         scope: WindowScope<'_>,
-        company: &str,
         from: &TallyDate,
         to: &TallyDate,
         shape: VoucherReadShape,
@@ -2244,13 +2236,12 @@ impl Server {
     ) -> Result<WindowReadOutcome<T>, ToolFailure>
     where
         T: WindowRow,
-        P: FnMut(&str) -> Result<Vec<T>, String>,
+        P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
     {
         read_scoped_voucher_window_with(
             &AgentReader(self),
             identity,
             scope,
-            company,
             from,
             to,
             shape,
@@ -2288,7 +2279,6 @@ impl Server {
 pub(super) async fn read_voucher_window_with<R, T, P>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2299,13 +2289,12 @@ pub(super) async fn read_voucher_window_with<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     read_scoped_voucher_window_with(
         reader,
         identity,
         WindowScope::Book,
-        company,
         from,
         to,
         shape,
@@ -2326,7 +2315,6 @@ pub(super) async fn read_scoped_voucher_window_with<R, T, P>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2337,7 +2325,7 @@ pub(super) async fn read_scoped_voucher_window_with<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     reader.begin_window();
     if reader.seals_its_reads()
@@ -2355,7 +2343,7 @@ where
     };
     let timed = TimedReader::new(reader, from, to);
     let read = read_voucher_window_timed(
-        &timed, identity, scope, company, from, to, shape, source, limits, parse,
+        &timed, identity, scope, from, to, shape, source, limits, parse,
     )
     .await;
     let timings = timed.into_timings();
@@ -2413,7 +2401,6 @@ async fn read_voucher_window_timed<R, T, P>(
     reader: &TimedReader<'_, R>,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     from: &TallyDate,
     to: &TallyDate,
     shape: VoucherReadShape,
@@ -2424,12 +2411,12 @@ async fn read_voucher_window_timed<R, T, P>(
 where
     R: WindowReader,
     T: WindowRow,
-    P: FnMut(&str) -> Result<Vec<T>, String>,
+    P: FnMut(&str) -> Result<Vec<T>, FailureCode>,
 {
     let first = day_of(from)?;
     let last = day_of(to)?;
     if first > last {
-        return Err("invalid_date_range".to_string().into());
+        return Err(ReadCode::InvalidDateRange.into());
     }
     let mut preflight = None;
     let mut opening: Option<CompanyMarks> = None;
@@ -2452,10 +2439,10 @@ where
         WindowPlanSource::Replay { parts, witness } => {
             for part in &parts {
                 if part.from > part.to {
-                    return Err("invalid_date_range".to_string().into());
+                    return Err(ReadCode::InvalidDateRange.into());
                 }
                 if part.from < *from || part.to > *to {
-                    return Err("window_not_honoured".to_string().into());
+                    return Err(ReadCode::WindowNotHonoured.into());
                 }
             }
             match witness {
@@ -2481,7 +2468,7 @@ where
                 #[cfg(test)]
                 WindowPlanSource::Counted(counted) => {
                     if !counted.within(first, last) {
-                        return Err("window_not_honoured".to_string().into());
+                        return Err(ReadCode::WindowNotHonoured.into());
                     }
                     whole_or_counted(counted, None, limits)
                 }
@@ -2489,7 +2476,6 @@ where
                     reader,
                     identity,
                     scope,
-                    company,
                     (from, to),
                     (first, last),
                     known_marks,
@@ -2507,7 +2493,6 @@ where
                         reader,
                         identity,
                         scope,
-                        company,
                         (from, to),
                         (first, last),
                         None,
@@ -2611,9 +2596,10 @@ where
                 .into_failure());
             }
             dispatched += 1;
+            let company = identity.company_name();
             let request = match scope {
                 WindowScope::Book => {
-                    voucher_window_part_read(shape, company, &part.from, &part.to, part.span)?
+                    voucher_window_part_read(shape, company, &part.from, &part.to, part.span)
                 }
                 WindowScope::Ledger(ledger) => {
                     ledger_part_read(shape, company, ledger, &part.from, &part.to, part.span)?
@@ -2748,7 +2734,7 @@ where
     let mut closing = None;
     let mut closed_on_opening_marks = false;
     if let (true, Some(opened)) = (is_divided(&reads) || reader.seals_its_reads(), opening) {
-        let closed = read_marks(reader, identity, company, &mut closing, &mut boundary)
+        let closed = read_marks(reader, identity, &mut closing, &mut boundary)
             .await
             .map_err(|failure| with_prior_closed(failure, &preflight, &evidence, &closing))?;
         if closed != opened {
@@ -2799,18 +2785,10 @@ impl Server {
     pub(super) async fn read_company_marks_once(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
     ) -> Result<(CompanyMarks, Evidence), ToolFailure> {
         let mut evidence = None;
         let mut boundary = None;
-        let marks = read_marks(
-            &AgentReader(self),
-            identity,
-            company,
-            &mut evidence,
-            &mut boundary,
-        )
-        .await?;
+        let marks = read_marks(&AgentReader(self), identity, &mut evidence, &mut boundary).await?;
         Ok((marks, evidence.expect("a marks read leaves its evidence")))
     }
 }
@@ -2851,7 +2829,6 @@ pub(super) enum WindowCount {
 pub(super) async fn count_window_only<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     (from, to): (&TallyDate, &TallyDate),
     known_marks: Option<CompanyMarks>,
     limits: WindowReadLimits,
@@ -2863,7 +2840,7 @@ pub(super) async fn count_window_only<R: WindowReader>(
     }
     let days = (day_of(from)?, day_of(to)?);
     if days.0 > days.1 {
-        return Err("invalid_date_range".to_string().into());
+        return Err(ReadCode::InvalidDateRange.into());
     }
     let mut preflight = None;
     let mut opening = None;
@@ -2872,7 +2849,6 @@ pub(super) async fn count_window_only<R: WindowReader>(
         reader,
         identity,
         WindowScope::Book,
-        company,
         (from, to),
         days,
         known_marks,
@@ -2902,7 +2878,7 @@ pub(super) async fn count_window_only<R: WindowReader>(
     let mut closing = None;
     let mut closing_marks = None;
     if let Some(opened) = opening {
-        let closed = read_marks(reader, identity, company, &mut closing, &mut boundary)
+        let closed = read_marks(reader, identity, &mut closing, &mut boundary)
             .await
             .map_err(|failure| with_prior_closed(failure, &preflight, &None, &closing))?;
         closing_marks = Some(closed);
@@ -2930,34 +2906,24 @@ impl Server {
     pub(super) async fn count_voucher_window(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         window: (&TallyDate, &TallyDate),
         known_marks: Option<CompanyMarks>,
         limits: WindowReadLimits,
     ) -> Result<WindowCount, ToolFailure> {
-        count_window_only(
-            &AgentReader(self),
-            identity,
-            company,
-            window,
-            known_marks,
-            limits,
-        )
-        .await
+        count_window_only(&AgentReader(self), identity, window, known_marks, limits).await
     }
 }
 
 async fn read_marks<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
-    company: &str,
     evidence: &mut Option<Evidence>,
     boundary: &mut Option<DateBoundaryProfile>,
 ) -> Result<CompanyMarks, ToolFailure> {
     let (xml, read, observed) = reader
         .read(
             identity,
-            company_high_water_read(company),
+            company_high_water_read(identity.company_name()),
             WindowReadKind::Marks,
         )
         .await?;
@@ -2975,7 +2941,6 @@ async fn estimate_window_volume<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     window: (&TallyDate, &TallyDate),
     days: (NaiveDate, NaiveDate),
     known_marks: Option<CompanyMarks>,
@@ -2990,7 +2955,7 @@ async fn estimate_window_volume<R: WindowReader>(
     let (marks, fresh) = match known_marks {
         Some(marks) => (marks, None),
         None => {
-            let fresh = FreshMarks::read(reader, identity, company, preflight, boundary).await?;
+            let fresh = FreshMarks::read(reader, identity, preflight, boundary).await?;
             (fresh.0, Some(fresh))
         }
     };
@@ -3023,8 +2988,7 @@ async fn estimate_window_volume<R: WindowReader>(
         Some(census) => census,
         None => {
             let rows = census_window(
-                reader, identity, scope, company, window, days, high_water, limits, preflight,
-                boundary,
+                reader, identity, scope, window, days, high_water, limits, preflight, boundary,
             )
             .await?;
             WindowCensus::from_census_rows(rows)
@@ -3073,7 +3037,6 @@ async fn census_window<R: WindowReader>(
     reader: &R,
     identity: &VerifiedCompanyIdentity,
     scope: WindowScope<'_>,
-    company: &str,
     (from, to): (&TallyDate, &TallyDate),
     days: (NaiveDate, NaiveDate),
     high_water: u64,
@@ -3091,9 +3054,10 @@ async fn census_window<R: WindowReader>(
     let mut spans = plan.spans().peekable();
     let mut rows = Vec::new();
     while let Some(span) = spans.next() {
+        let company = identity.company_name();
         let request = match scope {
-            WindowScope::Ledger(ledger) => ledger_census_read(company, ledger, from, to, span)?,
-            WindowScope::Book => voucher_census_read(company, from, to, span)?,
+            WindowScope::Ledger(ledger) => ledger_census_read(company, ledger, from, to, span),
+            WindowScope::Book => voucher_census_read(company, from, to, span),
         };
         let (xml, evidence) = match reader.read(identity, request, WindowReadKind::Census).await {
             Ok((xml, evidence, observed)) => {
@@ -3116,7 +3080,7 @@ async fn census_window<R: WindowReader>(
         rows.extend(
             parse_voucher_census(&xml, days, Some(span)).map_err(|code| {
                 let mut refused = unestimated();
-                refused.cause = census_refusal_cause(&code);
+                refused.cause = census_refusal_cause(code.as_str());
                 refused
             })?,
         );
@@ -3363,7 +3327,7 @@ fn admit_part<T: WindowRow>(
 }
 
 /// GUIDs and master IDs must be unique across every part of a window.
-fn admit_union<T: WindowRow>(rows: &[T]) -> Result<(), String> {
+fn admit_union<T: WindowRow>(rows: &[T]) -> Result<(), VoucherReadCode> {
     let mut identities = VoucherSourceIdentities::default();
     for row in rows {
         identities.admit(row.window_guid(), row.window_master_id()?)?;
@@ -3463,6 +3427,7 @@ pub(super) fn split_verification_window(
 pub(super) fn company_marks(xml: &str, company_guid: &str) -> Result<CompanyMarks, String> {
     parse_company_marks_as_answered(xml, company_guid)
         .map(|(vouchers, masters)| CompanyMarks::new(vouchers, masters))
+        .map_err(|code| code.as_str().to_string())
 }
 
 /// Parse a census response into a [`CensusRow`] per voucher.
@@ -3477,10 +3442,10 @@ pub(super) fn parse_voucher_census(
     xml: &str,
     (first, last): (NaiveDate, NaiveDate),
     span: Option<AlterIdSpan>,
-) -> Result<Vec<CensusRow>, String> {
+) -> Result<Vec<CensusRow>, ReadCode> {
     use quick_xml::events::Event;
     validate_agent_envelope(xml)?;
-    let invalid = || "agent_read_protocol_invalid".to_string();
+    let invalid = || ReadCode::ReadProtocolInvalid;
     let mut reader = quick_xml::Reader::from_str(xml);
     reader.config_mut().trim_text(false);
     let mut scope = NativeCollectionScope::default();
@@ -3556,7 +3521,7 @@ pub(super) fn parse_voucher_census(
                         .filter(|guid| !guid.is_empty())
                         .ok_or_else(invalid)?;
                     if day < first || day > last || span.is_some_and(|span| !span.holds(alter_id)) {
-                        return Err("window_not_honoured".to_string());
+                        return Err(ReadCode::WindowNotHonoured);
                     }
                     rows.push(CensusRow {
                         day,

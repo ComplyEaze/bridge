@@ -49,7 +49,7 @@ pub(super) struct CashOutflow {
 pub(super) fn outflows_of(
     vouchers: &[ImportVoucher],
     answered: &[AnsweredCashLedger],
-) -> Result<Vec<CashOutflow>, String> {
+) -> Result<Vec<CashOutflow>, super::super::failure_code::ProposalsCode> {
     let mut outflows = Vec::new();
     for need in answered.iter().filter(|need| need.cash_out) {
         let leg = vouchers
@@ -63,7 +63,7 @@ pub(super) fn outflows_of(
                     .map(|entry| (voucher, entry))
             });
         let Some((voucher, entry)) = leg else {
-            return Err("proposals_file_invalid".to_string());
+            return Err(super::super::failure_code::ProposalsCode::FileInvalid);
         };
         outflows.push(CashOutflow {
             ledger: need.ledger.clone(),
@@ -361,11 +361,11 @@ pub(super) fn established(
 /// The 31 March on or after `date`. A book's last entry leaves out a post-dated
 /// voucher, so it cannot end the window alone; this bound does, and the result
 /// names it.
-fn year_end(date: &TallyDate) -> Result<TallyDate, String> {
+fn year_end(date: &TallyDate) -> Result<TallyDate, super::super::failure_code::ReadCode> {
     let (year, month_day) = date.as_str().split_at(4);
     let year = year
         .parse::<u32>()
-        .map_err(|_| "invalid_date_range".to_string())?;
+        .map_err(|_| super::super::failure_code::ReadCode::InvalidDateRange)?;
     let year = if month_day <= "0331" { year } else { year + 1 };
     normalized_date(&format!("{year}0331"))
 }
@@ -401,7 +401,7 @@ impl Server {
         to: &TallyDate,
     ) -> Result<(TrialBalanceRead, CompanyBookExtent), ToolFailure> {
         let period = TrialBalancePeriod::new(from.clone(), to.clone())
-            .map_err(|_| "invalid_date_range".to_string())?;
+            .map_err(|_| super::super::failure_code::ReadCode::InvalidDateRange)?;
         self.runtime
             .fetch_trial_balance_with_extent(
                 self.tally_config(),
@@ -419,7 +419,6 @@ impl Server {
     async fn cash_day_ends(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         ledgers: &[String],
         read: TrialBalanceRead,
     ) -> Result<(Vec<BookDayEnds>, Evidence), CashProjectionFailure> {
@@ -438,12 +437,7 @@ impl Server {
                 BTreeMap::new()
             } else {
                 let (moves, read_evidence) = self
-                    .read_ledger_day_moves(
-                        identity,
-                        company,
-                        ledger,
-                        (read.from.clone(), read.to.clone()),
-                    )
+                    .read_ledger_day_moves(identity, ledger, (read.from.clone(), read.to.clone()))
                     .await
                     .map_err(|failure| failure.with_prior_evidence(evidence.clone()))?;
                 evidence = combine_evidence(evidence, read_evidence);
@@ -465,12 +459,13 @@ impl Server {
     pub(super) async fn project_cash_book(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         outflows: &[CashOutflow],
     ) -> Result<(EstablishedCashProjection, Evidence), CashProjectionFailure> {
         let dates = outflows.iter().map(|outflow| &outflow.date);
         let (Some(from), Some(last)) = (dates.clone().min(), dates.max()) else {
-            return Err(ToolFailure::from("proposals_file_invalid".to_string()).into());
+            return Err(
+                ToolFailure::from(super::super::failure_code::ProposalsCode::FileInvalid).into(),
+            );
         };
         let from = from.clone();
         let first_to = year_end(last).map_err(ToolFailure::from)?;
@@ -487,9 +482,7 @@ impl Server {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();
-        let (books, evidence) = self
-            .cash_day_ends(identity, company, &ledgers, read)
-            .await?;
+        let (books, evidence) = self.cash_day_ends(identity, &ledgers, read).await?;
         Ok((established(from, to, &books, outflows)?, evidence))
     }
 
@@ -497,15 +490,12 @@ impl Server {
     pub(super) async fn cash_book_unmoved(
         &self,
         identity: &VerifiedCompanyIdentity,
-        company: &str,
         record: &CashProjectionRecord,
     ) -> Result<Evidence, CashProjectionFailure> {
         let (read, _) = self
             .cash_trial_balance(identity, &record.from, &record.to)
             .await?;
-        let (books, evidence) = self
-            .cash_day_ends(identity, company, &record.ledgers, read)
-            .await?;
+        let (books, evidence) = self.cash_day_ends(identity, &record.ledgers, read).await?;
         if book_sha256(&record.from, &record.to, &books) != record.book_sha256 {
             return Err(ToolFailure::from(CASH_PROJECTION_STALE.to_string())
                 .with_prior_evidence(evidence)

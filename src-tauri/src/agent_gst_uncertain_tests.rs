@@ -211,11 +211,20 @@ fn the_renderer_reproduces_the_wide_request_the_lab_sent_character_for_character
     let sent = sent.strip_prefix('\u{feff}').expect("a byte order mark");
     let (from, to) = (tally_date("20260801"), tally_date("20260831"));
     let lab_type = read_profiles::GstStatusTypeName::parse(LAB_TYPE).unwrap();
-    let rendered =
-        read_profiles::render_gst_uncertain_window(LAB_COMPANY, &from, &to, &lab_type).unwrap();
+    let rendered = read_profiles::render_gst_uncertain_window(
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
+        &from,
+        &to,
+        &lab_type,
+    );
     assert_eq!(rendered, sent);
     // The read built for the tool is the same text, and it goes out as the lab's bytes.
-    let request = read_profiles::gst_uncertain_read(LAB_COMPANY, &from, &to, &lab_type).unwrap();
+    let request = read_profiles::gst_uncertain_read(
+        &ValidatedCompanyName::new(LAB_COMPANY).unwrap(),
+        &from,
+        &to,
+        &lab_type,
+    );
     assert_eq!(request.into_xml(), sent);
     assert_eq!(
         sha256_hex(&bridge_tally_protocol::encode_tally_xml_request_utf16le(
@@ -1752,6 +1761,13 @@ async fn arguments_that_cannot_be_read_are_refused_before_any_request_is_sent() 
         let (response, received) = run_expecting_no_read(args.clone()).await;
         assert_eq!(refusal_code(&response), expected, "{args}");
         assert_eq!(received, 0, "{args}");
+        // Only a window over the limit names its days, and April 1 to July 3 is 94.
+        let window_days = &response["structuredContent"]["result"]["error"]["window_days"];
+        if expected == "gst_status_window_too_long" {
+            assert_eq!(*window_days, json!({"asked": 94, "at_most": 93}), "{args}");
+        } else {
+            assert!(window_days.is_null(), "{args}");
+        }
     }
     // The tool pages nothing: a page argument is not one of its arguments.
     for extra in ["limit", "offset"] {

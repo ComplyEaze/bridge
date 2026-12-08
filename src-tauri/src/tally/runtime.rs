@@ -1942,8 +1942,10 @@ pub(crate) fn observed_opening_boundary(
 /// asked, on the marks the queue read as its binding reads began and the
 /// currencies it read: the currency and the size limit are judged, as the
 /// build judges them, before any read of the plan is sent. Then the reads, in
-/// the order the admission makes them: the compliance listing, the rates, the voucher types, the
-/// number, the number's control, the company's registration, the company
+/// the order the admission makes them: a note's original invoice (#2346), the
+/// compliance listing, the rates, the voucher types, the
+/// number, the number's control, a Purchase's supplier-bill months (#628),
+/// the company's registration, the company
 /// object's HSN/SAC fields and the groups' (always read here, though the build
 /// reads the groups only when a ledger's own row defers to them). Each goes
 /// through the identity-bracketed paired read, and the listing through the
@@ -1978,6 +1980,9 @@ async fn read_invoice_plan(
         currencies,
         company_guid: identity.company_guid(),
     })?;
+    if let Some(request) = &plan.original_invoice {
+        answers.original_invoice = Some(paired(client, identity, request, &mut evidence).await?);
+    }
     let currency_read = read_classified_currency_with_extent(client, identity)
         .await
         .map_err(|error| with_read_evidence(error, evidence.clone()))?;
@@ -2007,6 +2012,67 @@ async fn read_invoice_plan(
     }
     if let Some(request) = &plan.number_control {
         answers.number_control = Some(paired(client, identity, request, &mut evidence).await?);
+    }
+    // Each supplier-bill month is paired with the number month at its place;
+    // lists of two lengths are never zipped. Before a month is sent the
+    // admission's rule names which of its two reads to send, or refuses it;
+    // when that read fails in transport the rule may refuse it; after a
+    // refusal nothing more is sent.
+    if !plan.supplier_bills.is_empty() && plan.supplier_bills.len() != plan.number.len() {
+        return Err(with_read_evidence(
+            anyhow::Error::new(
+                super::approved_import::ApprovedImportAdmissionError::AdmissionInconsistent,
+            ),
+            evidence,
+        ));
+    }
+    for (index, month) in plan.supplier_bills.iter().enumerate() {
+        use super::approved_import::{
+            ApprovedImportAdmissionError, SupplierBillAnswer, SupplierBillSend, SupplierBillStep,
+        };
+        let number = answers.number.get(index).map(String::as_str);
+        let sent = (plan.supplier_bill_rule)(month, SupplierBillStep::Unsent(number))
+            .map_err(|refusal| with_read_evidence(anyhow::Error::new(refusal), evidence.clone()))?;
+        let request = match (sent, &month.supplier_ledger) {
+            (SupplierBillSend::Month, _) => &month.request,
+            (SupplierBillSend::SupplierLedger, Ok(request)) => request,
+            // The rule never names a read the plan does not carry.
+            (SupplierBillSend::SupplierLedger, Err(_)) => {
+                return Err(with_read_evidence(
+                    anyhow::Error::new(ApprovedImportAdmissionError::AdmissionInconsistent),
+                    evidence,
+                ));
+            }
+        };
+        let answer = match paired(client, identity, request, &mut evidence).await {
+            Ok(answer) => answer,
+            Err(error) => {
+                let refusal = error
+                    .chain()
+                    .find_map(|cause| cause.downcast_ref::<TallyTransportError>())
+                    .and_then(|transport| {
+                        let step = SupplierBillStep::Failed {
+                            sent,
+                            code: transport.safe_code(),
+                        };
+                        (plan.supplier_bill_rule)(month, step).err()
+                    });
+                return Err(match refusal {
+                    // The failed read's evidence stays with the refusal.
+                    Some(refusal) => {
+                        let read = error
+                            .downcast_ref::<RuntimeReadFailure>()
+                            .map_or_else(|| evidence.clone(), |read| read.evidence.clone());
+                        with_read_evidence(anyhow::Error::new(refusal), read)
+                    }
+                    None => error,
+                });
+            }
+        };
+        answers.supplier_bills.push(match sent {
+            SupplierBillSend::Month => SupplierBillAnswer::Month(answer),
+            SupplierBillSend::SupplierLedger => SupplierBillAnswer::SupplierLedger(answer),
+        });
     }
     answers.registration = Some(paired(client, identity, &plan.registration, &mut evidence).await?);
     answers.company_hsn = Some(paired(client, identity, &plan.company_hsn, &mut evidence).await?);

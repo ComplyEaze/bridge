@@ -55,7 +55,7 @@
 //! `& < > " '`. The rate's magnitude and the unit's value are not checked.
 //! Bridge does not know how Tally treats values other than the measured ones.
 
-// Nothing outside the tests calls this until the stock-item tools exist.
+// Parts of this are reached only by the tests.
 #![cfg_attr(not(test), allow(dead_code))]
 
 use super::master_name::{MasterName, MasterNameError};
@@ -76,6 +76,7 @@ use bridge_tally_protocol::native_masters::{NativeMasterRow, NativeMastersError}
 use bridge_tally_protocol::stock_item_candidate::{
     parse_candidate_stock_items, CandidateStockItem, ScalarObservation,
 };
+use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use bridge_tally_protocol::{sha256_hex, TALLY_SANITIZED_ROOT_MARKER};
 
 pub(crate) const GOODS: &str = "Goods";
@@ -423,7 +424,7 @@ impl StockItemWrites {
     ) -> Result<String, CreateRenderRefusal> {
         create_text_refusal(self)?;
         Ok(sha256_hex(
-            render_writes(company.display_name(), self).as_bytes(),
+            render_writes(company.company_name(), self).as_bytes(),
         ))
     }
 }
@@ -527,20 +528,20 @@ impl StockItemCatalogue {
         }
         let mut masters = Vec::with_capacity(items.len());
         for (item, row) in items.iter().enumerate() {
-            if !is_lowercase_hex_and_hyphens(&row.guid) {
+            if !is_lowercase_hex_and_hyphens(row.guid()) {
                 return Err(StockItemCatalogueError::GuidNotLowercase { item });
             }
-            if row.names.is_empty() {
+            if row.names().is_empty() {
                 return Err(StockItemCatalogueError::NoNameEntry { item });
             }
-            let mut names = row.names.clone();
-            if !names.contains(&row.name) {
-                names.push(row.name.clone());
+            let mut names = row.names().to_vec();
+            if !names.iter().any(|alias| alias == row.name()) {
+                names.push(row.name().to_owned());
             }
             masters.push(IndexedMaster {
                 kind: MasterKind::StockItem,
-                guid: row.guid.clone(),
-                alter_id: row.alter_id,
+                guid: row.guid().to_owned(),
+                alter_id: row.alter_id(),
                 names,
             });
         }
@@ -725,18 +726,18 @@ fn non_blank_text(text: &str) -> bool {
 fn read_parent(item: &CandidateStockItem) -> Option<&str> {
     // The parser gives no parent for one that is empty after `str::trim`
     // (`native_masters.rs`), so `Some` is never blank here.
-    item.parent.as_deref()
+    item.parent()
 }
 
 fn read_unit(item: &CandidateStockItem) -> Option<&str> {
-    match &item.base_units {
+    match item.base_units() {
         ScalarObservation::Text(unit) if non_blank_text(unit) => Some(unit.as_str()),
         _ => None,
     }
 }
 
 fn read_applicability(item: &CandidateStockItem) -> Option<&str> {
-    match &item.gst_applicable {
+    match item.gst_applicable() {
         ScalarObservation::Text(applicability) if non_blank_text(applicability) => {
             Some(applicability.as_str())
         }
@@ -745,14 +746,14 @@ fn read_applicability(item: &CandidateStockItem) -> Option<&str> {
 }
 
 fn read_supply(item: &CandidateStockItem) -> Option<&str> {
-    match &item.gst_type_of_supply {
+    match item.gst_type_of_supply() {
         ScalarObservation::Text(supply) if non_blank_text(supply) => Some(supply.as_str()),
         _ => None,
     }
 }
 
 fn read_gst(item: &CandidateStockItem) -> Option<&[GstDetailsEntry]> {
-    let gst = match &item.gst {
+    let gst = match item.gst() {
         GstDetailsObservation::Entries { entries } if !entries.is_empty() => entries.as_slice(),
         _ => return None,
     };
@@ -775,7 +776,7 @@ fn read_gst(item: &CandidateStockItem) -> Option<&[GstDetailsEntry]> {
 }
 
 fn read_hsn(item: &CandidateStockItem) -> Option<&[HsnDetailsEntry]> {
-    let hsn = match &item.hsn {
+    let hsn = match item.hsn() {
         HsnDetailsObservation::Entries { entries } if !entries.is_empty() => entries.as_slice(),
         _ => return None,
     };
@@ -818,7 +819,8 @@ impl<'a> SiblingGst<'a> {
             .items
             .iter()
             .filter(|item| {
-                item.name == name.as_str() || item.names.iter().any(|alias| alias == name.as_str())
+                item.name() == name.as_str()
+                    || item.names().iter().any(|alias| alias == name.as_str())
             })
             .collect();
         let item = match exact.as_slice() {
@@ -869,12 +871,12 @@ impl<'a> SiblingGst<'a> {
 
     /// The item's GUID as read.
     pub(crate) fn guid(&self) -> &'a str {
-        &self.item.guid
+        self.item.guid()
     }
 
     /// The item's row name as read.
     pub(crate) fn name(&self) -> &'a str {
-        &self.item.name
+        self.item.name()
     }
 
     /// The exact row name or alias by which this sibling was selected.
@@ -1291,12 +1293,12 @@ pub(crate) fn create_text_refusal(writes: &StockItemWrites) -> Result<(), Create
 /// checked, and Bridge does not know how Tally treats values other than the
 /// measured ones.
 pub(crate) fn render_stock_item_create(prepared: &PreparedStockItem) -> String {
-    render_writes(prepared.company().display_name(), prepared.writes())
+    render_writes(prepared.company().company_name(), prepared.writes())
 }
 
 /// The body of the one renderer, over the company's name and writes the text
 /// rule admitted; `create_sha256` takes only its digest.
-fn render_writes(company: &str, writes: &StockItemWrites) -> String {
+fn render_writes(company: &ValidatedCompanyName, writes: &StockItemWrites) -> String {
     let name = writes.name().as_str();
     let parent = writes.parent();
     let unit = writes.unit();

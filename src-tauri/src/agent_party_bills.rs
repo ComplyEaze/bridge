@@ -31,7 +31,8 @@ fn admitted_party(party: &str, ledgers: &[Vec<String>]) -> Result<OpenBillsParty
         ledgers.iter().map(|names| names.iter().map(String::as_str)),
     )
     .map_err(|refusal| {
-        let mut failure = ToolFailure::from("party_name_not_admitted".to_string());
+        let mut failure =
+            ToolFailure::from(super::failure_code::OutstandingsDetailCode::PartyNameNotAdmitted);
         failure.cause = Some(refusal.code());
         failure
     })
@@ -48,26 +49,28 @@ impl Server {
         party_argument: Option<&str>,
         reference: Option<&str>,
     ) -> Result<ToolOutcome, ToolFailure> {
-        let party_argument =
-            party_argument.ok_or_else(|| ToolFailure::from("detail_requires_party".to_string()))?;
+        let party_argument = party_argument.ok_or_else(|| {
+            ToolFailure::from(super::failure_code::OutstandingsDetailCode::DetailRequiresParty)
+        })?;
         if reference.is_some() {
-            return Err("reference_requires_bill_trail".to_string().into());
+            return Err(
+                super::failure_code::OutstandingsDetailCode::ReferenceRequiresBillTrail.into(),
+            );
         }
         let to = match optional_string(args, "as_of")?
             .as_deref()
             .map(normalized_date)
         {
             Some(as_of) => as_of?,
-            None => {
-                TallyDate::parse(tally_host_today()).map_err(|_| "invalid_as_of".to_string())?
-            }
+            None => TallyDate::parse(tally_host_today())
+                .map_err(|_| super::failure_code::ReadCode::InvalidAsOf)?,
         };
         let (company, identity, mut evidence) = self.verified_company(guid).await?;
         let late = |failure: ToolFailure, evidence: &Evidence| {
             super::bill_trail::with_evidence(failure, evidence)
         };
         let (opening, read) = self
-            .read_company_marks_once(&identity, &company.name)
+            .read_company_marks_once(&identity)
             .await
             .map_err(|failure| late(failure, &evidence))?;
         evidence = combine_evidence(evidence, read);
@@ -97,7 +100,7 @@ impl Server {
             })?;
         evidence = combine_evidence(evidence, evidence_from_runtime_read(load.evidence));
         let (closing, read) = self
-            .read_company_marks_once(&identity, &company.name)
+            .read_company_marks_once(&identity)
             .await
             .map_err(|failure| late(failure, &evidence))?;
         evidence = combine_evidence(evidence, read);

@@ -222,6 +222,9 @@ fn an_invalid_posting_value_stops_the_program() {
     }
 }
 
+/// The extension's master-writes mapping, as `packaging/mcpb/manifest.json` passes it.
+const MASTER_PLACEHOLDER: &str = "${user_config.enable_master_writes_2026_12}";
+
 #[test]
 fn an_invalid_master_writes_setting_stops_startup_whatever_posting_is() {
     for writes in [None, Some("false"), Some("true")] {
@@ -252,6 +255,8 @@ fn a_valid_master_writes_setting_starts_with_or_without_posting() {
         ("true", "false"),
         ("false", "true"),
         ("0", "0"),
+        ("", "true"),
+        (MASTER_PLACEHOLDER, "true"),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let data = directory.path().join("data");
@@ -269,6 +274,7 @@ fn a_valid_master_writes_setting_starts_with_or_without_posting() {
 /// these settings: the only test that reads `Settings::from_env`'s own result.
 fn served_tools(master: &str, writes: &str) -> Vec<String> {
     let text = session_output(
+        9,
         master,
         writes,
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
@@ -287,11 +293,13 @@ fn served_tools(master: &str, writes: &str) -> Vec<String> {
 }
 
 /// Everything a real `bridge_mcp` process prints for an initialize and then
-/// `request`, started with these master-writes and posting settings.
-fn session_output(master: &str, writes: &str, request: &str) -> String {
+/// `request`, started with these master-writes and posting settings and with
+/// Tally on `port`.
+fn session_output(port: u16, master: &str, writes: &str, request: &str) -> String {
     use std::io::Write;
     let directory = tempfile::tempdir().unwrap();
     let mut child = startup_command()
+        .env("BRIDGE_TALLY_PORT", port.to_string())
         .env("BRIDGE_AGENT_DATA_DIR", directory.path().join("data"))
         .env("BRIDGE_TERMS_ACCEPTED", "true")
         .env("BRIDGE_AGENT_ENABLE_MASTER_WRITES", master)
@@ -317,38 +325,85 @@ fn session_output(master: &str, writes: &str, request: &str) -> String {
 
 #[test]
 fn the_master_tools_are_served_only_when_the_setting_and_posting_are_both_on() {
+    const MASTER_TOOLS: [&str; 4] = [
+        "post_ledger_creates",
+        "post_stock_item",
+        "prepare_ledger_creates",
+        "prepare_stock_item",
+    ];
     let has_master = |tools: &[String]| {
-        ["post_ledger_creates", "prepare_ledger_creates"]
+        MASTER_TOOLS
             .iter()
             .all(|name| tools.iter().any(|tool| tool == name))
     };
     let none_master = |tools: &[String]| {
         !tools
             .iter()
-            .any(|tool| tool == "post_ledger_creates" || tool == "prepare_ledger_creates")
+            .any(|tool| MASTER_TOOLS.contains(&tool.as_str()))
     };
     assert!(has_master(&served_tools("true", "true")));
     assert!(none_master(&served_tools("false", "true")));
     assert!(none_master(&served_tools("true", "false")));
     assert!(none_master(&served_tools("false", "false")));
+    // The extension may pass a key it stores no value for as its unresolved
+    // placeholder or empty: both are off, and the program still starts.
+    assert!(none_master(&served_tools("", "true")));
+    assert!(none_master(&served_tools(MASTER_PLACEHOLDER, "true")));
 }
 
-/// The setting alone does not open the tools: with posting off, a call is
-/// refused `master_writes_disabled` in a real process, listed or not.
+/// The setting alone does not open the tools: with posting off, a call to each
+/// ledger and stock-item tool is refused `master_writes_disabled` in a real
+/// process, listed or not, and nothing reaches the Tally port.
 #[test]
 fn a_master_tool_call_is_refused_when_posting_is_off_even_with_the_setting_on() {
-    let request = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"prepare_ledger_creates","arguments":{"company_guid":"61c6de69-1748-461c-ad3f-162cb949df9f","ledger":{"name":"A","kind":"suspense"}}}}"#;
-    for (master, writes, refused) in [
-        ("true", "false", true),
-        ("false", "true", true),
-        ("false", "false", true),
-        ("true", "true", false),
+    let guid = "61c6de69-1748-461c-ad3f-162cb949df9f";
+    for (tool, arguments) in [
+        (
+            "prepare_ledger_creates",
+            serde_json::json!({"company_guid": guid, "ledger": {"name": "A", "kind": "suspense"}}),
+        ),
+        (
+            "post_ledger_creates",
+            serde_json::json!({"batch_id": "bridge-x"}),
+        ),
+        (
+            "prepare_stock_item",
+            serde_json::json!({"company_guid": guid, "name": "A", "sibling": "B"}),
+        ),
+        (
+            "post_stock_item",
+            serde_json::json!({"batch_id": "bridge-x"}),
+        ),
     ] {
-        let text = session_output(master, writes, request);
-        assert_eq!(
-            text.contains("master_writes_disabled"),
-            refused,
-            "master={master} writes={writes}: {text}"
-        );
+        let request = serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}).to_string();
+        for (master, writes, refused) in [
+            ("true", "false", true),
+            ("false", "true", true),
+            ("false", "false", true),
+            ("true", "true", false),
+        ] {
+            // A refused call is pointed at a listening port, which must see no
+            // connection; the call that is let through keeps the closed port 9.
+            let tally = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            tally.set_nonblocking(true).unwrap();
+            let port = if refused {
+                tally.local_addr().unwrap().port()
+            } else {
+                9
+            };
+            let text = session_output(port, master, writes, &request);
+            assert_eq!(
+                text.contains("master_writes_disabled"),
+                refused,
+                "{tool} master={master} writes={writes}: {text}"
+            );
+            if refused {
+                assert_eq!(
+                    tally.accept().map(|_| ()).map_err(|error| error.kind()),
+                    Err(std::io::ErrorKind::WouldBlock),
+                    "{tool} master={master} writes={writes}: the Tally port was reached"
+                );
+            }
+        }
     }
 }

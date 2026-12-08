@@ -2260,7 +2260,7 @@ pub(crate) mod whole_day {
     }
 
     impl DayReader for Captured {
-        fn endpoint_origin(&self) -> Result<EndpointOrigin, String> {
+        fn endpoint_origin(&self) -> Result<EndpointOrigin, AgentSettingCode> {
             Ok(EndpointOrigin::new(self.1))
         }
     }
@@ -2388,7 +2388,7 @@ pub(crate) mod whole_day {
 
     async fn read_lab(days: &[&str], exchanges: Vec<Exchange>) -> (DayReads, usize) {
         let reader = Captured::of(exchanges);
-        let reads = read_days(&reader, &identity(), LAB, &plan_of(days)).await;
+        let reads = read_days(&reader, &identity(), &plan_of(days)).await;
         (reads, reader.left())
     }
 
@@ -2495,7 +2495,7 @@ pub(crate) mod whole_day {
         let reader = Captured::of(exchanges);
         reader.0.lock().unwrap()[2].1 = None;
         let plan = plan_of(&["20260405", "20260406"]);
-        let reads = read_days(&reader, &identity(), LAB, &plan).await;
+        let reads = read_days(&reader, &identity(), &plan).await;
         assert!(reads.whole.is_empty());
         assert_eq!(
             reads.kept,
@@ -2534,7 +2534,7 @@ pub(crate) mod whole_day {
         let planned = exchanges.len();
         let reader = Captured::of(exchanges);
         let plan = plan_of(&["20260405", "20260406"]);
-        let reads = read_days(&reader, &identity(), LAB, &plan).await;
+        let reads = read_days(&reader, &identity(), &plan).await;
         assert!(reads.whole.is_empty());
         assert_eq!(
             reads.kept,
@@ -2665,7 +2665,6 @@ pub(crate) mod whole_day {
         let mut read = read_entry_window_rows_with(
             &reader,
             &identity(),
-            LAB,
             &day,
             &day,
             VoucherReadShape::EntryWildcard,
@@ -2779,7 +2778,7 @@ pub(crate) mod whole_day {
     async fn a_plan_made_for_another_tally_or_company_reads_nothing() {
         let plan = plan_of(&["20260404"]);
         let other_tally = Captured::at(day_d04(), "ep2");
-        let reads = read_days(&other_tally, &identity(), LAB, &plan).await;
+        let reads = read_days(&other_tally, &identity(), &plan).await;
         let refused = [(
             date("20260404"),
             DayKept::ReadFailed(DAY_PLAN_FOR_ANOTHER_READ.to_string()),
@@ -2790,7 +2789,7 @@ pub(crate) mod whole_day {
         let other_company = Captured::of(day_d04());
         let identity =
             VerifiedCompanyIdentity::test_fixture(LAB, LAB_GUID.replace("60bc9", "60bc8"));
-        let reads = read_days(&other_company, &identity, LAB, &plan).await;
+        let reads = read_days(&other_company, &identity, &plan).await;
         assert!(reads.whole.is_empty());
         assert_eq!(reads.kept, refused);
         assert_eq!(other_company.left(), 3, "nothing was sent");
@@ -2816,8 +2815,7 @@ pub(crate) mod whole_day {
         exchanges.extend(day_d04());
         exchanges.extend(day_d03());
         let reader = Captured::of(exchanges);
-        let (view, reads) =
-            with_days_read(&reader, &identity(), LAB, &input, &names, Some(5)).await;
+        let (view, reads) = with_days_read(&reader, &identity(), &input, &names, Some(5)).await;
         assert_eq!(reader.left(), 0, "the window was read, and nothing else");
         assert_eq!(reads.summary()["whole"], 3);
         assert_eq!(state_in(&view, "st-ab"), SkipState::TallyUnchecked);
@@ -2959,7 +2957,6 @@ pub(crate) mod whole_day {
         let (view, reads) = with_days_read(
             &reader,
             &identity(),
-            LAB,
             &input,
             &run_names(catalogue),
             Some(12),
@@ -3068,7 +3065,6 @@ pub(crate) mod whole_day {
         let reads = read_days(
             &reader,
             &identity(),
-            LAB,
             &plan_of(&["20260426", "20260427", "20260428"]),
         )
         .await;
@@ -3092,13 +3088,7 @@ pub(crate) mod whole_day {
     #[tokio::test]
     async fn an_empty_day_counts_only_beside_a_day_that_holds_a_voucher() {
         let reader = Captured::of(run_days(&[13, 12]));
-        let reads = read_days(
-            &reader,
-            &identity(),
-            LAB,
-            &plan_of(&["20260412", "20260413"]),
-        )
-        .await;
+        let reads = read_days(&reader, &identity(), &plan_of(&["20260412", "20260413"])).await;
         let [full, empty] = reads.whole.as_slice() else {
             panic!("two days read in full expected");
         };
@@ -3127,15 +3117,8 @@ pub(crate) mod whole_day {
         let names = run_names(T_CAT2);
 
         let reader = Captured::of(Vec::new());
-        let (view, reads) = with_days_read(
-            &reader,
-            &identity(),
-            LAB,
-            &input,
-            &names,
-            Some(capacity + 1),
-        )
-        .await;
+        let (view, reads) =
+            with_days_read(&reader, &identity(), &input, &names, Some(capacity + 1)).await;
         assert_eq!(state_in(&view, "st-a13"), SkipState::TallyUnchecked);
         assert!(reads.evidence.is_none(), "nothing was sent");
         assert_eq!(
@@ -3147,13 +3130,13 @@ pub(crate) mod whole_day {
         let mut exchanges = vec![(M_REQ, T_M2)];
         exchanges.extend(run_days(&[14, 13, 12]));
         let reader = Captured::of(exchanges);
-        let (view, _) = with_days_read(&reader, &identity(), LAB, &input, &names, None).await;
+        let (view, _) = with_days_read(&reader, &identity(), &input, &names, None).await;
         assert_eq!(reader.left(), 0);
         assert_eq!(state_in(&view, "st-a13"), SkipState::NotFound);
 
         // marks that cannot be read keep every planned day, with the code
         let reader = Captured(Mutex::new(vec![(M_REQ, None)]), "ep");
-        let (view, reads) = with_days_read(&reader, &identity(), LAB, &input, &names, None).await;
+        let (view, reads) = with_days_read(&reader, &identity(), &input, &names, None).await;
         assert_eq!(state_in(&view, "st-a13"), SkipState::TallyUnchecked);
         assert_eq!(reads.kept.len(), 3);
         assert!(reads
@@ -3166,7 +3149,6 @@ pub(crate) mod whole_day {
         let (_, reads) = with_days_read(
             &reader,
             &identity(),
-            LAB,
             &PairingInput::new(&[], &[], &run_covered()).unwrap(),
             &names,
             None,
@@ -3207,8 +3189,7 @@ pub(crate) mod whole_day {
             ),
         ];
         for (case, reader, names, left) in cases {
-            let (view, _) =
-                with_days_read(&reader, &identity(), LAB, &input, &names, Some(12)).await;
+            let (view, _) = with_days_read(&reader, &identity(), &input, &names, Some(12)).await;
             assert_eq!(view, without, "{case}");
             assert_eq!(reader.left(), left, "{case}");
         }

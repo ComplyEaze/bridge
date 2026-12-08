@@ -1203,8 +1203,11 @@ fn stock_recheck_reuses_the_typed_aim_refusals() {
     ));
 }
 
+/// The stock reads and rechecks are reached only through the two registered
+/// stock tools: each entry point is named only by its owner files, and the
+/// tools' methods are called only by their dispatch arms in `agent.rs`.
 #[test]
-fn stock_read_and_recheck_have_no_shipped_caller_or_registered_tool() {
+fn the_stock_read_and_recheck_are_reached_only_through_the_two_stock_tools() {
     use std::collections::BTreeMap;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1212,7 +1215,8 @@ fn stock_read_and_recheck_have_no_shipped_caller_or_registered_tool() {
     // Each entry point with the exact number of times each production file may
     // name it: its definition, its doc links and its one designed caller. Every
     // other production file must not name it, and one more naming in an owner
-    // file (a new caller there) fails as well.
+    // file (a new caller there) fails as well. The two tools' methods are
+    // pinned by their calls: one each, in its dispatch arm.
     const ALLOWED: &[(&str, &[(&str, usize)])] = &[
         (
             "admit_candidate_stock_item_read",
@@ -1225,11 +1229,12 @@ fn stock_read_and_recheck_have_no_shipped_caller_or_registered_tool() {
             "recheck_stock_item_admission",
             &[("agent_master_post.rs", 5)],
         ),
+        // The stock post's read-back parses its fresh read too.
         (
             "CompleteStockItemCatalogue",
             &[
                 ("agent_master_post.rs", 4),
-                ("agent_master_stock_tools.rs", 2),
+                ("agent_master_stock_tools.rs", 3),
                 ("tally/stock_item_create.rs", 2),
             ],
         ),
@@ -1241,25 +1246,57 @@ fn stock_read_and_recheck_have_no_shipped_caller_or_registered_tool() {
                 ("tally/stock_item_create.rs", 1),
             ],
         ),
+        // The stock show, and the stock post's read-back after its send.
         (
             "read_and_recheck_stock_item",
             &[
                 ("agent_master_post.rs", 2),
-                ("agent_master_stock_tools.rs", 1),
+                ("agent_master_stock_tools.rs", 2),
                 ("tally/runtime_masters.rs", 3),
             ],
         ),
         ("recheck_shown_stock_item", &[("agent_master_post.rs", 2)]),
-        // The stock prepare: its definition and its module's title, no caller.
-        ("prepare_stock_item", &[("agent_master_stock_tools.rs", 2)]),
-        // The in-queue stock recheck and the stock intent writer: no caller.
+        // The stock prepare and the stock post: each called once, by its
+        // registered tool's dispatch arm.
+        ("self.prepare_stock_item(", &[("agent.rs", 1)]),
+        ("self.post_stock_item(", &[("agent.rs", 1)]),
+        // Their bare names, so a caller written another way (through another
+        // receiver, `Self::` or a path) is counted too: the catalog's entries,
+        // the gate and dispatch arm, the post tool list, and the module's
+        // definitions, notes and the texts that name the tool.
+        (
+            "prepare_stock_item",
+            &[
+                ("agent.rs", 4),
+                ("agent_catalog.rs", 11),
+                ("agent_master_stock_tools.rs", 2),
+            ],
+        ),
+        (
+            "post_stock_item",
+            &[
+                ("agent.rs", 4),
+                ("agent_catalog.rs", 7),
+                ("agent_master_stock_tools.rs", 8),
+                ("agent_protocol.rs", 1),
+            ],
+        ),
+        // The in-queue stock recheck and the stock intent writer: their one
+        // caller is the stock post.
         (
             "recheck_stock_item_for_dispatch",
-            &[("agent_master_post.rs", 2), ("tally/approved_import.rs", 1)],
+            &[
+                ("agent_master_post.rs", 2),
+                ("agent_master_stock_tools.rs", 2),
+                ("tally/approved_import.rs", 1),
+            ],
         ),
         (
             "record_stock_item_intent",
-            &[("agent_master_stock_item_journal.rs", 3)],
+            &[
+                ("agent_master_stock_item_journal.rs", 3),
+                ("agent_master_stock_tools.rs", 2),
+            ],
         ),
         (
             "StockItemRecheckReads",
@@ -1964,7 +2001,7 @@ pub(crate) mod coordinator {
     /// company list and binding marks, the coordinator's four pairs, the
     /// closing mode and company list, and the aim marks last.
     #[rustfmt::skip]
-    const QUEUE_READS: [Sent; 24] = [
+    pub(crate) const QUEUE_READS: [Sent; 24] = [
         Health, Companies, Companies, Marks,
         Candidate, Health, Candidate, Health, Count, Health, Count, Health,
         StockGroups, Health, StockGroups, Health, Units, Health, Units, Health,
@@ -1988,7 +2025,7 @@ pub(crate) mod coordinator {
         use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
         let identity = shape_identity();
         let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
-            crate::agent::read_profiles::render_agent_company_high_water(identity.display_name()),
+            crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
         )
         .unwrap();
         SCRIPTED_APPROVAL
@@ -2297,11 +2334,11 @@ pub(crate) mod coordinator {
             ),
             bridge_tally_protocol::native_masters::render_native_masters_request(
                 bridge_tally_protocol::native_masters::NativeMasterKind::StockGroups,
-                identity.display_name(),
+                identity.company_name(),
             ),
             bridge_tally_protocol::native_masters::render_native_masters_request(
                 bridge_tally_protocol::native_masters::NativeMasterKind::Units,
-                identity.display_name(),
+                identity.company_name(),
             ),
         ];
         let opening = chain_before_the_stock_reads().await;
@@ -2332,7 +2369,17 @@ pub(crate) mod coordinator {
     /// companies and binding marks (289), `candidate`, the shape lab's count
     /// of 11 items made `items` (a hand edit), the R1 group and unit reads
     /// rebound to the shape lab's GUID (hand edits), and aim marks at `aim`.
-    fn stock_answers(candidate: String, items: usize, aim: String) -> Vec<ScenarioPlan> {
+    pub(crate) fn stock_answers(candidate: String, items: usize, aim: String) -> Vec<ScenarioPlan> {
+        stock_answers_at(candidate, items, marks_at(289), aim)
+    }
+
+    /// [`stock_answers`] with the binding marks answer `binding`.
+    pub(crate) fn stock_answers_at(
+        candidate: String,
+        items: usize,
+        binding: String,
+        aim: String,
+    ) -> Vec<ScenarioPlan> {
         let r1 = |bytes| stock_capture(bytes).replace(STOCK_GUID, SHAPE_GUID);
         let count = stock_capture(SHAPE_COUNT);
         let reported = "<NUMSTOCKITEMS TYPE=\"Number\"> 11</NUMSTOCKITEMS>";
@@ -2341,7 +2388,7 @@ pub(crate) mod coordinator {
             reported,
             &format!("<NUMSTOCKITEMS TYPE=\"Number\"> {items}</NUMSTOCKITEMS>"),
         );
-        let mut plans = through_binding(marks_at(289));
+        let mut plans = through_binding(binding);
         for read in [candidate, count, r1(STOCK_GROUPS), r1(STOCK_UNITS)] {
             plans.extend(pair(read.clone(), read));
         }
@@ -2352,8 +2399,14 @@ pub(crate) mod coordinator {
 
     /// The R1 candidate read before the creates, one item, rebound to the
     /// shape lab's GUID (a hand edit).
-    fn rebound_before() -> String {
+    pub(crate) fn rebound_before() -> String {
         stock_capture(STOCK_BEFORE).replace(STOCK_GUID, SHAPE_GUID)
+    }
+
+    /// The R1 candidate read after the marked create, rebound as
+    /// [`rebound_before`] is: the proposed name is in the book.
+    pub(crate) fn rebound_after() -> String {
+        stock_capture(STOCK_AFTER_MARKED).replace(STOCK_GUID, SHAPE_GUID)
     }
 
     /// [`stock_answers`] for the R1 draft unchanged: the recheck passes.
@@ -2388,8 +2441,17 @@ pub(crate) mod coordinator {
         identity: &VerifiedCompanyIdentity,
         origin: &str,
     ) -> super::super::super::master_review::ShownStockItem {
+        rebound_shown_from(identity, origin, &rebound_before())
+    }
+
+    /// [`rebound_shown`], drafted from the candidate read `candidate`.
+    pub(crate) fn rebound_shown_from(
+        identity: &VerifiedCompanyIdentity,
+        origin: &str,
+        candidate: &str,
+    ) -> super::super::super::master_review::ShownStockItem {
         let r1 = |bytes| stock_capture(bytes).replace(STOCK_GUID, SHAPE_GUID);
-        let catalogue = StockItemCatalogue::from_candidate_read(identity, &r1(STOCK_BEFORE))
+        let catalogue = StockItemCatalogue::from_candidate_read(identity, candidate)
             .expect("the rebound R1 read catalogues");
         let draft = stock_test_draft(
             &catalogue,

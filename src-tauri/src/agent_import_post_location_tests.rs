@@ -74,7 +74,7 @@ fn every_loaded_company_is_parsed_from_the_captured_collection() {
     assert_ne!(nameless, xml);
     assert_eq!(
         parse_all_company_marks(&nameless),
-        Err("company_marks_name_absent".into())
+        Err(crate::agent::failure_code::CompanyCheckpointCode::MarksNameAbsent.into())
     );
 }
 
@@ -264,7 +264,7 @@ fn a_row_without_its_master_axis_is_refused_not_read_as_unchanged() {
     let without = format!("{}{}", &xml[..start], &xml[end..]);
     assert_eq!(
         parse_all_company_marks(&without),
-        Err("master_checkpoint_not_observed".into())
+        Err(crate::agent::failure_code::CompanyCheckpointCode::MasterCheckpointNotObserved.into())
     );
 }
 

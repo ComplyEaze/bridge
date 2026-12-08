@@ -3,7 +3,7 @@
 This page answers, in one place, what a CA or a firm's IT person asks before
 installing ComplyEaze Bridge next to client books. It describes the source of
 release 0.5.0, read at commit `eb6983ffe` (the tag `mcp-v0.5.0` was made afterwards, and this
-page was not read again at it, except as said below). Releases 0.6.0 (tag `mcp-v0.6.0`, 16 October 2026), 0.6.1 (tag `mcp-v0.6.1`, 27 October 2026) and 0.7.0 (tag `mcp-v0.7.0`, 30 October 2026) were
+page was not read again at it, except as said below). Releases 0.6.0 (tag `mcp-v0.6.0`, 16 October 2026), 0.6.1 (tag `mcp-v0.6.1`, 27 October 2026), 0.7.0 (tag `mcp-v0.7.0`, 30 October 2026), 0.8.0 (tag `mcp-v0.8.0`, 3 December 2026) and 0.9.0 (tag `mcp-v0.9.0`, 5 December 2026) were
 published after the pull requests named here; this page was not read again at any of those tags. Seven
 changes were added after that commit, and the page describes each as read in the
 pull request that adds it: the cost centre and cost category lists of the

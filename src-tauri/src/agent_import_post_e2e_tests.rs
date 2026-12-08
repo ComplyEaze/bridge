@@ -7623,6 +7623,30 @@ async fn row_r0_whose_refused_voucher_has_a_twin_names_no_voucher() {
     assert_eq!(first["ambiguous_within_batch"], true, "{posted}");
 }
 
+/// Guard 5 with twins, the found row differing from its voucher. No row
+/// captured it. DERIVED from row R0: the stock leg sent as a copy of the first
+/// Journal, as in the twin case above, and the first window row's narration
+/// read with " edited" after it (one place), as if edited in Tally after the
+/// post. The first Journal is found with a narration difference and its twin
+/// is not found; the twin differs from that row by narration only, but either
+/// twin may be the one Tally created, so none is named.
+#[tokio::test]
+async fn row_r0_whose_twin_was_found_with_a_difference_names_no_voucher() {
+    let mut post = RowsPost::of(LabRow::R0);
+    let mut twin = post.vouchers[0].clone();
+    twin.bridge_txn_id = "row-stock-leg".to_string();
+    post.vouchers[1] = twin;
+    post.window = rows_substituted(
+        post.window,
+        &[(">Row 1108-P2 first<", ">Row 1108-P2 first edited<", 1)],
+    );
+    let (posted, _) = post_rows(post, 0).await;
+    assert_row_declines(&posted, &partly_created_next_step());
+    let first = rows_voucher(&posted, "row-first");
+    assert_eq!(first["status"], "matching_content_observed", "{posted}");
+    assert_eq!(first["diffs"], json!(["narration"]), "{posted}");
+}
+
 /// Guard 6 when the twins differ only in narration. No row captured it.
 /// DERIVED from row R1: the stock leg, sent first, carries the first Journal's
 /// entries and amount under its own narration. It takes the first Journal's

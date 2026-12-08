@@ -1187,12 +1187,14 @@ pub(super) fn masters_mark_unmoved(masters_after_post: Option<&Value>) -> bool {
 /// - the company's master mark was read on both sides of the POST and did not
 ///   move (`masters_unmoved`, see [`masters_mark_unmoved`]);
 /// - the readback lists one row per voucher sent, in order: exactly one
-///   `not_found`, every other `matching_content_observed` (found exactly once),
-///   each at a distinct voucher GUID;
+///   `not_found`, every other `matching_content_observed` (found exactly once)
+///   with no difference (`diffs` empty), each at a distinct voucher GUID;
 /// - the voucher not found differs in content (`content_differences`) from
 ///   every row the others were found at, as `observed` holds it. A voucher
 ///   equal in content to one of them may be the one that landed, the other
 ///   being the one refused (a split content class), so it is never named.
+///   With every found row equal to its voucher, this also declines whenever
+///   the voucher not found has a twin in the batch.
 ///
 /// `LINEERROR` text is never read: it names no voucher (§9.2).
 pub(super) fn refused_in_part(
@@ -1223,7 +1225,9 @@ pub(super) fn refused_in_part(
     for (row, voucher) in rows.iter().zip(sent) {
         match row["status"].as_str() {
             Some("not_found") if refused.is_none() => refused = Some(voucher),
-            Some("matching_content_observed") => {
+            // Found exactly once and with no difference: a row that differs
+            // from the voucher it was found for may be another voucher's.
+            Some("matching_content_observed") if row["diffs"] == json!([]) => {
                 let guid = row["guid"].as_str()?;
                 if found_guids.contains(&guid) {
                     return None;

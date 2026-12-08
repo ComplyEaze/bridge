@@ -7231,7 +7231,7 @@ fn rows_batch(request: &str) -> Vec<ImportVoucher> {
 /// marks the rows read before the import (voucher mark 1, master mark 213).
 fn saved_rows_batch(server: &Server, vouchers: Vec<ImportVoucher>) -> (ImportLedgerLine, Value) {
     let line = saved_captured_line_edited(server, |line| {
-        line.batch_id = "bridge-00000000-0000-4000-8000-000000001108".to_string();
+        line.batch_id = "bridge-00000000-0000-4000-8000-000000000002".to_string();
         line.txn_ids = vouchers
             .iter()
             .map(|voucher| voucher.bridge_txn_id.clone())

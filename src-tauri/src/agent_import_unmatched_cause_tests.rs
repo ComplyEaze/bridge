@@ -1942,3 +1942,28 @@ fn a_row_the_shared_parser_admits_is_always_read_whole() {
         Err(VoucherReadCode::AlterIdInvalid.into())
     );
 }
+
+/// Synthetic: the master-mark guard of naming a voucher Tally refused in part
+/// holds only for the one verdict the post writes when the master mark was
+/// read on both sides of the POST and did not move. Each verdict the post
+/// writes otherwise (`agent_import_post.rs`: either read missing, the mark
+/// moved, the re-read failing) declines, as does no verdict at all.
+#[test]
+fn only_a_master_mark_read_unmoved_on_both_sides_lets_a_voucher_be_named() {
+    use super::masters_mark_unmoved;
+    assert!(masters_mark_unmoved(Some(
+        &json!({"state":"not_checked","reason":"masters_unmoved"})
+    )));
+    for declined in [
+        json!({"state":"unchanged","trigger":"masters_unconfirmed"}),
+        json!({"state":"unchanged","trigger":"masters_moved"}),
+        json!({"state":"check_unavailable","trigger":"masters_unconfirmed"}),
+        json!({"state":"posted_under_changed_masters","trigger":"masters_moved","ledgers":[]}),
+        json!({"state":"not_checked","reason":"masters_unconfirmed"}),
+        json!({"state":"not_checked"}),
+        json!(null),
+    ] {
+        assert!(!masters_mark_unmoved(Some(&declined)), "{declined}");
+    }
+    assert!(!masters_mark_unmoved(None));
+}

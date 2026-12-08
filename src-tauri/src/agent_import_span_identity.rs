@@ -386,6 +386,25 @@ pub(super) fn content_differences(voucher: &ImportVoucher, row: &ReadVoucher) ->
     if row.voucher_type.as_deref() != Some(voucher.filed_type_name()) {
         fields.push("voucher_type");
     }
+    if entries_differ(voucher, row, true) {
+        fields.push("entries");
+    }
+    if super::verification::narration_differs(
+        voucher,
+        super::verification::WrittenNarration::Untagged,
+        row.narration.as_deref(),
+    ) {
+        fields.push("narration");
+    }
+    fields
+}
+
+/// Whether the entries sent as `voucher` and read in `row` differ as multisets
+/// of (ledger, amount, side), or of (amount, side) when `with_ledger` is false.
+/// A voucher may carry the same ledger and amount twice, and a dropped repeat
+/// must still differ. An amount that does not parse is a difference.
+fn entries_differ(voucher: &ImportVoucher, row: &ReadVoucher, with_ledger: bool) -> bool {
+    let ledger = |name: &String| with_ledger.then(|| name.clone());
     let sent = voucher
         .entries
         .iter()
@@ -393,7 +412,7 @@ pub(super) fn content_differences(voucher: &ImportVoucher, row: &ReadVoucher) ->
             let signed = entry.amount.signed_lexeme(&entry.side);
             canonical_verification_amount(&signed).map(|amount| {
                 (
-                    entry.ledger.clone(),
+                    ledger(&entry.ledger),
                     amount,
                     entry.side.tally_positive().to_string(),
                 )
@@ -406,33 +425,34 @@ pub(super) fn content_differences(voucher: &ImportVoucher, row: &ReadVoucher) ->
         .map(|entry| {
             canonical_verification_amount(&entry.amount).map(|amount| {
                 (
-                    entry.ledger.clone(),
+                    ledger(&entry.ledger),
                     amount,
                     entry.is_deemed_positive.clone(),
                 )
             })
         })
         .collect::<Result<Vec<_>, _>>();
-    // A multiset: a voucher may carry the same ledger and amount twice, and a
-    // dropped repeat must still differ.
     match (sent, read) {
         (Ok(mut sent), Ok(mut read)) => {
             sent.sort();
             read.sort();
-            if sent != read {
-                fields.push("entries");
-            }
+            sent != read
         }
-        _ => fields.push("entries"),
+        _ => true,
     }
-    if super::verification::narration_differs(
-        voucher,
-        super::verification::WrittenNarration::Untagged,
-        row.narration.as_deref(),
-    ) {
-        fields.push("narration");
-    }
-    fields
+}
+
+/// Whether `row` differs from what was sent as `voucher` in a field other
+/// than its ledgers' names: the date, effective date, voucher type, narration,
+/// or the amounts and sides of its entries. Ledger names are compared exactly
+/// elsewhere, while Tally stores a voucher under its masters' own spelling, so
+/// two vouchers apart only in a ledger name's spelling are never told apart
+/// by this (bridge#1108).
+pub(super) fn differs_beyond_ledger_names(voucher: &ImportVoucher, row: &ReadVoucher) -> bool {
+    content_differences(voucher, row)
+        .into_iter()
+        .any(|field| field != "entries")
+        || entries_differ(voucher, row, false)
 }
 
 #[cfg(test)]

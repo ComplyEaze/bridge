@@ -1311,7 +1311,8 @@ fn with_post_span_summary(mut report: Value, vouchers: &Value) -> Value {
     // When Tally's own answer reported every voucher of this post as not
     // created (#1116, #1126), the first line names that cause and agrees with
     // the vouchers' next step, rather than leaving the cause open (#1108). A
-    // batch that is partly created never reads so, and keeps the line above.
+    // partly created batch keeps the line above, even when its post's own
+    // readback names its one refused voucher: the others are in the book.
     let reported_not_created = vouchers.as_array().is_some_and(|vouchers| {
         !vouchers.is_empty()
             && vouchers

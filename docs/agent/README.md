@@ -4009,8 +4009,9 @@ else counted and a total equal to the vouchers sent; the company's voucher mark,
 read on both sides of the post, moved by exactly the number created; its master
 mark, read on both sides of the post, did not move; the check finds every other
 voucher of the batch exactly once, each at its own Tally voucher and with no
-difference, and that one not at all; and that one differs in content from each
-voucher the others were found at (bridge#1108). That voucher is then
+difference, and that one not at all; and that one differs from each
+voucher the others were found at in its date, type, narration or amounts,
+not only in a ledger name's spelling (bridge#1108). That voucher is then
 `tally_reported_not_created`, and the others read as they would otherwise. Its
 `next_step` says to check in Tally that it is not in the book before posting it
 again, and not to import the batch's file; it does not offer

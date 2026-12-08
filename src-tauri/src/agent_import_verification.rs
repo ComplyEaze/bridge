@@ -1189,12 +1189,14 @@ pub(super) fn masters_mark_unmoved(masters_after_post: Option<&Value>) -> bool {
 /// - the readback lists one row per voucher sent, in order: exactly one
 ///   `not_found`, every other `matching_content_observed` (found exactly once)
 ///   with no difference (`diffs` empty), each at a distinct voucher GUID;
-/// - the voucher not found differs in content (`content_differences`) from
-///   every row the others were found at, as `observed` holds it. A voucher
-///   equal in content to one of them may be the one that landed, the other
-///   being the one refused (a split content class), so it is never named.
-///   With every found row equal to its voucher, this also declines whenever
-///   the voucher not found has a twin in the batch.
+/// - the voucher not found differs from every row the others were found at,
+///   as `observed` holds it, in a field other than its ledgers' names
+///   ([`super::span_identity::differs_beyond_ledger_names`]). A voucher equal
+///   to one of them may be the one that landed, the other being the one
+///   refused (a split content class), so it is never named; one apart only in
+///   a ledger name's spelling is treated as equal. With every found row equal
+///   to its voucher, this also declines whenever the voucher not found has a
+///   twin in the batch.
 ///
 /// `LINEERROR` text is never read: it names no voucher (§9.2).
 pub(super) fn refused_in_part(
@@ -1245,7 +1247,7 @@ pub(super) fn refused_in_part(
         let (Some(read), None) = (at.next(), at.next()) else {
             return None;
         };
-        if super::span_identity::content_differences(refused, read).is_empty() {
+        if !super::span_identity::differs_beyond_ledger_names(refused, read) {
             return None;
         }
     }

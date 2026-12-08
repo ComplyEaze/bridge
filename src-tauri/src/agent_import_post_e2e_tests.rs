@@ -7647,7 +7647,8 @@ async fn row_r0_whose_twin_was_found_with_a_difference_names_no_voucher() {
     assert_eq!(first["diffs"], json!(["narration"]), "{posted}");
 }
 
-/// Guard 6 when the twins differ only in narration. No row captured it.
+/// Guards 5 and 6 when the twins differ only in narration; each alone
+/// declines it (guard 6 alone is shown by the twin case above). No row captured it.
 /// DERIVED from row R1: the stock leg, sent first, carries the first Journal's
 /// entries and amount under its own narration. It takes the first Journal's
 /// row (a narration difference), and the first Journal reads not found; but

@@ -731,7 +731,7 @@ phf_shared 0.14.0
 License: MIT
 Source: https://github.com/rust-phf/rust-phf
 
-pin-project-lite 0.2.17
+pin-project-lite 0.2.19
 License: Apache-2.0 OR MIT
 Source: https://github.com/taiki-e/pin-project-lite
 
@@ -10154,7 +10154,7 @@ Apache License 2.0
 - objc2-web-kit 0.3.2
 - pdf-writer 0.15.0
 - pdfium-render 0.9.6
-- pin-project-lite 0.2.17
+- pin-project-lite 0.2.19
 - proc-macro2 1.0.107
 - quote 1.0.47
 - rand 0.10.2

@@ -1130,16 +1130,25 @@ async fn kept_refusals_age_out_and_the_oldest_goes_past_the_cap() {
 /// An approval collected by a joined call too late for its post to fit reports
 /// what is left of it, counted from the click, not the whole window, and tells
 /// the agent to call again at once.
+///
+/// The approval lives `TTL`, and the second call starts `AFTER_CLICK` after the
+/// click, so counted from the click at most `TTL - AFTER_CLICK` is left (8 s,
+/// whole seconds rounded down), while counted from the call a call that reads
+/// it within a second would show 9 or 10. `TTL` leaves room for a slow mode probe
+/// in that call (one took 2.4 s on a Windows runner, #2710): the approval must
+/// still be held when the call reads it. A call slower than about a second no
+/// longer tells the two apart; only a controlled clock would.
 #[tokio::test]
 async fn an_approval_reports_the_time_left_since_its_click() {
+    const TTL: Duration = Duration::from_secs(10);
+    const AFTER_CLICK: Duration = Duration::from_millis(1_600);
     let simulator = SequenceSimulator::spawn(with_sentinel(before_approval())).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let mut server = server_at(simulator.address(), directory.path());
     // A redeem measured at the whole ceiling never fits in the joining call,
     // so that call reports the approval instead of posting it.
     server.post_approvals = std::sync::Arc::new(
-        PostApprovals::with_ttl(directory.path(), Duration::from_secs(3))
-            .with_measured_redeem(CALL_CEILING),
+        PostApprovals::with_ttl(directory.path(), TTL).with_measured_redeem(CALL_CEILING),
     );
     let (line, args) = saved_batch(&server);
     let scripted = ScriptedApproval::held();
@@ -1156,7 +1165,7 @@ async fn an_approval_reports_the_time_left_since_its_click() {
     );
     scripted.answer(true);
     until_answered(&server, &line.batch_id).await;
-    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    tokio::time::sleep(AFTER_CLICK).await;
     let approved = server.call_tool("post_import", args).await;
     let _ = sent(simulator);
     assert_eq!(
@@ -1167,7 +1176,10 @@ async fn an_approval_reports_the_time_left_since_its_click() {
     let left = result(&approved)["approval"]["expires_in_s"]
         .as_u64()
         .unwrap();
-    assert!(left <= 1, "counted from the click: {approved}");
+    assert!(
+        left <= (TTL - AFTER_CLICK).as_secs(),
+        "counted from the click: {approved}"
+    );
     assert_eq!(
         result(&approved)["approval"]["retry_after_s"],
         0,

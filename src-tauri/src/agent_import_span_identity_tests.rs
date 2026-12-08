@@ -1969,3 +1969,39 @@ fn a_posted_voucher_identity_reads_back_only_its_three_fields() {
     let extra = r#"{"bridge_txn_id":"a","guid":"b","master_id":1,"other":2}"#;
     assert!(serde_json::from_str::<PostedVoucherIdentity>(extra).is_err());
 }
+
+/// What bridge#1108's split-class guard compares: a voucher apart from a read
+/// row only in a ledger name's spelling is not told apart, since Tally stores
+/// it under its master's spelling; a narration or an amount still is. The
+/// captured first voucher and the read row it equals, each changed in one
+/// field, named where it is changed.
+#[test]
+fn a_ledger_name_spelling_alone_never_tells_a_voucher_from_a_read_row() {
+    let voucher = sent().remove(0);
+    let read = span_read();
+    let mut equal = read
+        .rows
+        .iter()
+        .filter(|row| content_differences(&voucher, row).is_empty());
+    let (Some(row), None) = (equal.next(), equal.next()) else {
+        panic!("the first voucher equals exactly one captured row");
+    };
+    assert!(!differs_beyond_ledger_names(&voucher, row));
+    // The first entry's ledger name sent in upper case.
+    let mut respelled = voucher.clone();
+    respelled.entries[0].ledger = respelled.entries[0].ledger.to_uppercase();
+    assert_ne!(respelled.entries[0].ledger, voucher.entries[0].ledger);
+    assert_eq!(content_differences(&respelled, row), vec!["entries"]);
+    assert!(!differs_beyond_ledger_names(&respelled, row));
+    // The narration with " edited" after it.
+    let mut renarrated = voucher.clone();
+    renarrated.narration = Some(format!("{} edited", voucher.narration.clone().unwrap()));
+    assert!(differs_beyond_ledger_names(&renarrated, row));
+    // Every amount changed to 99.01.
+    let mut reamounted = voucher.clone();
+    for entry in &mut reamounted.entries {
+        entry.amount = ImportAmount::parse("99.01").unwrap();
+    }
+    assert_eq!(content_differences(&reamounted, row), vec!["entries"]);
+    assert!(differs_beyond_ledger_names(&reamounted, row));
+}

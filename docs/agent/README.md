@@ -4002,9 +4002,25 @@ else counted), and for a batch the post itself recorded its voucher step as
 matching, the `next_step` of each voucher the check cannot find says that
 Tally reported the voucher as not created when it was sent, and to look for it
 in Tally before entering it by hand; the status and the batch's state are the
-same. A partly created batch is never read as not created: a
-count does not say which voucher Tally rejected, and two vouchers of one batch
-with the same content defeat matching by content. When the post's own answer
+same. A partly created batch is read as not created for one voucher only, in
+the post's own readback, and only when all of these hold: the post's own answer
+reported every counter, at least one created, exactly one exception, nothing
+else counted and a total equal to the vouchers sent; the company's voucher mark,
+read on both sides of the post, moved by exactly the number created; its master
+mark, read on both sides of the post, did not move; the check finds every other
+voucher of the batch exactly once, each at its own Tally voucher and with no
+difference, and that one not at all; and that one differs from each
+voucher the others were found at in its date, type, narration or amounts,
+not only in a ledger name's spelling (bridge#1108). That voucher is then
+`tally_reported_not_created`, and the others read as they would otherwise. Its
+`next_step` says to check in Tally that it is not in the book before posting it
+again, and not to import the batch's file; it does not offer
+`acknowledge_post_review` with doubt `not_created`, which admits only a post
+Tally answered as creating none of its vouchers. A later
+check never names it. In every other case a partly created batch is never read
+as not created: a count does not say which voucher Tally rejected, and two
+vouchers of one batch with the same content defeat matching by content. When
+no voucher is named so and the post's own answer
 reported every counter, at least one created and one exception, nothing else
 counted and a total equal to the vouchers sent, and the company's voucher mark
 moved by what Tally reported creating (read on both sides of the post, or the

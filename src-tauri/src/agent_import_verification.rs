@@ -879,9 +879,9 @@ pub(super) enum UnmatchedCause {
     /// them is found. For a batch of two or more, the company's voucher mark
     /// was also read on both sides of the post and did not move. Only these
     /// captured shapes are read so (protocol reference §9.2; bridge#1108). A
-    /// partly created batch is never read so: a count does not say which
+    /// partly created batch is never read so here: a count does not say which
     /// voucher Tally rejected, and twins in one batch defeat matching by
-    /// content.
+    /// content. Its one refused voucher is named only by [`refused_in_part`].
     ReportedNotCreated,
     /// A later verification, reading the saved answer of the batch's own
     /// post: it reported every counter, `CREATED 0`, `EXCEPTIONS` equal to
@@ -1153,6 +1153,135 @@ pub(super) fn reported_not_created_count(
         && counters.cancelled == 0
         && counters.created.checked_add(counters.exceptions) == Some(sent);
     (landed_in_part && step_confirms(counters.created)).then_some(counters.exceptions)
+}
+
+/// The one voucher of a post that landed in part which the post's own readback
+/// names as not created (bridge#1108). Only [`refused_in_part`] builds it, so a
+/// voucher is named only when every guard there held.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct RefusedInPart(String);
+
+impl RefusedInPart {
+    /// The named voucher's transaction id.
+    pub(super) fn bridge_txn_id(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Whether the post's own check of the company's masters (`masters_after_post`)
+/// found the master mark read on both sides of the POST and unmoved. Only that
+/// verdict says so: a check that ran because the mark moved, or because either
+/// read is missing, reads `unchanged` or something else, and is not this.
+pub(super) fn masters_mark_unmoved(masters_after_post: Option<&Value>) -> bool {
+    masters_after_post.is_some_and(|masters| {
+        masters["state"] == "not_checked" && masters["reason"] == "masters_unmoved"
+    })
+}
+
+/// The voucher Tally refused in a post that landed in part, named in the
+/// post's own readback only when all of these hold; otherwise `None`, and the
+/// voucher reads as before (bridge#1108; protocol reference §9.2):
+/// - Tally's answer has the captured partly-created shape with exactly one
+///   exception, and the company's voucher mark measurably stepped by exactly
+///   `CREATED` ([`reported_not_created_count`] is `Some(1)` for `voucher_step`);
+/// - the company's master mark was read on both sides of the POST and did not
+///   move (`masters_unmoved`, see [`masters_mark_unmoved`]);
+/// - the readback lists one row per voucher sent, in order: exactly one
+///   `not_found`, every other `matching_content_observed` (found exactly once)
+///   with no difference (`diffs` empty), each at a distinct voucher GUID;
+/// - the voucher not found differs from every row the others were found at,
+///   as `observed` holds it, in a field other than its ledgers' names
+///   ([`super::span_identity::differs_beyond_ledger_names`]). A voucher equal
+///   to one of them may be the one that landed, the other being the one
+///   refused (a split content class), so it is never named; one apart only in
+///   a ledger name's spelling is treated as equal. With every found row equal
+///   to its voucher, this also declines whenever the voucher not found has a
+///   twin in the batch.
+///
+/// `LINEERROR` text is never read: it names no voucher (§9.2).
+pub(super) fn refused_in_part(
+    counters: &bridge_tally_protocol::TallyImportResult,
+    sent: &[ImportVoucher],
+    voucher_step: Option<u64>,
+    masters_unmoved: bool,
+    result: &Value,
+    observed: &[ReadVoucher],
+) -> Option<RefusedInPart> {
+    let one_refused = reported_not_created_count(counters, sent.len(), |created| {
+        voucher_step == Some(created)
+    }) == Some(1);
+    if !one_refused || !masters_unmoved {
+        return None;
+    }
+    let rows = result["vouchers"].as_array()?;
+    if rows.len() != sent.len()
+        || rows
+            .iter()
+            .zip(sent)
+            .any(|(row, voucher)| row["bridge_txn_id"] != voucher.bridge_txn_id.as_str())
+    {
+        return None;
+    }
+    let mut refused = None;
+    let mut found_guids = Vec::new();
+    for (row, voucher) in rows.iter().zip(sent) {
+        match row["status"].as_str() {
+            Some("not_found") if refused.is_none() => refused = Some(voucher),
+            // Found exactly once and with no difference: a row that differs
+            // from the voucher it was found for may be another voucher's.
+            Some("matching_content_observed") if row["diffs"] == json!([]) => {
+                let guid = row["guid"].as_str()?;
+                if found_guids.contains(&guid) {
+                    return None;
+                }
+                found_guids.push(guid);
+            }
+            _ => return None,
+        }
+    }
+    let refused = refused?;
+    for guid in found_guids {
+        let mut at = observed
+            .iter()
+            .filter(|read| read.guid.as_deref() == Some(guid));
+        let (Some(read), None) = (at.next(), at.next()) else {
+            return None;
+        };
+        if !super::span_identity::differs_beyond_ledger_names(refused, read) {
+            return None;
+        }
+    }
+    Some(RefusedInPart(refused.bridge_txn_id.clone()))
+}
+
+/// The next step of the one voucher [`refused_in_part`] named. It is not that
+/// status's plain next step: a batch Tally created in part cannot be settled
+/// with `acknowledge_post_review` doubt `not_created`, which admits only a
+/// post Tally answered as creating none of its vouchers.
+pub(super) const REFUSED_IN_PART_NEXT_STEP: &str = "Tally's answer to this post reported this voucher as not created, and ComplyEaze Bridge finds every other voucher of the batch in the book. Ask the user to check in Tally that this voucher is not in the book before posting it again. Do not import this batch's file through Tally's Import menu.";
+
+/// Rewrites the post's own readback for the voucher [`refused_in_part`] named:
+/// it reads `tally_reported_not_created`, with [`REFUSED_IN_PART_NEXT_STEP`].
+/// Every other row is left as it is.
+pub(super) fn mark_refused_in_part(result: &mut Value, refused: &RefusedInPart) {
+    let status = "tally_reported_not_created";
+    let mut moved = 0_u64;
+    if let Some(vouchers) = result["vouchers"].as_array_mut() {
+        for voucher in vouchers {
+            if voucher["bridge_txn_id"] == refused.bridge_txn_id()
+                && voucher["status"] == "not_found"
+            {
+                voucher["status"] = json!(status);
+                voucher["next_step"] = json!(REFUSED_IN_PART_NEXT_STEP);
+                moved += 1;
+            }
+        }
+    }
+    let counts = &mut result["counts"];
+    let not_found = counts["not_found"].as_u64().unwrap_or(0);
+    let already = counts[status].as_u64().unwrap_or(0);
+    counts["not_found"] = json!(not_found.saturating_sub(moved));
+    counts[status] = json!(already + moved);
 }
 
 /// What Tally's answer reported of a post that landed in part, said after the

@@ -1311,7 +1311,8 @@ fn with_post_span_summary(mut report: Value, vouchers: &Value) -> Value {
     // When Tally's own answer reported every voucher of this post as not
     // created (#1116, #1126), the first line names that cause and agrees with
     // the vouchers' next step, rather than leaving the cause open (#1108). A
-    // batch that is partly created never reads so, and keeps the line above.
+    // partly created batch keeps the line above, even when its post's own
+    // readback names its one refused voucher: the others are in the book.
     let reported_not_created = vouchers.as_array().is_some_and(|vouchers| {
         !vouchers.is_empty()
             && vouchers
@@ -2966,6 +2967,26 @@ impl Server {
                         verification::mark_sent_after_reported_not_created(&mut result)
                     }
                     verification::UnmatchedCause::NotEstablished => {
+                        // The post's own readback of a post that landed in
+                        // part names the one voucher Tally refused, only when
+                        // every guard of `refused_in_part` holds (bridge#1108);
+                        // a later verification never does.
+                        let refused = if current_dispatch {
+                            answer.and_then(|counters| {
+                                verification::refused_in_part(
+                                    counters,
+                                    &line.vouchers,
+                                    measured_step,
+                                    verification::masters_mark_unmoved(
+                                        masters_after_post.as_ref(),
+                                    ),
+                                    &result,
+                                    &observed.rows,
+                                )
+                            })
+                        } else {
+                            None
+                        };
                         // An answer on record that was not clean (one that
                         // did not parse included, as the post itself reads
                         // it) makes an edit in Tally no likelier than a
@@ -2975,7 +2996,7 @@ impl Server {
                         // the answer is the captured shape of a post that
                         // landed in part, the line also says how many
                         // vouchers Tally reported as not created and that
-                        // which ones is not known: no row is named.
+                        // which ones is not known, unless one was named above.
                         let unclean = dispatch_response.as_ref().is_some_and(|response| {
                             !post::import_outcome_is_clean(
                                 response.outcome.as_ref(),
@@ -2995,7 +3016,9 @@ impl Server {
                                 },
                             )
                         });
-                        if let (true, Some(not_created)) = (unclean, not_created) {
+                        if let Some(refused) = refused {
+                            verification::mark_refused_in_part(&mut result, &refused)
+                        } else if let (true, Some(not_created)) = (unclean, not_created) {
                             verification::mark_sent_not_attributed_after_partly_created_answer(
                                 &mut result,
                                 not_created,

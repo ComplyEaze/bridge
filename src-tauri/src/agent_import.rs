@@ -2966,6 +2966,26 @@ impl Server {
                         verification::mark_sent_after_reported_not_created(&mut result)
                     }
                     verification::UnmatchedCause::NotEstablished => {
+                        // The post's own readback of a post that landed in
+                        // part names the one voucher Tally refused, only when
+                        // every guard of `refused_in_part` holds (bridge#1108);
+                        // a later verification never does.
+                        let refused = if current_dispatch {
+                            answer.and_then(|counters| {
+                                verification::refused_in_part(
+                                    counters,
+                                    &line.vouchers,
+                                    measured_step,
+                                    verification::masters_mark_unmoved(
+                                        masters_after_post.as_ref(),
+                                    ),
+                                    &result,
+                                    &observed.rows,
+                                )
+                            })
+                        } else {
+                            None
+                        };
                         // An answer on record that was not clean (one that
                         // did not parse included, as the post itself reads
                         // it) makes an edit in Tally no likelier than a
@@ -2975,7 +2995,7 @@ impl Server {
                         // the answer is the captured shape of a post that
                         // landed in part, the line also says how many
                         // vouchers Tally reported as not created and that
-                        // which ones is not known: no row is named.
+                        // which ones is not known, unless one was named above.
                         let unclean = dispatch_response.as_ref().is_some_and(|response| {
                             !post::import_outcome_is_clean(
                                 response.outcome.as_ref(),
@@ -2995,7 +3015,9 @@ impl Server {
                                 },
                             )
                         });
-                        if let (true, Some(not_created)) = (unclean, not_created) {
+                        if let Some(refused) = refused {
+                            verification::mark_refused_in_part(&mut result, &refused)
+                        } else if let (true, Some(not_created)) = (unclean, not_created) {
                             verification::mark_sent_not_attributed_after_partly_created_answer(
                                 &mut result,
                                 not_created,

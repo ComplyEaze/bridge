@@ -6615,6 +6615,10 @@ fn the_partial_post_answer_parses_as_two_created_and_one_exception() {
 /// A batch that lands partly is loud and never verified: the binding is
 /// refused on the counters and journaled once; the two vouchers that landed
 /// are matched by content only; the one that did not is never read as absent.
+/// Every guard of the one refused voucher's name holds (one exception, the mark
+/// stepped by the two created, the master mark unmoved, the other two found
+/// once each, and it equals neither in content), so the post's own readback
+/// names it as not created (bridge#1108).
 #[tokio::test]
 async fn a_batch_that_lands_partly_is_never_verified_and_shows_which_rows_landed() {
     let mut plans = before_approval();
@@ -6674,7 +6678,10 @@ async fn a_batch_that_lands_partly_is_never_verified_and_shows_which_rows_landed
     );
     assert_eq!(result["counts"]["posted_verified"], 0, "{posted}");
     assert_eq!(result["counts"]["matching_content_observed"], 2, "{posted}");
-    assert_eq!(result["counts"]["sent_not_attributed"], 1, "{posted}");
+    assert_eq!(
+        result["counts"]["tally_reported_not_created"], 1,
+        "{posted}"
+    );
     // Two of three are matched by content: the first line says so, and never
     // that they are this post's (#1039).
     assert_eq!(
@@ -6709,19 +6716,20 @@ async fn a_batch_that_lands_partly_is_never_verified_and_shows_which_rows_landed
     }
     assert_eq!(
         voucher("partial-2")["status"],
-        "sent_not_attributed",
+        "tally_reported_not_created",
         "{posted}"
     );
-    // It says how many vouchers Tally reported as not created, and that which
-    // one is not known; it does not say this voucher was one of them.
     assert_eq!(
         voucher("partial-2")["next_step"],
-        partly_created_next_step().as_str(),
+        super::super::verification::plain_next_step("tally_reported_not_created").unwrap(),
         "{posted}"
     );
     assert_eq!(
-        result["counts"].get("tally_reported_not_created"),
-        None,
+        result["counts"]
+            .get("sent_not_attributed")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        0,
         "{posted}"
     );
     // The headline counts them voucher by voucher: matching content is not
@@ -6730,20 +6738,14 @@ async fn a_batch_that_lands_partly_is_never_verified_and_shows_which_rows_landed
         &posted,
         3,
         0,
-        &[("matching_content_observed", 2), ("sent_not_attributed", 1)],
+        &[
+            ("matching_content_observed", 2),
+            ("tally_reported_not_created", 1),
+        ],
     );
     assert_eq!(
         batch_headline(&posted)["lead"],
         "0 of 3 vouchers of this batch are confirmed in Tally. 3 are not: check each in Tally before doing anything else with it; each row says what was found, and gives a next step where there is one. ComplyEaze Bridge will not send this saved batch again.",
-        "{posted}"
-    );
-    // Tally's own answer reported an exception, so the line does not suggest
-    // an edit in Tally, and names no cause (bridge#1108).
-    assert!(
-        voucher("partial-2")["next_step"]
-            .as_str()
-            .unwrap()
-            .starts_with("This voucher was sent to Tally, but ComplyEaze Bridge cannot match it in the book now. Check in Tally before posting it again."),
         "{posted}"
     );
     let verdicts = String::from_utf8(journal(directory.path()))
@@ -7032,6 +7034,651 @@ fn partly_created_next_step() -> String {
         super::super::verification::SENT_NOT_ATTRIBUTED_AFTER_UNCLEAN_ANSWER_NEXT_STEP,
         super::super::verification::partly_created_sentence(1, 3)
     )
+}
+
+// bridge#1108, the refused voucher named: rows R0, R1 and R2 (captured 12 Nov
+// 2026, `agent/partial-landing-rows/PROVENANCE.md`). Each row posted the same
+// three Journals in another order; Tally refused the one with a Stock-in-Hand
+// ledger and created the other two. The captured bytes are another synthetic
+// book's, so they are read through this harness's company: the book's name,
+// GUID, voucher date and ledger names are replaced by this harness's, each
+// substitution counted (`rows_substituted`). The marks, MasterIDs, AlterIDs,
+// voucher numbers, narrations, amounts, sides, the order of the rows and Tally's
+// answer are as captured.
+
+/// The lab book of rows R0 to R2, as its captured answers name it.
+const ROWS_BOOK_NAME: &str = "BRIDGE STOCK CREATE LAB";
+const ROWS_BOOK_GUID: &str = "bac2b5e9-ada9-43c0-b8f8-a2812a813fa1";
+/// The rows' voucher date, and the date in this harness's company's books that
+/// stands for it (the book of rows R0 to R2 begins before this company's).
+const ROWS_DATE: &str = "20250414";
+const ROWS_HARNESS_DATE: &str = "20260907";
+/// Each ledger of the rows and the ledger of this harness's catalogue that
+/// stands for it. The Stock-in-Hand ledger is only ever sent: Tally refused it.
+const ROWS_LEDGERS: [(&str, &str); 3] = [
+    ("A2 Expense", "WR2 Sales"),
+    ("A1 Capital", "Cash"),
+    ("A1 Closing Stock", "Bridge Nested Debtor WR4"),
+];
+
+/// A captured row of the lab plan.
+#[derive(Clone, Copy, Debug)]
+enum LabRow {
+    /// First, stock leg, third: the refused voucher sent second.
+    R0,
+    /// Stock leg, first, third: sent first.
+    R1,
+    /// First, third, stock leg: sent last.
+    R2,
+}
+
+impl LabRow {
+    /// The import request Bridge sent in this row, as captured.
+    fn request(self) -> String {
+        captured(match self {
+            Self::R0 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r0-import.request.utf16le.xml").as_slice(),
+            Self::R1 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r1-import.request.utf16le.xml").as_slice(),
+            Self::R2 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r2-import.request.utf16le.xml").as_slice(),
+        })
+    }
+
+    /// The company marks read just before the import, as captured.
+    fn marks_before(self) -> String {
+        captured(match self {
+            Self::R0 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r0-marks-before.utf16le.xml").as_slice(),
+            Self::R1 | Self::R2 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r1-r2-marks-before.utf16le.xml").as_slice(),
+        })
+    }
+
+    /// The company marks read just after the import, as captured.
+    fn marks_after(self) -> String {
+        captured(match self {
+            Self::R0 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r0-marks-after.utf16le.xml").as_slice(),
+            Self::R1 | Self::R2 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r1-r2-marks-after.utf16le.xml").as_slice(),
+        })
+    }
+
+    /// The verification read just after the import, as captured.
+    fn window_after(self) -> String {
+        captured(match self {
+            Self::R0 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r0-verification-after.utf16le.xml").as_slice(),
+            Self::R1 | Self::R2 => include_bytes!("../crates/bridge-tally-protocol/tests/fixtures/agent/partial-landing-rows/partial-landing-r1-r2-verification-after.utf16le.xml").as_slice(),
+        })
+    }
+
+    /// The transaction id of the voucher Tally refused in this row.
+    fn refused(self) -> &'static str {
+        "row-stock-leg"
+    }
+}
+
+/// Tally's captured answer to each row's import: CREATED 2, EXCEPTIONS 1, every
+/// other counter 0, one LINEERROR naming the refused ledger.
+fn rows_answer() -> String {
+    captured(include_bytes!(
+        "../crates/bridge-tally-protocol/tests/fixtures/import_post_partial_landing_p2_live.utf16le.xml"
+    ))
+}
+
+/// `text` with each `(from, to, count)` applied: `from` must occur exactly
+/// `count` times, so a substitution never misses or overreaches silently.
+fn rows_substituted(mut text: String, swaps: &[(&str, &str, usize)]) -> String {
+    for (from, to, count) in swaps {
+        assert_eq!(text.matches(from).count(), *count, "{from}");
+        text = text.replace(from, to);
+    }
+    text
+}
+
+/// DERIVED, not Tally's bytes: a captured marks answer of the rows with the
+/// book's name and GUID replaced by this harness's company's, each once. The
+/// voucher and master marks are as captured.
+fn rows_marks(captured: String) -> String {
+    rows_substituted(
+        captured,
+        &[
+            (
+                &format!("COMPANY NAME=\"{ROWS_BOOK_NAME}\""),
+                "COMPANY NAME=\"WR2 Unicode Lab\"",
+                1,
+            ),
+            (ROWS_BOOK_GUID, GUID, 1),
+        ],
+    )
+}
+
+/// DERIVED, not Tally's bytes: a captured verification answer of the rows with
+/// the book's GUID (in each voucher's GUID, REMOTEID and VCHKEY: 6 places), the
+/// voucher date (DATE and EFFECTIVEDATE of each: 4 places) and the two ledgers
+/// it names (2 places each) replaced by this harness's.
+fn rows_window(captured: String) -> String {
+    rows_substituted(
+        captured,
+        &[
+            (ROWS_BOOK_GUID, GUID, 6),
+            (ROWS_DATE, ROWS_HARNESS_DATE, 4),
+            (ROWS_LEDGERS[0].0, ROWS_LEDGERS[0].1, 2),
+            (ROWS_LEDGERS[1].0, ROWS_LEDGERS[1].1, 2),
+        ],
+    )
+}
+
+/// The text between the first `open` and the `close` after it in `text`.
+fn rows_between<'a>(text: &'a str, open: &str, close: &str) -> &'a str {
+    let start = text.find(open).unwrap_or_else(|| panic!("{open}")) + open.len();
+    let end = start
+        + text[start..]
+            .find(close)
+            .unwrap_or_else(|| panic!("{close}"));
+    &text[start..end]
+}
+
+/// The batch a row sent, read from its captured import request in the order
+/// sent: each voucher's narration, and each entry's ledger (as this harness
+/// names it), amount and side. The transaction id names the voucher by its
+/// narration's last words.
+fn rows_batch(request: &str) -> Vec<ImportVoucher> {
+    let vouchers = request.split("<VOUCHER ").skip(1).collect::<Vec<_>>();
+    assert_eq!(vouchers.len(), 3, "{request}");
+    vouchers
+        .into_iter()
+        .map(|voucher| {
+            assert_eq!(rows_between(voucher, "<DATE>", "</DATE>"), ROWS_DATE);
+            assert_eq!(
+                rows_between(voucher, "<VOUCHERTYPENAME>", "</VOUCHERTYPENAME>"),
+                "Journal"
+            );
+            let narration = rows_between(voucher, "<NARRATION>", "</NARRATION>");
+            let id = narration
+                .strip_prefix("Row 1108-P2 ")
+                .expect("a row narration")
+                .replace(' ', "-");
+            let entries = voucher
+                .split("<ALLLEDGERENTRIES.LIST>")
+                .skip(1)
+                .map(|entry| {
+                    let ledger = rows_between(entry, "<LEDGERNAME>", "</LEDGERNAME>");
+                    let ledger = ROWS_LEDGERS
+                        .iter()
+                        .find(|(row, _)| *row == ledger)
+                        .unwrap_or_else(|| panic!("{ledger}"))
+                        .1;
+                    let amount = rows_between(entry, "<AMOUNT>", "</AMOUNT>");
+                    let side = match rows_between(entry, "<ISDEEMEDPOSITIVE>", "</ISDEEMEDPOSITIVE>") {
+                        "Yes" => "Dr",
+                        "No" => "Cr",
+                        other => panic!("{other}"),
+                    };
+                    json!({"ledger": ledger, "amount": amount.trim_start_matches('-'), "side": side})
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(entries.len(), 2, "{voucher}");
+            serde_json::from_value(json!({
+                "bridge_txn_id": format!("row-{id}"),
+                "date": ROWS_HARNESS_DATE,
+                "voucher_type": "Journal",
+                "narration": narration,
+                "reference": null,
+                "voucher_number": null,
+                "entries": entries,
+            }))
+            .unwrap()
+        })
+        .collect()
+}
+
+/// `vouchers` saved as one built batch of this harness's company, built at the
+/// marks the rows read before the import (voucher mark 1, master mark 213).
+fn saved_rows_batch(server: &Server, vouchers: Vec<ImportVoucher>) -> (ImportLedgerLine, Value) {
+    let line = saved_captured_line_edited(server, |line| {
+        line.batch_id = "bridge-00000000-0000-4000-8000-000000001108".to_string();
+        line.txn_ids = vouchers
+            .iter()
+            .map(|voucher| voucher.bridge_txn_id.clone())
+            .collect();
+        line.vouchers = vouchers;
+        line.pre_import_mark = serde_json::from_value(
+            json!({"kind":"company_high_water","value":1,"master_value":213}),
+        )
+        .unwrap();
+    });
+    let args = json!({"company_guid":GUID,"batch_id":line.batch_id});
+    (line, args)
+}
+
+/// Every read `post_import` makes before it asks for approval, as
+/// `before_approval`, with every company marks read answered by `marks`.
+fn rows_before_approval(marks: &str) -> Vec<ScenarioPlan> {
+    let mut plans = Vec::new();
+    plans.extend(probe());
+    plans.extend(verified_company());
+    plans.extend(paired(marks.to_string()));
+    plans.extend(paired(empty_collection()));
+    plans.extend(paired(empty_collection()));
+    plans.extend(probe());
+    plans.extend(verified_company());
+    plans.extend(paired(catalogue()));
+    plans.extend(paired(single_currency()));
+    plans.extend(probe());
+    plans.extend(numbering_read_of(
+        marks.to_string(),
+        crate::agent::agent_import::numbering_fixtures::numbering_answers(GUID, &[]),
+    ));
+    plans
+}
+
+/// What the dispatch sends after approval, as `after_approval`, with the marks
+/// at binding and the aim snapshot answered by `marks`, then Tally's `answer`.
+fn rows_after_approval(marks: &str, answer: String) -> Vec<ScenarioPlan> {
+    let mut plans = probe();
+    plans.push(xml(companies()));
+    plans.push(xml(marks.to_string()));
+    plans.extend(paired(catalogue()));
+    plans.extend(paired(single_currency()));
+    plans.extend(probe());
+    plans.push(xml(companies()));
+    plans.extend(paired(empty_collection()));
+    plans.extend(paired(empty_collection()));
+    plans.push(xml(marks.to_string()));
+    plans.push(xml(answer));
+    plans
+}
+
+/// A verification of the posted batch, as `span_readback`, with the marks
+/// answered by `marks` and the window twice by `window`.
+fn rows_readback(window: &str, marks: &str) -> Vec<ScenarioPlan> {
+    let mut plans = probe();
+    plans.extend(verified_company());
+    plans.extend(paired(marks.to_string()));
+    plans.extend(paired(window.to_string()));
+    plans.extend(paired(window.to_string()));
+    plans.extend(paired(marks.to_string()));
+    plans
+}
+
+/// What one post of a row is given: the batch, Tally's answer, the marks either
+/// side of the import, the window after it, and any reads the post makes
+/// between the marks after and the readback.
+struct RowsPost {
+    vouchers: Vec<ImportVoucher>,
+    answer: String,
+    marks_before: String,
+    marks_after: String,
+    window: String,
+    after_marks: Vec<ScenarioPlan>,
+}
+
+impl RowsPost {
+    /// The row as captured, read through this harness's company.
+    fn of(row: LabRow) -> Self {
+        Self {
+            vouchers: rows_batch(&row.request()),
+            answer: rows_answer(),
+            marks_before: rows_marks(row.marks_before()),
+            marks_after: rows_marks(row.marks_after()),
+            window: rows_window(row.window_after()),
+            after_marks: Vec::new(),
+        }
+    }
+}
+
+/// Posts `post` and returns the post's response; then, for each of `later`
+/// times, a `verify_import` of the same batch against its own simulator
+/// serving the same readback, and returns those responses too.
+async fn post_rows(post: RowsPost, later: usize) -> (Value, Vec<Value>) {
+    let mut plans = rows_before_approval(&post.marks_before);
+    plans.extend(rows_after_approval(&post.marks_before, post.answer));
+    plans.push(xml(post.marks_after.clone()));
+    plans.extend(post.after_marks);
+    plans.extend(rows_readback(&post.window, &post.marks_after));
+    let expected_requests = plans.len();
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (_, args) = saved_rows_batch(&server, post.vouchers);
+    let posted = SCRIPTED_APPROVAL
+        .scope(
+            ScriptedApproval::approving(),
+            server.call_tool("post_import", args.clone()),
+        )
+        .await;
+    assert_eq!(sent(simulator).len(), expected_requests, "{posted}");
+    let mut origin =
+        super::super::super::canonical_loopback_origin(&server.settings.endpoint).unwrap();
+    let mut verified = Vec::new();
+    for _ in 0..later {
+        let plans = rows_readback(&post.window, &post.marks_after);
+        let expected_requests = plans.len();
+        let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+        let later_server = server_at(simulator.address(), directory.path());
+        let later_origin =
+            super::super::super::canonical_loopback_origin(&later_server.settings.endpoint)
+                .unwrap();
+        let text = String::from_utf8(journal(directory.path())).unwrap();
+        fs::write(
+            directory.path().join("agent-import-ledger.jsonl"),
+            text.replace(&origin, &later_origin),
+        )
+        .unwrap();
+        origin = later_origin;
+        let checked = later_server.call_tool("verify_import", args.clone()).await;
+        assert_eq!(sent(simulator).len(), expected_requests, "{checked}");
+        verified.push(checked);
+    }
+    (posted, verified)
+}
+
+/// A voucher's row of a response's result, by transaction id: in `vouchers`
+/// for a post, in `unverified_vouchers` for a `verify_import` page.
+fn rows_voucher(response: &Value, id: &str) -> Value {
+    let result = &response["structuredContent"]["result"];
+    result["vouchers"]
+        .as_array()
+        .or_else(|| result["unverified_vouchers"].as_array())
+        .expect("the result lists its vouchers")
+        .iter()
+        .find(|voucher| voucher["bridge_txn_id"] == id)
+        .unwrap_or_else(|| panic!("{id} is listed: {response}"))
+        .clone()
+}
+
+/// The row a voucher Tally created reads in the post's own readback, as before
+/// this rule: matched by content only, at the captured voucher of `id`.
+fn rows_found(id: &str, master_id: u64) -> Value {
+    json!({
+        "bridge_txn_id": id,
+        "status": "matching_content_observed",
+        "marker": "accounting_fingerprint",
+        "attribution": "not_established",
+        "accounting_effective": true,
+        "diffs": [],
+        "voucher_number": master_id.to_string(),
+        "guid": format!("{GUID}-{master_id:08x}"),
+        "master_id": master_id.to_string(),
+        "alter_id": master_id,
+    })
+}
+
+/// The post's own readback of `row` names the voucher Tally refused, wherever
+/// it was sent, and reads the two Tally created exactly as before.
+async fn assert_row_names_the_refused_voucher(row: LabRow) {
+    let (posted, _) = post_rows(RowsPost::of(row), 0).await;
+    let result = &posted["structuredContent"]["result"];
+    assert_eq!(posted["isError"], json!(true), "{posted}");
+    assert_eq!(
+        result["dispatch"]["state"], "reconciliation_required",
+        "{posted}"
+    );
+    assert_eq!(result["dispatch"]["counters"]["created"], 2, "{posted}");
+    assert_eq!(result["dispatch"]["counters"]["exceptions"], 1, "{posted}");
+    assert_eq!(
+        result["post_span_binding"]["code"], "span_counters_not_clean",
+        "{posted}"
+    );
+    let refused = rows_voucher(&posted, row.refused());
+    assert_eq!(refused["status"], "tally_reported_not_created", "{posted}");
+    assert_eq!(
+        refused["next_step"],
+        super::super::verification::plain_next_step("tally_reported_not_created").unwrap(),
+        "{posted}"
+    );
+    assert_eq!(
+        rows_voucher(&posted, "row-first"),
+        rows_found("row-first", 2)
+    );
+    assert_eq!(
+        rows_voucher(&posted, "row-third"),
+        rows_found("row-third", 3)
+    );
+    assert_eq!(
+        result["counts"]["tally_reported_not_created"], 1,
+        "{posted}"
+    );
+    assert_eq!(result["counts"]["matching_content_observed"], 2, "{posted}");
+    assert_eq!(result["counts"]["not_found"], 0, "{posted}");
+    assert_eq!(
+        result["counts"]
+            .get("sent_not_attributed")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        0,
+        "{posted}"
+    );
+    assert_batch_counts(
+        &posted,
+        3,
+        0,
+        &[
+            ("matching_content_observed", 2),
+            ("tally_reported_not_created", 1),
+        ],
+    );
+    // The binding's first line is the one for a refused binding with some
+    // vouchers matched by content; it does not name the refused voucher.
+    assert_eq!(
+        result["post_span_binding"]["summary"],
+        "ComplyEaze Bridge could not confirm which Tally vouchers this post created, so the batch stays open. For some vouchers it sent, the book holds a voucher with the same date, voucher type and ledger entries, but ComplyEaze Bridge cannot tell whether that one is this post's: check each voucher in Tally before posting any of them again. ComplyEaze Bridge cannot close this batch or amend it.",
+        "{posted}"
+    );
+}
+
+/// Row R0, the refused voucher sent second, on its captured bytes.
+#[tokio::test]
+async fn row_r0_names_the_voucher_tally_refused_second() {
+    assert_row_names_the_refused_voucher(LabRow::R0).await;
+}
+
+/// Row R1, the refused voucher sent first, on its captured bytes.
+#[tokio::test]
+async fn row_r1_names_the_voucher_tally_refused_first() {
+    assert_row_names_the_refused_voucher(LabRow::R1).await;
+}
+
+/// Row R2, the refused voucher sent last, on its captured bytes.
+#[tokio::test]
+async fn row_r2_names_the_voucher_tally_refused_last() {
+    assert_row_names_the_refused_voucher(LabRow::R2).await;
+}
+
+/// The batch each row sent is the captured order, so the three rows differ in
+/// where the refused voucher stands.
+#[test]
+fn the_rows_send_the_refused_voucher_second_first_and_last() {
+    let order = |row: LabRow| {
+        rows_batch(&row.request())
+            .into_iter()
+            .map(|voucher| voucher.bridge_txn_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        order(LabRow::R0),
+        ["row-first", "row-stock-leg", "row-third"]
+    );
+    assert_eq!(
+        order(LabRow::R1),
+        ["row-stock-leg", "row-first", "row-third"]
+    );
+    assert_eq!(
+        order(LabRow::R2),
+        ["row-first", "row-third", "row-stock-leg"]
+    );
+}
+
+/// The refused voucher reads as before this rule: `sent_not_attributed`, with
+/// `step` as its next step; the two Tally created read as before.
+fn assert_row_declines(posted: &Value, step: &str) {
+    let result = &posted["structuredContent"]["result"];
+    let refused = rows_voucher(posted, "row-stock-leg");
+    assert_eq!(refused["status"], "sent_not_attributed", "{posted}");
+    assert_eq!(refused["next_step"], step, "{posted}");
+    assert_eq!(
+        result["counts"].get("tally_reported_not_created"),
+        None,
+        "{posted}"
+    );
+}
+
+/// The line after an answer that was not clean, with no count.
+fn unclean_step() -> &'static str {
+    super::super::verification::SENT_NOT_ATTRIBUTED_AFTER_UNCLEAN_ANSWER_NEXT_STEP
+}
+
+/// Guard 2, the answer. DERIVED from row R0: Tally's answer with `ERRORS` 1 in
+/// place of 0 (one place). An answer counting anything but CREATED and one
+/// exception has no count, and no voucher is named.
+#[tokio::test]
+async fn row_r0_with_an_error_counted_names_no_voucher() {
+    let mut post = RowsPost::of(LabRow::R0);
+    post.answer = rows_substituted(
+        post.answer,
+        &[("<ERRORS>0</ERRORS>", "<ERRORS>1</ERRORS>", 1)],
+    );
+    let (posted, _) = post_rows(post, 0).await;
+    assert_row_declines(&posted, unclean_step());
+    assert_eq!(
+        rows_voucher(&posted, "row-first"),
+        rows_found("row-first", 2)
+    );
+}
+
+/// Guard 3, the voucher step. DERIVED from row R0: the voucher mark after the
+/// import 4 in place of 3 (one place), so it stepped by 3 for 2 created. No
+/// count is given and no voucher is named.
+#[tokio::test]
+async fn row_r0_whose_voucher_mark_stepped_past_created_names_no_voucher() {
+    let mut post = RowsPost::of(LabRow::R0);
+    post.marks_after = rows_substituted(
+        post.marks_after,
+        &[(
+            "<ALTVCHID TYPE=\"Number\"> 3</ALTVCHID>",
+            "<ALTVCHID TYPE=\"Number\"> 4</ALTVCHID>",
+            1,
+        )],
+    );
+    let (posted, _) = post_rows(post, 0).await;
+    assert_row_declines(&posted, unclean_step());
+}
+
+/// Guard 4, the master mark. DERIVED from row R0: the master mark after the
+/// import 214 in place of 213 (one place). The post then reads the ledger
+/// catalogue again (`masters_after_post`), and finds it unchanged. The count is
+/// given as before, and no voucher is named.
+#[tokio::test]
+async fn row_r0_whose_master_mark_moved_names_no_voucher() {
+    let mut post = RowsPost::of(LabRow::R0);
+    post.marks_after = rows_substituted(
+        post.marks_after,
+        &[(
+            "<ALTMSTID TYPE=\"Number\"> 213</ALTMSTID>",
+            "<ALTMSTID TYPE=\"Number\"> 214</ALTMSTID>",
+            1,
+        )],
+    );
+    post.after_marks = paired(catalogue());
+    let (posted, _) = post_rows(post, 0).await;
+    assert_eq!(
+        posted["structuredContent"]["result"]["masters_after_post"]["state"], "unchanged",
+        "{posted}"
+    );
+    assert_row_declines(&posted, &partly_created_next_step());
+}
+
+/// Guard 5, the readback. DERIVED from row R0: the window after the import
+/// without its second voucher (the third Journal), so two vouchers are not
+/// found for one exception. Both read as before, with the count.
+#[tokio::test]
+async fn row_r0_with_two_vouchers_not_found_names_no_voucher() {
+    let mut post = RowsPost::of(LabRow::R0);
+    let start = post.window.rfind("<VOUCHER ").expect("a second voucher");
+    let end = post.window.rfind("</VOUCHER>").expect("it closes") + "</VOUCHER>".len();
+    assert!(post.window[start..end].contains("Row 1108-P2 third"));
+    post.window.replace_range(start..end, "");
+    let (posted, _) = post_rows(post, 0).await;
+    assert_row_declines(&posted, &partly_created_next_step());
+    let third = rows_voucher(&posted, "row-third");
+    assert_eq!(third["status"], "sent_not_attributed", "{posted}");
+    assert_eq!(
+        third["next_step"],
+        partly_created_next_step().as_str(),
+        "{posted}"
+    );
+}
+
+/// Guard 6, a split content class. No row captured it. DERIVED from row R0:
+/// the stock leg sent as a copy of the first Journal (its entries, amount and
+/// narration), so the batch holds two vouchers equal in content and the
+/// readback finds one. Either may be the one Tally created, so none is named;
+/// the count is given as before.
+#[tokio::test]
+async fn row_r0_whose_refused_voucher_has_a_twin_names_no_voucher() {
+    let mut post = RowsPost::of(LabRow::R0);
+    let mut twin = post.vouchers[0].clone();
+    twin.bridge_txn_id = "row-stock-leg".to_string();
+    post.vouchers[1] = twin;
+    let (posted, _) = post_rows(post, 0).await;
+    assert_row_declines(&posted, &partly_created_next_step());
+    // The first Journal took the one row its content matches; its twin found none.
+    let first = rows_voucher(&posted, "row-first");
+    assert_eq!(first["status"], "matching_content_observed", "{posted}");
+    assert_eq!(first["ambiguous_within_batch"], true, "{posted}");
+}
+
+/// Guard 6 when the twins differ only in narration. No row captured it.
+/// DERIVED from row R1: the stock leg, sent first, carries the first Journal's
+/// entries and amount under its own narration. It takes the first Journal's
+/// row (a narration difference), and the first Journal reads not found; but
+/// that row equals the first Journal in content, so the first may be the
+/// voucher Tally created and the stock leg the one it refused. None is named.
+#[tokio::test]
+async fn row_r1_whose_unfound_voucher_equals_a_found_row_names_no_voucher() {
+    let mut post = RowsPost::of(LabRow::R1);
+    assert_eq!(post.vouchers[0].bridge_txn_id, "row-stock-leg");
+    assert_eq!(post.vouchers[1].bridge_txn_id, "row-first");
+    post.vouchers[0].entries = post.vouchers[1].entries.clone();
+    let (posted, _) = post_rows(post, 0).await;
+    let result = &posted["structuredContent"]["result"];
+    let first = rows_voucher(&posted, "row-first");
+    assert_eq!(first["status"], "sent_not_attributed", "{posted}");
+    assert_eq!(
+        first["next_step"],
+        partly_created_next_step().as_str(),
+        "{posted}"
+    );
+    let stock_leg = rows_voucher(&posted, "row-stock-leg");
+    assert_eq!(stock_leg["status"], "matching_content_observed", "{posted}");
+    assert_eq!(stock_leg["diffs"], json!(["narration"]), "{posted}");
+    assert_eq!(
+        result["counts"].get("tally_reported_not_created"),
+        None,
+        "{posted}"
+    );
+}
+
+/// Guard 1: a later `verify_import` of row R0's post never names the voucher.
+/// Nothing the post read is journaled as a verdict on it, so the later check
+/// reads it `sent_not_attributed`, with the count from the post's saved answer.
+#[tokio::test]
+async fn row_r0_verified_later_names_no_voucher() {
+    let (posted, later) = post_rows(RowsPost::of(LabRow::R0), 1).await;
+    assert_eq!(
+        rows_voucher(&posted, "row-stock-leg")["status"],
+        "tally_reported_not_created",
+        "{posted}"
+    );
+    let later = &later[0];
+    let refused = rows_voucher(later, "row-stock-leg");
+    assert_eq!(refused["status"], "sent_not_attributed", "{later}");
+    assert_eq!(
+        refused["next_step"],
+        partly_created_next_step().as_str(),
+        "{later}"
+    );
+    assert_eq!(rows_voucher(later, "row-first"), rows_found("row-first", 2));
+    assert_eq!(
+        later["structuredContent"]["result"]["counts"].get("tally_reported_not_created"),
+        None,
+        "{later}"
+    );
 }
 
 /// The same answer with the voucher mark moved by one across the post: Tally

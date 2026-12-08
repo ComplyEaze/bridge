@@ -366,7 +366,7 @@ pub(super) fn bind(
 
 /// The fields in which `row` differs from what was sent as `voucher`. An
 /// amount that does not parse is a difference, never a match.
-fn content_differences(voucher: &ImportVoucher, row: &ReadVoucher) -> Vec<&'static str> {
+pub(super) fn content_differences(voucher: &ImportVoucher, row: &ReadVoucher) -> Vec<&'static str> {
     let mut fields = Vec::new();
     let date = voucher.date.as_str();
     if row.date.as_str() != date {

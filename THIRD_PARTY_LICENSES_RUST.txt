@@ -1211,8 +1211,8 @@ unicode-ident 1.0.24
 License: (MIT OR Apache-2.0) AND Unicode-3.0
 Source: https://github.com/dtolnay/unicode-ident
 
-unicode-normalization 0.1.26
-License: (MIT OR Apache-2.0) AND Unicode-3.0
+unicode-normalization 0.1.25
+License: MIT OR Apache-2.0
 Source: https://github.com/unicode-rs/unicode-normalization
 
 unicode-segmentation 1.13.3
@@ -7149,7 +7149,7 @@ Apache License 2.0
 - tempfile 3.27.0
 - tendril 0.5.1
 - thread_local 1.1.10
-- unicode-normalization 0.1.26
+- unicode-normalization 0.1.25
 - unicode-segmentation 1.13.3
 - url 2.5.9
 - utf16string 0.2.0
@@ -13197,7 +13197,6 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 -------------------------------------------------------------------------------
 Unicode License v3
 - unicode-ident 1.0.24
-- unicode-normalization 0.1.26
 
 UNICODE LICENSE V3
 

@@ -571,7 +571,7 @@ pub(crate) mod text_probe_tests {
                 crate::unicode_tables::MARK.len(),
                 crate::unicode_tables::LATE.len(),
             ),
-            (748, 310, 28)
+            (748, 310, 22)
         );
     }
 
@@ -695,7 +695,7 @@ mod tests {
         assert_eq!((UPPER_UNCHANGED.len(), LOWER_UNCHANGED.len()), (55, 55));
         assert_eq!(
             unicode_normalization::UNICODE_VERSION,
-            (18, 0, 0),
+            (17, 0, 0),
             "NFC tables moved: regenerate with parity/unicode_tables.py"
         );
         for list in [&UPPER_UNCHANGED[..], &LOWER_UNCHANGED[..]] {

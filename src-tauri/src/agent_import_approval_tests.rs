@@ -1133,10 +1133,11 @@ async fn kept_refusals_age_out_and_the_oldest_goes_past_the_cap() {
 ///
 /// The approval lives `TTL`, and the second call starts `AFTER_CLICK` after the
 /// click, so counted from the click at most `TTL - AFTER_CLICK` is left (8 s,
-/// whole seconds rounded down), while counted from the call nearly the whole
-/// `TTL` would be. `TTL` leaves room for a slow mode probe in that call (one took
-/// 2.4 s on a Windows runner, #2710): the approval must still be held when the
-/// call reads it.
+/// whole seconds rounded down), while counted from the call a call that reads
+/// it within a second would show 9 or 10. `TTL` leaves room for a slow mode probe
+/// in that call (one took 2.4 s on a Windows runner, #2710): the approval must
+/// still be held when the call reads it. A call slower than about a second no
+/// longer tells the two apart; only a controlled clock would.
 #[tokio::test]
 async fn an_approval_reports_the_time_left_since_its_click() {
     const TTL: Duration = Duration::from_secs(10);

@@ -1252,9 +1252,15 @@ pub(super) fn refused_in_part(
     Some(RefusedInPart(refused.bridge_txn_id.clone()))
 }
 
+/// The next step of the one voucher [`refused_in_part`] named. It is not that
+/// status's plain next step: a batch Tally created in part cannot be settled
+/// with `acknowledge_post_review` doubt `not_created`, which admits only a
+/// post Tally answered as creating none of its vouchers.
+pub(super) const REFUSED_IN_PART_NEXT_STEP: &str = "Tally's answer to this post reported this voucher as not created, and ComplyEaze Bridge finds every other voucher of the batch in the book. Ask the user to check in Tally that this voucher is not in the book before posting it again. Do not import this batch's file through Tally's Import menu.";
+
 /// Rewrites the post's own readback for the voucher [`refused_in_part`] named:
-/// it reads `tally_reported_not_created`, with that status's next step. Every
-/// other row is left as it is.
+/// it reads `tally_reported_not_created`, with [`REFUSED_IN_PART_NEXT_STEP`].
+/// Every other row is left as it is.
 pub(super) fn mark_refused_in_part(result: &mut Value, refused: &RefusedInPart) {
     let status = "tally_reported_not_created";
     let mut moved = 0_u64;
@@ -1264,7 +1270,7 @@ pub(super) fn mark_refused_in_part(result: &mut Value, refused: &RefusedInPart) 
                 && voucher["status"] == "not_found"
             {
                 voucher["status"] = json!(status);
-                voucher["next_step"] = json!(plain_next_step(status));
+                voucher["next_step"] = json!(REFUSED_IN_PART_NEXT_STEP);
                 moved += 1;
             }
         }

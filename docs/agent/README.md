@@ -4010,8 +4010,12 @@ read on both sides of the post, moved by exactly the number created; its master
 mark, read on both sides of the post, did not move; the check finds every other
 voucher of the batch exactly once, each at its own Tally voucher and with no
 difference, and that one not at all; and that one differs in content from each
-voucher the others were found at (bridge#1108). That voucher is then `tally_reported_not_created`, with
-that status's `next_step`, and the others read as they would otherwise. A later
+voucher the others were found at (bridge#1108). That voucher is then
+`tally_reported_not_created`, and the others read as they would otherwise. Its
+`next_step` says to check in Tally that it is not in the book before posting it
+again, and not to import the batch's file; it does not offer
+`acknowledge_post_review` with doubt `not_created`, which admits only a post
+Tally answered as creating none of its vouchers. A later
 check never names it. In every other case a partly created batch is never read
 as not created: a count does not say which voucher Tally rejected, and two
 vouchers of one batch with the same content defeat matching by content. When

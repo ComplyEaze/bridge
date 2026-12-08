@@ -6721,7 +6721,7 @@ async fn a_batch_that_lands_partly_is_never_verified_and_shows_which_rows_landed
     );
     assert_eq!(
         voucher("partial-2")["next_step"],
-        super::super::verification::plain_next_step("tally_reported_not_created").unwrap(),
+        super::super::verification::REFUSED_IN_PART_NEXT_STEP,
         "{posted}"
     );
     assert_eq!(
@@ -7419,7 +7419,7 @@ async fn assert_row_names_the_refused_voucher(row: LabRow) {
     assert_eq!(refused["status"], "tally_reported_not_created", "{posted}");
     assert_eq!(
         refused["next_step"],
-        super::super::verification::plain_next_step("tally_reported_not_created").unwrap(),
+        super::super::verification::REFUSED_IN_PART_NEXT_STEP,
         "{posted}"
     );
     assert_eq!(

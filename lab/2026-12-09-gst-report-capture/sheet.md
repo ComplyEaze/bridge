@@ -31,7 +31,7 @@ A modal dialog in Tally blocks the XML gateway until someone answers it (protoco
    - Record its whole text and take a screenshot.
    - Press Esc once. (UNVERIFIED: that Esc answers no and changes nothing. S4 judges it.)
    - Zoom. If it has cleared, go on.
-   - If it has not cleared, STOP. Press nothing more, send nothing, and leave Tally as it is. Report to the run coordinator. Only the owner can act on it, and he is away to 16 Dec, so the lab does screen-free work until then.
+   - If it has not cleared, STOP. Press nothing more, send nothing, and leave Tally as it is. Report to the run coordinator. Only a person at the PC can act on it; until then the lab takes no screen step.
 
 **Moving between screens:** one Esc at a time, with a zoom after each, until the title shows Gateway of Tally. Never press Esc at the Gateway.
 

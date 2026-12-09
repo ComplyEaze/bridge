@@ -1,0 +1,43 @@
+{
+ "tool": "build_import_xml",
+ "arguments": {
+  "company_guid": "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3",
+  "vouchers": [
+   {
+    "bridge_txn_id": "lab-1206-g-clean",
+    "date": "20260331",
+    "voucher_type": "Purchase",
+    "voucher_number": "PU/25-26/0001",
+    "reference": "SB/2526/0777",
+    "narration": "Lab row G clean supplier bill",
+    "invoice": {
+     "voucher_type_name": "BRIDGE Purchase Manual",
+     "place_of_supply": "Rajasthan",
+     "supplier_bill_date": "20260330"
+    },
+    "entries": [
+     {
+      "ledger": "BRIDGE Purchase Svc 5%",
+      "amount": "200.00",
+      "side": "Dr"
+     },
+     {
+      "ledger": "BRIDGE CGST 2.5%",
+      "amount": "5.00",
+      "side": "Dr"
+     },
+     {
+      "ledger": "BRIDGE SGST 2.5%",
+      "amount": "5.00",
+      "side": "Dr"
+     },
+     {
+      "ledger": "BRIDGE Supplier RJ2",
+      "amount": "210.00",
+      "side": "Cr"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,0 +1,10 @@
+2026-12-09T06:29:22Z exe sha256 b4d83304bade62349d70a0885366fc596e324e10c2b10f461074a82b2fc12ab3 ok; launch-env.json sha256 8e3ce17ef79da4015114b8f1e7312340287bb6bb69be92363e021f1e7b6037a4; keys ['BRIDGE_AGENT_DATA_DIR', 'BRIDGE_AGENT_ENABLE_WRITES', 'BRIDGE_TALLY_HOST', 'BRIDGE_TALLY_PORT', 'BRIDGE_TERMS_ACCEPTED']; BRIDGE_AGENT_ENABLE_WRITES present: True
+2026-12-09T06:29:22Z launched pid 14912; stderr to server-stderr-20261209T062922Z.log
+2026-12-09T06:29:22Z initialized {'name': 'bridge-tally', 'version': '0.9.0'}
+2026-12-09T06:30:34Z 001-build-dup.json tool=build_import_xml secs=71.866 isError=False error=None saved_sha256=1a73c255b176fef2ae60daa78b6b85d7c66ff6979eb2f7f55e6caeca1a8d321c
+2026-12-09T06:31:55Z 002-build-clean.json tool=build_import_xml secs=60.767 isError=False error=None saved_sha256=799978f6428d60550c783e11c41474fd7fa8e402787907c544bd03baea8e0222
+2026-12-09T06:33:35Z 003-post-1.json tool=post_import secs=65.762 isError=False error=None saved_sha256=deb54f12836657372e8b5555ef9439a5b3ac7ca4c62de3dcbb4e5824e108a6f7
+2026-12-09T06:37:00Z 004-post-2.json tool=post_import secs=178.886 isError=False error=None saved_sha256=2779cf9006088f7b42c6225871006d7344e16e1e442e81ba38706a70c62fd787
+2026-12-09T06:37:51Z 005-verify.json tool=verify_import secs=37.598 isError=False error=None saved_sha256=b4cdf5efe72fa9a32625ef6173148e88a5485838c341e9bced2b26134b24747d
+2026-12-09T06:38:53Z 006-build-again.json tool=build_import_xml secs=51.109 isError=False error=None saved_sha256=35d815b5d66ce3c3c24fb3431b42ed15416b5ebfd3cc68f4ef062947950f179b
+2026-12-09T06:39:11Z session ended; server pid 14912 exit code 0

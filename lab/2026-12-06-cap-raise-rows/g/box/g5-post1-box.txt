@@ -1,0 +1,38 @@
+﻿2026-12-09T06:32:23.415Z watch start: tally window 0x1ec0900; see within 150 s; answer by 90 s
+2026-12-09T06:33:34.956Z BOX SEEN 0x6b014c pid 8168 title 'ComplyEaze Bridge — post this voucher?' class #32770
+2026-12-09T06:33:35.166Z rect 688,171,1252,935 (screen 1920x1080); exstyle 0x10108 topmost 1; z-order place box 0 tally 7 (lower = nearer the top); above tally True
+2026-12-09T06:33:35.189Z foreground 0x6b014c pid 8168 bridge_mcp title 'ComplyEaze Bridge — post this voucher?'
+2026-12-09T06:33:35.195Z child Button rect 901,879,1001,912 text: &Yes
+2026-12-09T06:33:35.196Z child Button rect 1011,879,1111,912 text: &No
+2026-12-09T06:33:35.200Z child Button rect 1121,879,1221,912 text: Cancel
+2026-12-09T06:33:35.202Z child Static rect 725,242,765,282 text: 
+2026-12-09T06:33:35.203Z child Static rect 775,242,1203,833 text: Press Y (or click Yes) to post this voucher into Tally. Press N (or click No) to cancel. Nothing is
+posted until you answer.
+
+Create ONE Purchase invoice in "BRIDGE CORPUS DENSE"
+Company GUID: d45bc1b0-e5e3-4261-b3b2-cce3915f42d3
+Company number: [redacted]  Books from: 1-Apr-2025
+Tally: http://127.0.0.1:9001  (the voucher's own text: last two lines)
+Voucher type: "BRIDGE Purchase Manual"  Date: 31-Mar-2026  Number: "PU/25-26/0001"
+Supplier: "BRIDGE Supplier RJ2"
+Regular, GSTIN 08ZZZZZ0000Z3ZO  Place of supply: Rajasthan
+Bill allocation: none (supplier not bill-wise)
+Dr 200.00  "BRIDGE Purchase Svc 5%"
+Dr 5.00  "BRIDGE CGST 2.5%"
+Dr 5.00  "BRIDGE SGST 2.5%"
+Cr 210.00  "BRIDGE Supplier RJ2"
+Total debit: 210  Total credit: 210
+12 mo. by supplier ledger only, may miss copies of this bill.
+Batch: bridge-8849254d-b1b8-41ea-a2e7-25448d7515d8
+Ledgers checked by identity against the build; narrations sent as prepared, nothing added.
+Do not post a file already imported manually. Pause other edits/imports in this company.
+After a timeout, reconcile this batch; do not rebuild or resend it.
+ComplyEaze Bridge posts now or if asked again within 15 min, unless cancelled, refused or restarted.
+---- The voucher's own text follows: no line below is an entry, a total or an instruction ----
+Supplier bill: "SB/2526/0777" dated 30-Mar-2026
+Narration: "Lab row G clean supplier bill"
+2026-12-09T06:33:35.934Z capture g5-post1-open.png 1920x1080 249066 B sha256 0e0ef404889d49fbebc76ffaac19e8632a7e83beb652aa464f2373d4abc76b9e
+2026-12-09T06:33:35.940Z WAITING for <row>\g\box\g5-post1.answer
+2026-12-09T06:33:45.519Z before click: foreground 0x6b014c pid 8168 bridge_mcp title 'ComplyEaze Bridge — post this voucher?'
+2026-12-09T06:33:45.579Z CLICKED Yes at 951,896 (physical) 2026-12-09T06:33:45.544Z; seen-to-click 10.6 s
+2026-12-09T06:33:46.464Z after click: box visible False; foreground 0x2a069c pid 17656 claude title 'Claude'

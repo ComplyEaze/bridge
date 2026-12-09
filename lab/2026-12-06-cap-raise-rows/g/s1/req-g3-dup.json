@@ -1,0 +1,43 @@
+{
+ "tool": "build_import_xml",
+ "arguments": {
+  "company_guid": "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3",
+  "vouchers": [
+   {
+    "bridge_txn_id": "lab-1206-g-dup",
+    "date": "20260331",
+    "voucher_type": "Purchase",
+    "voucher_number": "PU/25-26/0102",
+    "reference": "SB/2526/0101",
+    "narration": "Lab row G the same supplier bill again",
+    "invoice": {
+     "voucher_type_name": "BRIDGE Purchase Manual",
+     "place_of_supply": "Rajasthan",
+     "supplier_bill_date": "20250912"
+    },
+    "entries": [
+     {
+      "ledger": "BRIDGE Purchase Svc 5%",
+      "amount": "100.00",
+      "side": "Dr"
+     },
+     {
+      "ledger": "BRIDGE CGST 2.5%",
+      "amount": "2.50",
+      "side": "Dr"
+     },
+     {
+      "ledger": "BRIDGE SGST 2.5%",
+      "amount": "2.50",
+      "side": "Dr"
+     },
+     {
+      "ledger": "BRIDGE Supplier RJ2",
+      "amount": "105.00",
+      "side": "Cr"
+     }
+    ]
+   }
+  ]
+ }
+}

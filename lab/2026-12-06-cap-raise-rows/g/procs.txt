@@ -9,3 +9,14 @@ claude_desktop_config.json at the Roaming path exists: False
 claude_desktop_config.json at the MSIX path exists: False
 port 9001 listeners: :: pid 20428; 0.0.0.0 pid 20428
 port 9001 established: 0
+G row end time-utc 2026-12-09T06:43:16Z
+tasklist bridge_mcp.exe:
+INFO: No tasks are running which match the specified criteria.
+tasklist bridge.exe:
+bridge.exe                   16736 Console                    1     30,672 K
+tasklist tally.exe:
+tally.exe                    20428 Console                    1   6,41,468 K
+claude_desktop_config.json at the Roaming path exists: False
+claude_desktop_config.json at the MSIX path exists: False
+port 9001 listeners: :: pid 20428; 0.0.0.0 pid 20428
+port 9001 established: 0

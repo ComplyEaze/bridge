@@ -1,0 +1,378 @@
+===== 001-vtypes.json top keys ['server_info', 'server_pid', 'tool', 'arguments', 'call_sent_utc', 'round_trip_seconds', 'response']
+-- /response/result/structuredContent/company
+{
+ "books_from": "20250401",
+ "company_number": "[redacted]",
+ "guid": "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3",
+ "identity_state": "verified_tuple",
+ "missing_field": null,
+ "name": "BRIDGE CORPUS DENSE"
+}
+-- /response/result/structuredContent/result/masters[1]
+{
+ "active": true,
+ "alter_id": 332,
+ "guid": "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3-00000147",
+ "master_id": 327,
+ "name": "BRIDGE Purchase Manual",
+ "numbering_method": {
+  "unrecognised": "None"
+ },
+ "optional": false,
+ "parent": "Purchase",
+ "series_numbering": {
+  "duplicates": "prevented",
+  "method": "manual",
+  "observation": "observed"
+ }
+}
+===== 002-purchase-gst.json top keys ['server_info', 'server_pid', 'tool', 'arguments', 'call_sent_utc', 'round_trip_seconds', 'response']
+-- /response/result/structuredContent/company
+{
+ "books_from": "20250401",
+ "company_number": "[redacted]",
+ "guid": "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3",
+ "identity_state": "verified_tuple",
+ "missing_field": null,
+ "name": "BRIDGE CORPUS DENSE"
+}
+-- /response/result/structuredContent/result/items[0]
+{
+ "ancestry": {
+  "chain": [
+   {
+    "name": "Purchase Accounts",
+    "reserved_name": "Purchase Accounts"
+   }
+  ],
+  "complete": true,
+  "gap": null
+ },
+ "compliance": {
+  "address": "",
+  "email": null,
+  "gst_details": {
+   "entries": [
+    {
+     "applicable_from": "20250401",
+     "ineligible_itc": null,
+     "other_content_skipped": false,
+     "source": "Specify Details Here",
+     "states": [
+      {
+       "rates": [
+        {
+         "duty_head": "CGST",
+         "rate": {
+          "decimal": "2.50",
+          "kind": "value",
+          "raw": " 2.50"
+         },
+         "valuation_type": "Based on Value"
+        },
+        {
+         "duty_head": "SGST/UTGST",
+         "rate": {
+          "decimal": "2.50",
+          "kind": "value",
+          "raw": " 2.50"
+         },
+         "valuation_type": "Based on Value"
+        },
+        {
+         "duty_head": "IGST",
+         "rate": {
+          "decimal": "5",
+          "kind": "value",
+          "raw": " 5"
+         },
+         "valuation_type": "Based on Value"
+        },
+        {
+         "duty_head": "Cess",
+         "rate": {
+          "kind": "absent"
+         },
+         "valuation_type": "\ufffd#4; Not Applicable"
+        },
+        {
+         "duty_head": "State Cess",
+         "rate": {
+          "kind": "absent"
+         },
+         "valuation_type": "Based on Value"
+        }
+       ],
+       "slab_rates_present": false,
+       "state_name": "\ufffd#4; Any"
+      }
+     ],
+     "taxability": "Taxable"
+    }
+   ],
+   "observation": "entries"
+  },
+  "gst_duty_head": {
+   "observation": "not_tax_ledger",
+   "tax_type": "Others"
+  },
+  "gst_pin_code": "",
+  "gst_registrations": {
+   "entries": [],
+   "observation": "entries"
+  },
+  "ifsc_code": null,
+  "income_tax_number": null,
+  "msme_registration_number": null,
+  "phone": null,
+  "pin_code": "",
+  "state": null,
+  "tax_type": "Others",
+  "udyam_registration_number": ""
+ },
+ "gstin_sources_disagree": false,
+ "name": "BRIDGE Purchase Svc 5%",
+ "opening_balance": "0.00",
+ "opening_balance_as_of": "20250401",
+ "parent": "Purchase Accounts",
+ "party_gstin": null,
+ "party_gstin_as_of": "20261209",
+ "party_gstin_flat": null,
+ "party_gstin_registration_type": null,
+ "party_gstin_status": "not_reported"
+}
+===== 003-creditors-gst.json top keys ['server_info', 'server_pid', 'tool', 'arguments', 'call_sent_utc', 'round_trip_seconds', 'response']
+-- /response/result/structuredContent/company
+{
+ "books_from": "20250401",
+ "company_number": "[redacted]",
+ "guid": "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3",
+ "identity_state": "verified_tuple",
+ "missing_field": null,
+ "name": "BRIDGE CORPUS DENSE"
+}
+-- /response/result/structuredContent/result/items[0]
+{
+ "ancestry": {
+  "chain": [
+   {
+    "name": "Sundry Creditors",
+    "reserved_name": "Sundry Creditors"
+   },
+   {
+    "name": "Current Liabilities",
+    "reserved_name": "Current Liabilities"
+   }
+  ],
+  "complete": true,
+  "gap": null
+ },
+ "compliance": {
+  "address": "",
+  "email": null,
+  "gst_details": {
+   "entries": [
+    {
+     "applicable_from": "20250401",
+     "ineligible_itc": true,
+     "other_content_skipped": false,
+     "source": "As per Company/Group",
+     "states": [
+      {
+       "rates": [
+        {
+         "duty_head": "CGST",
+         "rate": {
+          "kind": "absent"
+         },
+         "valuation_type": "Based on Value"
+        },
+        {
+         "duty_head": "SGST/UTGST",
+         "rate": {
+          "kind": "absent"
+         },
+         "valuation_type": "Based on Value"
+        },
+        {
+         "duty_head": "IGST",
+         "rate": {
+          "kind": "absent"
+         },
+         "valuation_type": "Based on Value"
+        },
+        {
+         "duty_head": "Cess",
+         "rate": {
+          "kind": "absent"
+         },
+         "valuation_type": "\ufffd#4; Not Applicable"
+        },
+        {
+         "duty_head": "State Cess",
+         "rate": {
+          "kind": "absent"
+         },
+         "valuation_type": "Based on Value"
+        }
+       ],
+       "slab_rates_present": false,
+       "state_name": "\ufffd#4; Any"
+      }
+     ],
+     "taxability": null
+    }
+   ],
+   "observation": "entries"
+  },
+  "gst_duty_head": {
+   "observation": "not_tax_ledger",
+   "tax_type": "Others"
+  },
+  "gst_pin_code": "",
+  "gst_registrations": {
+   "entries": [
+    {
+     "applicable_from": "20250401",
+     "gstin": "08ZZZZZ0000Z3ZO",
+     "registration_type": "Regular"
+    }
+   ],
+   "observation": "entries"
+  },
+  "ifsc_code": null,
+  "income_tax_number": null,
+  "msme_registration_number": null,
+  "phone": null,
+  "pin_code": "",
+  "state": null,
+  "tax_type": "Others",
+  "udyam_registration_number": ""
+ },
+ "gstin_sources_disagree": false,
+ "name": "BRIDGE Supplier RJ2",
+ "opening_balance": "0.00",
+ "opening_balance_as_of": "20250401",
+ "parent": "Sundry Creditors",
+ "party_gstin": "08ZZZZZ0000Z3ZO",
+ "party_gstin_as_of": "20261209",
+ "party_gstin_flat": null,
+ "party_gstin_registration_type": "Regular",
+ "party_gstin_status": "in_force"
+}
+===== 004-taxes-gst.json top keys ['server_info', 'server_pid', 'tool', 'arguments', 'call_sent_utc', 'round_trip_seconds', 'response']
+-- /response/result/structuredContent/company
+{
+ "books_from": "20250401",
+ "company_number": "[redacted]",
+ "guid": "d45bc1b0-e5e3-4261-b3b2-cce3915f42d3",
+ "identity_state": "verified_tuple",
+ "missing_field": null,
+ "name": "BRIDGE CORPUS DENSE"
+}
+-- /response/result/structuredContent/result/items[0]
+{
+ "ancestry": {
+  "chain": [
+   {
+    "name": "Duties & Taxes",
+    "reserved_name": "Duties & Taxes"
+   },
+   {
+    "name": "Current Liabilities",
+    "reserved_name": "Current Liabilities"
+   }
+  ],
+  "complete": true,
+  "gap": null
+ },
+ "compliance": {
+  "address": "",
+  "email": null,
+  "gst_details": {
+   "entries": [],
+   "observation": "entries"
+  },
+  "gst_duty_head": {
+   "head": "cgst",
+   "observation": "recognized",
+   "raw": "CGST"
+  },
+  "gst_pin_code": "",
+  "gst_registrations": {
+   "entries": [],
+   "observation": "entries"
+  },
+  "ifsc_code": null,
+  "income_tax_number": null,
+  "msme_registration_number": null,
+  "phone": null,
+  "pin_code": "",
+  "state": null,
+  "tax_type": "GST",
+  "udyam_registration_number": ""
+ },
+ "gstin_sources_disagree": false,
+ "name": "BRIDGE CGST 2.5%",
+ "opening_balance": "0.00",
+ "opening_balance_as_of": "20250401",
+ "parent": "Duties & Taxes",
+ "party_gstin": null,
+ "party_gstin_as_of": "20261209",
+ "party_gstin_flat": null,
+ "party_gstin_registration_type": null,
+ "party_gstin_status": "not_reported"
+}
+-- /response/result/structuredContent/result/items[1]
+{
+ "ancestry": {
+  "chain": [
+   {
+    "name": "Duties & Taxes",
+    "reserved_name": "Duties & Taxes"
+   },
+   {
+    "name": "Current Liabilities",
+    "reserved_name": "Current Liabilities"
+   }
+  ],
+  "complete": true,
+  "gap": null
+ },
+ "compliance": {
+  "address": "",
+  "email": null,
+  "gst_details": {
+   "entries": [],
+   "observation": "entries"
+  },
+  "gst_duty_head": {
+   "head": "sgst_utgst",
+   "observation": "recognized",
+   "raw": "SGST/UTGST"
+  },
+  "gst_pin_code": "",
+  "gst_registrations": {
+   "entries": [],
+   "observation": "entries"
+  },
+  "ifsc_code": null,
+  "income_tax_number": null,
+  "msme_registration_number": null,
+  "phone": null,
+  "pin_code": "",
+  "state": null,
+  "tax_type": "GST",
+  "udyam_registration_number": ""
+ },
+ "gstin_sources_disagree": false,
+ "name": "BRIDGE SGST 2.5%",
+ "opening_balance": "0.00",
+ "opening_balance_as_of": "20250401",
+ "parent": "Duties & Taxes",
+ "party_gstin": null,
+ "party_gstin_as_of": "20261209",
+ "party_gstin_flat": null,
+ "party_gstin_registration_type": null,
+ "party_gstin_status": "not_reported"
+}

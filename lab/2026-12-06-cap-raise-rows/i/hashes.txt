@@ -1,0 +1,7 @@
+﻿time-utc 2026-12-09T09:17:34Z
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb 17295585 B certutil 8a94c211b1e47eab71e241159ca67a0f973056fdcbf962fb3a60503bc4795e53 equal to the sheet
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb.sha256 107 B certutil 382d7a3df600c99a800e4853e6989fcd435a8e866c484c264cf93dbca8d5a6be equal to the sheet
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb.provenance.json 352 B certutil 3e9da93fd7acbc96ad94b5ebc055fb9facf1ffa5bcf40912a9cf40952752d72d equal to the sheet
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb.smoke.json 710 B certutil e3aa7b6a65cf6831fe876c22e9370c1196ac99610940d5d4f81781361e78b37c equal to the sheet
+bridge-tally-mcp-v0.9.0-macos-arm64.mcpb.sha256 107 B certutil bdd193a201d4895d7422411888bb04565438e7011938fb492baabf04fd15e12d equal to the sheet
+differing=0

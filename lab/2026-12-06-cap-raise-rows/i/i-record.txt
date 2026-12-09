@@ -1,0 +1,7 @@
+﻿== I prep, before any row-I step (G pushed e2398049) time-utc 2026-12-09T06:50:10Z
+bridge_mcp processes: 0
+claude processes: 13
+tally processes: 20428
+config Roaming: absent
+config MSIX: absent
+port 9001 established: 0

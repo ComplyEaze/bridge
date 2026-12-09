@@ -1,0 +1,8 @@
+bridge-tally-mcp-v0.9.0-macos-arm64.mcpb 15417176 sha256:5afa64579fafd3f3593292e3f55eb65293b1b96bd3eb09f494c19489d7e7f978
+bridge-tally-mcp-v0.9.0-macos-arm64.mcpb.provenance.json 352 sha256:e3db18bdf09a61e7d51d64bed48fd8ef34fc2a47c28fbd1d372d8f0d9f26481c
+bridge-tally-mcp-v0.9.0-macos-arm64.mcpb.sha256 107 sha256:bdd193a201d4895d7422411888bb04565438e7011938fb492baabf04fd15e12d
+bridge-tally-mcp-v0.9.0-macos-arm64.mcpb.smoke.json 689 sha256:8f31de2a4f622b3f954140731bf4725496805bf7ba905c8fb98a5893c6e33e34
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb 17295585 sha256:8a94c211b1e47eab71e241159ca67a0f973056fdcbf962fb3a60503bc4795e53
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb.provenance.json 352 sha256:3e9da93fd7acbc96ad94b5ebc055fb9facf1ffa5bcf40912a9cf40952752d72d
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb.sha256 107 sha256:382d7a3df600c99a800e4853e6989fcd435a8e866c484c264cf93dbca8d5a6be
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb.smoke.json 710 sha256:e3aa7b6a65cf6831fe876c22e9370c1196ac99610940d5d4f81781361e78b37c

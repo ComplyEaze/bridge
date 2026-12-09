@@ -1,0 +1,5 @@
+time-utc 2026-12-09T09:17:39Z
+bridge-tally-mcp-v0.9.0-macos-arm64.mcpb.sha256: 5afa64579fafd3f3593292e3f55eb65293b1b96bd3eb09f494c19489d7e7f978  bridge-tally-mcp-v0.9.0-macos-arm64.mcpb
+
+bridge-tally-mcp-v0.9.0-windows-x64.mcpb.sha256: 8a94c211b1e47eab71e241159ca67a0f973056fdcbf962fb3a60503bc4795e53  bridge-tally-mcp-v0.9.0-windows-x64.mcpb
+

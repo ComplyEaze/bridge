@@ -1,0 +1,3 @@
+time-utc 2026-12-09T09:17:54Z
+provenance source_sha 78ee901db438dc1590a28d002793d309dae547d7 (EXPECT the tag's commit 78ee901db438dc1590a28d002793d309dae547d7: equal); channel preview-unsigned; signing unsigned_preview; asset sha256 8a94c211b1e47eab71e241159ca67a0f973056fdcbf962fb3a60503bc4795e53
+smoke binary_sha256 390562720d9c1fb424f7de3983bf39965a8c4280aaa0fcc8c1377a68129e14da (the bridge_mcp.exe hash the smoke file holds; the .mcpb was not opened); server_version 0.9.0; default_tool_count 35; opt_in_tool_count 37; archive_entries 9; stderr_bytes 0

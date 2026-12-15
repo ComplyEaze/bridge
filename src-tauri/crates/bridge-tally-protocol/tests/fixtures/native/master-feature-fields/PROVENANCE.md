@@ -6,7 +6,7 @@ Live captures of four master Collection requests, each with the request that was
 
 - **Host / gateway:** TallyPrime **Silver (licensed)**, 7.2, `http://127.0.0.1:9001` (a lab instance).
 - **Date:** 2026-12-15, between 17:56Z and 18:02Z, attended, one request at a time.
-- **Books:** `BRIDGE COST KEY LAB` (the cost-centre and ledger reads) and `BRIDGE SHAPE LAB` (the stock-item reads), synthetic lab companies, each loaded alone for its reads. Neither book holds payroll, price-level, budget or bill-of-materials data.
+- **Books:** `BRIDGE COST KEY LAB` (the cost-centre and ledger reads) and `BRIDGE SHAPE LAB` (the stock-item reads), synthetic lab companies, each loaded alone for its reads. On both books the payroll, price-level, budget and bill-of-materials flags read `No`, and the lab recorded no such data on either.
 - **Sender:** a lab capture script sending each request with curl, not `bridge_mcp`. It checked each request's bytes against the run sheet before sending.
 - **Encoding:** requests are UTF-16LE with a BOM; responses are **BOM-less UTF-16LE**, exactly as received. `.gitattributes` marks this tree `-text`.
 - **Marks:** each book's company marks (`ALTMSTID`, `ALTVCHID`, `LASTVOUCHERDATE`) were read before and after the book's reads and were byte-equal. Those marks answers carry the company number and are not committed.

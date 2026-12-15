@@ -40,6 +40,7 @@ pub use group_name_index::{parse_group_name_index, GroupNameIndexError, GroupNam
 pub use ledger_currency::{
     classify_ledger_currencies, parse_currency_master_list, BaseCurrencyName, CurrencyMasters,
     ForeignCurrencyLedger, IdentifiedBaseCurrency, LedgerCurrencies, LedgerCurrencyRefusal,
+    ListedCurrency,
 };
 pub use model::{
     AgeingAnchor, BillClosing, CompanyCurrency, LedgerSnapshotEntry, NativeBillRow,

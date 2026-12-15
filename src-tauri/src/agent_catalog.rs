@@ -395,6 +395,7 @@ impl ToolEffect {
             "build_import_xml" => Self::LocalWrite(BUILD_IMPORT_SENTENCE),
             "cash_flow" => Self::Read,
             "company_features" => Self::Read,
+            "currencies" => Self::Read,
             "egress_log" => Self::Read,
             "gst_by_counter_ledger" => Self::Read,
             "gst_status" => Self::Read,
@@ -460,6 +461,7 @@ pub(super) const REGISTERED_TOOL_NAMES: &[&str] = &[
     "build_import_xml",
     "cash_flow",
     "company_features",
+    "currencies",
     "egress_log",
     "gst_by_counter_ledger",
     "gst_status",
@@ -697,6 +699,10 @@ pub(super) fn registered_tool_definitions(import_enabled: bool, writes_enabled: 
                     ),
                     "company_features" => (
                         "Return three settings Tally's company record holds today for one company: cost centres, GST and batch-wise stock (each yes, no or not_reported), and the company's currency symbol. They say nothing about what the books contain or what the settings were during a year: a cost-centre allocation can be stored while the setting reads No. Each of the three settings has been compared with Tally's own F11 screen, on three synthetic books and not on this company; a setting changed inside a sitting has not been measured. Each setting says what it rests on. The currency is the symbol Tally holds (for example the rupee sign), not an ISO code, and it does not say whether foreign currencies are used. A setting Tally did not send is not_reported, never no. Tally's other feature flags are fetched in the same request and are not returned. Nothing this tool returns changes what another tool reads or refuses. Take company_guid from list_companies. This reads the company record and the book extent twice and returns no ledger, voucher, amount or narration. A company in Education mode is refused. Never present a setting as a fact about the books or about a past period.",
+                        json!({"type":"object","additionalProperties":false,"required":["company_guid"],"properties":{"company_guid":{"type":"string","minLength":1}}}),
+                    ),
+                    "currencies" => (
+                        "Return the Currency masters Tally's company record holds today for one company, in the order Tally sent them: each master's name (which Tally uses as its symbol), its mailing name, its decimal places, whether it is the company's base currency (is_base) and, only when the company has more than one master, its original name (original_names_read says whether it was read; with one master original_name is null because it was not asked for). Neither name nor mailing_name is an ISO code. is_base marks the master whose name equals the company's own currency name in its Company record; a book with one master marks that master; where none matches, none is marked. The list says nothing about which currencies the vouchers use. A name, mailing name or original name holding a question mark or a replacement character (text Tally could not export), or a control, bidirectional or invisible character, refuses the whole list (currencies_read_failed, with a cause naming the field, such as currency_original_name_lossy), and no partial list is returned. Take company_guid from list_companies. This reads the Currency masters, with several also the company's currency name, between two reads of the book extent; it returns no ledger, voucher, amount or narration. Measured on captured answers of synthetic books on TallyPrime 7.1 Silver only.",
                         json!({"type":"object","additionalProperties":false,"required":["company_guid"],"properties":{"company_guid":{"type":"string","minLength":1}}}),
                     ),
                     "egress_log" => (

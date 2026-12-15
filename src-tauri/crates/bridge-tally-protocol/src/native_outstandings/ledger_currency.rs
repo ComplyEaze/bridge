@@ -110,6 +110,67 @@ impl CurrencyMasters {
         key(self) == key(other)
     }
 
+    /// Every master in read order, its text as Tally returned it, marking the
+    /// one `base` names. Refuses, never repairs: no master at all, a blank
+    /// `NAME`, or a `NAME`, `MAILINGNAME` or `ORIGINALNAME` holding text
+    /// [`TextFault`] names.
+    pub fn listing(
+        &self,
+        base: Option<&IdentifiedBaseCurrency>,
+    ) -> Result<Vec<ListedCurrency>, NativeOutstandingsError> {
+        if self.masters.is_empty() {
+            return Err(NativeOutstandingsError::InvalidResponse(
+                "currency_masters_none",
+            ));
+        }
+        self.masters
+            .iter()
+            .map(|master| {
+                if master.name.trim().is_empty() {
+                    return Err(NativeOutstandingsError::InvalidResponse(
+                        "currency_name_blank",
+                    ));
+                }
+                let fields = [
+                    (
+                        Some(master.name.as_str()),
+                        "currency_name_lossy",
+                        "currency_name_hidden_text",
+                    ),
+                    (
+                        Some(master.mailing_name.as_str()),
+                        "currency_mailing_name_lossy",
+                        "currency_mailing_name_hidden_text",
+                    ),
+                    (
+                        master.original_name.as_deref(),
+                        "currency_original_name_lossy",
+                        "currency_original_name_hidden_text",
+                    ),
+                ];
+                for (text, lossy, hidden) in fields {
+                    match text.and_then(text_fault) {
+                        Some(TextFault::Lossy) => {
+                            return Err(NativeOutstandingsError::InvalidResponse(lossy))
+                        }
+                        Some(TextFault::HiddenText) => {
+                            return Err(NativeOutstandingsError::InvalidResponse(hidden))
+                        }
+                        None => {}
+                    }
+                }
+                Ok(ListedCurrency {
+                    name: master.name.clone(),
+                    mailing_name: (!master.mailing_name.is_empty())
+                        .then(|| master.mailing_name.clone()),
+                    original_name: master.original_name.clone(),
+                    decimal_places: master.decimal_places,
+                    is_base: base.is_some_and(|base| base.base.name == master.name),
+                })
+            })
+            .collect()
+    }
+
     /// The base master: the only one, or, among several, the unique master
     /// whose `ORIGINALNAME` equals the company's own `CURRENCYNAME`
     /// (TALLY_PROTOCOL_REFERENCE §9.10a.2). `None` when none is identified, or
@@ -134,6 +195,69 @@ impl CurrencyMasters {
                 .map(|other| other.name.clone())
                 .collect(),
         })
+    }
+}
+
+/// One Currency master as the `currencies` tool lists it: its text exactly as
+/// Tally returned it, once [`CurrencyMasters::listing`] found nothing in it
+/// lost or hidden.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedCurrency {
+    name: String,
+    mailing_name: Option<String>,
+    original_name: Option<String>,
+    decimal_places: u8,
+    is_base: bool,
+}
+
+impl ListedCurrency {
+    /// `NAME`: the symbol a ledger's `CURRENCYNAME` carries.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// `MAILINGNAME`; `None` when Tally sent it empty or not at all, which the
+    /// parser does not tell apart.
+    pub fn mailing_name(&self) -> Option<&str> {
+        self.mailing_name.as_deref()
+    }
+
+    /// `ORIGINALNAME`, untrimmed; `None` when the read did not fetch it.
+    pub fn original_name(&self) -> Option<&str> {
+        self.original_name.as_deref()
+    }
+
+    pub fn decimal_places(&self) -> u8 {
+        self.decimal_places
+    }
+
+    /// Whether this is the base master [`CurrencyMasters::identify_base`]
+    /// identified; false for every master when none was identified.
+    pub fn is_base(&self) -> bool {
+        self.is_base
+    }
+}
+
+/// Text a listing refuses (TALLY_PROTOCOL_REFERENCE_ENVIRONMENT_AND_REQUESTS
+/// §(a) and §(c)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextFault {
+    /// `U+FFFD`, which the tolerant reader puts in place of a character
+    /// reference XML forbids and a strict decoder never adds; or `?`, which
+    /// Tally exported in place of a base currency's `₹` on a book measured, so
+    /// a `?` cannot be told from a character Tally lost.
+    Lossy,
+    /// A control, bidirectional or invisible format character.
+    HiddenText,
+}
+
+fn text_fault(text: &str) -> Option<TextFault> {
+    if text.contains(['\u{fffd}', '?']) {
+        Some(TextFault::Lossy)
+    } else if text.chars().any(crate::native_company_features::hides_text) {
+        Some(TextFault::HiddenText)
+    } else {
+        None
     }
 }
 

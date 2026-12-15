@@ -22,10 +22,11 @@ use bridge_tally_protocol::native_outstandings::{
     render_company_currency_request_with_originalname, render_native_bills_request,
     render_native_group_snapshot_request, render_native_ledger_export_request,
     render_native_ledger_snapshot_request, AgeingAnchor as NativeAgeingAnchor, BaseCurrencyName,
-    ClassifiedLedgerSnapshot, CompanyCurrency, ForeignCurrencyLedger, IdentifiedBaseCurrency,
-    LedgerCurrencyRefusal, NativeBillsReportKind, NativeGroupSnapshot, NativeLedgerExportPeriod,
-    NativeLedgerExportPeriodError, NativeLedgerSnapshotPeriod, NativeMasterSnapshot,
-    NativeOutstandingsError, NativeOverdueCrosscheck,
+    ClassifiedLedgerSnapshot, CompanyCurrency, CurrencyMasters, ForeignCurrencyLedger,
+    IdentifiedBaseCurrency, LedgerCurrencyRefusal, ListedCurrency, NativeBillsReportKind,
+    NativeGroupSnapshot, NativeLedgerExportPeriod, NativeLedgerExportPeriodError,
+    NativeLedgerSnapshotPeriod, NativeMasterSnapshot, NativeOutstandingsError,
+    NativeOverdueCrosscheck,
 };
 use bridge_tally_protocol::outstandings_shared::{
     CompanyBookExtent, DateBoundaryProfile, OutstandingsReport,
@@ -982,13 +983,15 @@ pub(crate) fn company_identity_refusal_cause(error: &anyhow::Error) -> Option<&'
 /// identifies one (bridge#551): the plain read, and, only for a book with
 /// several masters, the `ORIGINALNAME` re-read (which must return the same
 /// masters) and the Company collection's `CURRENCYNAME`. Each read is paired.
-/// The caller brackets it with the identity and extent reads.
+/// The caller brackets it with the identity and extent reads. The masters
+/// returned are the `ORIGINALNAME` re-read's when it was sent, else the plain
+/// read's.
 pub(crate) async fn read_classified_currency(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
     evidence: &mut RuntimeReadEvidence,
 ) -> anyhow::Result<(
-    usize,
+    CurrencyMasters,
     Option<bridge_tally_protocol::native_outstandings::IdentifiedBaseCurrency>,
 )> {
     let paired_read = |request: String, stability| async move {
@@ -1006,13 +1009,12 @@ pub(crate) async fn read_classified_currency(
     .await?;
     *evidence = evidence.clone().combine(read);
     let masters = parse_currency_master_list(&body)?;
-    let count = masters.count();
-    let identified = if count > 1 {
-        identify_base_among_several(client, identity, evidence, masters).await?
+    if masters.count() > 1 {
+        read_base_among_several(client, identity, evidence, masters).await
     } else {
-        masters.identify_base(None)
-    };
-    Ok((count, identified))
+        let identified = masters.identify_base(None);
+        Ok((masters, identified))
+    }
 }
 
 /// The base among a company's several Currency masters, when Tally identifies
@@ -1022,8 +1024,24 @@ pub(crate) async fn identify_base_among_several(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
     evidence: &mut RuntimeReadEvidence,
-    masters: bridge_tally_protocol::native_outstandings::CurrencyMasters,
+    masters: CurrencyMasters,
 ) -> anyhow::Result<Option<bridge_tally_protocol::native_outstandings::IdentifiedBaseCurrency>> {
+    Ok(read_base_among_several(client, identity, evidence, masters)
+        .await?
+        .1)
+}
+
+/// As [`identify_base_among_several`], also returning the re-read masters,
+/// which carry `ORIGINALNAME`.
+async fn read_base_among_several(
+    client: &TallyClient,
+    identity: &VerifiedCompanyIdentity,
+    evidence: &mut RuntimeReadEvidence,
+    masters: CurrencyMasters,
+) -> anyhow::Result<(
+    CurrencyMasters,
+    Option<bridge_tally_protocol::native_outstandings::IdentifiedBaseCurrency>,
+)> {
     let paired_read = |request: String, stability| async move {
         let body = client.fetch_native_report_paired(request.clone()).await?;
         let (body, encoded_bytes, encoded_sha256) = body.require_stable(stability)?;
@@ -1060,7 +1078,8 @@ pub(crate) async fn identify_base_among_several(
     };
     // The base is identified among the re-read masters, whose ORIGINALNAME the
     // company's CURRENCYNAME names.
-    Ok(with_original_names.identify_base(Some(company_currency_name.as_str())))
+    let identified = with_original_names.identify_base(Some(company_currency_name.as_str()));
+    Ok((with_original_names, identified))
 }
 
 async fn bracket_verified_company_identity(
@@ -1289,7 +1308,7 @@ impl OutstandingsCurrencyWitness {
 /// identify the base master (TALLY_PROTOCOL_REFERENCE §9.10a.2).
 #[derive(Debug, Clone)]
 pub(crate) struct ClassifiedCompanyCurrencyRead {
-    currency_count: usize,
+    masters: CurrencyMasters,
     identified: Option<IdentifiedBaseCurrency>,
     extent: CompanyBookExtent,
     evidence: RuntimeReadEvidence,
@@ -1300,6 +1319,13 @@ impl ClassifiedCompanyCurrencyRead {
         self.evidence.clone()
     }
 
+    /// Every master the read returned, in read order, marking the identified
+    /// base; refused if any text in them was lost or hides
+    /// ([`CurrencyMasters::listing`]).
+    pub(crate) fn listing(&self) -> Result<Vec<ListedCurrency>, NativeOutstandingsError> {
+        self.masters.listing(self.identified.as_ref())
+    }
+
     /// The identified base of an INR book, which a composite is read against (bridge#683).
     pub(crate) fn inr_base(self) -> Option<IdentifiedBaseCurrency> {
         self.identified.filter(IdentifiedBaseCurrency::is_inr)
@@ -1308,7 +1334,7 @@ impl ClassifiedCompanyCurrencyRead {
     /// INR for the identified base, by its mailing name; the codes are
     /// `admit_inr`'s.
     pub(crate) fn admit_inr_classified(self) -> Result<ClassifiedCurrencyWitness, &'static str> {
-        if self.currency_count == 0 {
+        if self.masters.count() == 0 {
             return Err("company_currency_probe_failed");
         }
         let Some(identified) = self.identified else {
@@ -2091,10 +2117,9 @@ async fn read_classified_currency_with_extent(
     let result = async {
         bracket_verified_company_identity(client, identity).await?;
         let extent = client.fetch_company_book_extent(identity).await?;
-        let (currency_count, identified) =
-            read_classified_currency(client, identity, &mut evidence)
-                .await
-                .map_err(|error| LedgerReadRequest::BaseCurrency.failed(error))?;
+        let (masters, identified) = read_classified_currency(client, identity, &mut evidence)
+            .await
+            .map_err(|error| LedgerReadRequest::BaseCurrency.failed(error))?;
         let closing_extent = client.fetch_company_book_extent(identity).await?;
         if closing_extent != extent {
             return Err(anyhow::Error::new(
@@ -2103,7 +2128,7 @@ async fn read_classified_currency_with_extent(
         }
         bracket_verified_company_identity(client, identity).await?;
         Ok(ClassifiedCompanyCurrencyRead {
-            currency_count,
+            masters,
             identified,
             extent,
             evidence: evidence.clone(),

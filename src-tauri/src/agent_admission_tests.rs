@@ -90,6 +90,7 @@ fn every_shipped_tool_is_classified_annotated_and_says_what_it_writes() {
         "balance_sheet",
         "cash_flow",
         "company_features",
+        "currencies",
         "egress_log",
         "gst_by_counter_ledger",
         "gst_status",
@@ -1378,6 +1379,16 @@ fn the_safety_sentences_a_tool_relies_on_stay_in_its_description() {
             "masters",
             "returns no partial list",
             "a read that breached its bound returns nothing partial",
+        ),
+        (
+            "currencies",
+            "Neither name nor mailing_name is an ISO code",
+            "a currency's name is not presented as a currency code",
+        ),
+        (
+            "currencies",
+            "no partial list is returned",
+            "text Tally could not export refuses the list instead of being shown",
         ),
         (
             "company_features",

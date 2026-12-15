@@ -33,6 +33,7 @@ pub const DEFAULT_TOOLS: &[&str] = &[
     "balance_sheet",
     "cash_flow",
     "company_features",
+    "currencies",
     "egress_log",
     "gst_by_counter_ledger",
     "gst_status",

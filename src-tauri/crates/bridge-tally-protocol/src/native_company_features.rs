@@ -236,7 +236,7 @@ fn setting(
 /// zero-width marks, tag characters). The set of invisible characters the
 /// headline's company name drops; here the symbol is refused instead, so it
 /// cannot reorder or hide the words around it.
-fn hides_text(character: char) -> bool {
+pub(crate) fn hides_text(character: char) -> bool {
     use icu_properties::{
         props::{DefaultIgnorableCodePoint, GeneralCategory},
         CodePointMapData, CodePointSetData,

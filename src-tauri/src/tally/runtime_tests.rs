@@ -393,8 +393,8 @@ async fn a_one_master_book_under_the_production_witness_keeps_its_composite_refu
     assert_eq!(masters.count(), 1);
     let result = forex_capture_read(|extent, identity| {
         ClassifiedCompanyCurrencyRead {
-            currency_count: masters.count(),
             identified: masters.identify_base(None),
+            masters: masters.clone(),
             extent: inr_witness_for_tests(extent, identity).currency_read_extent,
             evidence: RuntimeReadEvidence::empty(),
         }

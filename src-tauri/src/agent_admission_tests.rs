@@ -90,6 +90,7 @@ fn every_shipped_tool_is_classified_annotated_and_says_what_it_writes() {
         "balance_sheet",
         "cash_flow",
         "company_features",
+        "currencies",
         "egress_log",
         "gst_by_counter_ledger",
         "gst_status",
@@ -1380,6 +1381,16 @@ fn the_safety_sentences_a_tool_relies_on_stay_in_its_description() {
             "a read that breached its bound returns nothing partial",
         ),
         (
+            "currencies",
+            "Neither name nor mailing_name is an ISO code",
+            "a currency's name is not presented as a currency code",
+        ),
+        (
+            "currencies",
+            "no partial list is returned",
+            "text Tally could not export refuses the list instead of being shown",
+        ),
+        (
             "company_features",
             "not_reported, never no",
             "a setting Tally did not send is not a setting that is off",
@@ -1921,9 +1932,16 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// type: 31 bytes more in every list, measured at 217,107, 243,445, 245,954 and
 /// 254,919. Each budget went up by 31 as well, so the margins stayed 216, 48,
 /// 39 and 162.
+/// On 15 Dec 2026 the `currencies` read entered every list: one definition of
+/// 1,481 bytes and its comma. Without it, on the master it was built on, the
+/// lists measured 217,107, 243,483, 245,992 and 254,957 (38 bytes more than the
+/// entry above in the last three, from changes merged since, which left margins
+/// of 216, 10, 1 and 124), and with it 218,589, 244,965, 247,474 and 256,439,
+/// 1,482 bytes more in each. Each budget went up by 1,482, so those margins
+/// are unchanged: 216, 10, 1 and 124.
 /// A budget is a ceiling, not a size: the lists grow only as changes merge, and
 /// the next change that needs more says so in its own pull request.
-const TOOL_LIST_BUDGETS: [usize; 4] = [217_323, 243_493, 245_993, 255_081];
+const TOOL_LIST_BUDGETS: [usize; 4] = [218_805, 244_975, 247_475, 256_563];
 const _: () = {
     let ceiling = super::super::agent_protocol::CONTROL_RESPONSE_MAX_BYTES;
     assert!(TOOL_LIST_BUDGETS[0] < ceiling);

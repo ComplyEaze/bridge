@@ -318,3 +318,121 @@ fn one_master_books_name_their_master_by_originalname_and_the_symbol_varies() {
         assert!(base.is_inr());
     }
 }
+
+/// The `currencies` listing of FOREX, from captures only: both masters in read
+/// order, their text as Tally sent it, and the `I₹` master marked as the base
+/// its company's `CURRENCYNAME` names. Without that name none is marked.
+#[test]
+fn forex_lists_both_masters_verbatim_and_marks_the_identified_base() {
+    let masters = parse_currency_master_list(&decode_utf16le(CURRENCY_ORIGINALNAME_FOREX)).unwrap();
+    let name = parse_company_currency_name(&captured(), FOREX_GUID).unwrap();
+    let base = masters.identify_base(Some(&name)).unwrap();
+    let listed = masters.listing(Some(&base)).unwrap();
+    let rows = listed
+        .iter()
+        .map(|currency| {
+            (
+                currency.name(),
+                currency.mailing_name(),
+                currency.original_name(),
+                currency.decimal_places(),
+                currency.is_base(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rows,
+        [
+            ("$", Some("USD"), Some("$"), 2, false),
+            ("I\u{20b9}", Some("INR"), Some("\u{20b9}"), 2, true),
+        ]
+    );
+    assert!(masters
+        .listing(None)
+        .unwrap()
+        .iter()
+        .all(|currency| !currency.is_base()));
+}
+
+/// A book with one master lists it as the base; the plain read fetches no
+/// `ORIGINALNAME`, so none is listed. From the captured `Rs.` book.
+#[test]
+fn a_single_master_book_lists_its_master_as_the_base_without_an_original_name() {
+    let masters = parse_currency_master_list(&decode_utf16le(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/currency_inr_legacy_live.utf16le.xml"
+    ))))
+    .unwrap();
+    let base = masters.identify_base(None);
+    let listed = masters.listing(base.as_ref()).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name(), "Rs.");
+    assert_eq!(listed[0].mailing_name(), Some("Indian Rupees"));
+    assert_eq!(listed[0].original_name(), None);
+    assert!(listed[0].is_base());
+}
+
+/// CONSTRUCTED from the FOREX capture, one substitution each: text Tally may
+/// have lost, or text that hides, is refused with a code naming the field,
+/// never listed. `&#4;` is the reference Tally sends that XML forbids
+/// (TALLY_PROTOCOL_REFERENCE_ENVIRONMENT_AND_REQUESTS §(a)); the tolerant
+/// reader marks it with `U+FFFD`. `?` is how Tally exported a lost `₹`
+/// (§(c)).
+#[test]
+fn lost_or_hidden_text_refuses_the_listing_with_a_code_naming_its_field() {
+    let live = decode_utf16le(CURRENCY_ORIGINALNAME_FOREX);
+    for (from, to, code) in [
+        (
+            "<ORIGINALNAME TYPE=\"String\">\u{20b9}</ORIGINALNAME>",
+            "<ORIGINALNAME TYPE=\"String\">?</ORIGINALNAME>",
+            "currency_original_name_lossy",
+        ),
+        (
+            "<MAILINGNAME TYPE=\"String\">USD</MAILINGNAME>",
+            "<MAILINGNAME TYPE=\"String\">U&#4;SD</MAILINGNAME>",
+            "currency_mailing_name_lossy",
+        ),
+        ("NAME=\"I\u{20b9}\"", "NAME=\"I?\"", "currency_name_lossy"),
+        (
+            "NAME=\"$\"",
+            "NAME=\"$\u{202e}\"",
+            "currency_name_hidden_text",
+        ),
+        (
+            "<MAILINGNAME TYPE=\"String\">INR</MAILINGNAME>",
+            "<MAILINGNAME TYPE=\"String\">IN\u{200b}R</MAILINGNAME>",
+            "currency_mailing_name_hidden_text",
+        ),
+        (
+            "<ORIGINALNAME TYPE=\"String\">$</ORIGINALNAME>",
+            "<ORIGINALNAME TYPE=\"String\">$\u{2066}</ORIGINALNAME>",
+            "currency_original_name_hidden_text",
+        ),
+    ] {
+        assert_eq!(live.matches(from).count(), 1, "{from}");
+        let masters = parse_currency_master_list(&live.replace(from, to)).unwrap();
+        assert_eq!(
+            masters.listing(None),
+            Err(NativeOutstandingsError::InvalidResponse(code)),
+            "{to}"
+        );
+    }
+}
+
+/// CONSTRUCTED from the FOREX capture with both `CURRENCY` rows removed: a
+/// read that lists no master is refused, not shown as an empty list.
+#[test]
+fn a_read_with_no_master_refuses_the_listing() {
+    let live = decode_utf16le(CURRENCY_ORIGINALNAME_FOREX);
+    let start = live.find("<CURRENCY ").unwrap();
+    let end = live.rfind("</CURRENCY>").unwrap() + "</CURRENCY>".len();
+    let none = format!("{}{}", &live[..start], &live[end..]);
+    let masters = parse_currency_master_list(&none).unwrap();
+    assert_eq!(masters.count(), 0);
+    assert_eq!(
+        masters.listing(None),
+        Err(NativeOutstandingsError::InvalidResponse(
+            "currency_masters_none"
+        ))
+    );
+}

@@ -930,6 +930,8 @@ fn mask_parties_walks_every_tool_sample_response_without_leaking_party_names() {
     // strings, counts, sizes and whole days; `cash_flow` returns only months,
     // amounts and counts of ledgers, and no ledger name; `company_features`
     // returns only three settings, a currency symbol and the company's own name;
+    // `currencies` returns only Currency master names, mailing names, original
+    // names and decimal places, and the company's own name;
     // `gst_status` returns only voucher numbers, dates, the voucher type's name
     // and ids, and no party or ledger name; `month_register` returns only
     // months, amounts and the report's name; `statement_tie_out` returns two
@@ -952,6 +954,7 @@ fn mask_parties_walks_every_tool_sample_response_without_leaking_party_names() {
         "audit_test_run",
         "cash_flow",
         "company_features",
+        "currencies",
         "gst_status",
         "local_data_report",
         "month_register",

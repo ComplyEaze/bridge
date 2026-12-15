@@ -49,6 +49,8 @@ use company::*;
 mod cash_flow;
 #[path = "agent_company_features.rs"]
 mod company_features;
+#[path = "agent_currencies.rs"]
+mod currencies;
 #[path = "agent_failure_code.rs"]
 mod failure_code;
 use failure_code::{AgentSettingCode, AgentToolCode};
@@ -3985,6 +3987,7 @@ impl Server {
             }
             "cash_flow" => in_own_frame(|| self.cash_flow(args)).await,
             "company_features" => in_own_frame(|| self.company_features(args)).await,
+            "currencies" => in_own_frame(|| self.currencies(args)).await,
             "egress_log" => self.egress_log(args).map_err(Into::into),
             "gst_by_counter_ledger" => in_own_frame(|| self.gst_by_counter_ledger(args)).await,
             "gst_status" => in_own_frame(|| self.gst_status(args)).await,

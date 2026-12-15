@@ -92,6 +92,7 @@ The ordinary default tools, in name order:
 - `balance_sheet`
 - `cash_flow`
 - `company_features`
+- `currencies`
 - `egress_log`
 - `gst_by_counter_ledger`
 - `gst_status`
@@ -126,7 +127,7 @@ The ordinary default tools, in name order:
 `local_data_report` were added in release 0.4.0; `sales_register` was added in release
 0.4.2. `cash_flow` was added in release 0.5.0. `company_features`, `gst_status`, `month_register`, `statement_tie_out` and `voucher_read_cost` were added in
 release 0.6.0. `audit_test_run`, `gst_uncertain_vouchers`, `negative_ledgers` and `negative_stock` were added in release 0.6.1; `audit_test_run` is
-not a default tool: it is listed only when its setting is on (below). `gst_by_counter_ledger` was added in release 0.7.0. `stock_by_batch` and `stock_by_godown` were added in release 0.8.0. `local_data_report` (also
+not a default tool: it is listed only when its setting is on (below). `gst_by_counter_ledger` was added in release 0.7.0. `stock_by_batch` and `stock_by_godown` were added in release 0.8.0. `currencies` is in source, not yet in a published build. `local_data_report` (also
 `bridge_mcp --local-data-report [--show-paths]` on the command line) is a
 read-only report of what Bridge keeps in its agent data folder: per class
 (journal, import files, proofs, review records, approval notes, bank
@@ -837,6 +838,36 @@ collection shape), `company_features_currency_invalid` (a symbol over 16 charact
 control character, a bidirectional override or isolate, a zero-width or other invisible format character, or a line or paragraph separator), `company_features_tally_reported_failure`, and the stability codes
 `company_features_changed` and `company_features_extent_changed`. Measured on three synthetic books of one
 TallyPrime 7.1 Silver (protocol reference §12a.18); the tool was run against those three books and equalled the F11 screen on all nine values.
+
+### Currency masters (`currencies`)
+
+`currencies` takes `company_guid` and nothing else. It sends no new request: it is the currency read
+`outstandings` already sends, between two reads of the book extent and the company's identity checked
+around it. It reads the Currency masters twice; on a book with more than one master it reads them twice
+more with each one's original name, and the Company record's currency name twice. It returns no ledger,
+voucher, amount or narration.
+
+The result holds `currencies`, one row per master in the order Tally sent them: `name` (the master's own
+name, which Tally uses as its symbol), `mailing_name` (`null` when Tally sent it empty), `original_name`,
+`decimal_places` and `is_base`. Neither `name` nor `mailing_name` is an ISO code. `original_names_read`
+says whether original names were asked for: with one master they are not, and `original_name` is `null`
+for that reason, not because it is blank. `is_base` marks the one master whose original name equals the
+Company record's currency name (protocol reference §9.10a.2); with one master that master is marked;
+where no master or more than one matches, none is marked. The list says nothing about which currencies
+the vouchers use, and nothing this tool returns changes what another tool reads or refuses.
+
+Tally has been seen to export a base currency's original name as a question mark, the rupee sign lost
+(protocol reference §1.1(c)), so a name,
+mailing name or original name holding a question mark or a replacement character, or a control,
+bidirectional or invisible character, refuses the whole list rather than returning text that may not be
+the master's: `currencies_read_failed` with a cause naming the field, `currency_name_lossy`,
+`currency_mailing_name_lossy` or `currency_original_name_lossy`, or the same with `_hidden_text`. A
+blank name refuses as `currency_name_blank` and an answer with no master as `currency_masters_none`.
+A master whose own text holds a question mark is refused too, so on a book like the one in §1.1(c) this
+tool returns no list. Tested on the answers captured from two
+synthetic books on TallyPrime 7.1 Silver, one with two masters and one with one; the lossy refusal is
+tested on a capture with one value changed, as no capture shows one, and the tool has not been run
+against a live Tally.
 
 ### Month-wise Sales and Purchase Registers (`month_register`)
 
@@ -4573,7 +4604,7 @@ for the voucher's period for the reason. No other row carries the field.
 The root README is a short landing page. Several of its longer sections are kept here, unchanged apart from their links and
 the lines that no longer matched this release.
 
-In name order; release 0.9.0 installs 36 of them, 35 offered by default (`audit_test_run` appears only when its setting is on). None of them changes your TallyPrime books; with posting on, two more appear, and with posting and master writes both on, four more again that create ledgers or one stock item, described below the table. Every call adds a receipt line,
+In name order; release 0.9.0 installs 36 of them, 35 offered by default (`audit_test_run` appears only when its setting is on), and `currencies` is in source, not yet in a published build: a build from this source installs 37, 36 offered by default. None of them changes your TallyPrime books; with posting on, two more appear, and with posting and master writes both on, four more again that create ledgers or one stock item, described below the table. Every call adds a receipt line,
 with no figures, to a log on this computer.
 
 | Tool | What it gives you | What it writes besides that receipt |
@@ -4583,6 +4614,7 @@ with no figures, to a log on this computer.
 | `build_import_xml` | Checks a Journal, Payment, Receipt or Contra batch, or with posting on one Sales invoice, Credit Note, Debit Note or Purchase, and writes an import file. Credit Notes, Debit Notes and Purchases were added in release 0.9.0; one Purchase has been posted and verified end to end in a lab, from a source build | An import file and a ledger record on this computer |
 | `cash_flow` | Tally’s own Cash Flow for whole months: the month-wise movement of the cash and bank ledgers, returned only after its net total matches the trial balance; the split into months is Tally’s own and is not checked (not a cash flow statement under AS 3) | Nothing |
 | `company_features` | Three settings the company’s record in Tally holds today (cost centres, GST and batch-wise stock; each yes, no or not reported) and the currency symbol; no ledger, voucher, amount or narration. Each of the three settings equalled Tally’s F11 screen on three synthetic books, not on this company; a setting changed inside a sitting has not been measured | Nothing |
+| `currencies` | The company’s Currency masters as Tally holds them today: each one’s name (Tally’s symbol, not an ISO code), mailing name, decimal places and whether it is the company’s base currency, and with more than one master each one’s original name; no ledger, voucher, amount or narration. Text Tally could not export (a question mark or a replacement character) or that hides characters refuses the whole list, naming the field. Measured on captured answers of synthetic books, not run against a live Tally as a tool | Nothing |
 | `egress_log` | The receipts ComplyEaze Bridge keeps of its own tool calls, with no figures | Nothing |
 | `gst_by_counter_ledger` | For a period, the GST the books record on ledgers under Duties & Taxes, totalled per counter ledger: the one Purchase Accounts, Direct Expenses, Indirect Expenses or Fixed Assets ledger on a purchase, debit note, journal or payment with a supplier on it, named with its GUID, debit and credit side apart, per head; every other voucher with GST is set aside under a named reason with its own totals. Books only, not a return figure or an eligibility decision; measured on fourteen vouchers typed on Tally's screen in one synthetic book | Nothing |
 | `gst_status` | Tally’s own GSTR-1 status flags on the vouchers of one voucher type in a period of at most 93 days: for each voucher its number, date, a status (included, uncertain, excluded, not in return, cancelled, optional or post-dated; for the last three also what the three status flags read) and whether a person accepted it as it stands; no amount, party, ledger or narration. A status is Tally’s own flag and not a judgement of ComplyEaze Bridge. Measured on one synthetic book of TallyPrime 7.1 Silver, where `excluded` has not been observed | Nothing |

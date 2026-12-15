@@ -242,6 +242,12 @@ made for 0.5.1. A server started by hand with `BRIDGE_TERMS_ACCEPTED` set to
       and batch-wise settings as yes, no or not reported, and the currency
       symbol. It holds no amounts and no narrations, and `mask_parties` has
       nothing to shorten in it.
+    - The currency list (`currencies`) sends the company name, its
+      identifier, company number and books-from date, and for each Currency
+      master its name, mailing name, decimal places, whether it is the base
+      and, with more than one master, its original name. It holds no amounts,
+      no ledger and no narrations, and `mask_parties` has nothing to shorten
+      in it.
     - The month-wise register read (`month_register`) sends the company name,
       its identifier, company number and books-from date, the register you
       chose (`kind`) and the report's name, the window's dates, and for each

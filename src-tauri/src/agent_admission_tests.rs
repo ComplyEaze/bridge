@@ -1933,10 +1933,12 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// 254,919. Each budget went up by 31 as well, so the margins stayed 216, 48,
 /// 39 and 162.
 /// On 15 Dec 2026 the `currencies` read entered every list: one definition of
-/// 1,481 bytes and its comma. Without it the lists measured 217,107, 243,483,
-/// 245,992 and 254,957, and with it 218,589, 244,965, 247,474 and 256,439,
-/// 1,482 bytes more in each. Each budget went up by 1,482, so the margins
-/// stayed 216, 10, 1 and 124.
+/// 1,481 bytes and its comma. Without it, on the master it was built on, the
+/// lists measured 217,107, 243,483, 245,992 and 254,957 (38 bytes more than the
+/// entry above in the last three, from changes merged since, which left margins
+/// of 216, 10, 1 and 124), and with it 218,589, 244,965, 247,474 and 256,439,
+/// 1,482 bytes more in each. Each budget went up by 1,482, so those margins
+/// are unchanged: 216, 10, 1 and 124.
 /// A budget is a ceiling, not a size: the lists grow only as changes merge, and
 /// the next change that needs more says so in its own pull request.
 const TOOL_LIST_BUDGETS: [usize; 4] = [218_805, 244_975, 247_475, 256_563];

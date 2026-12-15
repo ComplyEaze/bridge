@@ -839,6 +839,36 @@ control character, a bidirectional override or isolate, a zero-width or other in
 `company_features_changed` and `company_features_extent_changed`. Measured on three synthetic books of one
 TallyPrime 7.1 Silver (protocol reference §12a.18); the tool was run against those three books and equalled the F11 screen on all nine values.
 
+### Currency masters (`currencies`)
+
+`currencies` takes `company_guid` and nothing else. It sends no new request: it is the currency read
+`outstandings` already sends, between two reads of the book extent and the company's identity checked
+around it. It reads the Currency masters twice; on a book with more than one master it reads them twice
+more with each one's original name, and the Company record's currency name twice. It returns no ledger,
+voucher, amount or narration.
+
+The result holds `currencies`, one row per master in the order Tally sent them: `name` (the master's own
+name, which Tally uses as its symbol), `mailing_name` (`null` when Tally sent it empty), `original_name`,
+`decimal_places` and `is_base`. Neither `name` nor `mailing_name` is an ISO code. `original_names_read`
+says whether original names were asked for: with one master they are not, and `original_name` is `null`
+for that reason, not because it is blank. `is_base` marks the one master whose original name equals the
+Company record's currency name (protocol reference §9.10a.2); with one master that master is marked;
+where no master or more than one matches, none is marked. The list says nothing about which currencies
+the vouchers use, and nothing this tool returns changes what another tool reads or refuses.
+
+Tally has been seen to export a base currency's original name as a question mark, the rupee sign lost
+(protocol reference §1.1(c)), so a name,
+mailing name or original name holding a question mark or a replacement character, or a control,
+bidirectional or invisible character, refuses the whole list rather than returning text that may not be
+the master's: `currencies_read_failed` with a cause naming the field, `currency_name_lossy`,
+`currency_mailing_name_lossy` or `currency_original_name_lossy`, or the same with `_hidden_text`. A
+blank name refuses as `currency_name_blank` and an answer with no master as `currency_masters_none`.
+A master whose own text holds a question mark is refused too, so on a book like the one in §1.1(c) this
+tool returns no list. Tested on the answers captured from two
+synthetic books on TallyPrime 7.1 Silver, one with two masters and one with one; the lossy refusal is
+tested on a capture with one value changed, as no capture shows one, and the tool has not been run
+against a live Tally.
+
 ### Month-wise Sales and Purchase Registers (`month_register`)
 
 `month_register` takes `company_guid`, `kind` (`sales` or `purchase`) and a window of whole months,

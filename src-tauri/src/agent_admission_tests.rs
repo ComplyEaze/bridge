@@ -1932,9 +1932,14 @@ fn the_post_tool_says_what_the_approval_window_says() {
 /// type: 31 bytes more in every list, measured at 217,107, 243,445, 245,954 and
 /// 254,919. Each budget went up by 31 as well, so the margins stayed 216, 48,
 /// 39 and 162.
+/// On 15 Dec 2026 the `currencies` read entered every list: one definition of
+/// 1,481 bytes and its comma. Without it the lists measured 217,107, 243,483,
+/// 245,992 and 254,957, and with it 218,589, 244,965, 247,474 and 256,439,
+/// 1,482 bytes more in each. Each budget went up by 1,482, so the margins
+/// stayed 216, 10, 1 and 124.
 /// A budget is a ceiling, not a size: the lists grow only as changes merge, and
 /// the next change that needs more says so in its own pull request.
-const TOOL_LIST_BUDGETS: [usize; 4] = [217_323, 243_493, 245_993, 255_081];
+const TOOL_LIST_BUDGETS: [usize; 4] = [218_805, 244_975, 247_475, 256_563];
 const _: () = {
     let ceiling = super::super::agent_protocol::CONTROL_RESPONSE_MAX_BYTES;
     assert!(TOOL_LIST_BUDGETS[0] < ceiling);

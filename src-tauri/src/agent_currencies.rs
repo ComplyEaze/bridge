@@ -1,7 +1,9 @@
 //! Thin MCP presentation of the classified currency read (bridge#551): the
 //! company's Currency masters, as Tally sent them, with the base each read
-//! identifies. No request is new: the read is the one every monetary tool
-//! already sends (TALLY_PROTOCOL_REFERENCE §9.10a.2).
+//! identifies. No request is new: the read is the one `outstandings` already
+//! sends, and `vouchers` and `trial_balance` send on a book with
+//! foreign-currency entries or several masters; the base rule is
+//! TALLY_PROTOCOL_REFERENCE §9.10a.2.
 use super::*;
 use crate::tally::runtime::with_read_evidence;
 
@@ -52,7 +54,7 @@ impl Server {
                     "These are the Currency masters Tally holds today, in the order Tally sent them. They say nothing about which currencies the vouchers use",
                     "name is the master's own name, which Tally uses as its symbol; neither name nor mailing_name is an ISO code",
                     "original_name is read only when the company has more than one Currency master (original_names_read); with one master it is null because it was not asked for, not because it is blank",
-                    "is_base marks the master whose name equals the company's own currency name, read from Tally's Company record; with one master that master is the base; when no master matches, none is marked",
+                    "is_base marks the one master whose original_name equals the currency name in Tally's Company record; with one master that master is the base; when no master or more than one matches, none is marked",
                     "A name, mailing name or original name that holds a question mark or a replacement character (text Tally could not export) or a control, bidirectional or invisible character refuses the whole list, naming the field: a question mark is refused even where a master's own text holds one",
                     "Measured on captured answers of synthetic books on TallyPrime 7.1 Silver; other releases and Gold are not measured",
                     "Nothing this tool returns changes what another tool reads or refuses",

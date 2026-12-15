@@ -1,0 +1,21 @@
+FILE a-B01.xml bytes 6140 sha256 4cb77ecca3514a05dc6525a85e5dee09a28cd0d8c331a244393e942ec2d50d9c
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+COLLECTION attrs {}
+ROWS 1 by tag {'COMPANY': 1}
+ROW GUID PREFIX {'3a6bd6e1-b835-4bff-89dd-8a6af138c346': 1}
+MARKS {'NAME': 'BRIDGE SHAPE LAB', 'GUID': '3a6bd6e1-b835-4bff-89dd-8a6af138c346', 'ALTVCHID': '126', 'ALTMSTID': '300', 'LASTVOUCHERDATE': '20260520'}
+ADDED ISBOMON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED USEPRICELEVELS rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED PREVISBUDGETSON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED PRICELEVEL.LIST rows 1 present 0 with data 0 placeholder 0 -> NOT ESTABLISHED (absent on every row)
+ADDED ISPAYROLLON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED ISCOSTCENTRESON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+VERDICT ROWS 1
+GUID CHECKED against 3a6bd6e1-b835-4bff-89dd-8a6af138c346
+GATE PASS
+RESULT {"bytes": 6140, "id": "B01", "marks": [{"ALTMSTID": "300", "ALTVCHID": "126", "GUID": "3a6bd6e1-b835-4bff-89dd-8a6af138c346", "LASTVOUCHERDATE": "20260520", "NAME": "BRIDGE SHAPE LAB"}], "notes": [], "rows": 1, "sha256": "4cb77ecca3514a05dc6525a85e5dee09a28cd0d8c331a244393e942ec2d50d9c", "stops": [], "tags": {"COMPANY": 1}, "verdict": "ROWS"}

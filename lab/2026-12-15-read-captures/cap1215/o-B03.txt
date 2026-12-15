@@ -1,0 +1,11 @@
+FILE a-B03.xml bytes 20616 sha256 260a7ba255d9b5531c9195e6fd55711109afc21e38ce70d143bfff0bed5c70bc
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+COLLECTION attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '512'}
+ROWS 11 by tag {'STOCKITEM': 11}
+BRIDGECOMPANYGUID {'3a6bd6e1-b835-4bff-89dd-8a6af138c346': 11}
+ROW GUID PREFIX {'3a6bd6e1-b835-4bff-89dd-8a6af138c346': 11}
+ADDED FULLPRICELIST.LIST rows 11 present 11 with data 0 placeholder 11 -> RESOLVED, NO DATA (present, empty)
+VERDICT ROWS 11
+GUID CHECKED against 3a6bd6e1-b835-4bff-89dd-8a6af138c346
+GATE PASS
+RESULT {"bytes": 20616, "id": "B03", "marks": [], "notes": [], "rows": 11, "sha256": "260a7ba255d9b5531c9195e6fd55711109afc21e38ce70d143bfff0bed5c70bc", "stops": [], "tags": {"STOCKITEM": 11}, "verdict": "ROWS"}

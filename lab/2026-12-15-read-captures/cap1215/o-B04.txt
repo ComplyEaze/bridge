@@ -1,0 +1,11 @@
+FILE a-B04.xml bytes 20836 sha256 a2a3013bdfe19c743751cb787fe8d6aa92e08e09f79a522616186eb6829e6f2e
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+COLLECTION attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '512'}
+ROWS 11 by tag {'STOCKITEM': 11}
+BRIDGECOMPANYGUID {'3a6bd6e1-b835-4bff-89dd-8a6af138c346': 11}
+ROW GUID PREFIX {'3a6bd6e1-b835-4bff-89dd-8a6af138c346': 11}
+ADDED MULTICOMPONENTLIST.LIST rows 11 present 11 with data 0 placeholder 11 -> RESOLVED, NO DATA (present, empty)
+VERDICT ROWS 11
+GUID CHECKED against 3a6bd6e1-b835-4bff-89dd-8a6af138c346
+GATE PASS
+RESULT {"bytes": 20836, "id": "B04", "marks": [], "notes": [], "rows": 11, "sha256": "a2a3013bdfe19c743751cb787fe8d6aa92e08e09f79a522616186eb6829e6f2e", "stops": [], "tags": {"STOCKITEM": 11}, "verdict": "ROWS"}

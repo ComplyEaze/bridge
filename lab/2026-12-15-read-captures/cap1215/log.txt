@@ -1,0 +1,18 @@
+A02 start 2026-12-15T17:56:53Z end 2026-12-15T17:56:53Z curl 0 http/ttfb/total/size 200 0.004843 0.005363 8072 err 
+A00 start 2026-12-15T17:57:00Z end 2026-12-15T17:57:00Z curl 0 http/ttfb/total/size 200 0.002868 0.003230 5830 err 
+A03 start 2026-12-15T17:57:06Z end 2026-12-15T17:57:06Z curl 0 http/ttfb/total/size 200 0.003249 0.003625 5870 err 
+A04 start 2026-12-15T17:57:13Z end 2026-12-15T17:57:13Z curl 0 http/ttfb/total/size 200 0.055152 0.055710 83186 err 
+A05 start 2026-12-15T17:57:20Z end 2026-12-15T17:57:20Z curl 0 http/ttfb/total/size 200 0.007467 0.007904 8110 err 
+A06 start 2026-12-15T17:57:27Z end 2026-12-15T17:57:27Z curl 0 http/ttfb/total/size 200 0.006048 0.006607 54280 err 
+A01 start 2026-12-15T17:58:26Z end 2026-12-15T17:58:26Z curl 0 http/ttfb/total/size 200 0.003143 0.003553 6148 err 
+A07 start 2026-12-15T17:59:07Z end 2026-12-15T17:59:07Z curl 0 http/ttfb/total/size 200 0.003808 0.004899 8464 err 
+A08 start 2026-12-15T17:59:15Z end 2026-12-15T17:59:15Z curl 0 http/ttfb/total/size 200 0.011872 0.012391 8974 err 
+A99 start 2026-12-15T17:59:21Z end 2026-12-15T17:59:21Z curl 0 http/ttfb/total/size 200 0.002613 0.003119 5830 err 
+B00 start 2026-12-15T17:59:57Z end 2026-12-15T17:59:57Z curl 0 http/ttfb/total/size 200 0.002900 0.003336 5822 err 
+B02 start 2026-12-15T18:00:03Z end 2026-12-15T18:00:03Z curl 0 http/ttfb/total/size 200 0.007733 0.008064 19450 err 
+B01 start 2026-12-15T18:00:44Z end 2026-12-15T18:00:44Z curl 0 http/ttfb/total/size 200 0.002969 0.003412 6140 err 
+B03 start 2026-12-15T18:00:56Z end 2026-12-15T18:00:56Z curl 0 http/ttfb/total/size 200 0.019094 0.019462 20616 err 
+B04 start 2026-12-15T18:01:02Z end 2026-12-15T18:01:03Z curl 0 http/ttfb/total/size 200 0.006335 0.006839 20836 err 
+B98 start 2026-12-15T18:01:09Z end 2026-12-15T18:01:09Z curl 0 http/ttfb/total/size 200 0.002998 0.003351 5822 err 
+B90 held at 2026-12-15T18:02:03Z (nothing sent)
+B99 start 2026-12-15T18:02:04Z end 2026-12-15T18:02:04Z curl 0 http/ttfb/total/size 200 0.002909 0.003361 5822 err 

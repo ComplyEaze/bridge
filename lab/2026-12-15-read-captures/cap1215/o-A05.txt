@@ -1,0 +1,11 @@
+FILE a-A05.xml bytes 8110 sha256 9b5d3bbc1a610b88c066f1929cf6ee765caf5e235415c31fb38ba96efd0ff10d
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+COLLECTION attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '8'}
+ROWS 4 by tag {'LEDGER': 4}
+ROW GUID PREFIX {'ddf3a557-704c-4f61-ae8d-46a3380062a1': 4}
+ADDED PARENT rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'Cash-in-Hand': 1, 'Bank Accounts': 1, 'Indirect Expenses': 1, 'Primary': 1}
+VERDICT ROWS 4
+GUID CHECKED against ddf3a557-704c-4f61-ae8d-46a3380062a1
+GATE PASS
+RESULT {"bytes": 8110, "id": "A05", "marks": [], "notes": [], "rows": 4, "sha256": "9b5d3bbc1a610b88c066f1929cf6ee765caf5e235415c31fb38ba96efd0ff10d", "stops": [], "tags": {"LEDGER": 4}, "verdict": "ROWS"}

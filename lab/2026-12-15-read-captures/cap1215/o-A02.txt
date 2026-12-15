@@ -1,0 +1,14 @@
+FILE a-A02.xml bytes 8072 sha256 e236b0e4fe1a3553e5e9791fb869cdf3a14fae8582f0aa1258c46336a01efdeb
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+COLLECTION attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '32'}
+ROWS 4 by tag {'COSTCENTRE': 4}
+BRIDGECOMPANYGUID {'ddf3a557-704c-4f61-ae8d-46a3380062a1': 4}
+ROW GUID PREFIX {'ddf3a557-704c-4f61-ae8d-46a3380062a1': 4}
+ADDED CATEGORY rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'Primary Cost Category': 3, 'CK Region': 1}
+ADDED PARENT rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'Primary': 3, 'CK North': 1}
+VERDICT ROWS 4
+GUID CHECKED against ddf3a557-704c-4f61-ae8d-46a3380062a1
+GATE PASS
+RESULT {"bytes": 8072, "id": "A02", "marks": [], "notes": [], "rows": 4, "sha256": "e236b0e4fe1a3553e5e9791fb869cdf3a14fae8582f0aa1258c46336a01efdeb", "stops": [], "tags": {"COSTCENTRE": 4}, "verdict": "ROWS"}

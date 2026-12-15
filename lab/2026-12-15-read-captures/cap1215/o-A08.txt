@@ -1,0 +1,14 @@
+FILE a-A08.xml bytes 8974 sha256 38cc119410fc0586a49f3b84ef2da1816ba3200d0f7333104a2eba3fd839ce67
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+COLLECTION attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '8'}
+ROWS 4 by tag {'LEDGER': 4}
+ROW GUID PREFIX {'ddf3a557-704c-4f61-ae8d-46a3380062a1': 4}
+ADDED PAYTYPE rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'Not Applicable': 4}
+ADDED CALCULATIONTYPE rows 4 present 0 with data 0 placeholder 0 -> NOT ESTABLISHED (absent on every row)
+ADDED FORPAYROLL rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 4}
+VERDICT ROWS 4
+GUID CHECKED against ddf3a557-704c-4f61-ae8d-46a3380062a1
+GATE PASS
+RESULT {"bytes": 8974, "id": "A08", "marks": [], "notes": [], "rows": 4, "sha256": "38cc119410fc0586a49f3b84ef2da1816ba3200d0f7333104a2eba3fd839ce67", "stops": [], "tags": {"LEDGER": 4}, "verdict": "ROWS"}

@@ -1,0 +1,21 @@
+FILE a-A01.xml bytes 6148 sha256 4ef3b0f69cd8686d8688edc47a16f2f2e43996db61c2b6386884284229d9a415
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+COLLECTION attrs {}
+ROWS 1 by tag {'COMPANY': 1}
+ROW GUID PREFIX {'ddf3a557-704c-4f61-ae8d-46a3380062a1': 1}
+MARKS {'NAME': 'BRIDGE COST KEY LAB', 'GUID': 'ddf3a557-704c-4f61-ae8d-46a3380062a1', 'ALTVCHID': '2', 'ALTMSTID': '215', 'LASTVOUCHERDATE': '20250516'}
+ADDED ISBOMON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED USEPRICELEVELS rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED PREVISBUDGETSON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED PRICELEVEL.LIST rows 1 present 0 with data 0 placeholder 0 -> NOT ESTABLISHED (absent on every row)
+ADDED ISPAYROLLON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED ISCOSTCENTRESON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'Yes': 1}
+VERDICT ROWS 1
+GUID CHECKED against ddf3a557-704c-4f61-ae8d-46a3380062a1
+GATE PASS
+RESULT {"bytes": 6148, "id": "A01", "marks": [{"ALTMSTID": "215", "ALTVCHID": "2", "GUID": "ddf3a557-704c-4f61-ae8d-46a3380062a1", "LASTVOUCHERDATE": "20250516", "NAME": "BRIDGE COST KEY LAB"}], "notes": [], "rows": 1, "sha256": "4ef3b0f69cd8686d8688edc47a16f2f2e43996db61c2b6386884284229d9a415", "stops": [], "tags": {"COMPANY": 1}, "verdict": "ROWS"}

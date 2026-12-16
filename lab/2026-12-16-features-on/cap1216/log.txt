@@ -1,0 +1,125 @@
+precheck 00 2026-12-16T14:27:23Z PASS
+  netstat 9001: 
+TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,812 K"
+  tasklist: "tally.exe","20428","Console","1","2,75,956 K"
+00 start 2026-12-16T14:27:24Z end 2026-12-16T14:27:24Z curl 0 http/ttfb/total/size 200 0.003989 0.004325 4012 err  request sha256 9df2a53f085dac2636e9435462b612c1487ec6f903677815036c9f39163f7dd8
+precheck M0 2026-12-16T14:27:36Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,856 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,052 K"
+M0 filled with the company GUID from 00: bytes 1894 sha256 091845ab8e22e04b01b1b369f963de172b219c0b099e2d0d566f87c99731a5f7
+M0 start 2026-12-16T14:27:37Z end 2026-12-16T14:27:37Z curl 0 http/ttfb/total/size 200 0.004243 0.004629 5740 err  request sha256 091845ab8e22e04b01b1b369f963de172b219c0b099e2d0d566f87c99731a5f7
+precheck F1 2026-12-16T14:27:41Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,856 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,056 K"
+F1 filled with the company GUID from 00: bytes 2012 sha256 506629c769144f47ce35b65f5ebf962b9f3e50072a86d182b1b42a679f709391
+F1 start 2026-12-16T14:27:42Z end 2026-12-16T14:27:42Z curl 0 http/ttfb/total/size 200 0.003545 0.003865 6060 err  request sha256 506629c769144f47ce35b65f5ebf962b9f3e50072a86d182b1b42a679f709391
+precheck CO 2026-12-16T14:27:45Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,872 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,056 K"
+CO start 2026-12-16T14:27:46Z end 2026-12-16T14:27:46Z curl 0 http/ttfb/total/size 200 0.007399 0.007983 77910 err  request sha256 f7dcb25dc09a518e029c71da4ba295815e1b3e8f10894511042ca1aacb18a1e4
+precheck C1 2026-12-16T14:27:51Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,872 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,092 K"
+C1 start 2026-12-16T14:27:52Z end 2026-12-16T14:27:52Z curl 0 http/ttfb/total/size 200 0.003893 0.004318 5570 err  request sha256 fa4792ee52d5303609957d10359093e1aab3ea711d5bee85661068c6de0b39cc
+precheck C2 2026-12-16T14:27:55Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,872 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,092 K"
+C2 start 2026-12-16T14:27:56Z end 2026-12-16T14:27:56Z curl 0 http/ttfb/total/size 200 0.003419 0.003777 5770 err  request sha256 67627fe82fee3bb44707ecf10495134f0d29b6b969510a7440313ae4dcbdd0ce
+precheck L1 2026-12-16T14:28:00Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58201 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,872 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,092 K"
+L1 start 2026-12-16T14:28:01Z end 2026-12-16T14:28:01Z curl 0 http/ttfb/total/size 200 0.008715 0.009100 7904 err  request sha256 87f1a55540fb4a129eafeb02332613f92e4dea0c981f9e770cf8ede261178386
+precheck L2 2026-12-16T14:28:04Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58201 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58225 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,876 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,092 K"
+L2 start 2026-12-16T14:28:05Z end 2026-12-16T14:28:05Z curl 0 http/ttfb/total/size 200 0.009074 0.009523 8906 err  request sha256 818be1d101c128db25f5f4bf95f2a2aef421a13b7975e7acfef99f5da04bff2c
+precheck S1 2026-12-16T14:28:09Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58201 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58225 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58256 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,876 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,092 K"
+S1 start 2026-12-16T14:28:09Z end 2026-12-16T14:28:09Z curl 0 http/ttfb/total/size 200 0.006335 0.006698 5694 err  request sha256 304b26c9819d64da8cf8ec8707dbae9da2ec23f16f36d068a823410bdb6085e1
+precheck S2 2026-12-16T14:28:14Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58201 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58225 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58256 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58280 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,884 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,092 K"
+S2 start 2026-12-16T14:28:14Z end 2026-12-16T14:28:14Z curl 0 http/ttfb/total/size 200 0.005572 0.006108 6318 err  request sha256 c0e3d868d76e8871f53ba9e688882d5fafcbc341fdfaf42bc1e4d7e815e22c88
+precheck S3 2026-12-16T14:28:18Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58057 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58201 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58225 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58256 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58280 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58303 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,696 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,884 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,096 K"
+S3 start 2026-12-16T14:28:19Z end 2026-12-16T14:28:19Z curl 0 http/ttfb/total/size 200 0.005722 0.006133 6746 err  request sha256 e3b312b75991263904360a6800e1c5875bbef57ca10151484201f87fd94d76a0
+precheck C3 2026-12-16T14:29:25Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58102 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58128 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58149 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58201 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58225 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58256 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58280 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58303 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58329 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,704 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,820 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,100 K"
+C3 start 2026-12-16T14:29:26Z end 2026-12-16T14:29:26Z curl 0 http/ttfb/total/size 200 0.005963 0.006364 14214 err  request sha256 491ef933ece42d8c5daaf512f48bd5a9b8b6c751124894e81ce43673063f5a9b
+precheck L3 2026-12-16T14:29:50Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58179 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58201 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58225 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58256 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58280 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58303 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58329 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58737 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,704 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,820 K"
+  tasklist: "tally.exe","20428","Console","1","2,76,100 K"
+L3 start 2026-12-16T14:29:52Z end 2026-12-16T14:29:52Z curl 0 http/ttfb/total/size 200 0.015466 0.016398 127558 err  request sha256 7be52a62e6286379c6277141d441de44f36399c572fb5bb8d02c8074ef72e55d
+precheck S4 2026-12-16T14:31:08Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58737 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58811 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,704 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,896 K"
+  tasklist: "tally.exe","20428","Console","1","2,46,808 K"
+S4 start 2026-12-16T14:31:09Z end 2026-12-16T14:31:09Z curl 0 http/ttfb/total/size 200 0.007631 0.008259 28748 err  request sha256 ed963e7206deee954260caa0e1ea25f553499b674757e7c9810fbbbda03d1074
+precheck M9 2026-12-16T14:31:14Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58737 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58811 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:59039 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,704 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,900 K"
+  tasklist: "tally.exe","20428","Console","1","2,46,808 K"
+M9 filled with the company GUID from 00: bytes 1894 sha256 091845ab8e22e04b01b1b369f963de172b219c0b099e2d0d566f87c99731a5f7
+M9 start 2026-12-16T14:31:15Z end 2026-12-16T14:31:15Z curl 0 http/ttfb/total/size 200 0.005697 0.006097 5740 err  request sha256 091845ab8e22e04b01b1b369f963de172b219c0b099e2d0d566f87c99731a5f7
+U1 held at 2026-12-16T14:31:21Z (nothing sent)
+U2 held at 2026-12-16T14:31:21Z (nothing sent)
+precheck MZ 2026-12-16T14:31:24Z PASS
+  netstat 9001: TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428 | TCP 127.0.0.1:58737 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:58811 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:59039 127.0.0.1:9001 TIME_WAIT 0 | TCP 127.0.0.1:59093 127.0.0.1:9001 TIME_WAIT 0 | TCP [::]:9001 [::]:0 LISTENING 20428
+  established9001=0 listen=2 bridge/kimi/mcp processes=22 (baseline 22)
+  tasklist: "bridge.exe","16736","Console","1","30,704 K"
+  tasklist: "kimi-webbridge.exe","6264","Console","1","19,900 K"
+  tasklist: "tally.exe","20428","Console","1","2,46,808 K"
+MZ filled with the company GUID from 00: bytes 1894 sha256 091845ab8e22e04b01b1b369f963de172b219c0b099e2d0d566f87c99731a5f7
+MZ start 2026-12-16T14:31:25Z end 2026-12-16T14:31:25Z curl 0 http/ttfb/total/size 200 0.004255 0.072120 5740 err  request sha256 091845ab8e22e04b01b1b369f963de172b219c0b099e2d0d566f87c99731a5f7
+after shut 2026-12-16T14:32:51Z netstat 9001:
+ TCP 0.0.0.0:9001 0.0.0.0:0 LISTENING 20428
+ TCP 127.0.0.1:59039 127.0.0.1:9001 TIME_WAIT 0
+ TCP 127.0.0.1:59093 127.0.0.1:9001 TIME_WAIT 0
+ TCP 127.0.0.1:59145 127.0.0.1:9001 TIME_WAIT 0
+ TCP [::]:9001 [::]:0 LISTENING 20428

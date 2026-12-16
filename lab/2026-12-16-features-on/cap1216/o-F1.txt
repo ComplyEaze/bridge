@@ -1,0 +1,23 @@
+FILE a-F1.xml bytes 6060 sha256 83c6ef488206c5736716f99c9b15c45a832178a456808d96fcf46912ace7434e
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {}
+ROWS 1 by tag {'COMPANY': 1}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1}
+MARKS {'NAME': 'BRIDGE FEATURES LAB', 'GUID': '97b62ea6-ed02-43ca-939d-64194cff13a8', 'ALTVCHID': '', 'ALTMSTID': '218', 'LASTVOUCHERDATE': '20250401'}
+FLAGS {'ISACCOUNTINGON': 'Yes', 'ISINVENTORYON': 'Yes', 'ISINTEGRATED': 'Yes', 'ISBILLWISEON': 'Yes', 'ISALLBILLWISEON': 'No', 'ISCOSTCENTRESON': 'No', 'ISBATCHWISEON': 'No', 'PREVISBUDGETSON': 'No', 'ISPAYROLLON': 'Yes', 'ISTDSON': 'No', 'ISJOBCOSTINGON': 'No', 'ISTCSON': 'No', 'ISBOMON': 'No', 'USEPRICELEVELS': 'Yes', 'ISGSTON': 'No', 'ISGSTCLASSIFON': 'No', 'ISEDITLOGON': 'No', 'ISCOSTTRACKINGON': 'No', 'ISISOCURRENCYAPPLICABLE': 'No', 'ISTRACKVOUCHERSON': 'No'} BOOKSFROM 20250401
+ADDED ISBOMON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED USEPRICELEVELS rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'Yes': 1}
+ADDED PREVISBUDGETSON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+ADDED PRICELEVEL.LIST rows 1 present 0 with data 0 placeholder 0 -> NOT ESTABLISHED (absent on every row)
+ADDED ISPAYROLLON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'Yes': 1}
+ADDED ISCOSTCENTRESON rows 1 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'No': 1}
+PRIVATE 2 (keep a-F1.xml on the lab PC; never commit it)
+VERDICT ROWS 1
+GUID CHECKED against 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 6060, "id": "F1", "marks": [{"ALTMSTID": "218", "ALTVCHID": "", "GUID": "97b62ea6-ed02-43ca-939d-64194cff13a8", "LASTVOUCHERDATE": "20250401", "NAME": "BRIDGE FEATURES LAB"}], "notes": [], "private": 2, "rows": 1, "sha256": "83c6ef488206c5736716f99c9b15c45a832178a456808d96fcf46912ace7434e", "stops": [], "tags": {"COMPANY": 1}, "verdict": "ROWS"}

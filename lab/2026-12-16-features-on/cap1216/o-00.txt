@@ -1,0 +1,11 @@
+FILE a-00.xml bytes 4012 sha256 449c90fbf770aae4444142feb2d46380c3f3dcf9ea22fa1972d137457cd76cc0
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {}
+ROWS 1 by tag {'COMPANY': 1}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1}
+COMPANY {'NAME': 'BRIDGE FEATURES LAB', 'GUID': '97b62ea6-ed02-43ca-939d-64194cff13a8', 'BOOKSFROM': '20250401', 'PRODUCTNAME': 'TallyPrime', 'EDUMODE': 'No', 'SILVER': 'Yes', 'GOLD': 'No', 'BRIDGERELEASE': '7.2'}
+PRIVATE 2 (keep a-00.xml on the lab PC; never commit it)
+VERDICT ROWS 1
+COMPANY GUID 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 4012, "guid": "97b62ea6-ed02-43ca-939d-64194cff13a8", "id": "00", "marks": [], "notes": [], "private": 2, "rows": 1, "sha256": "449c90fbf770aae4444142feb2d46380c3f3dcf9ea22fa1972d137457cd76cc0", "stops": [], "tags": {"COMPANY": 1}, "verdict": "ROWS"}

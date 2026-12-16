@@ -1,0 +1,12 @@
+FILE a-L1.xml bytes 7904 sha256 24c38c648eea077e59bb5c39f31b18bf35c18fb097157245ac8c837faf2de5f0
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '8'}
+ROWS 4 by tag {'LEDGER': 4}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 4}
+ADDED PARENT rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'Indirect Expenses': 2, 'Cash-in-Hand': 1, 'Primary': 1}
+PRIVATE 1 (keep a-L1.xml on the lab PC; never commit it)
+VERDICT ROWS 4
+GUID CHECKED against 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 7904, "id": "L1", "marks": [], "notes": [], "private": 1, "rows": 4, "sha256": "24c38c648eea077e59bb5c39f31b18bf35c18fb097157245ac8c837faf2de5f0", "stops": [], "tags": {"LEDGER": 4}, "verdict": "ROWS"}

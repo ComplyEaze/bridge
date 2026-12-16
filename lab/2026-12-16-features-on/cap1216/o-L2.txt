@@ -1,0 +1,16 @@
+FILE a-L2.xml bytes 8906 sha256 9a4c13ddc10d232bdec187e42aa2237d26e1944a01c107f423c394b264b726f6
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '8'}
+ROWS 4 by tag {'LEDGER': 4}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 4}
+ADDED PAYTYPE rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'Earnings for Employees': 1, 'Not Applicable': 3}
+ADDED CALCULATIONTYPE rows 4 present 1 with data 1 placeholder 0 -> RESOLVED WITH DATA
+   values {'Flat Rate': 1}
+ADDED FORPAYROLL rows 4 present 4 with data 4 placeholder 0 -> RESOLVED WITH DATA
+   values {'Yes': 1, 'No': 3}
+PRIVATE 1 (keep a-L2.xml on the lab PC; never commit it)
+VERDICT ROWS 4
+GUID CHECKED against 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 8906, "id": "L2", "marks": [], "notes": [], "private": 1, "rows": 4, "sha256": "9a4c13ddc10d232bdec187e42aa2237d26e1944a01c107f423c394b264b726f6", "stops": [], "tags": {"LEDGER": 4}, "verdict": "ROWS"}

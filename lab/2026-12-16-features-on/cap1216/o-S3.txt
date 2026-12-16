@@ -1,0 +1,13 @@
+FILE a-S3.xml bytes 6746 sha256 a15dd1831b87238fe4adc96cef2641ffaa152ab9e096694bab6a8bcb443107dd
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '512'}
+ROWS 2 by tag {'STOCKITEM': 2}
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+ADDED MULTICOMPONENTLIST.LIST rows 2 present 2 with data 1 placeholder 1 -> RESOLVED WITH DATA
+   inner tags {'COMPONENTLISTNAME': 1, 'COMPONENTBASICQTY': 1, 'MULTICOMPONENTITEMLIST.LIST': 1, 'NATUREOFITEM': 1, 'STOCKITEMNAME': 1, 'ACTUALQTY': 1}
+PRIVATE 1 (keep a-S3.xml on the lab PC; never commit it)
+VERDICT ROWS 2
+GUID CHECKED against 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 6746, "id": "S3", "marks": [], "notes": [], "private": 1, "rows": 2, "sha256": "a15dd1831b87238fe4adc96cef2641ffaa152ab9e096694bab6a8bcb443107dd", "stops": [], "tags": {"STOCKITEM": 2}, "verdict": "ROWS"}

@@ -1,0 +1,15 @@
+FILE a-C1.xml bytes 5570 sha256 4a6a51d83f6841fe31ce4ecc0dd750a6b01e765bb82db060c5b2d9743c5d50c4
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '32'}
+ROWS 2 by tag {'COSTCENTRE': 2}
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+ADDED CATEGORY rows 2 present 2 with data 2 placeholder 0 -> RESOLVED WITH DATA
+   values {'Primary Cost Category': 2}
+ADDED PARENT rows 2 present 2 with data 2 placeholder 0 -> RESOLVED WITH DATA
+   values {'BFL STAFF': 1, 'Primary': 1}
+PRIVATE 1 (keep a-C1.xml on the lab PC; never commit it)
+VERDICT ROWS 2
+GUID CHECKED against 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 5570, "id": "C1", "marks": [], "notes": [], "private": 1, "rows": 2, "sha256": "4a6a51d83f6841fe31ce4ecc0dd750a6b01e765bb82db060c5b2d9743c5d50c4", "stops": [], "tags": {"COSTCENTRE": 2}, "verdict": "ROWS"}

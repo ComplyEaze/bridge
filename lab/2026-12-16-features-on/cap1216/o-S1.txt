@@ -1,0 +1,11 @@
+FILE a-S1.xml bytes 5694 sha256 bc2cc4d66b85882c5f0984ef66300658d1be4aa76aab1e37546870af6027c58f
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '512'}
+ROWS 2 by tag {'STOCKITEM': 2}
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+PRIVATE 1 (keep a-S1.xml on the lab PC; never commit it)
+VERDICT ROWS 2
+GUID CHECKED against 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 5694, "id": "S1", "marks": [], "notes": [], "private": 1, "rows": 2, "sha256": "bc2cc4d66b85882c5f0984ef66300658d1be4aa76aab1e37546870af6027c58f", "stops": [], "tags": {"STOCKITEM": 2}, "verdict": "ROWS"}

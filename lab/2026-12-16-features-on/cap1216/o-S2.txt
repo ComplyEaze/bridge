@@ -1,0 +1,13 @@
+FILE a-S2.xml bytes 6318 sha256 d0089e1da4fbe58081aa4430f1b19c334d59ea885b1d7a70ebf0dc113e10e727
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '512'}
+ROWS 2 by tag {'STOCKITEM': 2}
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 2}
+ADDED FULLPRICELIST.LIST rows 2 present 2 with data 1 placeholder 1 -> RESOLVED WITH DATA
+   inner tags {'DATE': 1, 'PRICELEVEL': 1, 'PRICELEVELLIST.LIST': 1, 'RATE': 1}
+PRIVATE 1 (keep a-S2.xml on the lab PC; never commit it)
+VERDICT ROWS 2
+GUID CHECKED against 97b62ea6-ed02-43ca-939d-64194cff13a8
+GATE PASS
+RESULT {"bytes": 6318, "id": "S2", "marks": [], "notes": [], "private": 1, "rows": 2, "sha256": "d0089e1da4fbe58081aa4430f1b19c334d59ea885b1d7a70ebf0dc113e10e727", "stops": [], "tags": {"STOCKITEM": 2}, "verdict": "ROWS"}

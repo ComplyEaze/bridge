@@ -5,9 +5,7 @@ use super::super::approval::{
 };
 use super::super::master_post::MasterPostRequest;
 use super::*;
-use crate::agent::failure_code::{
-    stock_item_outcome_code, stock_item_read_back_code, ImportApprovalCode,
-};
+use crate::agent::failure_code::ImportApprovalCode;
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
 use crate::tally::approved_import::{Answered, ApprovedImport, PostKind, StockItemDialogRefusal};
 use crate::tally::ledger_create_item::{
@@ -788,7 +786,7 @@ fn shown_read_back(shown: &StockItemDraft<'_>, fresh: &StockItemCatalogue) -> Re
 }
 
 #[test]
-fn successful_outcome_and_equal_readback_have_no_refusal_code() {
+fn the_captured_create_answer_is_clean_and_its_read_back_equal() {
     let parsed = parse_import_outcome(&stock_decode(STOCK_CREATE_ANSWER))
         .expect("the captured Create answer parses");
     let outcome = StockItemImportOutcome::of(&parsed);
@@ -799,9 +797,6 @@ fn successful_outcome_and_equal_readback_have_no_refusal_code() {
     let after = stock_catalogue(STOCK_COMPANY, &stock_decode(STOCK_AFTER_MARKED));
     let verdict = shown_read_back(&shown, &after);
     assert!(matches!(verdict, ReadBackVerdict::Equal(_)));
-
-    assert_eq!(stock_item_outcome_code(&outcome), None);
-    assert_eq!(stock_item_read_back_code(&verdict), None);
 }
 
 #[tokio::test]

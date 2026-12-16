@@ -750,6 +750,42 @@ mod judge {
         StockItemCatalogue::from_candidate_read(&identity(COMPANY), &text).unwrap()
     }
 
+    /// Each reason's text, as the answer and the journal carry it (#2716):
+    /// every declared reason pinned once, in declaration order.
+    #[test]
+    fn each_reason_keeps_its_text() {
+        use super::super::verdict::Reason;
+        let pinned = [
+            "masters_unconfirmed",
+            "pre_image_unreadable",
+            "later_call_does_not_verify",
+            "answer_not_parsed",
+            "tally_reported_failure",
+            "tally_reported_altered",
+            "counters_not_clean",
+            "counters_not_reported",
+            "target_mark_not_recorded",
+            "target_mark_unmoved",
+            "target_mark_moved_back",
+            "target_mark_moved_more_than_once",
+            "other_company_mark_moved",
+            "company_scope_changed",
+            "company_identity_changed",
+            "pre_image_of_another_company",
+            "batch_record_not_readable",
+            "earlier_item_missing",
+            "earlier_item_changed",
+            "item_differs",
+            "item_not_found_once",
+            "item_not_new",
+            "read_of_another_company",
+            "item_guid_not_canonical",
+            "item_not_verified",
+        ];
+        let texts: Vec<&str> = Reason::ALL.iter().map(|reason| reason.as_str()).collect();
+        assert_eq!(texts, pinned);
+    }
+
     #[test]
     fn only_the_post_with_a_clean_answer_and_every_check_clean_verifies() {
         let judgement = judged(&sent(), &clean(), MOVED, &catalogue(MARKED));

@@ -1,12 +1,12 @@
 # `master-feature-data/` — provenance
 
-Live captures of six master Collection requests, each with the request that was sent, on a book that holds payroll, price-list and bill-of-materials data. The captures in `../master-feature-fields/` ask the same questions of books without it. The reference entry is §12a.36 of `docs/tally/TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md`.
+Live captures of six master Collection requests, each with the request that was sent, on a book that holds payroll, price-list and bill-of-materials data. The captures in `../master-feature-fields/` ask four of the six questions of books without it; the two every-field reads (`cost-centres-every-field`, `stock-items-every-field`) have no counterpart there. The reference entry is §12a.36 of `docs/tally/TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md`.
 
 ## Provenance
 
 - **Host / gateway:** TallyPrime **Silver (licensed)**, 7.2, `http://127.0.0.1:9001` (a lab instance).
 - **Date:** 2026-12-16, between 14:27Z and 14:32Z, attended, one request at a time (lab row cap1216).
-- **Book:** `BRIDGE FEATURES LAB`, a synthetic lab company made for this row, loaded alone. Its masters were keyed on Tally's screen: no import, no voucher. The employee is a made-up name with no personal field filled except a made-up joining date.
+- **Book:** `BRIDGE FEATURES LAB`, a synthetic lab company made for this row, loaded alone. Its masters were keyed on Tally's screen: no import, no voucher. The employee is a made-up name with a made-up joining date; the every-field answer also carries that name in `EMPDISPLAYNAME` and `COUNTRYISDCODE` `+91` on that row, and no other personal field is filled.
 - **Sender:** a lab capture script sending each request with curl, not `bridge_mcp`. It checked each request's bytes against the run sheet before sending.
 - **Encoding:** requests are UTF-16LE with a BOM; responses are **BOM-less UTF-16LE**, exactly as received. `.gitattributes` marks this tree `-text`.
 - **Marks:** the company marks (`ALTMSTID`, `ALTVCHID`, `LASTVOUCHERDATE`) were read before and after these reads and were byte-equal. Those answers, and the wide Company and Ledger answers of the same row, are kept on the lab machine and are not committed.

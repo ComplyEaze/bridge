@@ -10,7 +10,7 @@ use crate::tally::connection::{
 };
 use bridge_tally_protocol::ledger_census::{
     render_stock_group_census_slice_request, render_stock_item_census_slice_request, Census,
-    CensusCollection, CensusLimits, CensusPlan, CensusSlice,
+    CensusCollection, CensusError, CensusLimits, CensusPlan, CensusSlice,
 };
 use bridge_tally_protocol::native_masters::{
     MASTERS_ASSUMED_NAME_CHARS, MASTERS_RESPONSE_BUDGET_BYTES,
@@ -349,7 +349,10 @@ pub(crate) fn admit_counted_stock(
 /// found no row refuses, unless `none_is_a_count`: a book may hold no stock group, while an empty
 /// item census cannot be told from a company that is closed or absent. The extent read after the
 /// census, or after the whole stock read, is what shows the book did not move meanwhile.
-async fn count_by_span<C: CensusCollection + Copy>(
+///
+/// The outer error is a transport failure; the inner one is the code of what the census found and
+/// refused, which each caller puts in its own error. The masters read counts by this too (#2753).
+pub(super) async fn count_by_span<C: CensusCollection + Copy>(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
     mark: u64,
@@ -357,11 +360,11 @@ async fn count_by_span<C: CensusCollection + Copy>(
     parse: fn(&str, &str, u64) -> Result<Vec<String>, StandardLedgerCatalogError>,
     none_is_a_count: bool,
     evidence: &mut RuntimeReadEvidence,
-) -> anyhow::Result<u64> {
-    let refused = |error: bridge_tally_protocol::ledger_census::CensusError<C>| {
-        StockSummaryReadError::CensusRefused(error.safe_code())
+) -> anyhow::Result<Result<u64, &'static str>> {
+    let plan = match CensusPlan::<C>::new(mark, STOCK_CENSUS_LIMITS) {
+        Ok(plan) => plan,
+        Err(error) => return Ok(Err(error.safe_code())),
     };
-    let plan = CensusPlan::<C>::new(mark, STOCK_CENSUS_LIMITS).map_err(refused)?;
     let mut census = Census::new(plan);
     while let Some(slice) = census.next_slice() {
         let request = render(identity.company_name(), &slice);
@@ -371,21 +374,22 @@ async fn count_by_span<C: CensusCollection + Copy>(
             .combine(RuntimeReadEvidence::single(&request, sha256, bytes));
         // The parser only bounds what it will hold, as the ledger census's does; the slice's
         // width is enforced once, by the census, under its own code.
-        let guids = parse(
+        let Ok(guids) = parse(
             &body,
             identity.company_guid(),
             MAX_STANDARD_LEDGER_IDENTITY_ROWS as u64,
-        )
-        .map_err(|_| StockSummaryReadError::CensusRefused("stock_census_slice_invalid"))?;
-        census.accept(guids).map_err(refused)?;
-    }
-    match census.finish() {
-        Ok(count) => Ok(count.get()),
-        Err(bridge_tally_protocol::ledger_census::CensusError::CensusEmpty) if none_is_a_count => {
-            Ok(0)
+        ) else {
+            return Ok(Err("stock_census_slice_invalid"));
+        };
+        if let Err(error) = census.accept(guids) {
+            return Ok(Err(error.safe_code()));
         }
-        Err(error) => Err(refused(error).into()),
     }
+    Ok(match census.finish() {
+        Ok(count) => Ok(count.get()),
+        Err(CensusError::CensusEmpty) if none_is_a_count => Ok(0),
+        Err(error) => Err(error.safe_code()),
+    })
 }
 
 /// Counts the stock items, then the stock groups, and admits the read on the counts
@@ -407,7 +411,8 @@ async fn admit_on_census(
         false,
         evidence,
     )
-    .await?;
+    .await?
+    .map_err(StockSummaryReadError::CensusRefused)?;
     admit_counted_stock(mark, items, 0, tally_items)?;
     let groups = count_by_span(
         client,
@@ -418,7 +423,8 @@ async fn admit_on_census(
         true,
         evidence,
     )
-    .await?;
+    .await?
+    .map_err(StockSummaryReadError::CensusRefused)?;
     Ok(admit_counted_stock(mark, items, groups, tally_items)?)
 }
 

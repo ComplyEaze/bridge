@@ -1,6 +1,10 @@
 //! One native masters read, inside the bracket the Trial Balance read uses.
+use super::stock_summary::count_by_span;
 use super::*;
 use crate::tally::connection::compliance_estimate;
+use bridge_tally_protocol::ledger_census::{
+    render_stock_group_census_slice_request, render_stock_item_census_slice_request,
+};
 #[cfg(test)]
 use bridge_tally_protocol::native_masters::NativeMastersError;
 use bridge_tally_protocol::native_masters::{
@@ -17,7 +21,9 @@ use bridge_tally_protocol::native_voucher_type_numbering::{
     NumberingJoinError, VoucherTypeNumbering, VoucherTypeNumberingRow,
 };
 use bridge_tally_protocol::outstandings_shared::OutstandingsError;
-use bridge_tally_protocol::TallyNamedMaster;
+use bridge_tally_protocol::{
+    parse_stock_group_census_slice, parse_stock_item_census_slice, TallyNamedMaster,
+};
 use std::collections::HashSet;
 
 /// The masters a read can return: one native collection per kind, or the
@@ -91,8 +97,25 @@ pub(crate) enum MastersReadError {
         /// The largest mark this kind is admitted at: the budget over its worst row.
         limit_master_alter_id: u64,
     },
+    /// Past the mark, the kind was counted (#2753) and its count, times the
+    /// same worst-case row, is over the response budget: only the census slices
+    /// were sent. The code is the mark's own, for the same refusal.
+    #[error("masters_too_large")]
+    TooManyRows {
+        master_alter_id: u64,
+        counted_rows: u64,
+        estimated_bytes: u64,
+        limit_bytes: u64,
+        /// The most rows of this kind one read is admitted for.
+        limit_rows: u64,
+    },
+    /// The count of the kind refused, so no masters row was requested. Carries
+    /// the census's own code.
+    #[error("masters_census_refused")]
+    CensusRefused(&'static str),
     /// The collection came back and broke what its size was admitted on (the
-    /// master mark bounds the rows; the response fits the estimate).
+    /// master mark, or the census's count, bounds the rows; the response fits
+    /// the estimate), or the count was above the mark.
     #[error("masters_bound_premise_violated")]
     PremiseViolated(&'static str),
     /// The voucher-type numbering answer does not join the masters answer.
@@ -104,7 +127,8 @@ impl MastersReadError {
     pub(crate) fn safe_code(&self) -> &'static str {
         match self {
             Self::EducationUnqualified => "masters_education_unqualified",
-            Self::TooLarge { .. } => "masters_too_large",
+            Self::TooLarge { .. } | Self::TooManyRows { .. } => "masters_too_large",
+            Self::CensusRefused(_) => "masters_census_refused",
             Self::PremiseViolated(_) => "masters_bound_premise_violated",
             Self::NumberingJoin(join) => join.code(),
         }
@@ -152,6 +176,69 @@ pub(crate) fn admit_masters_size(
         });
     }
     Ok(estimate.estimated_bytes)
+}
+
+/// What one masters collection read was admitted on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MastersAdmission {
+    /// Voucher types, sent without a size estimate ([`sized_before_the_read`]).
+    Unsized,
+    /// The master mark times a worst-case row fits the budget.
+    ByMark { estimate: u64 },
+    /// Past the mark: the kind's own census, times a worst-case row, fits it.
+    ByCount { rows: u64, estimate: u64 },
+}
+
+impl MastersAdmission {
+    const fn estimate(self) -> Option<u64> {
+        match self {
+            Self::Unsized => None,
+            Self::ByMark { estimate } | Self::ByCount { estimate, .. } => Some(estimate),
+        }
+    }
+
+    /// The rows read may not outnumber the rows counted. A census that missed a
+    /// row the collection returns is refused here, loudly.
+    pub(crate) fn check_rows(self, received: usize) -> Result<(), MastersReadError> {
+        match self {
+            Self::ByCount { rows, .. } if u64::try_from(received).unwrap_or(u64::MAX) > rows => {
+                Err(MastersReadError::PremiseViolated(
+                    "masters_rows_exceed_census_count",
+                ))
+            }
+            Self::Unsized | Self::ByMark { .. } | Self::ByCount { .. } => Ok(()),
+        }
+    }
+}
+
+/// Admits a read past the mark on `rows`, the census's count of the kind. A
+/// count above the mark cannot be, as every master holds its own AlterID at or
+/// under it, so it refuses rather than admits.
+pub(crate) fn admit_counted_masters(
+    kind: NativeMasterKind,
+    master_alter_id: u64,
+    rows: u64,
+) -> Result<MastersAdmission, MastersReadError> {
+    if rows > master_alter_id {
+        return Err(MastersReadError::PremiseViolated(
+            "masters_census_exceeds_master_mark",
+        ));
+    }
+    let row_bytes = u64::try_from(masters_worst_row_bytes(kind)).unwrap_or(u64::MAX);
+    let estimate = compliance_estimate(rows, row_bytes, budget_bytes());
+    if !estimate.fits {
+        return Err(MastersReadError::TooManyRows {
+            master_alter_id,
+            counted_rows: rows,
+            estimated_bytes: estimate.estimated_bytes,
+            limit_bytes: budget_bytes(),
+            limit_rows: budget_bytes().checked_div(row_bytes).unwrap_or(0),
+        });
+    }
+    Ok(MastersAdmission::ByCount {
+        rows,
+        estimate: estimate.estimated_bytes,
+    })
 }
 
 /// The premise a read was admitted on, checked against what came back: every
@@ -603,23 +690,79 @@ async fn read_voucher_type_pair(
         .require_stable(PairedReadValidationError::MastersCollection)
 }
 
-/// One native collection read as a pair against the master mark `mark`: sized
-/// by the mark first where its kind is, then held to the premise its size was
-/// admitted on. A refusal before or during the request, or an answer Bridge
-/// cannot read, is the outer error; a broken premise is returned inside, so a
-/// caller that reads a closing extent can report a moved book first.
-async fn read_native_rows(
+/// Admits one kind's read: on the master mark, or past it, for stock groups and
+/// stock items, on that kind's own census (#2753). The other sized kinds have
+/// no census request captured from a live Tally yet, so past the mark they
+/// refuse as they did. A mark refusal or a transport failure is the outer
+/// error; what a census found and refused is returned inside, so the closing
+/// extent is read before it and a book that moved mid-census is reported as
+/// moved. An empty census refuses for both kinds: a closed company answers with
+/// the same empty collection, and an estimate of zero bytes would admit nothing.
+async fn admit_masters_read(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
     native: NativeMasterKind,
     mark: u64,
     evidence: &mut RuntimeReadEvidence,
+) -> anyhow::Result<Result<MastersAdmission, MastersReadError>> {
+    if !sized_before_the_read(native) {
+        return Ok(Ok(MastersAdmission::Unsized));
+    }
+    let over_the_mark = match admit_masters_size(native, mark) {
+        Ok(estimate) => return Ok(Ok(MastersAdmission::ByMark { estimate })),
+        Err(refused) => refused,
+    };
+    let counted = match native {
+        NativeMasterKind::StockItems => {
+            count_by_span(
+                client,
+                identity,
+                mark,
+                render_stock_item_census_slice_request,
+                parse_stock_item_census_slice,
+                false,
+                evidence,
+            )
+            .await?
+        }
+        NativeMasterKind::StockGroups => {
+            count_by_span(
+                client,
+                identity,
+                mark,
+                render_stock_group_census_slice_request,
+                parse_stock_group_census_slice,
+                false,
+                evidence,
+            )
+            .await?
+        }
+        NativeMasterKind::VoucherTypes
+        | NativeMasterKind::Godowns
+        | NativeMasterKind::Units
+        | NativeMasterKind::CostCentres
+        | NativeMasterKind::CostCategories => return Err(over_the_mark.into()),
+    };
+    Ok(counted
+        .map_err(MastersReadError::CensusRefused)
+        .and_then(|rows| admit_counted_masters(native, mark, rows)))
+}
+
+/// One native collection read as a pair against the master mark `mark`, held
+/// to the premise its size was admitted on. A refusal during the request, or an
+/// answer Bridge cannot read, is the outer error; a broken premise is returned
+/// inside, so a caller that reads a closing extent can report a moved book
+/// first.
+async fn read_native_rows(
+    client: &TallyClient,
+    identity: &VerifiedCompanyIdentity,
+    native: NativeMasterKind,
+    mark: u64,
+    admission: MastersAdmission,
+    evidence: &mut RuntimeReadEvidence,
     first_pair_differed: &mut Option<RuntimeReadEvidence>,
 ) -> anyhow::Result<Result<NativeMasters, MastersReadError>> {
-    let estimate = sized_before_the_read(native)
-        .then(|| admit_masters_size(native, mark))
-        .transpose()?;
-    let limit = limit_for(native, estimate);
+    let limit = limit_for(native, admission.estimate());
     let request = render_native_masters_request(native, identity.company_name());
     let (xml, bytes, hash) = if native == NativeMasterKind::VoucherTypes {
         // Voucher types only, and one more pair at most (protocol reference
@@ -635,7 +778,9 @@ async fn read_native_rows(
         .clone()
         .combine(RuntimeReadEvidence::paired(&request, hash, bytes));
     let masters = parse_native_masters(native, &xml, identity.company_guid())?;
-    Ok(check_masters_premise(&masters.rows, mark, bytes, limit).map(|()| masters))
+    Ok(check_masters_premise(&masters.rows, mark, bytes, limit)
+        .and_then(|()| admission.check_rows(masters.rows.len()))
+        .map(|()| masters))
 }
 
 /// The series-level numbering of the voucher types `rows`, read as a second
@@ -832,10 +977,10 @@ impl TallyRuntime {
                     }
                     bracket_verified_company_identity(&client, &identity).await?;
                     let extent = client.fetch_company_book_extent(&identity).await?;
-                    // A response Bridge cannot read refuses at once. Only a
-                    // broken size premise, the numbering's included, and a
-                    // numbering that does not join are held until the closing
-                    // extent is read: a book that moved mid-read is reported
+                    // A response Bridge cannot read refuses at once. Only what
+                    // a census refused (#2753), a broken size premise, the
+                    // numbering's included, and a numbering that does not join
+                    // are held until the closing extent is read: a book that moved mid-read is reported
                     // as moved, not as the rows its new masters added.
                     let mut first_pair_differed = None;
                     let held: Result<MastersRows, MastersReadError> = match kind {
@@ -844,16 +989,25 @@ impl TallyRuntime {
                                 .master_alter_id_high_water()
                                 .ok_or(OutstandingsError::MasterWitnessAbsent)?
                                 .get();
-                            match read_native_rows(
-                                &client,
-                                &identity,
-                                native,
-                                mark,
-                                &mut evidence,
-                                &mut first_pair_differed,
-                            )
-                            .await?
-                            {
+                            let admitted =
+                                admit_masters_read(&client, &identity, native, mark, &mut evidence)
+                                    .await?;
+                            let read = match admitted {
+                                Err(refused) => Err(refused),
+                                Ok(admission) => {
+                                    read_native_rows(
+                                        &client,
+                                        &identity,
+                                        native,
+                                        mark,
+                                        admission,
+                                        &mut evidence,
+                                        &mut first_pair_differed,
+                                    )
+                                    .await?
+                                }
+                            };
+                            match read {
                                 Err(violated) => Err(violated),
                                 // Voucher types only: the series-level numbering is
                                 // a second collection, read and compared the same
@@ -955,6 +1109,7 @@ impl TallyRuntime {
                         &identity,
                         NativeMasterKind::VoucherTypes,
                         master_mark,
+                        MastersAdmission::Unsized,
                         &mut evidence,
                         &mut first_pair_differed,
                     )

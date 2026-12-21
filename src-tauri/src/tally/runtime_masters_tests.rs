@@ -5,15 +5,19 @@
 //! second collection, the series-level numbering, as a second pair between the
 //! first and the closing extent.
 use super::masters::{
-    admit_candidate_stock_item_read, admit_masters_size, admit_stock_groups, admit_stock_units,
-    check_masters_premise, check_numbering_premise, limit_for, sized_before_the_read,
-    AdmittedCandidateRead, MastersRead, StockItemCountMismatch, StockItemReadKind,
-    StockItemReadKindError, StockItemReadSize,
+    admit_candidate_stock_item_read, admit_counted_masters, admit_masters_size, admit_stock_groups,
+    admit_stock_units, check_masters_premise, check_numbering_premise, limit_for,
+    sized_before_the_read, AdmittedCandidateRead, MastersAdmission, MastersRead,
+    StockItemCountMismatch, StockItemReadKind, StockItemReadKindError, StockItemReadSize,
 };
 use super::trial_balance_tests::{
     companies, config, decode, education, extents, identity, pair, status, xml, GUID,
 };
 use super::*;
+use bridge_tally_protocol::ledger_census::{
+    render_stock_group_census_slice_request, render_stock_item_census_slice_request, CensusLimits,
+    CensusPlan, StockGroups, StockItems,
+};
 use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
     NativeMastersError, MASTERS_RESPONSE_BUDGET_BYTES,
@@ -554,7 +558,13 @@ async fn groups_are_read_by_the_group_snapshot_with_no_size_admission() {
 
 #[tokio::test]
 async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
-    for kind in SIZED_KINDS {
+    // Stock groups and stock items are counted past the mark instead (#2753).
+    let refused_on_the_mark: Vec<_> = SIZED_KINDS
+        .into_iter()
+        .filter(|kind| !COUNTED_KINDS.contains(kind))
+        .collect();
+    assert_eq!(refused_on_the_mark.len(), 4);
+    for kind in refused_on_the_mark {
         let mark = largest_admitted_mark(kind) + 1;
         let (result, dispatched) =
             run(opening(extent_with_mark(mark)), MastersKind::Native(kind)).await;
@@ -579,6 +589,278 @@ async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
         );
         // Mode probe, identity and the opening extent: no collection request.
         assert_eq!(dispatched, 7, "{kind:?}");
+    }
+}
+
+/// The kinds counted by their own census past the mark (#2753).
+const COUNTED_KINDS: [NativeMasterKind; 2] =
+    [NativeMasterKind::StockGroups, NativeMasterKind::StockItems];
+
+/// A census answer captured on BRIDGE STOCK LAB, its company GUID (and so every
+/// row's GUID prefix) read as the test company's.
+fn stock_lab_census(name: &str) -> String {
+    let path = format!(
+        "{}/crates/bridge-tally-protocol/tests/fixtures/{name}.utf16le.xml",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    decode(&std::fs::read(path).unwrap()).replace("1edb9b05-8d35-4c0c-9959-dce655730463", GUID)
+}
+
+/// The captured census of a counted kind: 55 stock items, or three stock groups.
+fn census_of(kind: NativeMasterKind) -> String {
+    stock_lab_census(match kind {
+        NativeMasterKind::StockItems => "stock_item_census_slice_stock_lab_200_300_live",
+        NativeMasterKind::StockGroups => "stock_group_census_slice_stock_lab_0_300_live",
+        other => panic!("{other:?} has no census"),
+    })
+}
+
+/// `census` cut after its first `keep` rows of `tag`.
+fn census_cut_to(census: &str, tag: &str, keep: usize) -> String {
+    let rows: Vec<_> = census
+        .match_indices(&format!("<{tag} "))
+        .map(|(at, _)| at)
+        .collect();
+    assert!(rows.len() > keep);
+    let end = census.find("</COLLECTION>").unwrap();
+    format!("{}{}", &census[..rows[keep]], &census[end..])
+}
+
+/// The one census request a counted read of `kind` sends at `mark`: a slice of
+/// 4,000 AlterIDs covers any mark up to that.
+fn census_request(kind: NativeMasterKind, mark: u64) -> String {
+    let limits = CensusLimits {
+        slice_width: 4_000,
+        max_slices: 100,
+    };
+    let identity = identity();
+    let company = identity.company_name();
+    if kind == NativeMasterKind::StockItems {
+        let plan = CensusPlan::<StockItems>::new(mark, limits).unwrap();
+        assert_eq!(plan.slices().len(), 1);
+        render_stock_item_census_slice_request(company, &plan.slices()[0])
+    } else {
+        let plan = CensusPlan::<StockGroups>::new(mark, limits).unwrap();
+        assert_eq!(plan.slices().len(), 1);
+        render_stock_group_census_slice_request(company, &plan.slices()[0])
+    }
+}
+
+fn body_hash(request: &str) -> String {
+    sha256_hex(&bridge_tally_protocol::encode_tally_xml_request_utf16le(
+        request,
+    ))
+}
+
+/// How many requests carried exactly `request`'s body.
+fn times_sent(observed: &[ObservedRequest], request: &str) -> usize {
+    let hash = body_hash(request);
+    observed
+        .iter()
+        .filter(|observed| observed.request_body_sha256 == hash)
+        .count()
+}
+
+/// The opening at `mark`, one census slice, then `rest` as pairs.
+fn counted_plans(mark: u64, census: String, rest: Vec<String>) -> Vec<ScenarioPlan> {
+    let mut plans = opening(extent_with_mark(mark));
+    plans.push(xml(census));
+    for answer in rest {
+        pair(&mut plans, xml(answer));
+    }
+    plans
+}
+
+/// One past the mark, the kind is counted in one request and its list then read
+/// by the same request as at the mark, whole. At the mark no census is sent.
+#[tokio::test]
+async fn past_the_mark_a_counted_kind_is_counted_then_read_whole() {
+    for kind in COUNTED_KINDS {
+        let largest = largest_admitted_mark(kind);
+        let collection = capture(kind);
+        let list_request = render_native_masters_request(kind, identity().company_name());
+
+        let (result, observed) = run_observed(
+            complete(
+                extent_with_mark(largest),
+                collection.clone(),
+                extent_with_mark(largest),
+            ),
+            MastersKind::Native(kind),
+        )
+        .await;
+        assert!(result.is_ok(), "{kind:?}: {:?}", result.err());
+        assert_eq!(observed.len(), 18, "{kind:?}");
+        assert_eq!(times_sent(&observed, &census_request(kind, largest)), 0);
+        assert_eq!(times_sent(&observed, &list_request), 2);
+
+        let mark = largest + 1;
+        let mut plans = counted_plans(
+            mark,
+            census_of(kind),
+            vec![collection, extent_with_mark(mark)],
+        );
+        let companies = xml(companies());
+        plans.extend([companies.clone(), status(), companies]);
+        let (result, observed) = run_observed(plans, MastersKind::Native(kind)).await;
+        let (read, _) = result.unwrap_or_else(|error| panic!("{kind:?}: {error:?}"));
+        let MastersRows::Native(masters) = read.rows else {
+            panic!("{kind:?}: a native read");
+        };
+        assert_eq!(masters.rows.len(), captured_rows(kind), "{kind:?}");
+        // The whole read and the one census slice.
+        assert_eq!(observed.len(), 18 + 1, "{kind:?}");
+        assert_eq!(times_sent(&observed, &census_request(kind, mark)), 1);
+        assert_eq!(times_sent(&observed, &list_request), 2);
+    }
+}
+
+/// A census that counted fewer rows than the list holds refuses after the
+/// closing extent, and returns no list.
+#[tokio::test]
+async fn a_counted_read_with_more_rows_than_the_census_refuses() {
+    for (kind, tag) in [
+        (NativeMasterKind::StockItems, "STOCKITEM"),
+        (NativeMasterKind::StockGroups, "STOCKGROUP"),
+    ] {
+        let mark = largest_admitted_mark(kind) + 1;
+        let short = census_cut_to(&census_of(kind), tag, captured_rows(kind) - 1);
+        let (result, dispatched) = run(
+            counted_plans(mark, short, vec![capture(kind), extent_with_mark(mark)]),
+            MastersKind::Native(kind),
+        )
+        .await;
+        let error = result.expect_err("refused");
+        assert!(
+            matches!(
+                cause::<MastersReadError>(&error),
+                Some(MastersReadError::PremiseViolated(
+                    "masters_rows_exceed_census_count"
+                ))
+            ),
+            "{kind:?}: {error:?}"
+        );
+        assert_eq!(dispatched, 15 + 1, "{kind:?}");
+    }
+}
+
+/// A census that found nothing is not a count of none: a closed company answers
+/// with the same body. It refuses before the list request, and is reported as a
+/// moved book when the mark moved meanwhile.
+#[tokio::test]
+async fn an_empty_census_refuses_before_the_list_and_a_moved_book_is_said_first() {
+    for (kind, code) in [
+        (NativeMasterKind::StockItems, "stock_item_span_census_empty"),
+        (
+            NativeMasterKind::StockGroups,
+            "stock_group_span_census_empty",
+        ),
+    ] {
+        let mark = largest_admitted_mark(kind) + 1;
+        for (closing_mark, moved) in [(mark, false), (mark + 1, true)] {
+            let empty = stock_lab_census("stock_item_census_slice_stock_lab_empty_live");
+            let (result, observed) = run_observed(
+                counted_plans(mark, empty, vec![extent_with_mark(closing_mark)]),
+                MastersKind::Native(kind),
+            )
+            .await;
+            let error = result.expect_err("refused");
+            if moved {
+                assert!(
+                    matches!(
+                        cause::<PairedReadValidationError>(&error),
+                        Some(PairedReadValidationError::MastersExtent)
+                    ),
+                    "{kind:?}: {error:?}"
+                );
+            } else {
+                let refused = cause::<MastersReadError>(&error).expect("a census refusal");
+                assert!(
+                    matches!(refused, MastersReadError::CensusRefused(found) if *found == code),
+                    "{kind:?}: {error:?}"
+                );
+                assert_eq!(refused.safe_code(), "masters_census_refused");
+            }
+            // The opening, the census slice and the closing extent: no list.
+            assert_eq!(observed.len(), 7 + 1 + 4, "{kind:?}");
+            let list = render_native_masters_request(kind, identity().company_name());
+            assert_eq!(times_sent(&observed, &list), 0, "{kind:?}");
+        }
+    }
+}
+
+/// A mark past 100 slices of 4,000 refuses without sending a census request.
+#[tokio::test]
+async fn a_mark_past_the_census_reach_refuses_without_counting() {
+    for (kind, code) in [
+        (
+            NativeMasterKind::StockItems,
+            "stock_item_span_too_many_slices",
+        ),
+        (
+            NativeMasterKind::StockGroups,
+            "stock_group_span_too_many_slices",
+        ),
+    ] {
+        let mut plans = opening(extent_with_mark(400_001));
+        pair(&mut plans, xml(extent_with_mark(400_001)));
+        let (result, dispatched) = run(plans, MastersKind::Native(kind)).await;
+        let error = result.expect_err("refused");
+        assert!(
+            matches!(
+                cause::<MastersReadError>(&error),
+                Some(MastersReadError::CensusRefused(found)) if *found == code
+            ),
+            "{kind:?}: {error:?}"
+        );
+        assert_eq!(dispatched, 7 + 4, "{kind:?}");
+    }
+}
+
+/// The count admits as many rows as the mark would have, whatever the mark; one
+/// more refuses with the count and its limit; a count above the mark refuses.
+#[test]
+fn a_count_admits_the_rows_one_read_holds_and_no_more() {
+    for (kind, most) in [
+        (NativeMasterKind::StockItems, 489),
+        (NativeMasterKind::StockGroups, 1_160),
+    ] {
+        let row_bytes = u64::try_from(masters_worst_row_bytes(kind)).unwrap();
+        let admitted = admit_counted_masters(kind, 300_000, most).expect("fits");
+        assert_eq!(
+            admitted,
+            MastersAdmission::ByCount {
+                rows: most,
+                estimate: most * row_bytes
+            }
+        );
+        assert!(admitted.check_rows(usize::try_from(most).unwrap()).is_ok());
+        assert!(matches!(
+            admitted.check_rows(usize::try_from(most).unwrap() + 1),
+            Err(MastersReadError::PremiseViolated(
+                "masters_rows_exceed_census_count"
+            ))
+        ));
+        assert!(matches!(
+            admit_counted_masters(kind, 300_000, most + 1),
+            Err(ref error @ MastersReadError::TooManyRows {
+                master_alter_id: 300_000,
+                counted_rows,
+                estimated_bytes,
+                limit_bytes: 16_000_000,
+                limit_rows,
+            }) if counted_rows == most + 1
+                && estimated_bytes == (most + 1) * row_bytes
+                && limit_rows == most
+                && error.safe_code() == "masters_too_large"
+        ));
+        assert!(admit_counted_masters(kind, 100, 100).is_ok());
+        assert!(matches!(
+            admit_counted_masters(kind, 100, 101),
+            Err(MastersReadError::PremiseViolated(
+                "masters_census_exceeds_master_mark"
+            ))
+        ));
     }
 }
 

@@ -12,6 +12,8 @@ number of the next build is chosen when it is released.
 The version boundary between the published MIT-licensed `v0.1.0` release and
 Apache-2.0 builds from current source stays unambiguous.
 
+- `masters` no longer refuses the stock groups or stock items of a book only because its master-alteration mark is past the size limit (1,160 for stock groups, 489 for stock items). Past it, ComplyEaze Bridge first counts that kind by AlterID span, one request for each 4,000 AlterIDs, then reads the whole list when the count is at most the same number. A larger count is still refused as `masters_too_large`, and its `size` now carries `counted_items` and `limit_items`. A count that cannot be made is refused as `masters_census_refused`: that includes a mark above 400,000, and a book past the mark that holds none of that kind. The other kinds are refused on the mark as before. PARTIAL: tested on captured answers only; the counted read has not been run against a live book (part of #2753).
+
 ## [0.9.0] - 2026-12-05
 
 ### In plain words: ComplyEaze Bridge 0.9.0, since 0.8.0 (3 Dec 2026)

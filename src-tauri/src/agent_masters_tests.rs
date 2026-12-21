@@ -447,9 +447,7 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     assert!(!description.contains("`itc_eligible` (true"));
     // The kind's reach, its cut-off and what is unmeasured.
     assert!(description.contains("refused past 16,344 UTF-16 units"));
-    assert!(description.contains(
-        "a limit of 489 refuses, by arithmetic, both client books measured, not tried on them"
-    ));
+    assert!(description.contains("The counted read has not been run against a live book."));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
     assert!(description.contains("such as text, a reference or CDATA directly in the list"));
@@ -1744,7 +1742,7 @@ async fn an_item_without_entries_says_that_its_group_and_the_company_were_not_re
     assert!(!mentions("not the screen's setting"));
     assert!(mentions("a zero-row stock-item answer"));
     assert!(mentions(
-        "so a limit of 489 refuses, by arithmetic, both client books measured"
+        "The counted read has not been run against a live book"
     ));
     assert!(!mentions("stock item count"));
     assert!(mentions("past 16,344 UTF-16 units"));
@@ -1920,24 +1918,75 @@ async fn a_tally_error_inside_a_list_refuses_the_read_through_the_tool() {
     assert_eq!(one.requests(), REFUSED_AT_ONCE);
 }
 
+/// Past the mark the items are counted first (#2753): a count that fits is read
+/// whole, and a census that found no item refuses, naming its cause.
 #[tokio::test]
-async fn a_book_over_the_stock_item_mark_is_refused_with_the_mark_it_is_read_at() {
+async fn a_book_over_the_stock_item_mark_is_counted_then_read_or_refused() {
+    let census = |name: &str| {
+        let path = format!(
+            "{}/crates/bridge-tally-protocol/tests/fixtures/{name}.utf16le.xml",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        xml(decode(&std::fs::read(path).unwrap())
+            .replace("1edb9b05-8d35-4c0c-9959-dce655730463", GUID))
+    };
     let largest = u64::try_from(
         MASTERS_RESPONSE_BUDGET_BYTES / masters_worst_row_bytes(NativeMasterKind::StockItems),
     )
     .unwrap();
     assert_eq!(largest, 489);
-    let one = OneServer::spawn(through_opening_extent(14, largest + 1));
+    // Identity, the runtime read's mode probe and identity, and the opening extent.
+    let before_the_census = 4 + 3 + 4;
+
+    let mut plans = first_page_plans_at(capture("stock_items"), 14, largest + 1);
+    plans.insert(
+        before_the_census,
+        census("stock_item_census_slice_stock_lab_200_300_live"),
+    );
+    let one = OneServer::spawn(plans);
+    let response = one.call(args("stock_items", 0, 500, None)).await;
+    assert_eq!(result(&response)["total"], 12);
+    // The census slice, then the list pair, the closing extent, identity and mode.
+    assert_eq!(one.requests(), before_the_census + 1 + 4 + 4 + 3);
+
+    let mut plans = through_opening_extent(14, largest + 1);
+    plans.push(census("stock_item_census_slice_stock_lab_empty_live"));
+    pair(&mut plans, xml(extents(14, largest + 1)));
+    let one = OneServer::spawn(plans);
     let refused = one.call(args("stock_items", 0, 500, None)).await;
     let refusal = error(&refused);
-    assert_eq!(refusal["code"], "masters_too_large");
-    assert_eq!(refusal["size"]["master_alter_id"], largest + 1);
-    assert_eq!(refusal["size"]["limit_master_alter_id"], largest);
-    assert_eq!(one.requests(), 4 + 3 + 4);
+    assert_eq!(refusal["code"], "masters_census_refused");
+    assert_eq!(refusal["cause"], "stock_item_span_census_empty");
+    assert_eq!(
+        refusal["remediation"],
+        crate::agent::refusal_remediation("masters_census_refused").unwrap()
+    );
+    assert!(refusal.get("size").is_none());
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), before_the_census + 1 + 4);
+
     // At the mark itself the kind is read.
     let one = OneServer::spawn(first_page_plans_at(capture("stock_items"), 14, largest));
     let response = one.call(args("stock_items", 0, 500, None)).await;
     assert_eq!(result(&response)["total"], 12);
+}
+
+/// A counted refusal carries the count and the most one read is admitted for.
+#[test]
+fn a_counted_masters_refusal_carries_the_counted_items_in_its_size() {
+    let error = anyhow::Error::new(crate::tally::runtime::MastersReadError::TooManyRows {
+        master_alter_id: 300_000,
+        counted_rows: 490,
+        estimated_bytes: 16_010_000,
+        limit_bytes: 16_000_000,
+        limit_rows: 489,
+    });
+    let size = crate::agent::read_size_refusal(&error).expect("a size refusal");
+    assert_eq!(size.master_alter_id, 300_000);
+    assert_eq!(size.estimated_bytes, 16_010_000);
+    assert_eq!(size.limit_bytes, 16_000_000);
+    assert_eq!(size.limit_master_alter_id, 489);
+    assert_eq!(size.counted_items, Some((490, 489)));
 }
 
 #[tokio::test]

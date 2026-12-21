@@ -8,7 +8,6 @@ use crate::tally::stock_item_create::{
     CreateRenderRefusal, DraftRefusal, ItemNameNotAbsent, NotGoodsSibling, SiblingRefusal,
     StockItemCatalogueError,
 };
-use crate::tally::stock_item_verified::{ReadBackVerdict, StockItemImportOutcome};
 
 /// A failure code made from a declared variant. Its constructor is private to this module, so
 /// every value is one of the strings the enums below declare.
@@ -300,7 +299,6 @@ failure_codes! {
 
 failure_codes! {
     /// The typed refusals of the proposed stock-item Create flow (#1381).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) enum StockItemCreateCode {
         ReadUnreadable = "stock_item_read_unreadable",
         NoItems = "stock_item_no_items",
@@ -327,14 +325,6 @@ failure_codes! {
         ReviewLayoutText = "import_review_layout_text",
         ReviewFormatText = "import_review_format_text",
         ReviewTooLarge = "master_review_too_large",
-        CreateApplicationFailure = "stock_item_create_application_failure",
-        AlteredExisting = "stock_item_altered_existing",
-        CountersNotClean = "stock_item_counters_not_clean",
-        CountersUnreported = "stock_item_counters_unreported",
-        ReadBackDiffers = "stock_item_read_back_differs",
-        ReadBackNotFoundOnce = "stock_item_read_back_not_found_once",
-        ReadBackNotNew = "stock_item_read_back_not_new",
-        ReadBackOtherCompany = "stock_item_read_back_other_company",
     }
 }
 
@@ -398,34 +388,6 @@ pub(crate) fn create_render_refusal_code(error: &CreateRenderRefusal) -> StockIt
     match error {
         CreateRenderRefusal::TextNotPlain { .. } => StockItemCreateCode::TextNotPlain,
         CreateRenderRefusal::TextNeedsEscaping { .. } => StockItemCreateCode::TextNeedsEscaping,
-    }
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn stock_item_outcome_code(
-    outcome: &StockItemImportOutcome,
-) -> Option<StockItemCreateCode> {
-    match outcome {
-        StockItemImportOutcome::ApplicationFailure => {
-            Some(StockItemCreateCode::CreateApplicationFailure)
-        }
-        StockItemImportOutcome::CountersClean(_) => None,
-        StockItemImportOutcome::AlteredExisting { .. } => {
-            Some(StockItemCreateCode::AlteredExisting)
-        }
-        StockItemImportOutcome::NotClean { .. } => Some(StockItemCreateCode::CountersNotClean),
-        StockItemImportOutcome::Unreported => Some(StockItemCreateCode::CountersUnreported),
-    }
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn stock_item_read_back_code(verdict: &ReadBackVerdict) -> Option<StockItemCreateCode> {
-    match verdict {
-        ReadBackVerdict::Equal(_) => None,
-        ReadBackVerdict::Differs { .. } => Some(StockItemCreateCode::ReadBackDiffers),
-        ReadBackVerdict::NotFoundOnce { .. } => Some(StockItemCreateCode::ReadBackNotFoundOnce),
-        ReadBackVerdict::NotNew => Some(StockItemCreateCode::ReadBackNotNew),
-        ReadBackVerdict::OtherCompany => Some(StockItemCreateCode::ReadBackOtherCompany),
     }
 }
 

@@ -3,10 +3,8 @@ use crate::tally::stock_item_create::{
     CreateRenderRefusal, DraftRefusal, DraftText, ItemNameNotAbsent, NotGoodsSibling, SiblingField,
     SiblingRefusal, StockItemCatalogueError,
 };
-use crate::tally::stock_item_verified::{ReadBackVerdict, StockItemImportOutcome};
 use bridge_tally_core::master_name_index::{MasterKind, MasterNameIndexError, NameCollision, Via};
 use bridge_tally_protocol::native_masters::NativeMastersError;
-use bridge_tally_protocol::ImportCounters;
 
 /// Each declared variant beside the string its failure site wrote before it was typed, written out
 /// here rather than read from the enum, so a changed string fails a test (#1942).
@@ -1527,38 +1525,6 @@ const STOCK_ITEM_CREATE: &[(StockItemCreateCode, &str)] = &[
         StockItemCreateCode::ReviewTooLarge,
         "master_review_too_large",
     ),
-    (
-        StockItemCreateCode::CreateApplicationFailure,
-        "stock_item_create_application_failure",
-    ),
-    (
-        StockItemCreateCode::AlteredExisting,
-        "stock_item_altered_existing",
-    ),
-    (
-        StockItemCreateCode::CountersNotClean,
-        "stock_item_counters_not_clean",
-    ),
-    (
-        StockItemCreateCode::CountersUnreported,
-        "stock_item_counters_unreported",
-    ),
-    (
-        StockItemCreateCode::ReadBackDiffers,
-        "stock_item_read_back_differs",
-    ),
-    (
-        StockItemCreateCode::ReadBackNotFoundOnce,
-        "stock_item_read_back_not_found_once",
-    ),
-    (
-        StockItemCreateCode::ReadBackNotNew,
-        "stock_item_read_back_not_new",
-    ),
-    (
-        StockItemCreateCode::ReadBackOtherCompany,
-        "stock_item_read_back_other_company",
-    ),
 ];
 
 #[test]
@@ -1573,15 +1539,6 @@ fn stock_code_strings_match_addendum() {
 fn every_stock_refusal_variant_has_exactly_one_code() {
     let unreadable = NativeMastersError::CollectionAbsent;
     let index = || MasterNameIndexError::NoNames { master: 0 };
-    let counters = ImportCounters {
-        created: 0,
-        altered: 0,
-        deleted: 0,
-        ignored: 0,
-        errors: 0,
-        cancelled: 0,
-        exceptions: 0,
-    };
 
     assert_eq!(
         stock_item_catalogue_refusal_code(&StockItemCatalogueError::Unreadable(unreadable)),
@@ -1724,48 +1681,6 @@ fn every_stock_refusal_variant_has_exactly_one_code() {
             field: DraftText::HsnDescription,
         }),
         StockItemCreateCode::TextNeedsEscaping
-    );
-
-    assert_eq!(
-        stock_item_outcome_code(&StockItemImportOutcome::ApplicationFailure),
-        Some(StockItemCreateCode::CreateApplicationFailure)
-    );
-    assert_eq!(
-        stock_item_outcome_code(&StockItemImportOutcome::AlteredExisting {
-            counters,
-            line_errors: 0,
-        }),
-        Some(StockItemCreateCode::AlteredExisting)
-    );
-    assert_eq!(
-        stock_item_outcome_code(&StockItemImportOutcome::NotClean {
-            counters,
-            line_errors: 0,
-        }),
-        Some(StockItemCreateCode::CountersNotClean)
-    );
-    assert_eq!(
-        stock_item_outcome_code(&StockItemImportOutcome::Unreported),
-        Some(StockItemCreateCode::CountersUnreported)
-    );
-
-    assert_eq!(
-        stock_item_read_back_code(&ReadBackVerdict::Differs {
-            fields: vec![SiblingField::Parent],
-        }),
-        Some(StockItemCreateCode::ReadBackDiffers)
-    );
-    assert_eq!(
-        stock_item_read_back_code(&ReadBackVerdict::NotFoundOnce { rows: 1 }),
-        Some(StockItemCreateCode::ReadBackNotFoundOnce)
-    );
-    assert_eq!(
-        stock_item_read_back_code(&ReadBackVerdict::NotNew),
-        Some(StockItemCreateCode::ReadBackNotNew)
-    );
-    assert_eq!(
-        stock_item_read_back_code(&ReadBackVerdict::OtherCompany),
-        Some(StockItemCreateCode::ReadBackOtherCompany)
     );
 }
 
@@ -2160,14 +2075,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        77, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
+        69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
         10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        80, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
+        72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
         17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
     ]
     .iter()

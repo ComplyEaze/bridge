@@ -1927,8 +1927,24 @@ async fn a_book_over_the_stock_item_mark_is_counted_then_read_or_refused() {
             "{}/crates/bridge-tally-protocol/tests/fixtures/{name}.utf16le.xml",
             env!("CARGO_MANIFEST_DIR")
         );
-        xml(decode(&std::fs::read(path).unwrap())
-            .replace("1edb9b05-8d35-4c0c-9959-dce655730463", GUID))
+        decode(&std::fs::read(path).unwrap()).replace("1edb9b05-8d35-4c0c-9959-dce655730463", GUID)
+    };
+    // The captured census's first row, `count` times, each under its own GUID.
+    let census_of = |count: usize| {
+        let captured = census("stock_item_census_slice_stock_lab_200_300_live");
+        let rows: Vec<_> = captured.match_indices("<STOCKITEM ").collect();
+        let (first, second) = (rows[0].0, rows[1].0);
+        let end = captured.find("</COLLECTION>").unwrap();
+        let row = &captured[first..second];
+        let suffix = row.find(GUID).unwrap() + GUID.len() + 1;
+        let repeated: String = (1..=count)
+            .map(|n| format!("{}{n:08x}{}", &row[..suffix], &row[suffix + 8..]))
+            .collect();
+        xml(format!(
+            "{}{repeated}{}",
+            &captured[..first],
+            &captured[end..]
+        ))
     };
     let largest = u64::try_from(
         MASTERS_RESPONSE_BUDGET_BYTES / masters_worst_row_bytes(NativeMasterKind::StockItems),
@@ -1939,18 +1955,29 @@ async fn a_book_over_the_stock_item_mark_is_counted_then_read_or_refused() {
     let before_the_census = 4 + 3 + 4;
 
     let mut plans = first_page_plans_at(capture("stock_items"), 14, largest + 1);
-    plans.insert(
-        before_the_census,
-        census("stock_item_census_slice_stock_lab_200_300_live"),
-    );
+    plans.insert(before_the_census, census_of(12));
     let one = OneServer::spawn(plans);
     let response = one.call(args("stock_items", 0, 500, None)).await;
     assert_eq!(result(&response)["total"], 12);
     // The census slice, then the list pair, the closing extent, identity and mode.
     assert_eq!(one.requests(), before_the_census + 1 + 4 + 4 + 3);
 
+    // One item more than a read holds: the count and its limit are said.
+    let mut plans = through_opening_extent(14, 3_000);
+    plans.push(census_of(490));
+    pair(&mut plans, xml(extents(14, 3_000)));
+    let one = OneServer::spawn(plans);
+    let refused = one.call(args("stock_items", 0, 500, None)).await;
+    let refusal = error(&refused);
+    assert_eq!(refusal["code"], "masters_too_large");
+    assert_eq!(refusal["size"]["master_alter_id"], 3_000);
+    assert_eq!(refusal["size"]["counted_items"], 490);
+    assert_eq!(refusal["size"]["limit_items"], 489);
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), before_the_census + 1 + 4);
+
     let mut plans = through_opening_extent(14, largest + 1);
-    plans.push(census("stock_item_census_slice_stock_lab_empty_live"));
+    plans.push(xml(census("stock_item_census_slice_stock_lab_empty_live")));
     pair(&mut plans, xml(extents(14, largest + 1)));
     let one = OneServer::spawn(plans);
     let refused = one.call(args("stock_items", 0, 500, None)).await;

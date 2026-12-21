@@ -641,23 +641,30 @@ the same requests `stock_summary` counts with, and the count admits the same sin
 most 1,160 stock groups or 489 stock items. So a book with a mark of 100,000 sends 25 counting
 requests before the read. More are refused before the read as `masters_too_large`, with
 `counted_items` and `limit_items` in `size` (for stock groups too; `limit_master_alter_id`
-then carries the same limit). A count that could not be made refuses as
-`masters_census_refused`, with the census's own code in `error.cause`; one that found none
-does too (`stock_item_span_census_empty`, `stock_group_span_census_empty`), because a closed
-company answers the same way, so a company past the mark that holds no stock group or no stock
-item is refused, where one under the mark lists none. Tally's own item count is not compared.
-A count above the mark, or a read returning more rows than were counted, refuses as
-`masters_bound_premise_violated`. Each of these is reported as `masters_extent_changed`
-instead when the book moved meanwhile. The counted read is PARTIAL: it is tested on captured
-answers and has not been run against a live book. The other sized kinds have no counting
-request captured from a live Tally, so they still refuse past their mark.
+then carries the same limit). A count Bridge refuses is reported as
+`masters_census_refused`, with the census's own code in `error.cause`: a mark past 400,000, a
+slice holding more rows than its span, a GUID twice, or an answer that did not read. (A request
+that fails on the way is `masters_read_failed`, as for any read.) A count of none is refused too
+(`stock_item_span_census_empty`, `stock_group_span_census_empty`), because it cannot be told
+from a company Tally no longer has open (what a closed company answers to these requests is not
+measured). So a company past the mark that holds no stock group or no stock item is refused,
+where one under the mark lists none.
+
+A count above the mark, or a read returning any other number of rows than were counted, refuses
+as `masters_bound_premise_violated`. Each of these is reported as `masters_extent_changed`
+instead when the book moved meanwhile. Tally's own item count is not compared, so a count that
+came out too low is found only after the list was read, by that difference, and the list may by
+then have been larger than the budget. The counted read is PARTIAL: it is tested on captured
+counts and lists that come from different synthetic books, joined and cut to match in the tests,
+and has not been run against a live book. The other sized kinds have no counting request
+captured from a live Tally, so they still refuse past their mark.
 
 The size rests on premises that are checked after the read, not assumed. For
 every kind but `groups`, each row's length is checked against the assumed
 worst-case row (`masters_row_exceeds_bound`), and the rows, their AlterIDs and
 the response size (each collection is read twice, and the size check runs after
-both reads) are checked against the mark and the admitted size: more rows
-than the mark, an AlterID above it, a repeated AlterID or an oversize response
+both reads) are checked against the mark, or the count, and the admitted size: more rows
+than the mark, a different number than were counted, an AlterID above it, a repeated AlterID or an oversize response
 refuses the whole read as `masters_bound_premise_violated`, unless the closing
 extent shows the book moved, which is reported instead
 (`masters_extent_changed`). The voucher types' numbering answer is held to

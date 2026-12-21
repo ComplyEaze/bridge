@@ -197,15 +197,14 @@ impl MastersAdmission {
         }
     }
 
-    /// The rows read may not outnumber the rows counted. A census that missed a
-    /// row the collection returns is refused here, loudly.
+    /// The rows read must be exactly the rows counted, as the ledger read holds
+    /// its list to its own count. Fewer would be a short list returned as a
+    /// whole one; more, a census that missed a row.
     pub(crate) fn check_rows(self, received: usize) -> Result<(), MastersReadError> {
         match self {
-            Self::ByCount { rows, .. } if u64::try_from(received).unwrap_or(u64::MAX) > rows => {
-                Err(MastersReadError::PremiseViolated(
-                    "masters_rows_exceed_census_count",
-                ))
-            }
+            Self::ByCount { rows, .. } if u64::try_from(received).ok() != Some(rows) => Err(
+                MastersReadError::PremiseViolated("masters_rows_differ_from_census_count"),
+            ),
             Self::Unsized | Self::ByMark { .. } | Self::ByCount { .. } => Ok(()),
         }
     }
@@ -696,8 +695,9 @@ async fn read_voucher_type_pair(
 /// refuse as they did. A mark refusal or a transport failure is the outer
 /// error; what a census found and refused is returned inside, so the closing
 /// extent is read before it and a book that moved mid-census is reported as
-/// moved. An empty census refuses for both kinds: a closed company answers with
-/// the same empty collection, and an estimate of zero bytes would admit nothing.
+/// moved. An empty census refuses for both kinds: it cannot be told from a
+/// company Tally no longer has open (what a closed one answers to these requests
+/// is not measured), and an estimate of zero bytes would admit nothing.
 async fn admit_masters_read(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
@@ -980,8 +980,9 @@ impl TallyRuntime {
                     // A response Bridge cannot read refuses at once. Only what
                     // a census refused (#2753), a broken size premise, the
                     // numbering's included, and a numbering that does not join
-                    // are held until the closing extent is read: a book that moved mid-read is reported
-                    // as moved, not as the rows its new masters added.
+                    // are held until the closing extent is read: a book that
+                    // moved mid-read is reported as moved, not as the rows its
+                    // new masters added.
                     let mut first_pair_differed = None;
                     let held: Result<MastersRows, MastersReadError> = match kind {
                         MastersKind::Native(native) => {

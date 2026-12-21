@@ -4080,6 +4080,9 @@ const CASH_DAY_END: &str = "an answer of the cash day-end lab row on BRIDGE CASH
 const MASTER_FEATURE_FIELDS: &str = "an answer of the master feature-field reads (15 Dec 2026, \
      §12a.35) on two synthetic books, which no parser reads: the reference entry rests on its \
      bytes; native/master-feature-fields/PROVENANCE.md says what each file is";
+const MASTER_FEATURE_DATA: &str = "an answer of the master feature-data reads (16 Dec 2026, \
+     §12a.36) on one synthetic book, which no parser reads: the reference entry rests on its \
+     bytes; native/master-feature-data/PROVENANCE.md says what each file is";
 
 /// Response fixtures with no row, each with its reason. Requests are recognised by name and need
 /// no entry.
@@ -5573,6 +5576,30 @@ const NOT_RECORDED: &[(&str, &str)] = &[
     (
         "tests/fixtures/native/master-feature-fields/stock-items-multicomponentlist.utf16le.xml",
         MASTER_FEATURE_FIELDS,
+    ),
+    (
+        "tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml",
+        MASTER_FEATURE_DATA,
+    ),
+    (
+        "tests/fixtures/native/master-feature-data/cost-centres-every-field.utf16le.xml",
+        MASTER_FEATURE_DATA,
+    ),
+    (
+        "tests/fixtures/native/master-feature-data/ledgers-payroll-fields.utf16le.xml",
+        MASTER_FEATURE_DATA,
+    ),
+    (
+        "tests/fixtures/native/master-feature-data/stock-items-fullpricelist.utf16le.xml",
+        MASTER_FEATURE_DATA,
+    ),
+    (
+        "tests/fixtures/native/master-feature-data/stock-items-multicomponentlist.utf16le.xml",
+        MASTER_FEATURE_DATA,
+    ),
+    (
+        "tests/fixtures/native/master-feature-data/stock-items-every-field.utf16le.xml",
+        MASTER_FEATURE_DATA,
     ),
 ];
 

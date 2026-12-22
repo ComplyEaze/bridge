@@ -134,7 +134,8 @@ async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
         .map(|row| {
             (
                 row["identity_state"].as_str().unwrap().to_string(),
-                row["books_from"].as_str().unwrap().to_string(),
+                row["name"].as_str().unwrap().to_string(),
+                row["company_number"].as_str().unwrap().to_string(),
             )
         })
         .collect::<Vec<_>>();
@@ -142,8 +143,12 @@ async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
     assert_eq!(
         parts,
         [
-            (ambiguous.clone(), "20250401".to_string()),
-            (ambiguous, "20260401".to_string()),
+            (
+                ambiguous.clone(),
+                "BRIDGE PROBE B SANDBOX".to_string(),
+                "100005".to_string()
+            ),
+            (ambiguous, LATER_PART.to_string(), "100014".to_string()),
         ]
     );
 
@@ -173,9 +178,10 @@ async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
         for part in [
             "split by year",
             "ambiguous_duplicate_guid",
-            "books_from",
-            "Ask the user",
-            "list_companies",
+            "company_number",
+            "Ask the user which one they mean, and to close the others marked so in Tally",
+            "the company it was prepared for",
+            "call list_companies again, and repeat the request only if",
         ] {
             assert!(step.contains(part), "{tool} {part}: {step}");
         }
@@ -187,9 +193,10 @@ async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
     }
 }
 
-/// The step works: with either part closed, the same GUID reaches the part left open.
+/// The step works: with either part closed, the same GUID is admitted as the part left open. The
+/// list with one part closed is the capture with that row taken out, not a second capture.
 #[tokio::test]
-async fn closing_either_part_of_a_split_company_lets_the_other_be_read() {
+async fn closing_either_part_of_a_split_company_admits_the_other() {
     for (closed, left, books_from) in [
         ("BRIDGE PROBE B SANDBOX", LATER_PART, "20260401"),
         (LATER_PART, "BRIDGE PROBE B SANDBOX", "20250401"),

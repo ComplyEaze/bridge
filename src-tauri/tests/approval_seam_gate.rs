@@ -1749,9 +1749,9 @@ const CONFIRM_WITH: &str = r#"async fn confirm_with(
     executable: &std::path::Path,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
+) -> Result<(), PostDialogRefusal> {
     if preview.len() > MAX_PREVIEW_BYTES {
-        return Err("import_review_too_large".into());
+        return Err(PostDialogRefusal::TooLarge);
     }
     match nonce_bound_dialog(
         executable,
@@ -1766,17 +1766,17 @@ const CONFIRM_WITH: &str = r#"async fn confirm_with(
         // child printed: the text is too large for this person's screen.
         Ok(answer) if answer.box_did_not_fit => {
             note_box_did_not_fit();
-            Err("import_review_too_large".into())
+            Err(PostDialogRefusal::TooLarge)
         }
         Ok(answer) if answer.token_matched && answer.exited_cleanly => Ok(()),
         // A person's decline is no token and exit 1: `run_confirmation`
         // returns false. A clean exit without the token is never that; it is
         // an executable that does not answer with this token, such as one
         // ignoring the flag, or a build from before #635 whose dialog ran.
-        Ok(answer) if answer.exited_cleanly => Err("import_approval_unavailable".into()),
-        Ok(_) => Err("import_approval_declined".into()),
-        Err(DialogFailure::Unavailable) => Err("import_approval_unavailable".into()),
-        Err(DialogFailure::TimedOut) => Err("import_approval_timed_out".into()),
+        Ok(answer) if answer.exited_cleanly => Err(PostDialogRefusal::Unavailable),
+        Ok(_) => Err(PostDialogRefusal::Declined),
+        Err(DialogFailure::Unavailable) => Err(PostDialogRefusal::Unavailable),
+        Err(DialogFailure::TimedOut) => Err(PostDialogRefusal::TimedOut),
     }
 }"#;
 
@@ -1785,22 +1785,22 @@ const CONFIRM_REVIEW_WITH: &str = r#"async fn confirm_review_with(
     kind: ReviewKind,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
+) -> Result<(), ReviewDialogRefusal> {
     if preview.len() > MAX_PREVIEW_BYTES {
-        return Err("ack_review_too_large".into());
+        return Err(ReviewDialogRefusal::TooLarge);
     }
     let (mode, prefix) = kind.child();
     match nonce_bound_dialog(executable, mode, prefix, count, preview).await {
-        Ok(answer) if answer.box_did_not_fit => Err("ack_review_too_large".into()),
+        Ok(answer) if answer.box_did_not_fit => Err(ReviewDialogRefusal::TooLarge),
         Ok(answer) if answer.token_matched => Ok(()),
         // A person's decline is no token and exit 1: `run_review_confirmation`
         // and `run_release_confirmation` return false. A clean exit without
         // the token is never that; it is an executable that is not this
         // dialog, such as one ignoring the flag (#689).
-        Ok(answer) if answer.exited_cleanly => Err("ack_review_unavailable".into()),
-        Ok(_) => Err("ack_review_declined".into()),
-        Err(DialogFailure::Unavailable) => Err("ack_review_unavailable".into()),
-        Err(DialogFailure::TimedOut) => Err("ack_review_timed_out".into()),
+        Ok(answer) if answer.exited_cleanly => Err(ReviewDialogRefusal::Unavailable),
+        Ok(_) => Err(ReviewDialogRefusal::Declined),
+        Err(DialogFailure::Unavailable) => Err(ReviewDialogRefusal::Unavailable),
+        Err(DialogFailure::TimedOut) => Err(ReviewDialogRefusal::TimedOut),
     }
 }"#;
 
@@ -2368,9 +2368,9 @@ const CONFIRM_MASTERS_WITH: &str = r#"async fn confirm_masters_with(
     executable: &std::path::Path,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
+) -> Result<(), MastersDialogRefusal> {
     if preview.len() > MAX_PREVIEW_BYTES {
-        return Err("master_review_too_large".into());
+        return Err(MastersDialogRefusal::TooLarge);
     }
     match nonce_bound_dialog(
         executable,
@@ -2383,14 +2383,14 @@ const CONFIRM_MASTERS_WITH: &str = r#"async fn confirm_masters_with(
     {
         // A box that did not fit the screen is a refusal whatever else the
         // child printed, as for the post's box (#1832).
-        Ok(answer) if answer.box_did_not_fit => Err("master_review_too_large".into()),
+        Ok(answer) if answer.box_did_not_fit => Err(MastersDialogRefusal::TooLarge),
         Ok(answer) if answer.token_matched && answer.exited_cleanly => Ok(()),
         // A person's decline is no token and exit 1. A clean exit without the
         // token is an executable that is not this dialog.
-        Ok(answer) if answer.exited_cleanly => Err("master_approval_unavailable".into()),
-        Ok(_) => Err("master_approval_declined".into()),
-        Err(DialogFailure::Unavailable) => Err("master_approval_unavailable".into()),
-        Err(DialogFailure::TimedOut) => Err("master_approval_timed_out".into()),
+        Ok(answer) if answer.exited_cleanly => Err(MastersDialogRefusal::Unavailable),
+        Ok(_) => Err(MastersDialogRefusal::Declined),
+        Err(DialogFailure::Unavailable) => Err(MastersDialogRefusal::Unavailable),
+        Err(DialogFailure::TimedOut) => Err(MastersDialogRefusal::TimedOut),
     }
 }"#;
 
@@ -2436,7 +2436,7 @@ const CONFIRM_STOCK_ITEM_WITH: &str = r#"async fn confirm_stock_item_with(
     }
 }"#;
 
-const DIALOG_ANSWER_PINS: [(&str, usize); 67] = [
+const DIALOG_ANSWER_PINS: [(&str, usize); 71] = [
     ("const POST_LABEL: &str = \"Post voucher\";", 1),
     (
         "pub(crate) const REVIEW_BUTTON: &str = \"I reviewed it\";",
@@ -2471,11 +2471,11 @@ const DIALOG_ANSWER_PINS: [(&str, usize); 67] = [
     (REVIEW_ACK_DIALOG, 1),
     (REVIEW_ACK_DIALOG_WINDOWS, 1),
     (
-        "async fn confirm(count: VoucherCount, preview: &str) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|_| \"import_approval_unavailable\")?;
+        "async fn confirm(count: VoucherCount, preview: &str) -> Result<(), PostDialogRefusal> {
+    let executable = std::env::current_exe().map_err(|_| PostDialogRefusal::Unavailable)?;
     let shown = displayed_text(Shown::Post, count, preview);
     if !fits_the_box(Shown::Post, count, &shown) {
-        return Err(\"import_review_too_large\".into());
+        return Err(PostDialogRefusal::TooLarge);
     }
     confirm_with(&executable, count, &shown).await
 }",
@@ -2486,11 +2486,11 @@ const DIALOG_ANSWER_PINS: [(&str, usize); 67] = [
     kind: ReviewKind,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|_| \"ack_review_unavailable\")?;
+) -> Result<(), ReviewDialogRefusal> {
+    let executable = std::env::current_exe().map_err(|_| ReviewDialogRefusal::Unavailable)?;
     let shown = displayed_text(kind.shown(), count, preview);
     if !fits_the_box(kind.shown(), count, &shown) {
-        return Err(\"ack_review_too_large\".into());
+        return Err(ReviewDialogRefusal::TooLarge);
     }
     confirm_review_with(&executable, kind, count, &shown).await
 }",
@@ -2531,14 +2531,14 @@ const DIALOG_ANSWER_PINS: [(&str, usize); 67] = [
     ),
     // The ledger dialog is asked about the batch's own count (#690).
     (
-        "let count = VoucherCount::new(batch.len()).ok_or(\"master_request_invalid\")?;",
+        "let count = VoucherCount::new(batch.len()).ok_or(MastersDialogRefusal::RequestInvalid)?;",
         1,
     ),
     (MASTERS_DIALOG, 1),
     (MASTERS_DIALOG_WINDOWS, 1),
     (
-        r#"async fn confirm_masters_dialog(preview: MastersPrompt<'_>) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|_| "master_approval_unavailable")?;
+        r#"async fn confirm_masters_dialog(preview: MastersPrompt<'_>) -> Result<(), MastersDialogRefusal> {
+    let executable = std::env::current_exe().map_err(|_| MastersDialogRefusal::Unavailable)?;
     let shown = displayed_text(Shown::Masters, preview.count, preview.text);
     confirm_masters_with(&executable, preview.count, &shown).await
 }"#,
@@ -2604,6 +2604,31 @@ const DIALOG_ANSWER_PINS: [(&str, usize); 67] = [
     (RELEASE_ROWS_ACK_DIALOG, 1),
     (RELEASE_ROWS_ACK_DIALOG_WINDOWS, 1),
     (REVIEW_KIND_CHILD, 1),
+    // Each held dialog stamps its own dialog's refusal, and a task that ended
+    // without an answer is refused as unavailable (#1942).
+    (
+        "                .await
+                .map_err(DialogRefusal::Post)
+            },
+            on_box_did_not_fit,",
+        1,
+    ),
+    (
+        "                ApprovedImport::confirm_masters(batch, &company, &preview, company_marks_request)
+                    .await
+                    .map_err(DialogRefusal::Masters)
+            },
+            None,",
+        1,
+    ),
+    (
+        "    pub(crate) const ENDED_UNANSWERED: Self = Self::Post(PostDialogRefusal::Unavailable);",
+        1,
+    ),
+    (
+        "Ok(Err(_)) => Ok((Err(DialogRefusal::ENDED_UNANSWERED), Answered::now(false))),",
+        1,
+    ),
 ];
 
 /// Every `cfg` in approved_import.rs, by form. The last entry counts the
@@ -2677,6 +2702,145 @@ fn discard_answer(dialog: &str) -> String {
     };
     assert_ne!(discarded, dialog);
     discarded
+}
+
+/// What each dialog refusal is reported as, verbatim, in
+/// `src/agent_failure_code.rs`: the dialogs return a refusal and hold no text
+/// (#1942). The four texts of other enums (`import_review_too_large`,
+/// `ack_review_too_large`, `master_review_too_large`, `voucher_date_invalid`)
+/// are held to their literals by that file's own tests.
+const REFUSAL_CODE_PINS: [&str; 11] = [
+    r#"    pub(crate) enum PostDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "import_approval_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "import_approval_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "import_approval_timed_out",
+    }"#,
+    r#"    pub(crate) enum ReviewDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "ack_review_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "ack_review_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "ack_review_timed_out",
+    }"#,
+    r#"    pub(crate) enum MasterDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "master_approval_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "master_approval_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "master_approval_timed_out",
+        /// The create request could not be built, so no dialog was asked.
+        RequestInvalid = "master_request_invalid",
+    }"#,
+    r#"impl From<PostDialogRefusal> for FailureCode {
+    fn from(refusal: PostDialogRefusal) -> Self {
+        match refusal {
+            PostDialogRefusal::Declined => PostDialogCode::Declined.into(),
+            PostDialogRefusal::Unavailable => PostDialogCode::Unavailable.into(),
+            PostDialogRefusal::TimedOut => PostDialogCode::TimedOut.into(),
+            PostDialogRefusal::TooLarge => ImportPostCode::ReviewTooLarge.into(),
+            PostDialogRefusal::DateInvalid => VoucherReadCode::DateInvalid.into(),
+        }
+    }
+}"#,
+    r#"impl From<ReviewDialogRefusal> for FailureCode {
+    fn from(refusal: ReviewDialogRefusal) -> Self {
+        match refusal {
+            ReviewDialogRefusal::Declined => ReviewDialogCode::Declined.into(),
+            ReviewDialogRefusal::Unavailable => ReviewDialogCode::Unavailable.into(),
+            ReviewDialogRefusal::TimedOut => ReviewDialogCode::TimedOut.into(),
+            ReviewDialogRefusal::TooLarge => ImportAckCode::ReviewTooLarge.into(),
+        }
+    }
+}"#,
+    r#"impl From<MastersDialogRefusal> for FailureCode {
+    fn from(refusal: MastersDialogRefusal) -> Self {
+        match refusal {
+            MastersDialogRefusal::Declined => MasterDialogCode::Declined.into(),
+            MastersDialogRefusal::Unavailable => MasterDialogCode::Unavailable.into(),
+            MastersDialogRefusal::TimedOut => MasterDialogCode::TimedOut.into(),
+            MastersDialogRefusal::TooLarge => StockItemCreateCode::ReviewTooLarge.into(),
+            MastersDialogRefusal::RequestInvalid => MasterDialogCode::RequestInvalid.into(),
+        }
+    }
+}"#,
+    r#"impl From<StockItemDialogRefusal> for FailureCode {
+    fn from(refusal: StockItemDialogRefusal) -> Self {
+        match refusal {
+            StockItemDialogRefusal::Declined => MasterDialogCode::Declined.into(),
+            StockItemDialogRefusal::Unavailable => MasterDialogCode::Unavailable.into(),
+            StockItemDialogRefusal::TimedOut => MasterDialogCode::TimedOut.into(),
+            StockItemDialogRefusal::TooLarge => StockItemCreateCode::ReviewTooLarge.into(),
+        }
+    }
+}"#,
+    r#"impl From<DialogRefusal> for FailureCode {
+    fn from(refusal: DialogRefusal) -> Self {
+        match refusal {
+            DialogRefusal::Post(refusal) => refusal.into(),
+            DialogRefusal::Masters(refusal) => refusal.into(),
+            DialogRefusal::StockItem(refusal) => refusal.into(),
+        }
+    }
+}"#,
+    r#"impl From<DialogRefusal> for super::ToolFailure {
+    fn from(refusal: DialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}"#,
+    r#"impl From<PostDialogRefusal> for super::ToolFailure {
+    fn from(refusal: PostDialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}"#,
+    r#"impl From<ReviewDialogRefusal> for super::ToolFailure {
+    fn from(refusal: ReviewDialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}"#,
+];
+
+fn refusal_code_problems(source: &str) -> Vec<String> {
+    (REFUSAL_CODE_PINS.iter())
+        .filter(|pin| source.matches(**pin).count() != 1)
+        .map(|pin| format!("expected 1 of `{pin}`"))
+        .collect()
+}
+
+/// A refusal reported as another one tells the model something the person did
+/// not do, such as a decline read as a dialog that never opened.
+#[test]
+fn each_dialog_refusal_is_reported_as_its_own_code() {
+    let source = read("src-tauri/src/agent_failure_code.rs");
+    assert_eq!(refusal_code_problems(&source), Vec::<String>::new());
+    for (from, to) in [
+        // A decline and a dialog that could not be asked, swapped for each dialog.
+        ("PostDialogRefusal::Declined => PostDialogCode::Declined", "PostDialogRefusal::Declined => PostDialogCode::Unavailable"),
+        ("PostDialogRefusal::Unavailable => PostDialogCode::Unavailable", "PostDialogRefusal::Unavailable => PostDialogCode::Declined"),
+        ("ReviewDialogRefusal::Declined => ReviewDialogCode::Declined", "ReviewDialogRefusal::Declined => ReviewDialogCode::Unavailable"),
+        ("MastersDialogRefusal::Declined => MasterDialogCode::Declined", "MastersDialogRefusal::Declined => MasterDialogCode::Unavailable"),
+        // A stock-item refusal reported as a post's, or its timeout as a decline.
+        ("StockItemDialogRefusal::Declined => MasterDialogCode::Declined", "StockItemDialogRefusal::Declined => PostDialogCode::Declined"),
+        ("StockItemDialogRefusal::TimedOut => MasterDialogCode::TimedOut", "StockItemDialogRefusal::TimedOut => MasterDialogCode::Declined"),
+        // A box too large for the screen reported as another dialog's.
+        ("PostDialogRefusal::TooLarge => ImportPostCode::ReviewTooLarge", "PostDialogRefusal::TooLarge => ImportAckCode::ReviewTooLarge"),
+        // One arm that answers for all the rest.
+        ("DialogRefusal::Masters(refusal) => refusal.into(),", "DialogRefusal::Masters(_) => PostDialogCode::Unavailable.into(),"),
+        // A text changed where it is declared.
+        ("Declined = \"import_approval_declined\"", "Declined = \"import_approval_refused\""),
+        ("Unavailable = \"ack_review_unavailable\"", "Unavailable = \"import_approval_unavailable\""),
+        ("RequestInvalid = \"master_request_invalid\"", "RequestInvalid = \"master_approval_unavailable\""),
+        // The route to the tool's answer drops which refusal it was.
+        ("fn from(refusal: ReviewDialogRefusal) -> Self {\n        FailureCode::from(refusal).into()", "fn from(_: ReviewDialogRefusal) -> Self {\n        FailureCode::from(ReviewDialogRefusal::Unavailable).into()"),
+    ] {
+        assert_eq!(source.matches(from).count(), 1, "the edit starts once: {from}");
+        let broken = source.replacen(from, to, 1);
+        assert!(!refusal_code_problems(&broken).is_empty(), "{to}");
+    }
 }
 
 #[test]
@@ -2761,7 +2925,7 @@ fn each_dialog_answers_only_on_its_positive_button() {
         // The parent stops reading a box that did not fit as a refusal, or
         // the dialog stops measuring its box (#1832).
         source.replacen(
-            "        Ok(answer) if answer.box_did_not_fit => {\n            note_box_did_not_fit();\n            Err(\"import_review_too_large\".into())\n        }\n",
+            "        Ok(answer) if answer.box_did_not_fit => {\n            note_box_did_not_fit();\n            Err(PostDialogRefusal::TooLarge)\n        }\n",
             "",
             1,
         ),
@@ -2769,12 +2933,12 @@ fn each_dialog_answers_only_on_its_positive_button() {
         // batch's next ask (#1832).
         source.replacen("            note_box_did_not_fit();\n", "", 1),
         source.replacen(
-            "        Ok(answer) if answer.box_did_not_fit => Err(\"ack_review_too_large\".into()),\n",
+            "        Ok(answer) if answer.box_did_not_fit => Err(ReviewDialogRefusal::TooLarge),\n",
             "",
             1,
         ),
         source.replacen(
-            "        Ok(answer) if answer.box_did_not_fit => Err(\"master_review_too_large\".into()),\n",
+            "        Ok(answer) if answer.box_did_not_fit => Err(MastersDialogRefusal::TooLarge),\n",
             "",
             1,
         ),
@@ -2818,7 +2982,7 @@ fn each_dialog_answers_only_on_its_positive_button() {
         source.replacen(
             CONFIRM_WITH,
             &format!(
-                "#[cfg(not(windows))]\n{CONFIRM_WITH}\n#[cfg(windows)]\nasync fn confirm_with(_: &std::path::Path, _: VoucherCount, _: &str) -> Result<(), String> {{\n    Ok(())\n}}"
+                "#[cfg(not(windows))]\n{CONFIRM_WITH}\n#[cfg(windows)]\nasync fn confirm_with(_: &std::path::Path, _: VoucherCount, _: &str) -> Result<(), PostDialogRefusal> {{\n    Ok(())\n}}"
             ),
             1,
         ),
@@ -2837,7 +3001,7 @@ fn each_dialog_answers_only_on_its_positive_button() {
         ),
         // The review dialog's clean-exit arm (#689) turned into an approval.
         source.replacen(
-            "Ok(answer) if answer.exited_cleanly => Err(\"ack_review_unavailable\".into()),",
+            "Ok(answer) if answer.exited_cleanly => Err(ReviewDialogRefusal::Unavailable),",
             "Ok(answer) if answer.exited_cleanly => Ok(()),",
             1,
         ),
@@ -2846,11 +3010,33 @@ fn each_dialog_answers_only_on_its_positive_button() {
         source.replacen(
             CONFIRM_REVIEW_WITH,
             &format!(
-                "#[cfg(not(windows))]\n{CONFIRM_REVIEW_WITH}\n#[cfg(windows)]\nasync fn confirm_review_with(_: &std::path::Path, _: &str) -> Result<(), String> {{\n    Ok(())\n}}"
+                "#[cfg(not(windows))]\n{CONFIRM_REVIEW_WITH}\n#[cfg(windows)]\nasync fn confirm_review_with(_: &std::path::Path, _: &str) -> Result<(), ReviewDialogRefusal> {{\n    Ok(())\n}}"
             ),
             1,
         ),
         source.replacen("\"Yes\";", "\"No\";", 1),
+        // A held dialog's refusal stamped as another dialog's, or a task that
+        // ended without an answer read as a person's decline (#1942).
+        source.replacen(
+            ".map_err(DialogRefusal::Post)",
+            ".map_err(|_| DialogRefusal::ENDED_UNANSWERED)",
+            1,
+        ),
+        source.replacen(
+            ".map_err(DialogRefusal::Masters)",
+            ".map_err(|_| DialogRefusal::ENDED_UNANSWERED)",
+            1,
+        ),
+        source.replacen(
+            "Self::Post(PostDialogRefusal::Unavailable);",
+            "Self::Post(PostDialogRefusal::Declined);",
+            1,
+        ),
+        source.replacen(
+            "Ok(Err(_)) => Ok((Err(DialogRefusal::ENDED_UNANSWERED), Answered::now(false))),",
+            "Ok(Err(_)) => Ok((Err(DialogRefusal::Post(PostDialogRefusal::Declined)), Answered::now(false))),",
+            1,
+        ),
         // The ledger dialog approves on anything but its own button,
         // reads as the decline, or defaults to Yes (Windows MB_DEFBUTTON1).
         // Inside the ledger dialog itself: the review's dialog compares its
@@ -2918,7 +3104,7 @@ fn each_dialog_answers_only_on_its_positive_button() {
         source.replacen(
             CONFIRM_MASTERS_WITH,
             &CONFIRM_MASTERS_WITH.replacen(
-                "Ok(answer) if answer.exited_cleanly => Err(\"master_approval_unavailable\".into()),",
+                "Ok(answer) if answer.exited_cleanly => Err(MastersDialogRefusal::Unavailable),",
                 "Ok(answer) if answer.exited_cleanly => Ok(()),",
                 1,
             ),
@@ -2949,7 +3135,7 @@ fn each_dialog_answers_only_on_its_positive_button() {
         source.replacen(
             CONFIRM_MASTERS_WITH,
             &format!(
-                "#[cfg(not(windows))]\n{CONFIRM_MASTERS_WITH}\n#[cfg(windows)]\nasync fn confirm_masters_with(_: &std::path::Path, _: &str) -> Result<(), String> {{\n    Ok(())\n}}"
+                "#[cfg(not(windows))]\n{CONFIRM_MASTERS_WITH}\n#[cfg(windows)]\nasync fn confirm_masters_with(_: &std::path::Path, _: &str) -> Result<(), MastersDialogRefusal> {{\n    Ok(())\n}}"
             ),
             1,
         ),
@@ -3361,7 +3547,7 @@ const PREPARED_MAKERS: &str = r#"    impl PreparedStockItem {
     }"#;
 
 /// The one ask of the stock-item dialog: `confirm_stock_item` on the dialog's
-/// own task, its refusal stamped as the ledger dialog's code.
+/// own task, its refusal stamped as the stock-item dialog's.
 const ASK_STOCK_ITEM: &str = r#"    pub(crate) fn ask_stock_item(
         prepared: PreparedStockItem,
         preview: String,
@@ -3379,7 +3565,7 @@ const ASK_STOCK_ITEM: &str = r#"    pub(crate) fn ask_stock_item(
                     batch_id,
                 )
                 .await
-                .map_err(|refusal| refusal.code().to_string())
+                .map_err(DialogRefusal::StockItem)
             },
             None,
         )
@@ -4043,8 +4229,8 @@ fn a_stock_item_approval_is_made_only_after_the_stock_item_dialog_approves() {
     }
 
     // A second caller of `ask_stock_item`, here or elsewhere, an alias of it,
-    // an ask that reads the marks with another parser, and an ask that maps
-    // the dialog's refusal to another code.
+    // an ask that reads the marks with another parser, and an ask that stamps
+    // another refusal than the dialog's.
     let in_others = |source: &str, from: &str, to: &str| {
         let mut mutated = others.clone();
         let entry = (mutated.iter_mut())
@@ -4080,8 +4266,8 @@ fn a_stock_item_approval_is_made_only_after_the_stock_item_dialog_approves() {
         ),
         in_others(
             approvals_path,
-            "                .map_err(|refusal| refusal.code().to_string())\n",
-            "                .map_err(|_| \"import_approval_declined\".to_string())\n",
+            "                .map_err(DialogRefusal::StockItem)\n",
+            "                .map_err(|_| DialogRefusal::ENDED_UNANSWERED)\n",
         ),
     ];
     // A second Create made from a draft in the coordinator.

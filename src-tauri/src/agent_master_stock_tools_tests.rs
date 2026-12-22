@@ -1559,7 +1559,10 @@ mod post {
         let outcome = run.post(&declined, id(A)).await;
         assert_eq!(
             refused_code(&outcome),
-            crate::tally::approved_import::StockItemDialogRefusal::Declined.code()
+            crate::agent::failure_code::FailureCode::from(
+                crate::tally::approved_import::StockItemDialogRefusal::Declined
+            )
+            .as_str()
         );
         assert_eq!(refused_code(&outcome), "master_approval_declined");
         assert_eq!(declined.stock_items().len(), 1, "asked once");

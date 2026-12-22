@@ -4,6 +4,10 @@
 //! builds its code from a string (`From<String>` for `ToolFailure`); `failure_code_sites_tests`
 //! counts those per file, and the count may only fall.
 
+use crate::tally::approved_import::{
+    DialogRefusal, MastersDialogRefusal, PostDialogRefusal, ReviewDialogRefusal,
+    StockItemDialogRefusal,
+};
 use crate::tally::stock_item_create::{
     CreateRenderRefusal, DraftRefusal, ItemNameNotAbsent, NotGoodsSibling, SiblingRefusal,
     StockItemCatalogueError,
@@ -578,6 +582,123 @@ failure_codes! {
         BindingChanged = "import_approval_binding_changed",
         /// The one place for a post approval or its dialog is already taken.
         Busy = "post_approval_busy",
+    }
+}
+
+failure_codes! {
+    /// The post dialog's own refusals. Its other two are codes the voucher read and the post
+    /// declare: `voucher_date_invalid` and `import_review_too_large`.
+    pub(crate) enum PostDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "import_approval_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "import_approval_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "import_approval_timed_out",
+    }
+}
+
+failure_codes! {
+    /// The review dialog's own refusals. Its other one is the review's `ack_review_too_large`.
+    pub(crate) enum ReviewDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "ack_review_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "ack_review_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "ack_review_timed_out",
+    }
+}
+
+failure_codes! {
+    /// The refusals the ledger dialog and the stock-item dialog share, and the ledger dialog's for
+    /// a request it could not build. Their other one is `master_review_too_large`.
+    pub(crate) enum MasterDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "master_approval_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "master_approval_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "master_approval_timed_out",
+        /// The create request could not be built, so no dialog was asked.
+        RequestInvalid = "master_request_invalid",
+    }
+}
+
+// The code each dialog refusal is reported as. The dialogs are below this layer, so they name a
+// refusal and nothing else; its text is held here alone. `tests/approval_seam_gate.rs` pins these
+// matches with the dialogs that make the refusals.
+impl From<PostDialogRefusal> for FailureCode {
+    fn from(refusal: PostDialogRefusal) -> Self {
+        match refusal {
+            PostDialogRefusal::Declined => PostDialogCode::Declined.into(),
+            PostDialogRefusal::Unavailable => PostDialogCode::Unavailable.into(),
+            PostDialogRefusal::TimedOut => PostDialogCode::TimedOut.into(),
+            PostDialogRefusal::TooLarge => ImportPostCode::ReviewTooLarge.into(),
+            PostDialogRefusal::DateInvalid => VoucherReadCode::DateInvalid.into(),
+        }
+    }
+}
+
+impl From<ReviewDialogRefusal> for FailureCode {
+    fn from(refusal: ReviewDialogRefusal) -> Self {
+        match refusal {
+            ReviewDialogRefusal::Declined => ReviewDialogCode::Declined.into(),
+            ReviewDialogRefusal::Unavailable => ReviewDialogCode::Unavailable.into(),
+            ReviewDialogRefusal::TimedOut => ReviewDialogCode::TimedOut.into(),
+            ReviewDialogRefusal::TooLarge => ImportAckCode::ReviewTooLarge.into(),
+        }
+    }
+}
+
+impl From<MastersDialogRefusal> for FailureCode {
+    fn from(refusal: MastersDialogRefusal) -> Self {
+        match refusal {
+            MastersDialogRefusal::Declined => MasterDialogCode::Declined.into(),
+            MastersDialogRefusal::Unavailable => MasterDialogCode::Unavailable.into(),
+            MastersDialogRefusal::TimedOut => MasterDialogCode::TimedOut.into(),
+            MastersDialogRefusal::TooLarge => StockItemCreateCode::ReviewTooLarge.into(),
+            MastersDialogRefusal::RequestInvalid => MasterDialogCode::RequestInvalid.into(),
+        }
+    }
+}
+
+impl From<StockItemDialogRefusal> for FailureCode {
+    fn from(refusal: StockItemDialogRefusal) -> Self {
+        match refusal {
+            StockItemDialogRefusal::Declined => MasterDialogCode::Declined.into(),
+            StockItemDialogRefusal::Unavailable => MasterDialogCode::Unavailable.into(),
+            StockItemDialogRefusal::TimedOut => MasterDialogCode::TimedOut.into(),
+            StockItemDialogRefusal::TooLarge => StockItemCreateCode::ReviewTooLarge.into(),
+        }
+    }
+}
+
+impl From<DialogRefusal> for FailureCode {
+    fn from(refusal: DialogRefusal) -> Self {
+        match refusal {
+            DialogRefusal::Post(refusal) => refusal.into(),
+            DialogRefusal::Masters(refusal) => refusal.into(),
+            DialogRefusal::StockItem(refusal) => refusal.into(),
+        }
+    }
+}
+
+impl From<DialogRefusal> for super::ToolFailure {
+    fn from(refusal: DialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}
+
+impl From<PostDialogRefusal> for super::ToolFailure {
+    fn from(refusal: PostDialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}
+
+impl From<ReviewDialogRefusal> for super::ToolFailure {
+    fn from(refusal: ReviewDialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
     }
 }
 

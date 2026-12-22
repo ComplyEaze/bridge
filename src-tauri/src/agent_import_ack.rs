@@ -1128,8 +1128,6 @@ impl Server {
         let evidence = first.evidence.clone();
         let fail =
             |code: ImportAckCode| ToolFailure::from(code).with_prior_evidence(evidence.clone());
-        let fail_string =
-            |code: String| ToolFailure::from(code).with_prior_evidence(evidence.clone());
         let rows = rows.unwrap_or_default();
         // The verification just made may have bound the post to its span: read
         // the binding after it, never from the snapshot taken before.
@@ -1198,7 +1196,7 @@ impl Server {
             .ok_or_else(|| fail(ImportAckCode::ReadbackNotMatched))?;
         let approval = ReviewAcknowledged::confirm(ReviewKind::Review, count, &preview)
             .await
-            .map_err(fail_string)?;
+            .map_err(|refusal| ToolFailure::from(refusal).with_prior_evidence(evidence.clone()))?;
 
         // What was approved must still be what Tally and the records hold.
         let mut rows_after = None;

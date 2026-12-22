@@ -666,9 +666,8 @@ impl ApprovedImport {
         group_collection_request: Option<AgentReadRequest>,
         currency_request: AgentReadRequest,
         company_marks_request: AgentReadRequest,
-    ) -> Result<Self, String> {
-        let count = VoucherCount::new(voucher_dates.len())
-            .ok_or_else(|| "voucher_date_invalid".to_string())?;
+    ) -> Result<Self, PostDialogRefusal> {
+        let count = VoucherCount::new(voucher_dates.len()).ok_or(PostDialogRefusal::DateInvalid)?;
         approve(count, preview).await?;
         Ok(Self {
             kind: ApprovedKind::Vouchers(VoucherAdmission {
@@ -712,10 +711,10 @@ impl ApprovedImport {
         company: &VerifiedCompanyIdentity,
         preview: &str,
         company_marks_request: AgentReadRequest,
-    ) -> Result<Self, String> {
-        let count = VoucherCount::new(batch.len()).ok_or("master_request_invalid")?;
+    ) -> Result<Self, MastersDialogRefusal> {
+        let count = VoucherCount::new(batch.len()).ok_or(MastersDialogRefusal::RequestInvalid)?;
         let admission = MasterAdmission::new(batch, company)
-            .map_err(|_| "master_request_invalid".to_string())?;
+            .map_err(|_| MastersDialogRefusal::RequestInvalid)?;
         // The text the person is shown and the count its box is worded by.
         let preview = MastersPrompt {
             text: preview,
@@ -902,9 +901,9 @@ impl Answered {
 /// `kill_on_drop` closes the dialog, and a token it prints afterwards is never
 /// read, so a late click approves nothing.
 pub(crate) struct PendingPostApproval {
-    task: tokio::task::JoinHandle<Result<ApprovedImport, String>>,
-    /// The answer and, for a refusal, its code: one stamp, set once.
-    answered: std::sync::Arc<std::sync::OnceLock<(Answered, Option<String>)>>,
+    task: tokio::task::JoinHandle<Result<ApprovedImport, DialogRefusal>>,
+    /// The answer and, for a refusal, which one: one stamp, set once.
+    answered: std::sync::Arc<std::sync::OnceLock<(Answered, Option<DialogRefusal>)>>,
     started: std::time::Instant,
 }
 
@@ -941,6 +940,7 @@ impl PendingPostApproval {
                     company_marks_request,
                 )
                 .await
+                .map_err(DialogRefusal::Post)
             },
             on_box_did_not_fit,
         )
@@ -960,6 +960,7 @@ impl PendingPostApproval {
             async move {
                 ApprovedImport::confirm_masters(batch, &company, &preview, company_marks_request)
                     .await
+                    .map_err(DialogRefusal::Masters)
             },
             None,
         )
@@ -986,7 +987,7 @@ impl PendingPostApproval {
                     batch_id,
                 )
                 .await
-                .map_err(|refusal| refusal.code().to_string())
+                .map_err(DialogRefusal::StockItem)
             },
             None,
         )
@@ -995,7 +996,9 @@ impl PendingPostApproval {
     /// Run `confirm` on its own task, stamping its answer as it ends, and tell
     /// `on_box_did_not_fit` first if the box it showed did not fit the screen.
     fn stamped(
-        confirm: impl std::future::Future<Output = Result<ApprovedImport, String>> + Send + 'static,
+        confirm: impl std::future::Future<Output = Result<ApprovedImport, DialogRefusal>>
+            + Send
+            + 'static,
         on_box_did_not_fit: Option<Box<dyn FnOnce() + Send>>,
     ) -> Self {
         let answered = std::sync::Arc::new(std::sync::OnceLock::new());
@@ -1013,11 +1016,11 @@ impl PendingPostApproval {
                 note();
             }
             // Stamped before the task ends, never after: a task seen finished
-            // with no stamp is one that ended without an answer. A refusal's
-            // code is stamped with it, so it can be read without the task.
+            // with no stamp is one that ended without an answer. A refusal is
+            // stamped with it, so it can be read without the task.
             let _ = stamp.set((
                 Answered::now(answer.is_ok()),
-                answer.as_ref().err().cloned(),
+                answer.as_ref().err().copied(),
             ));
             answer
         };
@@ -1034,7 +1037,7 @@ impl PendingPostApproval {
     pub(crate) async fn answer_within(
         mut self,
         budget: Duration,
-    ) -> Result<(Result<ApprovedImport, String>, Answered), Self> {
+    ) -> Result<(Result<ApprovedImport, DialogRefusal>, Answered), Self> {
         match tokio::time::timeout(budget, &mut self.task).await {
             Err(_) => Err(self),
             Ok(Ok(answer)) => {
@@ -1043,10 +1046,7 @@ impl PendingPostApproval {
                     .unwrap_or_else(|| Answered::now(answer.is_ok()));
                 Ok((answer, at))
             }
-            Ok(Err(_)) => Ok((
-                Err("import_approval_unavailable".into()),
-                Answered::now(false),
-            )),
+            Ok(Err(_)) => Ok((Err(DialogRefusal::ENDED_UNANSWERED), Answered::now(false))),
         }
     }
 
@@ -1056,18 +1056,18 @@ impl PendingPostApproval {
     }
 
     /// Why the dialog approved nothing, once it has ended without an approval:
-    /// the stamped refusal code, or `import_approval_unavailable` for a task
+    /// the stamped refusal, or [`DialogRefusal::ENDED_UNANSWERED`] for a task
     /// that ended with no answer, as [`Self::answer_within`] reports it.
     /// `None` while the dialog is open, and for an approval.
-    pub(crate) fn refusal(&self) -> Option<String> {
+    pub(crate) fn refusal(&self) -> Option<DialogRefusal> {
         // Finished is read before the stamp: the stamp is set before the task
         // ends, so a task seen finished with no stamp truly ended unanswered.
         // Read the other way, a dialog stamped and finished between the two
         // reads would drop a real approval as unavailable.
         let finished = self.task.is_finished();
         match self.answered.get() {
-            Some((_, refusal)) => refusal.clone(),
-            None if finished => Some("import_approval_unavailable".into()),
+            Some((_, refusal)) => *refusal,
+            None if finished => Some(DialogRefusal::ENDED_UNANSWERED),
             None => None,
         }
     }
@@ -1112,7 +1112,7 @@ impl ReviewAcknowledged {
         kind: ReviewKind,
         count: VoucherCount,
         preview: &str,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, ReviewDialogRefusal> {
         approve_review(kind, count, preview).await?;
         Ok(Self(()))
     }
@@ -1464,6 +1464,55 @@ fn carry_nothing<F>(dialog: F) -> F {
     dialog
 }
 
+/// Why the post dialog approved nothing. Nothing was posted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PostDialogRefusal {
+    /// The person declined, or closed the box.
+    Declined,
+    /// No dialog could be asked, or an executable that is not this dialog
+    /// answered.
+    Unavailable,
+    /// The dialog did not answer in time.
+    TimedOut,
+    /// The text is over the dialog's byte limit, or its box did not fit the
+    /// screen.
+    TooLarge,
+    /// There was no voucher date to ask about, so no dialog was asked.
+    DateInvalid,
+}
+
+/// Why the review dialog, or a dialog asked as it is, was not acknowledged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReviewDialogRefusal {
+    /// The person declined, or closed the box.
+    Declined,
+    /// No dialog could be asked, or an executable that is not this dialog
+    /// answered.
+    Unavailable,
+    /// The dialog did not answer in time.
+    TimedOut,
+    /// The text is over the dialog's byte limit, or its box did not fit the
+    /// screen.
+    TooLarge,
+}
+
+/// Why the ledger dialog approved nothing. Nothing was created.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MastersDialogRefusal {
+    /// The person declined, or closed the box.
+    Declined,
+    /// No dialog could be asked, or an executable that is not this dialog
+    /// answered.
+    Unavailable,
+    /// The dialog did not answer in time.
+    TimedOut,
+    /// The text is over the dialog's byte limit, or its box did not fit the
+    /// screen.
+    TooLarge,
+    /// The create request could not be built, so no dialog was asked.
+    RequestInvalid,
+}
+
 /// Why the stock-item dialog approved nothing. Nothing was created.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StockItemDialogRefusal {
@@ -1479,17 +1528,19 @@ pub(crate) enum StockItemDialogRefusal {
     TooLarge,
 }
 
-impl StockItemDialogRefusal {
-    /// The ledger dialog's code for the same answer, so a held stock dialog
-    /// is refused as a held ledger dialog is.
-    pub(crate) fn code(self) -> &'static str {
-        match self {
-            Self::Declined => "master_approval_declined",
-            Self::Unavailable => "master_approval_unavailable",
-            Self::TimedOut => "master_approval_timed_out",
-            Self::TooLarge => "master_review_too_large",
-        }
-    }
+/// Why a held dialog ([`PendingPostApproval`]) approved nothing: the refusal of
+/// the dialog it asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DialogRefusal {
+    Post(PostDialogRefusal),
+    Masters(MastersDialogRefusal),
+    StockItem(StockItemDialogRefusal),
+}
+
+impl DialogRefusal {
+    /// What a held dialog's task that ended without an answer is refused as,
+    /// whichever dialog it asked.
+    pub(crate) const ENDED_UNANSWERED: Self = Self::Post(PostDialogRefusal::Unavailable);
 }
 
 /// A scripted answer to the native approval, for this crate's unit tests only
@@ -1727,7 +1778,10 @@ pub(crate) mod test_seam {
 
     /// The test-build approval. Unscoped, it declines at once and starts no
     /// process, so no test can reach a real dialog or approve by default.
-    pub(super) async fn approve(count: super::VoucherCount, preview: &str) -> Result<(), String> {
+    pub(super) async fn approve(
+        count: super::VoucherCount,
+        preview: &str,
+    ) -> Result<(), super::PostDialogRefusal> {
         let decision = scripted_decision(|scripted| {
             scripted.previews.lock().unwrap().push(preview.to_string());
             scripted.counts.lock().unwrap().push(count.0.get());
@@ -1747,19 +1801,21 @@ pub(crate) mod test_seam {
             .unwrap_or(false);
         if too_tall {
             super::note_box_did_not_fit();
-            return Err("import_review_too_large".into());
+            return Err(super::PostDialogRefusal::TooLarge);
         }
         if decision {
             Ok(())
         } else {
-            Err("import_approval_declined".into())
+            Err(super::PostDialogRefusal::Declined)
         }
     }
 
     /// The test-build one-ledger dialog, scripted by the same decision
     /// (including a held dialog a test answers) and declining the same way
     /// when unscoped.
-    pub(super) async fn approve_masters(prompt: super::MastersPrompt<'_>) -> Result<(), String> {
+    pub(super) async fn approve_masters(
+        prompt: super::MastersPrompt<'_>,
+    ) -> Result<(), super::MastersDialogRefusal> {
         let preview = prompt.text;
         let count = prompt.count.0.get();
         let decision = scripted_decision(|scripted| {
@@ -1770,7 +1826,7 @@ pub(crate) mod test_seam {
         if decision {
             Ok(())
         } else {
-            Err("master_approval_declined".into())
+            Err(super::MastersDialogRefusal::Declined)
         }
     }
 
@@ -1821,7 +1877,7 @@ pub(crate) mod test_seam {
         kind: super::ReviewKind,
         count: super::VoucherCount,
         preview: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), super::ReviewDialogRefusal> {
         let decision = SCRIPTED_APPROVAL
             .try_with(|scripted| {
                 scripted.reviews.lock().unwrap().push(preview.to_string());
@@ -1837,7 +1893,7 @@ pub(crate) mod test_seam {
         if decision {
             Ok(())
         } else {
-            Err("ack_review_declined".into())
+            Err(super::ReviewDialogRefusal::Declined)
         }
     }
 
@@ -1849,7 +1905,7 @@ pub(crate) mod test_seam {
         let oversized = "x".repeat(super::MAX_PREVIEW_BYTES + 1);
         assert_eq!(
             super::confirm(ONE, &oversized).await,
-            Err("import_review_too_large".to_string())
+            Err(super::PostDialogRefusal::TooLarge)
         );
     }
 
@@ -1859,7 +1915,7 @@ pub(crate) mod test_seam {
         let oversized = "x".repeat(super::MAX_PREVIEW_BYTES + 1);
         assert_eq!(
             super::confirm_review(super::ReviewKind::Review, ONE, &oversized).await,
-            Err("ack_review_too_large".to_string())
+            Err(super::ReviewDialogRefusal::TooLarge)
         );
     }
 
@@ -1874,7 +1930,7 @@ pub(crate) mod test_seam {
                 &oversized
             )
             .await,
-            Err("master_review_too_large".to_string())
+            Err(super::MastersDialogRefusal::TooLarge)
         );
         assert_eq!(
             super::confirm_masters_dialog(super::MastersPrompt {
@@ -1882,7 +1938,7 @@ pub(crate) mod test_seam {
                 count: ONE,
             })
             .await,
-            Err("master_review_too_large".to_string())
+            Err(super::MastersDialogRefusal::TooLarge)
         );
     }
 
@@ -1977,7 +2033,7 @@ pub(crate) mod test_seam {
         std::fs::write(&path, "not an executable image\n").unwrap();
         assert_eq!(
             super::confirm_with(&path, ONE, "Post").await,
-            Err("import_approval_unavailable".to_string())
+            Err(super::PostDialogRefusal::Unavailable)
         );
         assert_eq!(standin_input(&path), None);
     }
@@ -1997,55 +2053,55 @@ pub(crate) mod test_seam {
                 "a person's decline: no token, exit 1",
                 1,
                 "",
-                Err("ack_review_declined"),
+                Err(super::ReviewDialogRefusal::Declined),
             ),
             (
                 "an older build exits 0",
                 0,
                 "",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "an echo of the input",
                 0,
                 "{NONCE}\n1\nReview",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "a token for another nonce",
                 0,
                 "bridge-review-acknowledged:00000000-0000-4000-8000-000000000000\n",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "the post dialog's token for this nonce",
                 0,
                 "bridge-post-approved:{NONCE}\n",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "the one-ledger dialog's token for this nonce",
                 0,
                 "bridge-create-ledger:{NONCE}\n",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "a log line, then the token",
                 0,
                 "starting\nbridge-review-acknowledged:{NONCE}\n",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "the token with CRLF",
                 0,
                 "bridge-review-acknowledged:{NONCE}\r\n",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "the token without its newline",
                 0,
                 "bridge-review-acknowledged:{NONCE}",
-                Err("ack_review_unavailable"),
+                Err(super::ReviewDialogRefusal::Unavailable),
             ),
             (
                 "the token, but a failing exit",
@@ -2056,12 +2112,12 @@ pub(crate) mod test_seam {
         ];
         for (name, exit_code, answer, expected) in answers {
             // The stand-in must have run: a spawn failure is also
-            // `ack_review_unavailable`, and would pass a row without reaching
+            // `Unavailable`, and would pass a row without reaching
             // the clean-exit-without-token arm it is here to pin.
             let path = standin(directory.path(), exit_code, answer);
             let result =
                 super::confirm_review_with(&path, super::ReviewKind::Review, ONE, "Review").await;
-            assert_eq!(result, expected.map_err(str::to_string), "{name}");
+            assert_eq!(result, expected, "{name}");
             assert_ran_to_its_end(&path, "Review", name);
         }
         // The control: the token for this call's nonce is accepted.
@@ -2083,7 +2139,7 @@ pub(crate) mod test_seam {
                 "Review"
             )
             .await,
-            Err("ack_review_unavailable".to_string())
+            Err(super::ReviewDialogRefusal::Unavailable)
         );
         assert_ran_to_its_end(&review_token, "Review", "a review token for a release");
         let release_token = standin(
@@ -2125,7 +2181,7 @@ pub(crate) mod test_seam {
             let path = standin(directory.path(), exit_code, answer);
             assert_eq!(
                 super::confirm_with(&path, ONE, "Post").await,
-                Err("import_approval_declined".to_string()),
+                Err(super::PostDialogRefusal::Declined),
                 "{name}"
             );
             assert_ran_to_its_end(&path, "Post", name);
@@ -2169,7 +2225,7 @@ pub(crate) mod test_seam {
             let path = standin(directory.path(), 0, answer);
             assert_eq!(
                 super::confirm_with(&path, ONE, "Post").await,
-                Err("import_approval_unavailable".to_string()),
+                Err(super::PostDialogRefusal::Unavailable),
                 "{name}"
             );
             assert_ran_to_its_end(&path, "Post", name);
@@ -2208,21 +2264,21 @@ pub(crate) mod test_seam {
             let path = standin(directory.path(), status, answer);
             assert_eq!(
                 super::confirm_with(&path, ONE, "Post").await,
-                Err("import_review_too_large".to_string()),
+                Err(super::PostDialogRefusal::TooLarge),
                 "post: {name}"
             );
             assert_ran_to_its_end(&path, "Post", name);
             let path = standin(directory.path(), status, answer);
             assert_eq!(
                 super::confirm_review_with(&path, super::ReviewKind::Review, ONE, "Review").await,
-                Err("ack_review_too_large".to_string()),
+                Err(super::ReviewDialogRefusal::TooLarge),
                 "review: {name}"
             );
             assert_ran_to_its_end(&path, "Review", name);
             let path = standin(directory.path(), status, answer);
             assert_eq!(
                 super::confirm_masters_with(&path, ONE, "Create").await,
-                Err("master_review_too_large".to_string()),
+                Err(super::MastersDialogRefusal::TooLarge),
                 "one ledger: {name}"
             );
             assert_ran_to_its_end(&path, "Create", name);
@@ -2232,12 +2288,12 @@ pub(crate) mod test_seam {
         let decline = standin(directory.path(), 1, "");
         assert_eq!(
             super::confirm_with(&decline, ONE, "Post").await,
-            Err("import_approval_declined".to_string())
+            Err(super::PostDialogRefusal::Declined)
         );
         let unavailable = standin(directory.path(), 0, "");
         assert_eq!(
             super::confirm_with(&unavailable, ONE, "Post").await,
-            Err("import_approval_unavailable".to_string())
+            Err(super::PostDialogRefusal::Unavailable)
         );
     }
 
@@ -2278,7 +2334,7 @@ pub(crate) mod test_seam {
             let path = standin(directory.path(), exit_code, answer);
             assert_eq!(
                 super::confirm_masters_with(&path, ONE, "Create").await,
-                Err("master_approval_declined".to_string()),
+                Err(super::MastersDialogRefusal::Declined),
                 "{name}"
             );
             assert_ran_to_its_end(&path, "Create", name);
@@ -2313,7 +2369,7 @@ pub(crate) mod test_seam {
             let path = standin(directory.path(), 0, answer);
             assert_eq!(
                 super::confirm_masters_with(&path, ONE, "Create").await,
-                Err("master_approval_unavailable".to_string()),
+                Err(super::MastersDialogRefusal::Unavailable),
                 "{name}"
             );
             assert_ran_to_its_end(&path, "Create", name);
@@ -2333,11 +2389,11 @@ pub(crate) mod test_seam {
         let answers = standin(directory.path(), 0, "bridge-create-ledger:{NONCE}\n");
         assert_eq!(
             super::confirm_with(&answers, ONE, "Post").await,
-            Err("import_approval_unavailable".to_string())
+            Err(super::PostDialogRefusal::Unavailable)
         );
         assert_eq!(
             super::confirm_review_with(&answers, super::ReviewKind::Review, ONE, "Review").await,
-            Err("ack_review_unavailable".to_string())
+            Err(super::ReviewDialogRefusal::Unavailable)
         );
     }
 
@@ -2488,15 +2544,15 @@ pub(crate) mod test_seam {
         let answers = standin(directory.path(), 0, "bridge-create-stock-item:{NONCE}\n");
         assert_eq!(
             super::confirm_with(&answers, ONE, "Post").await,
-            Err("import_approval_unavailable".to_string())
+            Err(super::PostDialogRefusal::Unavailable)
         );
         assert_eq!(
             super::confirm_review_with(&answers, super::ReviewKind::Review, ONE, "Review").await,
-            Err("ack_review_unavailable".to_string())
+            Err(super::ReviewDialogRefusal::Unavailable)
         );
         assert_eq!(
             super::confirm_masters_with(&answers, ONE, "Create").await,
-            Err("master_approval_unavailable".to_string())
+            Err(super::MastersDialogRefusal::Unavailable)
         );
         let ledger = standin(directory.path(), 0, "bridge-create-ledger:{NONCE}\n");
         assert_eq!(
@@ -2575,8 +2631,11 @@ pub(crate) mod test_seam {
                     preview,
                 )
                 .await
+                .map_err(|_| ())
             } else {
-                super::confirm_with(&answers, count(sent), preview).await
+                super::confirm_with(&answers, count(sent), preview)
+                    .await
+                    .map_err(|_| ())
             };
             assert_eq!(result, Ok(()), "{prefix}");
             let input = standin_input(&answers).expect("the stand-in ran");
@@ -3237,11 +3296,11 @@ fn displayed_text(shown: Shown, count: VoucherCount, preview: &str) -> String {
 /// server instead, reads the preview as input and exits 0 at its end. So the
 /// parent sends a fresh nonce and requires the token that echoes it, which
 /// only this dialog's positive button prints, and a clean exit as well.
-async fn confirm(count: VoucherCount, preview: &str) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|_| "import_approval_unavailable")?;
+async fn confirm(count: VoucherCount, preview: &str) -> Result<(), PostDialogRefusal> {
+    let executable = std::env::current_exe().map_err(|_| PostDialogRefusal::Unavailable)?;
     let shown = displayed_text(Shown::Post, count, preview);
     if !fits_the_box(Shown::Post, count, &shown) {
-        return Err("import_review_too_large".into());
+        return Err(PostDialogRefusal::TooLarge);
     }
     confirm_with(&executable, count, &shown).await
 }
@@ -3250,9 +3309,9 @@ async fn confirm_with(
     executable: &std::path::Path,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
+) -> Result<(), PostDialogRefusal> {
     if preview.len() > MAX_PREVIEW_BYTES {
-        return Err("import_review_too_large".into());
+        return Err(PostDialogRefusal::TooLarge);
     }
     match nonce_bound_dialog(
         executable,
@@ -3267,17 +3326,17 @@ async fn confirm_with(
         // child printed: the text is too large for this person's screen.
         Ok(answer) if answer.box_did_not_fit => {
             note_box_did_not_fit();
-            Err("import_review_too_large".into())
+            Err(PostDialogRefusal::TooLarge)
         }
         Ok(answer) if answer.token_matched && answer.exited_cleanly => Ok(()),
         // A person's decline is no token and exit 1: `run_confirmation`
         // returns false. A clean exit without the token is never that; it is
         // an executable that does not answer with this token, such as one
         // ignoring the flag, or a build from before #635 whose dialog ran.
-        Ok(answer) if answer.exited_cleanly => Err("import_approval_unavailable".into()),
-        Ok(_) => Err("import_approval_declined".into()),
-        Err(DialogFailure::Unavailable) => Err("import_approval_unavailable".into()),
-        Err(DialogFailure::TimedOut) => Err("import_approval_timed_out".into()),
+        Ok(answer) if answer.exited_cleanly => Err(PostDialogRefusal::Unavailable),
+        Ok(_) => Err(PostDialogRefusal::Declined),
+        Err(DialogFailure::Unavailable) => Err(PostDialogRefusal::Unavailable),
+        Err(DialogFailure::TimedOut) => Err(PostDialogRefusal::TimedOut),
     }
 }
 
@@ -3290,11 +3349,11 @@ async fn confirm_review(
     kind: ReviewKind,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|_| "ack_review_unavailable")?;
+) -> Result<(), ReviewDialogRefusal> {
+    let executable = std::env::current_exe().map_err(|_| ReviewDialogRefusal::Unavailable)?;
     let shown = displayed_text(kind.shown(), count, preview);
     if !fits_the_box(kind.shown(), count, &shown) {
-        return Err("ack_review_too_large".into());
+        return Err(ReviewDialogRefusal::TooLarge);
     }
     confirm_review_with(&executable, kind, count, &shown).await
 }
@@ -3304,22 +3363,22 @@ async fn confirm_review_with(
     kind: ReviewKind,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
+) -> Result<(), ReviewDialogRefusal> {
     if preview.len() > MAX_PREVIEW_BYTES {
-        return Err("ack_review_too_large".into());
+        return Err(ReviewDialogRefusal::TooLarge);
     }
     let (mode, prefix) = kind.child();
     match nonce_bound_dialog(executable, mode, prefix, count, preview).await {
-        Ok(answer) if answer.box_did_not_fit => Err("ack_review_too_large".into()),
+        Ok(answer) if answer.box_did_not_fit => Err(ReviewDialogRefusal::TooLarge),
         Ok(answer) if answer.token_matched => Ok(()),
         // A person's decline is no token and exit 1: `run_review_confirmation`
         // and `run_release_confirmation` return false. A clean exit without
         // the token is never that; it is an executable that is not this
         // dialog, such as one ignoring the flag (#689).
-        Ok(answer) if answer.exited_cleanly => Err("ack_review_unavailable".into()),
-        Ok(_) => Err("ack_review_declined".into()),
-        Err(DialogFailure::Unavailable) => Err("ack_review_unavailable".into()),
-        Err(DialogFailure::TimedOut) => Err("ack_review_timed_out".into()),
+        Ok(answer) if answer.exited_cleanly => Err(ReviewDialogRefusal::Unavailable),
+        Ok(_) => Err(ReviewDialogRefusal::Declined),
+        Err(DialogFailure::Unavailable) => Err(ReviewDialogRefusal::Unavailable),
+        Err(DialogFailure::TimedOut) => Err(ReviewDialogRefusal::TimedOut),
     }
 }
 
@@ -3328,8 +3387,8 @@ async fn confirm_review_with(
 /// and a clean exit together. Asked about one ledger or a batch of up to
 /// `MAX_LEDGERS_PER_BATCH`, its title and button saying how many. Like the other
 /// dialogs, its first lines say what each answer does (#1780).
-async fn confirm_masters_dialog(preview: MastersPrompt<'_>) -> Result<(), String> {
-    let executable = std::env::current_exe().map_err(|_| "master_approval_unavailable")?;
+async fn confirm_masters_dialog(preview: MastersPrompt<'_>) -> Result<(), MastersDialogRefusal> {
+    let executable = std::env::current_exe().map_err(|_| MastersDialogRefusal::Unavailable)?;
     let shown = displayed_text(Shown::Masters, preview.count, preview.text);
     confirm_masters_with(&executable, preview.count, &shown).await
 }
@@ -3338,9 +3397,9 @@ async fn confirm_masters_with(
     executable: &std::path::Path,
     count: VoucherCount,
     preview: &str,
-) -> Result<(), String> {
+) -> Result<(), MastersDialogRefusal> {
     if preview.len() > MAX_PREVIEW_BYTES {
-        return Err("master_review_too_large".into());
+        return Err(MastersDialogRefusal::TooLarge);
     }
     match nonce_bound_dialog(
         executable,
@@ -3353,14 +3412,14 @@ async fn confirm_masters_with(
     {
         // A box that did not fit the screen is a refusal whatever else the
         // child printed, as for the post's box (#1832).
-        Ok(answer) if answer.box_did_not_fit => Err("master_review_too_large".into()),
+        Ok(answer) if answer.box_did_not_fit => Err(MastersDialogRefusal::TooLarge),
         Ok(answer) if answer.token_matched && answer.exited_cleanly => Ok(()),
         // A person's decline is no token and exit 1. A clean exit without the
         // token is an executable that is not this dialog.
-        Ok(answer) if answer.exited_cleanly => Err("master_approval_unavailable".into()),
-        Ok(_) => Err("master_approval_declined".into()),
-        Err(DialogFailure::Unavailable) => Err("master_approval_unavailable".into()),
-        Err(DialogFailure::TimedOut) => Err("master_approval_timed_out".into()),
+        Ok(answer) if answer.exited_cleanly => Err(MastersDialogRefusal::Unavailable),
+        Ok(_) => Err(MastersDialogRefusal::Declined),
+        Err(DialogFailure::Unavailable) => Err(MastersDialogRefusal::Unavailable),
+        Err(DialogFailure::TimedOut) => Err(MastersDialogRefusal::TimedOut),
     }
 }
 

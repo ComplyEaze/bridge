@@ -11,7 +11,8 @@ use crate::agent::agent_import::approval::{
 use crate::agent::agent_protocol::{run_post, serve_stdio, Framer, ToolCallEnd};
 use crate::tally::agent_read_request::AgentReadRequest;
 use crate::tally::approved_import::{
-    Answered, ApprovedImport, PendingPostApproval, UnderLockRefusal,
+    Answered, ApprovedImport, DialogRefusal, MastersDialogRefusal, PendingPostApproval,
+    PostDialogRefusal, UnderLockRefusal,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -1056,14 +1057,29 @@ async fn a_kept_refusal_is_returned_once_and_a_withdrawal_drops_it() {
 /// seen live.
 #[test]
 fn a_kept_refusal_keeps_its_code_and_carries_the_kept_cause() {
-    for code in [
-        "import_approval_declined",
-        "import_approval_timed_out",
-        "import_approval_unavailable",
-        "master_approval_declined",
-        "master_approval_timed_out",
+    for (refusal, code) in [
+        (
+            DialogRefusal::Post(PostDialogRefusal::Declined),
+            "import_approval_declined",
+        ),
+        (
+            DialogRefusal::Post(PostDialogRefusal::TimedOut),
+            "import_approval_timed_out",
+        ),
+        (
+            DialogRefusal::Post(PostDialogRefusal::Unavailable),
+            "import_approval_unavailable",
+        ),
+        (
+            DialogRefusal::Masters(MastersDialogRefusal::Declined),
+            "master_approval_declined",
+        ),
+        (
+            DialogRefusal::Masters(MastersDialogRefusal::TimedOut),
+            "master_approval_timed_out",
+        ),
     ] {
-        let failure = crate::agent::ToolFailure::from(KeptRefusalCode::kept_for_test(code));
+        let failure = crate::agent::ToolFailure::from(KeptRefusalCode::kept_for_test(refusal));
         assert_eq!(failure.code, code);
         assert_eq!(failure.cause, Some("approval_answered_earlier"), "{code}");
         let step = crate::agent::remediation_for(code, failure.cause).unwrap();
@@ -2213,7 +2229,7 @@ async fn an_answer_revoked_before_its_redemption_is_never_spent() {
     approvals.revoke(&line.batch_id, "request_cancelled");
     assert!(matches!(
         approvals.settle_join(&line.batch_id, Ok(answer)),
-        Joined::Refused(code) if code == "import_approval_revoked"
+        Joined::Refused(code) if code.as_str() == "import_approval_revoked"
     ));
     assert!(matches!(approvals.begin(&line.batch_id), Begin::Ask(_)));
     assert!(approvals
@@ -4049,7 +4065,10 @@ async fn only_a_box_that_did_not_fit_notes_its_batch() {
     let note = approvals.note_listed_did_not_fit(batch);
     let dialog = dialog_noting(ScriptedApproval::too_tall_first(1), 2, Some(note)).await;
     let (answer, answered) = dialog.answer_within(wait).await.ok().expect("answered");
-    assert_eq!(answer.err().as_deref(), Some("import_review_too_large"));
+    assert_eq!(
+        answer.err(),
+        Some(DialogRefusal::Post(PostDialogRefusal::TooLarge))
+    );
     assert!(!answered.approved);
     assert!(matches!(
         approvals.begin(batch),
@@ -4698,7 +4717,7 @@ async fn a_joined_dialog_that_ends_refused_or_too_late_is_let_go() {
         assert!(
             matches!(
                 approvals.settle_join(&line.batch_id, waited),
-                Joined::Refused(refused) if refused == code
+                Joined::Refused(refused) if refused.as_str() == code
             ),
             "{case}"
         );

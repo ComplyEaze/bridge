@@ -28,7 +28,7 @@ use super::master_review::HeldStockItem;
 use super::post::NativePostRequest;
 use super::{sha256_hex, write_private, ImportCompanyTuple, ImportLedgerLine};
 use crate::tally::approved_import::{
-    Answered, ApprovedImport, PendingPostApproval, PostKind, UnderLockRefusal,
+    Answered, ApprovedImport, DialogRefusal, PendingPostApproval, PostKind, UnderLockRefusal,
 };
 use crate::tally::ledger_create_item::LedgerCreateBatch;
 use crate::tally::stock_item_create::{
@@ -358,31 +358,31 @@ pub(super) enum Begin {
     Refused(KeptRefusalCode),
 }
 
-/// A kept refusal's code, as the one call that reads it receives it (#2516).
+/// A kept refusal, as the one call that reads it receives it (#2516).
 /// Only [`PostApprovals::take_refusal`] makes one, so only a refusal that was
 /// kept between calls can carry the cause `approval_answered_earlier`; a No given to a
 /// call while it waits is a plain code, as before.
-pub(super) struct KeptRefusalCode(String);
+pub(super) struct KeptRefusalCode(DialogRefusal);
 
 impl KeptRefusalCode {
     /// The refusal's own code, unchanged, for tests that read it: the product
     /// only converts it into the tool's failure.
     #[cfg(test)]
-    pub(super) fn code(&self) -> &str {
-        &self.0
+    pub(super) fn code(&self) -> &'static str {
+        FailureCode::from(self.0).as_str()
     }
 
-    /// A kept refusal of `code`, for tests of a code no scripted dialog
-    /// gives, such as a timeout.
+    /// A kept `refusal`, for tests of one no scripted dialog gives, such as a
+    /// timeout.
     #[cfg(test)]
-    pub(in crate::agent) fn kept_for_test(code: &str) -> Self {
-        Self(code.to_owned())
+    pub(in crate::agent) fn kept_for_test(refusal: DialogRefusal) -> Self {
+        Self(refusal)
     }
 }
 
 impl From<KeptRefusalCode> for crate::agent::ToolFailure {
     fn from(kept: KeptRefusalCode) -> Self {
-        let mut failure = Self::from(kept.0);
+        let mut failure = Self::from(FailureCode::from(kept.0));
         failure.cause = Some(crate::agent::APPROVAL_ANSWERED_EARLIER);
         failure
     }
@@ -392,7 +392,7 @@ impl From<KeptRefusalCode> for crate::agent::ToolFailure {
 pub(super) enum Joined {
     StillOpen { remaining: Duration },
     Approved,
-    Refused(String),
+    Refused(FailureCode),
 }
 
 /// An approval taken by the call about to post it. Whatever way that call
@@ -440,28 +440,28 @@ fn held_kind(held: &Held) -> Option<PostKind> {
 /// The refusal of a held dialog that ended without an approval (declined,
 /// timed out, or ended with no answer), and when it was given: the click, or
 /// now for a dialog that ended with no answer, which has no click.
-fn refusal_of(held: &Held) -> Option<(String, Answered)> {
+fn refusal_of(held: &Held) -> Option<(DialogRefusal, Answered)> {
     match held {
         Held::Pending {
             dialog: Some(dialog),
             ..
-        } => dialog.refusal().map(|code| {
+        } => dialog.refusal().map(|refusal| {
             let answered = dialog.answered().unwrap_or_else(|| Answered {
                 approved: false,
                 at: std::time::Instant::now(),
                 at_wall: SystemTime::now(),
             });
-            (code, answered)
+            (refusal, answered)
         }),
         _ => None,
     }
 }
 
 /// A refusal no call has read yet: the person's No, a timeout, or a dialog that
-/// ended unanswered. It is only a code: it approves nothing and holds nothing.
+/// ended unanswered. It is only which refusal it was: it approves nothing and holds nothing.
 struct KeptRefusal {
     batch_id: String,
-    code: String,
+    refusal: DialogRefusal,
     answered: Answered,
 }
 
@@ -629,7 +629,7 @@ impl PostApprovals {
     /// Keep `batch_id`'s refusal, given at `answered`, for its next call, in
     /// place of any earlier one. One already past its time is not kept, so it
     /// never pushes a live one out.
-    fn keep_refusal(&self, batch_id: String, code: String, answered: Answered) {
+    fn keep_refusal(&self, batch_id: String, refusal: DialogRefusal, answered: Answered) {
         let mut refusals = self.refusals();
         refusals.retain(|kept| kept.batch_id != batch_id);
         if self.expired(&answered) {
@@ -637,7 +637,7 @@ impl PostApprovals {
         }
         refusals.push_back(KeptRefusal {
             batch_id,
-            code,
+            refusal,
             answered,
         });
         while refusals.len() > MAX_KEPT_REFUSALS {
@@ -649,7 +649,9 @@ impl PostApprovals {
     fn take_refusal(&self, batch_id: &str) -> Option<KeptRefusalCode> {
         let mut refusals = self.refusals();
         let at = refusals.iter().position(|kept| kept.batch_id == batch_id)?;
-        refusals.remove(at).map(|kept| KeptRefusalCode(kept.code))
+        refusals
+            .remove(at)
+            .map(|kept| KeptRefusalCode(kept.refusal))
     }
 
     fn expired(&self, answered: &Answered) -> bool {
@@ -764,12 +766,12 @@ impl PostApprovals {
 
     /// Let go of what can no longer be redeemed: a dialog that ended without
     /// an approval, and an approval past its time, whether or not a call has
-    /// collected it yet. Neither blocks another batch. A refusal's code is
+    /// collected it yet. Neither blocks another batch. A refusal is
     /// kept for its own batch's next call; the dialog itself is dropped.
     fn settle(&self, slot: &mut Option<(String, Held)>) {
-        if let Some((code, answered)) = slot.as_ref().and_then(|(_, held)| refusal_of(held)) {
+        if let Some((refusal, answered)) = slot.as_ref().and_then(|(_, held)| refusal_of(held)) {
             if let Some((batch_id, _dialog)) = slot.take() {
-                self.keep_refusal(batch_id, code, answered);
+                self.keep_refusal(batch_id, refusal, answered);
             }
             return;
         }
@@ -828,15 +830,15 @@ impl PostApprovals {
     pub(super) fn settle_join(
         &self,
         batch_id: &str,
-        waited: Result<(Result<ApprovedImport, String>, Answered), PendingPostApproval>,
+        waited: Result<(Result<ApprovedImport, DialogRefusal>, Answered), PendingPostApproval>,
     ) -> Joined {
         let mut slot = self.slot();
         let Some((held_batch, Held::Pending { dialog, .. })) = slot.as_mut() else {
             // Revoked while this call waited: whatever was answered is dropped.
-            return Joined::Refused(ImportApprovalCode::Revoked.as_str().into());
+            return Joined::Refused(ImportApprovalCode::Revoked.into());
         };
         if *held_batch != batch_id {
-            return Joined::Refused(ImportApprovalCode::Revoked.as_str().into());
+            return Joined::Refused(ImportApprovalCode::Revoked.into());
         }
         match waited {
             Err(open) => {
@@ -844,9 +846,9 @@ impl PostApprovals {
                 *dialog = Some(open);
                 Joined::StillOpen { remaining }
             }
-            Ok((Err(code), _)) => {
+            Ok((Err(refusal), _)) => {
                 *slot = None;
-                Joined::Refused(code)
+                Joined::Refused(refusal.into())
             }
             Ok((Ok(request), answered)) => {
                 let Some((_, Held::Pending { binding, held, .. })) = slot.take() else {
@@ -855,7 +857,7 @@ impl PostApprovals {
                 let held = approved(binding, request, held, answered);
                 if self.expired(&answered) {
                     self.lapse(batch_id, held, "approval_expired");
-                    return Joined::Refused(ImportApprovalCode::Expired.as_str().into());
+                    return Joined::Refused(ImportApprovalCode::Expired.into());
                 }
                 *slot = Some((batch_id.to_string(), held));
                 Joined::Approved

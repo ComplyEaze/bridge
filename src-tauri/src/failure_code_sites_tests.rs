@@ -1,6 +1,6 @@
 //! #1942: a failure code can reach the egress receipt, so each one should be a declared variant
 //! (`agent_failure_code.rs`), never a string a site writes. Sites not yet converted are counted
-//! here per production file: a snake_case literal, alone or with a name after its colon
+//! here per production file: a snake_case literal, alone or with any text after its colon
 //! (`argument_invalid:kind`), made into a `String` (`.to_string()`,
 //! `.to_owned()`, `.into()`, `String::from(..)`, `ToolFailure::from(..)`), or a code built by
 //! `format!` with a name after its colon. Each file's pin is an upper bound that may only be
@@ -205,7 +205,8 @@ fn string_code_sites(source: &str) -> usize {
                 && literal
                     .split_once(":{")
                     .is_some_and(|(code, _)| code_shaped(code));
-            // `argument_invalid:kind` is a code with the name of what it is about.
+            // `argument_invalid:kind` is a code with the name of what it is about. What follows
+            // the colon is not checked, so the rule counts too much rather than too little.
             let code = literal
                 .split_once(':')
                 .map_or(literal.as_ref(), |(code, _)| code);

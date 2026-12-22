@@ -477,6 +477,7 @@ async fn a_rule_code_or_an_argument_code_is_kept_and_no_other_text_is() {
         "argument_invalid:test",
         "argument_invalid:proposals_sha256",
         "summary_group_unresolved:no_placements",
+        "verification_incomplete:window_not_corroborated",
         "company_guid_required",
     ];
     for code in codes {
@@ -614,10 +615,10 @@ fn every_rule_code_the_tax_audit_crate_emits_is_listed() {
     }
 }
 
-/// Every `argument_invalid:<name>` the bridge's sources write, as that text or
-/// as an `ArgumentRefusal::Invalid` naming its argument, and every name
-/// a refusal could carry after its colon, is kept in a receipt: the closed set
-/// drops only names no refusal writes.
+/// Every `argument_invalid:<name>` the bridge's sources write with the name in
+/// place, as that text or as an `ArgumentRefusal::Invalid("<name>")`, and every
+/// name in the closed set, is kept in a receipt. A name passed in a variable is
+/// not seen here.
 #[test]
 fn every_argument_code_the_sources_write_is_kept_in_the_receipt() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -652,6 +653,46 @@ fn every_argument_code_the_sources_write_is_kept_in_the_receipt() {
     let names = written.iter().chain(argument_names());
     for name in names {
         let code = format!("argument_invalid:{name}");
+        assert_eq!(receipt_code(&json!(code)), Some(json!(code)), "{code}");
+    }
+}
+
+/// bridge#2763: every other code the sources write whole with a name after its
+/// colon (`verification_incomplete:window_not_corroborated`) is kept as well.
+/// A code put together with `format!` is not seen here; the one such code
+/// outside the argument refusals, `limit_setting_invalid:`, stops the server
+/// before it can write a receipt.
+#[test]
+fn every_whole_code_with_a_name_the_sources_write_is_kept_in_the_receipt() {
+    let is_part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    };
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut written = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(&directory).unwrap() {
+        let path = entry.unwrap().path();
+        let file = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        if !file.ends_with(".rs") || file.ends_with("tests.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        for piece in text.split('"') {
+            if let Some((code, name)) = piece.split_once(':') {
+                if is_part(code) && is_part(name) {
+                    written.insert(piece.to_string());
+                }
+            }
+        }
+    }
+    let known = "verification_incomplete:window_not_corroborated";
+    assert!(written.contains(known), "{known} not found: {written:?}");
+    for code in written {
         assert_eq!(receipt_code(&json!(code)), Some(json!(code)), "{code}");
     }
 }

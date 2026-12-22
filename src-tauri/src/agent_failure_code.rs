@@ -20,7 +20,7 @@ impl FailureCode {
     }
 }
 
-/// Why a call's arguments were refused before any read: an argument whose value is not one the tool
+/// Why a call's arguments were refused: an argument whose value is not one the tool
 /// takes, or a declared code. It holds a name written in the source or a [`FailureCode`], never a
 /// string made while the server runs, so no value a caller sent can be in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

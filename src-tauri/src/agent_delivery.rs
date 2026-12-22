@@ -86,15 +86,18 @@ fn is_code(text: &str) -> bool {
 
 /// The names a code may carry after its colon: every property, at any depth,
 /// of a registered tool's published schema (the schema `validate_tool_arguments`
-/// refuses an unknown argument by, before any code can name it) and the
-/// summary's `no_placements`. A set, not a shape, because a lower-case party
+/// refuses an unknown argument by, before any code can name it), the
+/// summary's `no_placements` and the import verification's
+/// `window_not_corroborated`. A set, not a shape, because a lower-case party
 /// name or a number written in groups of three has a property name's shape. A
 /// second colon is in no name.
 fn argument_names() -> &'static std::collections::BTreeSet<String> {
     static NAMES: std::sync::OnceLock<std::collections::BTreeSet<String>> =
         std::sync::OnceLock::new();
     NAMES.get_or_init(|| {
-        let mut names = std::collections::BTreeSet::from(["no_placements".to_string()]);
+        let mut names = std::collections::BTreeSet::from(
+            ["no_placements", "window_not_corroborated"].map(str::to_string),
+        );
         let tools = super::catalog::registered_tool_definitions(true, true);
         for tool in tools.as_array().into_iter().flatten() {
             property_names(&tool["inputSchema"], &mut names);

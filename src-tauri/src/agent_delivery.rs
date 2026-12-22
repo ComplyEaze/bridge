@@ -84,20 +84,44 @@ fn is_code(text: &str) -> bool {
     }
 }
 
+/// The names after a colon that are no tool's argument: the import
+/// verification's `window_not_corroborated`, and the field a reader of the
+/// protocol crate could not read
+/// (`masters_row_field_invalid:master_id`), which is shown as an error's cause.
+/// `every_whole_code_with_a_name_the_sources_write_is_kept_in_the_receipt`
+/// fails for a code whose name is missing here.
+const NAMES_OUTSIDE_THE_SCHEMAS: [&str; 17] = [
+    "affects_stock",
+    "allocate_non_revenue",
+    "allocate_revenue",
+    "alter_id",
+    "batch_wise",
+    "category",
+    "cost_centres",
+    "decimal_places",
+    "gst",
+    "is_active",
+    "is_batchwise_on",
+    "is_integrated",
+    "is_inventory_on",
+    "is_optional",
+    "is_simple_unit",
+    "master_id",
+    "window_not_corroborated",
+];
+
 /// The names a code may carry after its colon: every property, at any depth,
 /// of a registered tool's published schema (the schema `validate_tool_arguments`
-/// refuses an unknown argument by, before any code can name it), the
-/// summary's `no_placements` and the import verification's
-/// `window_not_corroborated`. A set, not a shape, because a lower-case party
-/// name or a number written in groups of three has a property name's shape. A
-/// second colon is in no name.
+/// refuses an unknown argument by, before any code can name it), and
+/// [`NAMES_OUTSIDE_THE_SCHEMAS`]. A set, not a shape, because a lower-case
+/// party name or a number written in groups of three has a property name's
+/// shape. A second colon is in no name.
 fn argument_names() -> &'static std::collections::BTreeSet<String> {
     static NAMES: std::sync::OnceLock<std::collections::BTreeSet<String>> =
         std::sync::OnceLock::new();
     NAMES.get_or_init(|| {
-        let mut names = std::collections::BTreeSet::from(
-            ["no_placements", "window_not_corroborated"].map(str::to_string),
-        );
+        let mut names =
+            std::collections::BTreeSet::from(NAMES_OUTSIDE_THE_SCHEMAS.map(str::to_string));
         let tools = super::catalog::registered_tool_definitions(true, true);
         for tool in tools.as_array().into_iter().flatten() {
             property_names(&tool["inputSchema"], &mut names);

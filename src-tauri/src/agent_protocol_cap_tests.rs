@@ -123,3 +123,14 @@ async fn control_final_frame_counts_newline_and_bounds_error_replacements() {
     }
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn a_response_may_fill_the_limit_with_its_newline_and_no_more() {
+    let response = json!({"jsonrpc":"2.0","id":1,"result":{}});
+    let line = format!("{response}\n");
+    assert_eq!(serialize_response(&response, line.len()), Ok(line.clone()));
+    assert_eq!(
+        serialize_response(&response, line.len() - 1),
+        Err(AgentResponseCode::TooLarge.into())
+    );
+}

@@ -503,7 +503,6 @@ async fn a_rule_code_or_an_argument_code_is_kept_and_no_other_text_is() {
         "SPECIFIED-missing-figure",
         "argument_invalid:test",
         "argument_invalid:proposals_sha256",
-        "summary_group_unresolved:no_placements",
         "verification_incomplete:window_not_corroborated",
         "company_guid_required",
     ];
@@ -685,10 +684,14 @@ fn every_argument_code_the_sources_write_is_kept_in_the_receipt() {
 }
 
 /// bridge#2763: every other code the sources write whole with a name after its
-/// colon (`verification_incomplete:window_not_corroborated`) is kept as well.
-/// A code put together with `format!` is not seen here; the one such code
-/// outside the argument refusals, `limit_setting_invalid:`, stops the server
-/// before it can write a receipt.
+/// colon is kept as well: `verification_incomplete:window_not_corroborated`,
+/// and the causes the protocol crate's readers name a field in. Every Rust
+/// file under the `src` of the package and of its crates is read, test files
+/// aside. The tax-audit crate is not: its refusals are the codes in capitals,
+/// which have a test of their own, and its texts of this shape are evidence
+/// references. A code put together with `format!` is not seen here; the one
+/// such code outside the argument refusals, `limit_setting_invalid:`, stops the
+/// server before it can write a receipt.
 #[test]
 fn every_whole_code_with_a_name_the_sources_write_is_kept_in_the_receipt() {
     let is_part = |part: &str| {
@@ -697,31 +700,78 @@ fn every_whole_code_with_a_name_the_sources_write_is_kept_in_the_receipt() {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
     };
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut written = std::collections::BTreeSet::new();
-    for entry in std::fs::read_dir(&directory).unwrap() {
-        let path = entry.unwrap().path();
-        let file = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or_default();
-        if !file.ends_with(".rs") || file.ends_with("tests.rs") {
-            continue;
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut directories = vec![package.join("src")];
+    for entry in std::fs::read_dir(package.join("crates")).unwrap() {
+        let member = entry.unwrap().path();
+        let sources = member.join("src");
+        if !member.ends_with("bridge-tax-audit") && sources.is_dir() {
+            directories.push(sources);
         }
-        let text = std::fs::read_to_string(&path).unwrap();
-        for piece in text.split('"') {
-            if let Some((code, name)) = piece.split_once(':') {
-                if is_part(code) && is_part(name) {
-                    written.insert(piece.to_string());
+    }
+    let mut written = std::collections::BTreeSet::new();
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+                continue;
+            }
+            let file = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
+            if !file.ends_with(".rs") || file.ends_with("tests.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for piece in text.split('"') {
+                if let Some((code, name)) = piece.split_once(':') {
+                    if is_part(code) && is_part(name) {
+                        written.insert(piece.to_string());
+                    }
                 }
             }
         }
     }
-    let known = "verification_incomplete:window_not_corroborated";
-    assert!(written.contains(known), "{known} not found: {written:?}");
-    for code in written {
+    for known in [
+        "verification_incomplete:window_not_corroborated",
+        "masters_row_field_invalid:master_id",
+        "stock_flag_invalid:is_integrated",
+        "company_features_setting_invalid:gst",
+    ] {
+        assert!(written.contains(known), "{known} not found: {written:?}");
+    }
+    for code in &written {
         assert_eq!(receipt_code(&json!(code)), Some(json!(code)), "{code}");
     }
+    // A name no source writes any more has no place on the list.
+    for name in NAMES_OUTSIDE_THE_SCHEMAS {
+        let suffix = format!(":{name}");
+        assert!(
+            written.iter().any(|code| code.ends_with(&suffix)),
+            "{name} is written by no source"
+        );
+    }
+}
+
+/// bridge#2763: a cause that names the field a reader could not read reaches
+/// the receipt beside its code, and a name on no list still does not.
+#[test]
+fn a_cause_that_names_a_field_is_kept_beside_its_code() {
+    let error =
+        |cause: &str| json!({"result": {"error": {"code": "masters_read_failed", "cause": cause}}});
+    assert_eq!(
+        receipt_error(&error("masters_row_field_invalid:master_id")),
+        Some(json!({
+            "code": "masters_read_failed",
+            "cause": "masters_row_field_invalid:master_id"
+        }))
+    );
+    assert_eq!(
+        receipt_error(&error("masters_row_field_invalid:synthetic_party")),
+        Some(json!({"code": "masters_read_failed"}))
+    );
 }
 
 mod request_trail_receipts {

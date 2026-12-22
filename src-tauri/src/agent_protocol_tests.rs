@@ -355,6 +355,26 @@ async fn initialize_omits_the_instructions_below_the_guidance_floor() {
     }
 }
 
+/// A session is initialized once: a second `initialize` is refused by name, and
+/// the session goes on.
+#[tokio::test]
+async fn a_second_initialize_is_refused_and_the_session_goes_on() {
+    let directory = tempfile::tempdir().unwrap();
+    let responses = session(
+        server(directory.path()),
+        &[
+            initialize("2025-06-18"),
+            initialize("2025-06-18"),
+            json!({"jsonrpc":"2.0","id":3,"method":"ping"}),
+        ],
+    )
+    .await;
+    assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
+    assert!(responses[1].get("result").is_none());
+    assert_eq!(responses[1]["error"]["message"], "already_initialized");
+    assert_eq!(responses[2]["result"], json!({}));
+}
+
 #[tokio::test]
 async fn negotiates_fallback_and_returns_complete_text_to_legacy_clients() {
     for (requested, expected) in [

@@ -7,16 +7,17 @@
 use super::masters::{
     admit_candidate_stock_item_read, admit_counted_masters, admit_masters_size, admit_stock_groups,
     admit_stock_units, check_masters_premise, check_numbering_premise, limit_for,
-    sized_before_the_read, AdmittedCandidateRead, MastersAdmission, MastersRead,
-    StockItemCountMismatch, StockItemReadKind, StockItemReadKindError, StockItemReadSize,
+    plan_counted_stock_items, sized_before_the_read, AdmittedCandidateRead, MastersAdmission,
+    MastersRead, MastersReadPlan, StockItemCountMismatch, StockItemReadKind,
+    StockItemReadKindError, StockItemReadSize,
 };
 use super::trial_balance_tests::{
     companies, config, decode, education, extents, identity, pair, status, xml, GUID,
 };
 use super::*;
 use bridge_tally_protocol::ledger_census::{
-    render_master_census_slice_request, CensusLimits, CensusPlan, CostCategories, CostCentres,
-    Godowns, MasterCensus, StockGroups, StockItems, Units,
+    render_master_census_slice_request, Census, CensusLimits, CensusPlan, CensusedMasters,
+    CostCategories, CostCentres, Godowns, MasterCensus, StockGroups, StockItems, Units,
 };
 use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
@@ -911,6 +912,9 @@ async fn a_counted_read_with_another_number_of_rows_than_the_census_refuses() {
 #[tokio::test]
 async fn a_count_over_the_limit_refuses_before_the_list() {
     for kind in SIZED_KINDS {
+        if kind == NativeMasterKind::StockItems {
+            continue; // read by span instead: `stock_items_over_one_read_are_planned_in_spans`
+        }
         let most = counted_kind(kind).most;
         let mark = 3_000;
         let (result, observed) = run_observed(
@@ -939,6 +943,58 @@ async fn a_count_over_the_limit_refuses_before_the_list() {
         let list = render_native_masters_request(kind, identity().company_name());
         assert_eq!(times_sent(&observed, &list), 0, "{kind:?}");
     }
+}
+
+/// A census of `slices` slices of 4,000 AlterIDs that counted `items` in each.
+fn censused_stock_items(slices: usize, items: usize) -> (u64, CensusedMasters<StockItems>) {
+    let mark = u64::try_from(slices * 4_000).unwrap();
+    let limits = CensusLimits {
+        slice_width: 4_000,
+        max_slices: 100,
+    };
+    let mut census = Census::new(CensusPlan::<StockItems>::new(mark, limits).unwrap());
+    for slice in 0..slices {
+        census
+            .accept(
+                (0..items)
+                    .map(|item| format!("{GUID}-{:08x}", slice * items + item + 1))
+                    .collect(),
+            )
+            .unwrap();
+    }
+    (mark, census.finish_with_guids().unwrap())
+}
+
+/// Stock items over one read's count are planned in spans, and a plan of more spans than
+/// [`STOCK_ITEM_MAX_SPAN_READS_UNVERIFIED`] refuses before any is read (#2753).
+#[test]
+fn stock_items_over_one_read_are_planned_in_spans() {
+    let plan = |slices, items| {
+        let (mark, censused) = censused_stock_items(slices, items);
+        plan_counted_stock_items(mark, censused)
+    };
+    assert!(matches!(
+        plan(1, 489),
+        Ok(MastersReadPlan::Whole(MastersAdmission::ByCount {
+            rows: 489,
+            ..
+        }))
+    ));
+    let Ok(MastersReadPlan::StockItemSpans(read)) = plan(1, 490) else {
+        panic!("490 items are read by span");
+    };
+    assert_eq!(read.next_span().unwrap().most_rows(), 489);
+    // A slice over 489 items is cut in nine: 11 make 99 reads and 12 make 108.
+    assert!(matches!(
+        plan(11, 490),
+        Ok(MastersReadPlan::StockItemSpans(_))
+    ));
+    assert!(matches!(
+        plan(12, 490),
+        Err(MastersReadError::CensusRefused(
+            "stock_item_span_too_many_reads"
+        ))
+    ));
 }
 
 /// A counted read is held to the bytes its count was admitted at, not to the

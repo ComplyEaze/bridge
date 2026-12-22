@@ -248,9 +248,9 @@ async fn late_receipt(structured: Value) -> Value {
     .await
 }
 
-/// The receipt of a JSON-RPC error whose message is `message`. The session's errors are declared
-/// codes, so `finish_response` cannot be handed any other text; the receipt's own reading of a
-/// message is asked directly.
+/// The receipt of a JSON-RPC error whose message is `message`. A failed call is handed to
+/// `finish_response` as a declared code, so other text cannot be passed that way; the receipt's own
+/// reading of a message is asked directly.
 fn receipt_of_message(message: &str) -> Value {
     let directory = tempfile::tempdir().unwrap();
     let server = server(directory.path());
@@ -270,6 +270,7 @@ fn receipt_of_message(message: &str) -> Value {
     assert!(!line.contains("Private"), "{line}");
     let events = records(&path);
     assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["record_type"], "response_prepared");
     events[0].clone()
 }
 

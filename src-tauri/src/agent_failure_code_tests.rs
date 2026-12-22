@@ -1243,7 +1243,7 @@ const COMPANY_CHECKPOINT: &[(CompanyCheckpointCode, &str)] = &[
     ),
 ];
 
-/// The response size refusal.
+/// The JSON-RPC session's own codes.
 const PROTOCOL: &[(ProtocolCode, &str)] = &[
     (ProtocolCode::AlreadyInitialized, "already_initialized"),
     (
@@ -1268,6 +1268,7 @@ const PROTOCOL: &[(ProtocolCode, &str)] = &[
     (ProtocolCode::RequestIdTooLarge, "request_id_too_large"),
 ];
 
+/// The response size refusal.
 const AGENT_RESPONSE: &[(AgentResponseCode, &str)] =
     &[(AgentResponseCode::TooLarge, "agent_response_too_large")];
 

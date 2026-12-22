@@ -119,9 +119,8 @@ impl Server {
         name: &str,
         sibling: &str,
     ) -> Result<ToolOutcome, ToolFailure> {
-        let name = MasterName::new(name).map_err(|error| master_name_code(error).to_string())?;
-        let sibling =
-            MasterName::new(sibling).map_err(|error| master_name_code(error).to_string())?;
+        let name = MasterName::new(name).map_err(master_name_code)?;
+        let sibling = MasterName::new(sibling).map_err(master_name_code)?;
         let (_, identity, identity_evidence) = self.verified_company(company_guid).await?;
         let origin = self.master_preview_origin()?;
         let shown = self

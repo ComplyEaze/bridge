@@ -260,6 +260,31 @@ pub(super) fn marks_failure(error: &anyhow::Error) -> String {
     }
 }
 
+/// Why the party master could not be read back. It is told to the caller only
+/// as the status text of that read, never as a refusal, so its own reasons are
+/// not declared codes.
+#[derive(Debug)]
+pub(super) enum PartyReadFailure {
+    PeriodInvalid,
+    PeriodUnsupported,
+    ParentUnsupported,
+    Read(ToolFailure),
+    Unparsed,
+}
+
+impl PartyReadFailure {
+    /// What follows `unavailable:` in the status.
+    pub(super) fn reason(&self) -> &str {
+        match self {
+            Self::PeriodInvalid => "period_invalid",
+            Self::PeriodUnsupported => "period_unsupported",
+            Self::ParentUnsupported => "parent_unsupported",
+            Self::Read(failure) => &failure.code,
+            Self::Unparsed => "unparsed",
+        }
+    }
+}
+
 /// The part that reads the ledgers of one parent group, and no other.
 fn single_parent_part(parent: &str) -> Option<ParentPart> {
     let limits = PartitionLimits {
@@ -398,8 +423,8 @@ impl Server {
                             status["party_read"] = json!("read");
                             PartyRead::Rows(rows)
                         }
-                        Err(code) => {
-                            status["party_read"] = unavailable(&code);
+                        Err(failure) => {
+                            status["party_read"] = unavailable(failure.reason());
                             PartyRead::Unavailable
                         }
                     }
@@ -429,13 +454,13 @@ impl Server {
         parent: &str,
         boundary: DateBoundaryProfile,
         evidence: &mut Evidence,
-    ) -> Result<Vec<PartyView>, String> {
+    ) -> Result<Vec<PartyView>, PartyReadFailure> {
         let books_from =
             bridge_tally_core::TallyDate::parse(identity.books_from_yyyymmdd().to_string())
-                .map_err(|_| "period_invalid".to_string())?;
+                .map_err(|_| PartyReadFailure::PeriodInvalid)?;
         let period = NativeLedgerExportPeriod::new(boundary, books_from.clone(), books_from)
-            .map_err(|_| "period_unsupported".to_string())?;
-        let part = single_parent_part(parent).ok_or("parent_unsupported".to_string())?;
+            .map_err(|_| PartyReadFailure::PeriodUnsupported)?;
+        let part = single_parent_part(parent).ok_or(PartyReadFailure::ParentUnsupported)?;
         let request = crate::agent::read_profiles::party_ledger_master_for_parent_read(
             identity.company_name(),
             &period,
@@ -444,13 +469,13 @@ impl Server {
         let (xml, read_evidence) = self
             .post_read(identity, request)
             .await
-            .map_err(|failure| failure.code)?;
+            .map_err(PartyReadFailure::Read)?;
         *evidence = combine_evidence(evidence.clone(), read_evidence);
         let parsed = bridge_tally_protocol::parse_native_party_ledger_master_records_with_evidence(
             &xml,
             identity.company_guid(),
         )
-        .map_err(|_| "unparsed".to_string())?;
+        .map_err(|_| PartyReadFailure::Unparsed)?;
         Ok(parsed
             .records
             .iter()

@@ -577,8 +577,10 @@ failure_codes! {
 
 failure_codes! {
     /// The refusals of the ledger-create master tool and its read-back (`agent_master_tools.rs`,
-    /// `agent_master_verify.rs`): an item the caller sent that is not an admitted ledger, and a
-    /// stored batch that is missing, no longer parses, or has no recorded intent.
+    /// `agent_master_verify.rs`): an item the caller sent that is not an admitted ledger, items that
+    /// are not one batch, and a stored batch that is missing, no longer parses, or has no recorded
+    /// intent. The name codes also refuse the names given to the stock item tool
+    /// (`agent_master_stock_tools.rs`).
     pub(crate) enum MasterLedgerCode {
         /// The item's `kind` is not `party`, `suspense` or `gst_duty`.
         KindNotAdmitted = "master_kind_not_admitted",
@@ -592,6 +594,26 @@ failure_codes! {
         GstDutyHeadRequired = "gst_duty_head_required",
         /// A GST duty item's `duty_head` is not one Bridge admits.
         GstDutyHeadNotAdmitted = "gst_duty_head_not_admitted",
+        /// The name is empty.
+        NameEmpty = "master_name_empty",
+        /// The name has a character outside ASCII.
+        NameNotAscii = "master_name_not_ascii",
+        /// The name has a control character.
+        NameControlCharacter = "master_name_control_character",
+        /// The name starts or ends with a space.
+        NameSurroundingWhitespace = "master_name_surrounding_whitespace",
+        /// The name has two spaces together.
+        NameRepeatedSpaces = "master_name_repeated_spaces",
+        /// The name is longer than Bridge admits.
+        NameTooLong = "master_name_too_long",
+        /// A party item's `gstin` does not have the shape of a GSTIN.
+        GstinShapeInvalid = "gstin_shape_invalid",
+        /// A party item's `gstin` fails its check character.
+        GstinCheckCharacterInvalid = "gstin_check_character_invalid",
+        /// The items of one call belong under more than one parent group.
+        BatchMixedParents = "master_batch_mixed_parents",
+        /// Two items of one call have names Tally may take as one master.
+        BatchNamesMayBeOneMaster = "master_batch_names_may_be_one_master",
         /// The call has neither `ledger` nor `ledgers`.
         LedgerRequired = "ledger_required",
         /// A stored batch's ledgers no longer parse as an admitted batch.

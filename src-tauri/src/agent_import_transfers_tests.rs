@@ -2096,6 +2096,12 @@ fn fx_skip_refusals(posted: FxBatch, skipping: FxBatch) -> [(Value, String); 2] 
 #[test]
 fn a_skip_refused_by_a_batch_of_the_other_part_of_a_split_company_says_so() {
     const LATER: (&str, &str) = ("100014", "20260401");
+    let same_part = || {
+        fx_skip_refusals(
+            fx_batch(1).part(LATER.0, LATER.1),
+            fx_batch(2).part(LATER.0, LATER.1),
+        )
+    };
     for (number, books_from) in [
         ("100005", "20250401"),
         ("100005", LATER.1),
@@ -2105,14 +2111,15 @@ fn a_skip_refused_by_a_batch_of_the_other_part_of_a_split_company_says_so() {
             fx_batch(1).part(number, books_from),
             fx_batch(2).part(LATER.0, LATER.1),
         );
-        for (detail, step) in refusals {
+        for ((detail, step), (_, plain)) in refusals.into_iter().zip(same_part()) {
             assert_eq!(detail["blocking_batch_id"], fx_batch_id(1));
             assert_eq!(
                 detail["blocking_batch_company"],
                 json!({"company_number": number, "books_from": books_from})
             );
             let said = format!("That batch was built for company number {number}, books from {books_from}; this one is for company number 100014, books from 20260401. {OTHER_PART_STEP}");
-            assert!(step.ends_with(&said), "{step}");
+            // the whole step it had, and then the note
+            assert_eq!(step, format!("{plain} {said}"));
         }
     }
 }

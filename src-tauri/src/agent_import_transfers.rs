@@ -419,9 +419,9 @@ pub(super) const TRANSFER_REFUSED_MESSAGE: &str = "Nothing was sent. The company
 pub(super) const TRANSFER_VIEW_REFUSED_MESSAGE: &str = "Nothing was sent. ComplyEaze Bridge could not read its own record of the skipped rows and Contras of this company, so it cannot tell whether this batch books a transfer twice. Building it again meets the same record: report it, or send with the later release that wrote it.";
 
 /// The company number and book start recorded by the batch in
-/// `blocking_batch_id`, or null when they could not be read from its record.
+/// `blocking_batch_id`, or null when its record holds none or could not be read.
 const BLOCKING_BATCH_COMPANY: &str = "blocking_batch_company";
-const OTHER_PART_STEP: &str = "A company split by year has the same GUID in both parts, so these may be two parts of one company. Which of them holds that voucher is not established: before any step above, ask the user which company the batch named belongs to.";
+const OTHER_PART_STEP: &str = "A company split by year has the same GUID in both parts, so these may be two parts of one company, and whether that voucher is also in this company's books is not established. Before any step above, ask the user to look for it there. If it is not there, stop and tell the user: ComplyEaze Bridge can neither skip that row nor build it while that batch holds it. verify_import on that batch needs the company it was built for to be open.";
 
 /// A refusal made when a batch is sent, not when it is built.
 const NOTHING_SENT: &str =

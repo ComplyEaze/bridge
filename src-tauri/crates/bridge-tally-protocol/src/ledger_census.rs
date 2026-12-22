@@ -127,8 +127,8 @@ impl MasterCensus for StockItems {
 }
 
 /// A company's stock groups (#1233), counted to size the Stock Summary report before it is read:
-/// its top-level lines are at most the stock items and stock groups together. Captured, and not
-/// yet run through Bridge past that mark, as the stock-item census is.
+/// its top-level lines are at most the stock items and stock groups together. What was
+/// captured and what was read live is said at [`render_master_census_slice_request`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StockGroups {}
 

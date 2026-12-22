@@ -2626,7 +2626,7 @@ async fn a_declined_approval_records_nothing_and_sends_nothing() {
 /// Posts a saved batch of `LEDGER` while an approval is held under that batch's own binding, but
 /// with the approved and held requests `held_for` gives for the batch id. The two match each other,
 /// so the holder's take admits them; the post's own check of the held request must refuse, with
-/// nothing recorded or sent and nothing left held.
+/// nothing journalled or sent and nothing left held.
 async fn refused_at_the_take<F>(held_for: impl FnOnce(String) -> F)
 where
     F: std::future::Future<Output = (ApprovedImport, HeldRequest)>,

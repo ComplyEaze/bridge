@@ -1751,7 +1751,8 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              GUID or that is another company's). A mark past 400,000 always refuses (a cause \
              ending `_span_too_many_slices`), so calling again will not help. None found (a \
              cause ending `_span_census_empty`) refuses every time for a company that holds \
-             none of the kind. Otherwise check \
+             none of the kind. Stock items that need more than 100 reads always refuse \
+             (`stock_item_span_too_many_reads`), so calling again will not help. Otherwise check \
              that the company is open in Tally and unchanged, then call again once.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,

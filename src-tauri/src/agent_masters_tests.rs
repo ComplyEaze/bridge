@@ -452,8 +452,9 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     // The kind's reach, its cut-off and what is unmeasured.
     assert!(description.contains("refused past 16,344 UTF-16 units"));
     assert!(description.contains(
-        "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. A larger count refuses"
+        "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. More than 489 stock items are read in AlterID spans of at most 489, up to 100 spans"
     ));
+    assert!(description.contains("A larger count of any other kind refuses"));
     assert!(description.contains("The counted read has not been run against a live book."));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));

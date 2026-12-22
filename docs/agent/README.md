@@ -622,7 +622,7 @@ unchanged (`snapshot`, `snapshot_id`, `listing_snapshot_changed`), as
 
 Every kind but `voucher_types` and `groups` is read whole only when the master-alteration
 mark (`ALTMSTID`) times an assumed worst-case row for that kind fits 16 MB, or, past that mark,
-when a count of the kind does. The mark counts the masters of every kind, so it says little about
+when a count of the kind does (more stock items than that are read in spans, below). The mark counts the masters of every kind, so it says little about
 one kind. The limit, on the mark and on the count alike, is 1,152 godowns, 1,168 units,
 1,160 stock groups, 489 stock items (their row is allowed for several dated entries: a row is refused past 16,344 UTF-16 units, about seven further GST entries of the measured size, against 4,373 measured, whatever its state rows), 1,037 cost centres and 1,264 cost categories.
 Both stock-heavy client books measured, with marks of about 100,000 and 300,000, are past every
@@ -635,8 +635,8 @@ make.
 Past the limit mark the kind is first counted by AlterID span, in slices of 4,000 AlterIDs (a
 mark of at most 400,000), and a count within the limit admits the same single read. So a book
 with a mark of 100,000 sends 25 counting requests before the read. For stock groups and stock
-items these are the requests `stock_summary` counts with. A larger count is refused before the
-read as `masters_too_large`, with `size` (`master_alter_id`, `estimated_bytes`, `limit_bytes`,
+items these are the requests `stock_summary` counts with. A larger count, of any kind but stock
+items, is refused before the read as `masters_too_large`, with `size` (`master_alter_id`, `estimated_bytes`, `limit_bytes`,
 `counted_items`, and `limit_items`, which `limit_master_alter_id` repeats). Retrying refuses
 again. A count Bridge refuses is reported as `masters_census_refused`, with its own code in
 `error.cause`, which names the kind: a mark past 400,000 (`godown_span_too_many_slices`), a slice
@@ -649,6 +649,19 @@ a closed company answers to these requests is not measured). So a company past t
 holds none of the kind is refused, where one under the mark lists none (for cost categories an
 empty list is refused at any mark).
 
+More than 489 stock items are read in AlterID spans of at most 489 items each, worked out from
+the count, all between the same two checks that the book has not moved. Each span is read twice
+and compared, as every masters read is. The spans come back as one list, and only when their
+items are exactly the items counted: Tally's answer to a span with no item in it names no
+company, so no single answer shows it was complete. A span that returns more items than were
+counted in it, an item outside its span, one that was not counted or came back twice, two items
+of one name, or a counted item that never came refuses the whole read as
+`masters_bound_premise_violated`, with a cause that starts `stock_item_span_`. At most 100 spans
+are read: 48,900 items when every span is full, and fewer when the items are spread out among
+the other masters. Items that need more are refused before any is read, as
+`masters_census_refused` with the cause `stock_item_span_too_many_reads`. How long a span takes
+on a large book is not measured.
+
 A read returning any other number of rows than were counted refuses as
 `masters_bound_premise_violated`. So does a list larger than its count was admitted for. That
 allowance is the count times the worst-case row, with nothing added for the text around the rows,
@@ -659,7 +672,9 @@ item count is not compared, so a count that came out too low is found only after
 read, by that difference. Such a list may be larger than the 16 MB it was admitted for; the transport stops reading at 32 MiB whatever the
 count, and stopping there can leave Tally busy. The counted read is PARTIAL: its tests join,
 cut or repeat captures of different synthetic books until count and list match, and it has not
-been run against a live book. Only for stock groups are a committed count and a committed list of
+been run against a live book. The read in spans is PARTIAL in the same way: a lab script sent its
+request to a synthetic book of two items on TallyPrime 7.2 Silver, Bridge itself has not, and the
+tests with more items repeat a captured row. Only for stock groups are a committed count and a committed list of
 the same synthetic book compared (three groups). The counting
 requests for godowns, units, cost centres and cost categories were sent by a lab script to one
 synthetic book on TallyPrime 7.2 Silver, which holds one or two of each; Bridge itself has not

@@ -844,7 +844,7 @@ fn group_scope_defaults_to_immediate_and_rejects_an_unknown_value() {
         Ok(GroupScope::Ancestry)
     );
     assert_eq!(
-        group_scope(&json!({"group_scope": "everything"})),
+        group_scope(&json!({"group_scope": "everything"})).map_err(ArgumentRefusal::code),
         Err("argument_invalid:group_scope".to_string())
     );
 }

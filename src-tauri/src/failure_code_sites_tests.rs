@@ -1,6 +1,7 @@
 //! #1942: a failure code can reach the egress receipt, so each one should be a declared variant
 //! (`agent_failure_code.rs`), never a string a site writes. Sites not yet converted are counted
-//! here per production file: a snake_case literal made into a `String` (`.to_string()`,
+//! here per production file: a snake_case literal, alone or with a name after its colon
+//! (`argument_invalid:kind`), made into a `String` (`.to_string()`,
 //! `.to_owned()`, `.into()`, `String::from(..)`, `ToolFailure::from(..)`), or a code built by
 //! `format!` with a name after its colon. Each file's pin is an upper bound that may only be
 //! lowered; a converted site lowers its file's pin. Test modules (an inline `#[cfg(test)] mod name {`
@@ -53,11 +54,12 @@ use std::fs;
 use std::path::Path;
 
 /// Sites per production file under `src`, relative to the crate directory: upper bounds, which
-/// may only be lowered.
+/// may only be lowered. The one in `agent_failure_code.rs` is where `ArgumentRefusal` writes the
+/// argument's name after the code.
 const PINNED: &[(&str, usize)] = &[
-    ("src/agent.rs", 7),
-    ("src/agent_audit_run.rs", 1),
-    ("src/agent_bank_statement.rs", 4),
+    ("src/agent.rs", 5),
+    ("src/agent_audit_run.rs", 0),
+    ("src/agent_bank_statement.rs", 3),
     ("src/agent_bill_trail.rs", 0),
     ("src/agent_cash_flow.rs", 0),
     ("src/agent_cash_projection.rs", 0),
@@ -69,6 +71,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/agent_desktop_journal.rs", 0),
     ("src/agent_desktop_journal_review.rs", 0),
     ("src/agent_egress.rs", 0),
+    ("src/agent_failure_code.rs", 1),
     ("src/agent_gst_uncertain.rs", 0),
     ("src/agent_import.rs", 4),
     ("src/agent_import_ack.rs", 0),
@@ -85,7 +88,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/agent_import_statement_facts.rs", 0),
     ("src/agent_import_stop.rs", 0),
     ("src/agent_import_transfers.rs", 2),
-    ("src/agent_import_verification.rs", 3),
+    ("src/agent_import_verification.rs", 6),
     ("src/agent_lab.rs", 0),
     ("src/agent_lab_import.rs", 2),
     ("src/agent_ledger_candidates.rs", 3),
@@ -202,7 +205,11 @@ fn string_code_sites(source: &str) -> usize {
                 && literal
                     .split_once(":{")
                     .is_some_and(|(code, _)| code_shaped(code));
-            (code_shaped(literal) && made_into_string) || formatted
+            // `argument_invalid:kind` is a code with the name of what it is about.
+            let code = literal
+                .split_once(':')
+                .map_or(literal.as_ref(), |(code, _)| code);
+            (code_shaped(code) && made_into_string) || formatted
         })
         .count()
 }
@@ -276,6 +283,11 @@ fn the_scan_counts_string_codes_and_nothing_else() {
     assert_eq!(
         string_code_sites(r#"format!("argument_invalid:{name}")"#),
         1
+    );
+    assert_eq!(
+        string_code_sites(r#"Err("argument_invalid:kind".to_string())"#),
+        1,
+        "a code with the name of its argument counts as the code does"
     );
     assert_eq!(string_code_sites(r#"format!("{} rows", n)"#), 0);
     assert_eq!(string_code_sites(r#"let a = "Some words".to_string();"#), 0);
@@ -365,14 +377,14 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 
 /// The sum of [`STRING_ERRORS_PINNED`], written out so that a change shows which way the total
 /// moved. It may only be lowered.
-const STRING_ERRORS_TOTAL: usize = 170;
+const STRING_ERRORS_TOTAL: usize = 148;
 
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, whose total may only fall.
 const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
-    ("src/agent.rs", 29),
-    ("src/agent_audit_run.rs", 2),
-    ("src/agent_bank_statement.rs", 4),
+    ("src/agent.rs", 23),
+    ("src/agent_audit_run.rs", 1),
+    ("src/agent_bank_statement.rs", 2),
     ("src/agent_bill_trail.rs", 0),
     ("src/agent_cash_projection.rs", 0),
     ("src/agent_catalog.rs", 7),
@@ -407,7 +419,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_lab.rs", 0),
     ("src/agent_lab_import.rs", 0),
     ("src/agent_ledger_candidates.rs", 0),
-    ("src/agent_ledgers.rs", 9),
+    ("src/agent_ledgers.rs", 0),
     ("src/agent_master_ledger.rs", 0),
     ("src/agent_master_tools.rs", 0),
     ("src/agent_master_verify.rs", 0),
@@ -421,10 +433,10 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_responses.rs", 0),
     ("src/agent_stock_by_batch.rs", 0),
     ("src/agent_stock_by_godown.rs", 0),
-    ("src/agent_stock_summary.rs", 2),
+    ("src/agent_stock_summary.rs", 0),
     ("src/agent_terms.rs", 0),
     ("src/agent_transfer_pairing.rs", 0),
-    ("src/agent_voucher_parse.rs", 2),
+    ("src/agent_voucher_parse.rs", 0),
     ("src/agent_voucher_scalars.rs", 0),
     ("src/agent_voucher_summary.rs", 0),
     ("src/agent_voucher_type_class.rs", 0),

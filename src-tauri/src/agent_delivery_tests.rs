@@ -614,7 +614,8 @@ fn every_rule_code_the_tax_audit_crate_emits_is_listed() {
     }
 }
 
-/// Every `argument_invalid:<name>` the bridge's sources write, and every name
+/// Every `argument_invalid:<name>` the bridge's sources write, as that text or
+/// as an `ArgumentRefusal::Invalid` naming its argument, and every name
 /// a refusal could carry after its colon, is kept in a receipt: the closed set
 /// drops only names no refusal writes.
 #[test]
@@ -631,7 +632,11 @@ fn every_argument_code_the_sources_write_is_kept_in_the_receipt() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
-        for tail in text.split("\"argument_invalid:").skip(1) {
+        let typed = text
+            .split("ArgumentRefusal::Invalid(")
+            .skip(1)
+            .filter_map(|tail| tail.trim_start().strip_prefix('"'));
+        for tail in text.split("\"argument_invalid:").skip(1).chain(typed) {
             let name = tail.split('"').next().unwrap();
             if !name.is_empty() && !name.contains('{') {
                 written.insert(name.to_string());

@@ -20,6 +20,40 @@ impl FailureCode {
     }
 }
 
+/// Why a call's arguments were refused before any read: an argument whose value is not one the tool
+/// takes, or a declared code. It holds a name written in the source or a [`FailureCode`], never a
+/// string made while the server runs, so no value a caller sent can be in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArgumentRefusal {
+    /// `argument_invalid:<name>`, with the argument's name in the tool's schema.
+    Invalid(&'static str),
+    Code(FailureCode),
+}
+
+impl ArgumentRefusal {
+    pub(crate) fn code(self) -> String {
+        match self {
+            Self::Invalid(name) => format!("argument_invalid:{name}"),
+            Self::Code(code) => code.as_str().to_string(),
+        }
+    }
+}
+
+impl From<FailureCode> for ArgumentRefusal {
+    fn from(code: FailureCode) -> Self {
+        Self::Code(code)
+    }
+}
+
+impl From<ArgumentRefusal> for super::ToolFailure {
+    fn from(refusal: ArgumentRefusal) -> Self {
+        match refusal {
+            ArgumentRefusal::Invalid(_) => refusal.code().into(),
+            ArgumentRefusal::Code(code) => code.into(),
+        }
+    }
+}
+
 /// Declares a closed set of failure codes, each variant with its exact string, and the only ways
 /// from it to a [`FailureCode`] and to a tool failure.
 macro_rules! failure_codes {
@@ -1148,6 +1182,21 @@ failure_codes! {
         /// The lock of the held listings or of the held voucher windows is poisoned, so a held
         /// listing cannot be read, held or dropped.
         StoreUnavailable = "listing_snapshot_store_unavailable",
+    }
+}
+
+failure_codes! {
+    /// `vouchers` refusals of an argument that needs the ledger entries a stock-line read does not
+    /// return (#2016), one for each argument.
+    pub(crate) enum StockLinesExcludesCode {
+        Ledger = "voucher_stock_lines_excludes_ledger",
+        Amount = "voucher_stock_lines_excludes_amount",
+        SuspenseTagged = "voucher_stock_lines_excludes_suspense_tagged",
+        SummariseBy = "voucher_stock_lines_excludes_summarise_by",
+        BankAllocations = "voucher_stock_lines_excludes_bank_allocations",
+        GoodsLines = "voucher_stock_lines_excludes_goods_lines",
+        IncludeGstDetails = "voucher_stock_lines_excludes_include_gst_details",
+        IncludeEInvoice = "voucher_stock_lines_excludes_include_e_invoice",
     }
 }
 

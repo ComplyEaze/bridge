@@ -53,7 +53,7 @@ mod company_features;
 mod currencies;
 #[path = "agent_failure_code.rs"]
 mod failure_code;
-use failure_code::{AgentSettingCode, AgentToolCode};
+use failure_code::{AgentSettingCode, AgentToolCode, ArgumentRefusal};
 #[path = "agent_gst_status.rs"]
 mod gst_status;
 #[path = "agent_gst_uncertain.rs"]
@@ -334,7 +334,7 @@ pub(super) enum BankAllocationsShown {
 
 impl BankAllocationsShown {
     /// From the `bank_allocations` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "bank_allocations")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -370,7 +370,7 @@ pub(super) enum GoodsLinesShown {
 
 impl GoodsLinesShown {
     /// From the `goods_lines` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "goods_lines")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -407,7 +407,7 @@ pub(super) enum GstDetailsShown {
 
 impl GstDetailsShown {
     /// From the `include_gst_details` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "include_gst_details")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -4287,11 +4287,11 @@ pub(crate) async fn desktop_selected_vouchers(
         })
 }
 
-fn ledger_master_fields(fields: &str) -> Result<bool, String> {
+fn ledger_master_fields(fields: &str) -> Result<bool, ArgumentRefusal> {
     match fields {
         "basic" => Ok(false),
         "compliance" => Ok(true),
-        _ => Err("argument_invalid:fields".to_string()),
+        _ => Err(ArgumentRefusal::Invalid("fields")),
     }
 }
 
@@ -4643,20 +4643,20 @@ fn negotiate_protocol(requested: &str) -> Result<&'static str, String> {
 fn sha256_json<T: Serialize>(value: &T) -> String {
     sha256_hex(serde_json::to_vec(value).unwrap_or_default().as_slice())
 }
-fn optional_string(args: &Value, key: &str) -> Result<Option<String>, String> {
+fn optional_string(args: &Value, key: &'static str) -> Result<Option<String>, ArgumentRefusal> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
-        Some(_) => Err(format!("argument_invalid:{key}")),
+        Some(_) => Err(ArgumentRefusal::Invalid(key)),
     }
 }
 /// An optional argument that must be a real JSON boolean: a string or a number
 /// is `argument_invalid:<key>`, never read as true or false.
-fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
+fn optional_bool(args: &Value, key: &'static str) -> Result<Option<bool>, ArgumentRefusal> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(format!("argument_invalid:{key}")),
+        Some(_) => Err(ArgumentRefusal::Invalid(key)),
     }
 }
 fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {

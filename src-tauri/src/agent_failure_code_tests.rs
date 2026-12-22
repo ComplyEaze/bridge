@@ -969,6 +969,41 @@ const LISTING_SNAPSHOT: &[(ListingSnapshotCode, &str)] = &[
     ),
 ];
 
+const STOCK_LINES_EXCLUDES: &[(StockLinesExcludesCode, &str)] = &[
+    (
+        StockLinesExcludesCode::Ledger,
+        "voucher_stock_lines_excludes_ledger",
+    ),
+    (
+        StockLinesExcludesCode::Amount,
+        "voucher_stock_lines_excludes_amount",
+    ),
+    (
+        StockLinesExcludesCode::SuspenseTagged,
+        "voucher_stock_lines_excludes_suspense_tagged",
+    ),
+    (
+        StockLinesExcludesCode::SummariseBy,
+        "voucher_stock_lines_excludes_summarise_by",
+    ),
+    (
+        StockLinesExcludesCode::BankAllocations,
+        "voucher_stock_lines_excludes_bank_allocations",
+    ),
+    (
+        StockLinesExcludesCode::GoodsLines,
+        "voucher_stock_lines_excludes_goods_lines",
+    ),
+    (
+        StockLinesExcludesCode::IncludeGstDetails,
+        "voucher_stock_lines_excludes_include_gst_details",
+    ),
+    (
+        StockLinesExcludesCode::IncludeEInvoice,
+        "voucher_stock_lines_excludes_include_e_invoice",
+    ),
+];
+
 const VOUCHER_LISTING: &[(VoucherListingCode, &str)] = &[
     (
         VoucherListingCode::SummaryCostCentreUnreadable,
@@ -1760,6 +1795,7 @@ fn pinned() -> Vec<(FailureCode, &'static str)> {
         of(IMPORT_FILE),
         of(LEDGER_MASTERS),
         of(LISTING_SNAPSHOT),
+        of(STOCK_LINES_EXCLUDES),
         of(VOUCHER_LISTING),
         of(IMPORT_AMEND),
         of(IMPORT_VERIFICATION),
@@ -1838,6 +1874,7 @@ fn declared_by_enum() -> Vec<(&'static str, Vec<FailureCode>)> {
         of("ImportFileCode", ImportFileCode::ALL),
         of("LedgerMastersCode", LedgerMastersCode::ALL),
         of("ListingSnapshotCode", ListingSnapshotCode::ALL),
+        of("StockLinesExcludesCode", StockLinesExcludesCode::ALL),
         of("VoucherListingCode", VoucherListingCode::ALL),
         of("ImportAmendCode", ImportAmendCode::ALL),
         of("ImportVerificationCode", ImportVerificationCode::ALL),
@@ -1918,7 +1955,7 @@ fn every_enum_the_macro_declares_is_walked_by_declared() {
     walked.sort();
     assert_eq!(
         found.len(),
-        62,
+        63,
         "the failure_codes! blocks found in the source"
     );
     assert_eq!(found, walked);
@@ -1974,6 +2011,7 @@ fn every_variant_has_one_pinned_string() {
     assert_eq!(variants(IMPORT_FILE), ImportFileCode::ALL);
     assert_eq!(variants(LEDGER_MASTERS), LedgerMastersCode::ALL);
     assert_eq!(variants(LISTING_SNAPSHOT), ListingSnapshotCode::ALL);
+    assert_eq!(variants(STOCK_LINES_EXCLUDES), StockLinesExcludesCode::ALL);
     assert_eq!(variants(VOUCHER_LISTING), VoucherListingCode::ALL);
     assert_eq!(variants(IMPORT_AMEND), ImportAmendCode::ALL);
     assert_eq!(variants(IMPORT_VERIFICATION), ImportVerificationCode::ALL);
@@ -2061,6 +2099,7 @@ fn each_declared_code_is_the_string_its_site_wrote() {
     check_pins(IMPORT_FILE, ImportFileCode::as_str);
     check_pins(LEDGER_MASTERS, LedgerMastersCode::as_str);
     check_pins(LISTING_SNAPSHOT, ListingSnapshotCode::as_str);
+    check_pins(STOCK_LINES_EXCLUDES, StockLinesExcludesCode::as_str);
     check_pins(VOUCHER_LISTING, VoucherListingCode::as_str);
     check_pins(IMPORT_AMEND, ImportAmendCode::as_str);
     check_pins(IMPORT_VERIFICATION, ImportVerificationCode::as_str);
@@ -2104,14 +2143,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
         69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
-        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
+        10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
         72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
-        17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
+        17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
@@ -2315,5 +2354,20 @@ fn every_e_invoice_readback_code_is_pinned_and_shaped() {
             "{string}"
         );
         assert!(seen.insert(string), "{string} is declared twice");
+    }
+}
+
+/// A refused argument reads `argument_invalid:` and the argument's name, a declared code keeps its
+/// own text, and both reach the caller as that same text.
+#[test]
+fn an_argument_refusal_reads_as_its_name_or_its_declared_code() {
+    let named = ArgumentRefusal::Invalid("as_of");
+    let declared = ArgumentRefusal::from(FailureCode::from(StockLinesExcludesCode::Ledger));
+    for (refusal, text) in [
+        (named, "argument_invalid:as_of"),
+        (declared, "voucher_stock_lines_excludes_ledger"),
+    ] {
+        assert_eq!(refusal.code(), text);
+        assert_eq!(crate::agent::ToolFailure::from(refusal).code, text);
     }
 }

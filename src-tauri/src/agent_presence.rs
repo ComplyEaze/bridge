@@ -695,7 +695,7 @@ fn parse_numbering(args: &Value) -> Result<NumberingDeclaration, ToolFailure> {
         .map(|entry| {
             let voucher_type = entry["voucher_type"]
                 .as_str()
-                .ok_or_else(|| "argument_invalid:numbering".to_string())?
+                .ok_or(ArgumentRefusal::Invalid("numbering"))?
                 .to_string();
             let method = match entry["numbering_method"].as_str() {
                 Some("manual") => NumberingMethod::Manual,
@@ -706,7 +706,7 @@ fn parse_numbering(args: &Value) -> Result<NumberingDeclaration, ToolFailure> {
             };
             Ok((voucher_type, method))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect::<Result<Vec<_>, ArgumentRefusal>>()?;
     NumberingDeclaration::new(entries)
         .map_err(|error| ToolFailure::from(error.safe_reason_code().to_string()))
 }
@@ -718,7 +718,7 @@ fn parse_proposals(
         .get("vouchers")
         .and_then(Value::as_array)
         .ok_or(ProposalsCode::VouchersRequired)?;
-    let invalid = || "argument_invalid:vouchers".to_string();
+    let invalid = || ArgumentRefusal::Invalid("vouchers");
     struct RawProposal {
         date: bridge_tally_core::TallyDate,
         voucher_type: String,
@@ -747,7 +747,7 @@ fn parse_proposals(
                 // cannot have produced a marker, and hashing it anyway derives
                 // an identity no book can hold and calls the result `absent`.
                 if !agent_import::valid_txn_id(txn_id) {
-                    return Err("argument_invalid:bridge_txn_id".to_string().into());
+                    return Err(ArgumentRefusal::Invalid("bridge_txn_id").into());
                 }
                 // Same rule, other half of the pair. A mistyped batch id is
                 // not a harmless miss: under automatic numbering, with nothing
@@ -756,7 +756,7 @@ fn parse_proposals(
                 // invites the duplicate import this contract exists to stop.
                 // Bad input should say it is bad input.
                 if !agent_import::valid_batch_id(batch_id) {
-                    return Err("argument_invalid:batch_id".to_string().into());
+                    return Err(ArgumentRefusal::Invalid("batch_id").into());
                 }
                 Some(agent_import::import_identity(batch_id, txn_id).to_string())
             }
@@ -793,7 +793,7 @@ fn parse_proposals(
                     entry["amount"].as_str().ok_or_else(invalid)?.to_string(),
                 ))
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<Result<Vec<_>, ArgumentRefusal>>()?;
         raw.push(RawProposal {
             date,
             voucher_type: voucher["voucher_type"]

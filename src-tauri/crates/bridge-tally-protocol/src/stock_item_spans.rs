@@ -2,12 +2,14 @@
 //!
 //! The census says how many items each slice of `(0, mark]` holds and which they are. This module
 //! turns that into spans one read each can hold, and joins the answers back into one list. Tally's
-//! answer to a span with no item in it names no company, so no single answer can show it was
-//! complete: only the joined rows being exactly the items counted does, and that is the only way
-//! to get a list out of here.
+//! answer to a slice or a span with no item in it names no company, so no single answer can show
+//! it was complete. Two things together do: Tally's own count of the company's items equals the
+//! items counted, or the spans cannot be read ([`StockItemSpanPlan::confirm`]), and the joined rows
+//! are exactly the items counted, or there is no list ([`StockItemSpanRead::finish`]).
 
 use crate::ledger_census::{CensusedMasters, StockItems, CENSUS_FORMULA_NAME};
 use crate::native_masters::{NativeMasterRow, NativeMasters};
+use crate::native_stock_summary::NativeStockItemCount;
 use std::collections::HashSet;
 use std::fmt;
 
@@ -28,6 +30,10 @@ pub enum StockItemSpanError {
     LimitsInvalid,
     /// The items need more reads than the limit allows.
     TooManyReads,
+    /// Tally's own count of the company's items was absent or not a plain number.
+    CountUnavailable,
+    /// Tally's own count of the company's items is not the number counted slice by slice.
+    CountDiffers,
     /// A span returned more items than it was admitted for.
     RowsOverSpan,
     /// An item's own AlterID is outside the span asked for, so Tally did not apply the filter.
@@ -46,6 +52,8 @@ impl StockItemSpanError {
         match self {
             Self::LimitsInvalid => "stock_item_span_limits_invalid",
             Self::TooManyReads => "stock_item_span_too_many_reads",
+            Self::CountUnavailable => "stock_item_span_count_unavailable",
+            Self::CountDiffers => "stock_item_span_count_differs",
             Self::RowsOverSpan => "stock_item_span_rows_over_span",
             Self::RowOutsideSpan => "stock_item_span_row_outside_span",
             Self::RowNotCounted => "stock_item_span_row_not_counted",
@@ -94,6 +102,11 @@ impl StockItemSpan {
     }
 }
 
+/// The spans of a list, not yet to be read: a slice that came back empty by mistake looks the same
+/// as one with no item in it, so the items counted are first held to Tally's own count.
+#[derive(Debug)]
+pub struct StockItemSpanPlan(StockItemSpanRead);
+
 /// A read by span in progress: its spans are taken in order, and each span's rows are accepted
 /// before the next is offered.
 #[derive(Debug)]
@@ -106,7 +119,7 @@ pub struct StockItemSpanRead {
     rows: Vec<NativeMasterRow>,
 }
 
-impl StockItemSpanRead {
+impl StockItemSpanPlan {
     /// Plans the spans. Neighbouring slices share a read while the items counted in them fit one; a
     /// slice that holds more is cut by width alone, since each item has an AlterID of its own.
     pub fn new(
@@ -155,15 +168,31 @@ impl StockItemSpanRead {
                 return Err(StockItemSpanError::TooManyReads);
             }
         }
-        Ok(Self {
+        Ok(Self(StockItemSpanRead {
             spans,
             accepted: 0,
             rows: Vec::with_capacity(unread.len()),
             names: HashSet::with_capacity(unread.len()),
             unread,
-        })
+        }))
     }
 
+    /// Starts the read, once Tally's own count of the company's items is the number counted.
+    pub fn confirm(
+        self,
+        tally_count: NativeStockItemCount,
+    ) -> Result<StockItemSpanRead, StockItemSpanError> {
+        match tally_count {
+            NativeStockItemCount::Unavailable => Err(StockItemSpanError::CountUnavailable),
+            NativeStockItemCount::Reported(count) if count != self.0.unread.len() as u64 => {
+                Err(StockItemSpanError::CountDiffers)
+            }
+            NativeStockItemCount::Reported(_) => Ok(self.0),
+        }
+    }
+}
+
+impl StockItemSpanRead {
     /// The span to read next, or `None` once every span was accepted.
     pub fn next_span(&self) -> Option<StockItemSpan> {
         self.spans.get(self.accepted).copied()

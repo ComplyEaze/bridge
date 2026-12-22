@@ -52,7 +52,7 @@ const WRITER_CALLS: &[(&str, usize)] = &[
         "crates/bridge-tally-protocol/src/native_company_features.rs",
         1,
     ),
-    ("crates/bridge-tally-protocol/src/native_masters.rs", 2),
+    ("crates/bridge-tally-protocol/src/native_masters.rs", 3),
     (
         "crates/bridge-tally-protocol/src/native_outstandings/party_bills.rs",
         1,

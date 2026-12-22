@@ -23,6 +23,7 @@ use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
     NativeMastersError, MASTERS_RESPONSE_BUDGET_BYTES,
 };
+use bridge_tally_protocol::native_stock_summary::NativeStockItemCount;
 use bridge_tally_protocol::native_voucher_type_numbering::{
     parse_voucher_type_numbering, render_voucher_type_numbering_request, DuplicateSetting,
     NumberingJoinError, NumberingSubMethod, SeriesNumberingMethod, VoucherTypeNumbering,
@@ -980,9 +981,10 @@ fn stock_items_over_one_read_are_planned_in_spans() {
             ..
         }))
     ));
-    let Ok(MastersReadPlan::StockItemSpans(read)) = plan(1, 490) else {
+    let Ok(MastersReadPlan::StockItemSpans(spans)) = plan(1, 490) else {
         panic!("490 items are read by span");
     };
+    let read = spans.confirm(NativeStockItemCount::Reported(490)).unwrap();
     assert_eq!(read.next_span().unwrap().most_rows(), 489);
     // A slice over 489 items is cut in nine: 11 make 99 reads and 12 make 108.
     assert!(matches!(

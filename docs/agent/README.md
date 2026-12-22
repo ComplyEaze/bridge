@@ -653,12 +653,17 @@ More than 489 stock items are read in AlterID spans of at most 489 items each, w
 the count, all between the same two checks that the book has not moved. Each span is read twice
 and compared, as every masters read is. The spans come back as one list, and only when their
 items are exactly the items counted: Tally's answer to a span with no item in it names no
-company, so no single answer shows it was complete. A span that returns more items than were
-counted in it, an item outside its span, one that was not counted or came back twice, two items
-of one name, or a counted item that never came refuses the whole read as
+company, so no single answer shows it was complete. For the same reason Tally's own number of
+stock items is read before the spans: when it is not the number counted, or Tally does not give
+it, no item is read and the refusal is `masters_census_refused` with the cause
+`stock_item_span_count_differs` or `stock_item_span_count_unavailable`. A span that returns more
+items than it can hold, an item outside its span, one that was not counted or came back twice,
+two items of one name, or a counted item that never came refuses the whole read as
 `masters_bound_premise_violated`, with a cause that starts `stock_item_span_`. At most 100 spans
-are read: 48,900 items when every span is full, and fewer when the items are spread out among
-the other masters. Items that need more are refused before any is read, as
+are read: 48,900 items when every span is full, and far fewer when they are bunched together.
+The count goes 4,000 AlterIDs at a time, and a stretch of those with more than 489 items is cut
+into up to nine spans, so twelve such stretches (5,880 items at the least) need too many. Items
+that need more are refused before any is read, as
 `masters_census_refused` with the cause `stock_item_span_too_many_reads`. How long a span takes
 on a large book is not measured.
 
@@ -668,9 +673,10 @@ allowance is the count times the worst-case row, with nothing added for the text
 so after a count of one or two a row close to the largest size above can be refused though one
 that size passes in a longer list. A refused count, a count over the limit and such a read are
 each reported as `masters_extent_changed` instead when the book moved meanwhile. Tally's own
-item count is not compared, so a count that came out too low is found only after the list was
-read, by that difference. Such a list may be larger than the 16 MB it was admitted for; the transport stops reading at 32 MiB whatever the
-count, and stopping there can leave Tally busy. The counted read is PARTIAL: its tests join,
+item count is not compared for a list read at once, so a count that came out too low is found
+only after the list was read, by that difference. Such a list may be larger than the 16 MB it
+was admitted for; the transport stops reading at 32 MiB whatever the count, and stopping there
+can leave Tally busy. The counted read is PARTIAL: its tests join,
 cut or repeat captures of different synthetic books until count and list match, and it has not
 been run against a live book. The read in spans is PARTIAL in the same way: a lab script sent its
 request to a synthetic book of two items on TallyPrime 7.2 Silver, Bridge itself has not, and the

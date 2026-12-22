@@ -49,13 +49,20 @@ fn censused(mark: u64, held: &[u64]) -> CensusedMasters<StockItems> {
     census.finish_with_guids().unwrap()
 }
 
+/// A read of the items at `held`, begun on Tally's own count of them.
+fn started_read(held: &[u64]) -> StockItemSpanRead {
+    let plan = StockItemSpanPlan::new(censused(30, held), READS).unwrap();
+    let count = NativeStockItemCount::Reported(held.len() as u64);
+    plan.confirm(count).unwrap()
+}
+
 fn spans(mark: u64, held: &[u64]) -> Vec<(u64, u64, u64)> {
     let limits = StockItemSpanLimits {
         max_reads: 9,
         ..READS
     };
-    let read = StockItemSpanRead::new(censused(mark, held), limits).unwrap();
-    let spans = read.spans.iter();
+    let read = StockItemSpanPlan::new(censused(mark, held), limits).unwrap();
+    let spans = read.0.spans.iter();
     spans.map(|s| (s.after, s.through, s.most_rows)).collect()
 }
 
@@ -102,7 +109,7 @@ fn every_item_counted_falls_in_exactly_one_span() {
 
 #[test]
 fn a_plan_over_the_read_limit_or_with_no_limit_is_refused() {
-    let new = |held: &[u64], limits| StockItemSpanRead::new(censused(60, held), limits).err();
+    let new = |held: &[u64], limits| StockItemSpanPlan::new(censused(60, held), limits).err();
     let dense: Vec<u64> = (1..=20).collect();
     // Two slices of ten, each cut into three spans: six reads fit and five do not.
     assert_eq!(new(&dense, READS), None);
@@ -125,10 +132,33 @@ fn a_plan_over_the_read_limit_or_with_no_limit_is_refused() {
     }
 }
 
+/// A slice that came back empty by mistake counts too few items, and nothing in the spans shows it.
+#[test]
+fn a_count_that_is_not_tallys_own_starts_no_read() {
+    let plan = || StockItemSpanPlan::new(censused(30, &[1, 2, 21]), READS).unwrap();
+    for (tally, refused) in [
+        (NativeStockItemCount::Reported(3), None),
+        (
+            NativeStockItemCount::Reported(4),
+            Some(StockItemSpanError::CountDiffers),
+        ),
+        (
+            NativeStockItemCount::Reported(2),
+            Some(StockItemSpanError::CountDiffers),
+        ),
+        (
+            NativeStockItemCount::Unavailable,
+            Some(StockItemSpanError::CountUnavailable),
+        ),
+    ] {
+        assert_eq!(plan().confirm(tally).err(), refused, "{tally:?}");
+    }
+}
+
 #[test]
 fn the_spans_join_into_every_item_counted() {
     let held = [1, 2, 11, 12, 13, 14, 15, 21];
-    let mut read = StockItemSpanRead::new(censused(30, &held), READS).unwrap();
+    let mut read = started_read(&held);
     while let Some(span) = read.next_span() {
         let inside = held
             .into_iter()
@@ -149,7 +179,7 @@ fn the_spans_join_into_every_item_counted() {
 fn an_answer_that_is_not_the_span_asked_for_is_refused() {
     // Spans (0, 20] of four rows and (20, 30] of one.
     let held = [1, 2, 11, 12, 21];
-    let started = || StockItemSpanRead::new(censused(30, &held), READS).unwrap();
+    let started = || started_read(&held);
 
     let refused = |rows: NativeMasters| started().accept(rows).unwrap_err();
     assert_eq!(
@@ -183,7 +213,7 @@ fn an_answer_that_is_not_the_span_asked_for_is_refused() {
 #[test]
 fn a_short_answer_or_an_unread_span_gives_no_list() {
     let held = [1, 2, 11, 12, 21];
-    let started = || StockItemSpanRead::new(censused(30, &held), READS).unwrap();
+    let started = || started_read(&held);
 
     let mut short = started();
     short.accept(answer([1, 2, 11])).unwrap();
@@ -244,6 +274,8 @@ fn every_refusal_has_a_code_of_its_own() {
     let codes = [
         StockItemSpanError::LimitsInvalid,
         StockItemSpanError::TooManyReads,
+        StockItemSpanError::CountUnavailable,
+        StockItemSpanError::CountDiffers,
         StockItemSpanError::RowsOverSpan,
         StockItemSpanError::RowOutsideSpan,
         StockItemSpanError::RowNotCounted,

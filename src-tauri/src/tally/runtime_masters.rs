@@ -21,7 +21,7 @@ use bridge_tally_protocol::native_voucher_type_numbering::{
     NumberingJoinError, VoucherTypeNumbering, VoucherTypeNumberingRow,
 };
 use bridge_tally_protocol::outstandings_shared::OutstandingsError;
-use bridge_tally_protocol::stock_item_spans::{StockItemSpanLimits, StockItemSpanRead};
+use bridge_tally_protocol::stock_item_spans::{StockItemSpanLimits, StockItemSpanPlan};
 use bridge_tally_protocol::TallyNamedMaster;
 use std::collections::HashSet;
 
@@ -109,8 +109,9 @@ pub(crate) enum MastersReadError {
         limit_rows: u64,
     },
     /// The count of the kind refused, or the stock items it counted need more
-    /// reads than one call makes, so no masters row was requested. Carries the
-    /// census's own code, or the span plan's.
+    /// reads than one call makes or are not as many as Tally itself reports, so
+    /// no masters row was requested. Carries the census's own code, or the span
+    /// plan's.
     #[error("masters_census_refused")]
     CensusRefused(&'static str),
     /// The collection came back and broke what its size was admitted on (the
@@ -243,8 +244,9 @@ pub(crate) fn admit_counted_masters(
 }
 
 /// The most spans one list of stock items is read in (#2753). UNVERIFIED: the time a span takes on
-/// a large book is not measured. It covers 48,900 items when every span is full, and fewer when
-/// the items are spread over the mark.
+/// a large book is not measured. It covers 48,900 items when every span is full, and far fewer when
+/// they are bunched: a census slice of 4,000 AlterIDs that holds more than 489 is cut by width into
+/// up to nine spans, so twelve such slices, 5,880 items at the least, are already too many.
 const STOCK_ITEM_MAX_SPAN_READS_UNVERIFIED: usize = 100;
 
 /// How a sized masters list is read once it is admitted.
@@ -254,7 +256,7 @@ pub(crate) enum MastersReadPlan {
     Whole(MastersAdmission),
     /// Stock items only: more were counted than one read holds, so they are read in AlterID
     /// spans, each admitted on its own share of the count.
-    StockItemSpans(StockItemSpanRead),
+    StockItemSpans(StockItemSpanPlan),
 }
 
 /// Plans the stock items read from the census: one read when the count fits it, as every other
@@ -266,7 +268,7 @@ pub(crate) fn plan_counted_stock_items(
     let rows = censused.count().get();
     match admit_counted_masters(NativeMasterKind::StockItems, master_alter_id, rows) {
         Ok(admission) => Ok(MastersReadPlan::Whole(admission)),
-        Err(MastersReadError::TooManyRows { limit_rows, .. }) => StockItemSpanRead::new(
+        Err(MastersReadError::TooManyRows { limit_rows, .. }) => StockItemSpanPlan::new(
             censused,
             StockItemSpanLimits {
                 rows_per_read: limit_rows,
@@ -785,15 +787,33 @@ async fn admit_masters_read(
 }
 
 /// Stock items read span by span, each span a pair admitted on the items counted in it, and
-/// returned only once they are exactly the items counted (#2753). Errors split as
-/// [`read_native_rows`] splits them.
+/// returned only once they are exactly the items counted (#2753). Tally's own count of the
+/// company's items is read first and must be the number counted: its answer names the company, so
+/// it catches a census slice that came back empty by mistake. Errors split as [`read_native_rows`]
+/// splits them.
 async fn read_stock_item_spans(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
     mark: u64,
-    mut read: StockItemSpanRead,
+    plan: StockItemSpanPlan,
     evidence: &mut RuntimeReadEvidence,
 ) -> anyhow::Result<Result<NativeMasters, MastersReadError>> {
+    let count_request = render_company_inventory_flags_request(
+        identity.company_name(),
+        identity.company_guid_value(),
+    );
+    let (body, bytes, hash) = client
+        .fetch_native_report_paired(count_request.clone())
+        .await?
+        .require_stable(PairedReadValidationError::MastersCollection)?;
+    *evidence = evidence
+        .clone()
+        .combine(RuntimeReadEvidence::paired(&count_request, hash, bytes));
+    let tally_count = parse_company_inventory_flags(&body, identity.company_guid())?.item_count;
+    let mut read = match plan.confirm(tally_count) {
+        Ok(read) => read,
+        Err(error) => return Ok(Err(MastersReadError::CensusRefused(error.safe_code()))),
+    };
     while let Some(span) = read.next_span() {
         let limit = match admit_masters_size(NativeMasterKind::StockItems, span.most_rows()) {
             Ok(estimate) => estimate,
@@ -1068,12 +1088,12 @@ impl TallyRuntime {
                                     .await?;
                             let read = match admitted {
                                 Err(refused) => Err(refused),
-                                Ok(MastersReadPlan::StockItemSpans(read)) => {
+                                Ok(MastersReadPlan::StockItemSpans(plan)) => {
                                     read_stock_item_spans(
                                         &client,
                                         &identity,
                                         mark,
-                                        read,
+                                        plan,
                                         &mut evidence,
                                     )
                                     .await?

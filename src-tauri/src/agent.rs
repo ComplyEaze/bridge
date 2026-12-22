@@ -1744,15 +1744,18 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         // #2753: the census that counts a kind past its mark could not finish.
         "masters_census_refused" => Some(
             "The company's master-alteration mark is past what one read of this kind is \
-             admitted at, and ComplyEaze Bridge could not count the masters of this kind \
-             instead, so the list was not requested; `error.cause` names why (a census slice \
+             admitted at, and counting the masters of this kind instead did not lead to a read \
+             ComplyEaze Bridge makes, so the list was not requested; `error.cause` names why (a census slice \
              holding more rows than its span, a GUID in two slices, none found, or, as a \
              cause ending `_census_slice_invalid`, an answer that did not read, that repeats a \
              GUID or that is another company's). A mark past 400,000 always refuses (a cause \
              ending `_span_too_many_slices`), so calling again will not help. None found (a \
              cause ending `_span_census_empty`) refuses every time for a company that holds \
              none of the kind. Stock items that need more than 100 reads always refuse \
-             (`stock_item_span_too_many_reads`), so calling again will not help. Otherwise check \
+             (`stock_item_span_too_many_reads`), so calling again will not help. A cause of \
+             `stock_item_span_count_differs` or `stock_item_span_count_unavailable` means that \
+             Tally's own number of stock items is not the number counted, or was not given, so a \
+             list could be short. Otherwise check \
              that the company is open in Tally and unchanged, then call again once.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,

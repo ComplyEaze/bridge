@@ -296,6 +296,8 @@ const FOREXGROUP_GUID: &str = "1bb48be5-baba-45b2-90d8-7593244915a9";
 const SHAPE_GUID: &str = "3a6bd6e1-b835-4bff-89dd-8a6af138c346";
 /// The parity lab book's company GUID, as scrubbed in its captures (`native_masters_tests.rs`).
 const PARITY_GUID: &str = "7c0de000-0000-4000-8000-0000000000a1";
+/// `BRIDGE COST KEY LAB`, as in its captures.
+const COST_KEY_GUID: &str = "ddf3a557-704c-4f61-ae8d-46a3380062a1";
 const WR2_GUID: &str = "61c6de69-1748-461c-ad3f-162cb949df9f";
 const ALIAS_LAB_GUID: &str = "021bda0c-b1b1-44c8-8279-5212ce87c9c7";
 const AARAV_GUID: &str = "bb8ad19e-6aef-4239-a917-87fec0c6215e";
@@ -435,6 +437,16 @@ fn currency_masters(text: &str) -> String {
 
 fn masters(kind: NativeMasterKind, text: &str, guid: &str) -> String {
     typed(parse_native_masters(kind, text, guid))
+}
+
+/// Masters of a book whose company GUID is not a registered synthetic value: the GUID is
+/// read from the capture's first row and replaced, so the record does not print it.
+fn masters_scrubbed(kind: NativeMasterKind, text: &str) -> String {
+    let (_, row_guid) = text
+        .split_once("<GUID TYPE=\"String\">")
+        .expect("the capture has a row GUID");
+    let scrubbed = text.replace(&row_guid[..36], PARITY_GUID);
+    masters(kind, &scrubbed, PARITY_GUID)
 }
 
 const ROWS: &[Row] = &[
@@ -3574,6 +3586,19 @@ const ROWS: &[Row] = &[
         parser: "parse_native_masters(CostCentres, PARITY LAB)",
         parse: |_, text| masters(NativeMasterKind::CostCentres, text, PARITY_GUID),
     },
+    // The same request with FORPAYROLL (#2760), on a book with payroll and on one without.
+    Row {
+        fixture: "tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml",
+        source: Source::Captured,
+        parser: "parse_native_masters(CostCentres, FEATURES LAB scrubbed)",
+        parse: |_, text| masters_scrubbed(NativeMasterKind::CostCentres, text),
+    },
+    Row {
+        fixture: "tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml",
+        source: Source::Captured,
+        parser: "parse_native_masters(CostCentres, COST KEY LAB)",
+        parse: |_, text| masters(NativeMasterKind::CostCentres, text, COST_KEY_GUID),
+    },
     Row {
         fixture: "tests/fixtures/masters_cost_categories_parity_flag_yes_live.utf16le.xml",
         source: Source::Captured,
@@ -5562,9 +5587,6 @@ const NOT_RECORDED: &[(&str, &str)] = &[
     (
         "tests/fixtures/agent/einvoice-lab/number-read-irn-2.utf16le.xml",
         EINVOICE_NUMBER_READ,
-    ),    (
-        "tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml",
-        MASTER_FEATURE_FIELDS,
     ),
     (
         "tests/fixtures/native/master-feature-fields/ledgers-payroll-fields.utf16le.xml",
@@ -5577,10 +5599,6 @@ const NOT_RECORDED: &[(&str, &str)] = &[
     (
         "tests/fixtures/native/master-feature-fields/stock-items-multicomponentlist.utf16le.xml",
         MASTER_FEATURE_FIELDS,
-    ),
-    (
-        "tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml",
-        MASTER_FEATURE_DATA,
     ),
     (
         "tests/fixtures/native/master-feature-data/cost-centres-every-field.utf16le.xml",

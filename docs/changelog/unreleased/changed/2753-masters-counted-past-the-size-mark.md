@@ -1,5 +1,5 @@
 - `masters` counts the godowns, units, stock groups, stock items, cost centres or cost categories of
-  a book whose master-alteration mark is past that kind's size limit (1,152, 1,168, 1,160, 489, 1,037
+  a book whose master-alteration mark is past that kind's size limit (1,152, 1,168, 1,160, 489, 1,030
   and 1,264) instead of refusing it on the mark. It sends one counting request for each 4,000
   AlterIDs, then reads the whole list when the count is at most the same number. A larger count, of any
   kind but stock items, is refused as `masters_too_large`, and its `size` now carries `counted_items` and `limit_items`. A

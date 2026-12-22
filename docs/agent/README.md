@@ -487,6 +487,7 @@ kind, for example a voucher type's numbering method (`automatic`, `manual` or
 `default`, as Tally reports it) and its `active` and `optional` flags. Each row
 carries `name`, `guid`, `master_id`, `alter_id` and `parent`; units add
 `decimal_places` and `simple`; cost centres add `category` (always present: a centre without one is refused as `masters_row_field_invalid:category`) and
+`for_payroll` (below), and
 cost categories `allocates_revenue`, `allocates_non_revenue` and `affects_stock`;
 stock items add `hsn` and `gst` (below).
 Cost centres and categories are returned whether or not the company's Cost
@@ -505,6 +506,16 @@ cost collections must carry the `MSTDEPTYPE` Tally printed on every captured ans
 type asked for is not read as "none defined". Under `mask_parties` the names of cost centres and categories, a cost centre's parent
 and a cost centre's category are masked, as godown, stock-group and stock-item names are. How a voucher's entries were allocated to cost centres is read with the voucher reads
 ("Cost-centre allocations in voucher reads" below), not by this tool.
+
+Each cost centre says in `for_payroll` whether Tally marks it as payroll: `yes`, `no`, or
+`not_stated` when Tally sent none for that row, which is not a `no`. Any other value is refused
+as `masters_row_field_invalid:for_payroll`. Payroll employees and employee groups are cost
+centres in Tally: a `yes` row is an employee or an employee group, and Bridge does not say
+which, so employee names are in the answer (masked under `mask_parties`, as every cost
+centre's name is). PARTIAL: the mark was measured on two synthetic books on TallyPrime 7.2, by a lab
+script and not by this tool. One held an employee group and its employee, both `yes`; the other held four
+centres, all `no`. No row without the mark was seen there, and the three books named as evidence
+for the row shape below were read without asking for it (protocol reference §12a.35 and §12a.36).
 
 A `stock_items` row carries the item's own dated `hsn` and `gst` lists, each as Tally
 sent it, and `inherited_from_group_or_company: not_read`. Each list is an `observation`:
@@ -624,7 +635,7 @@ Every kind but `voucher_types` and `groups` is read whole only when the master-a
 mark (`ALTMSTID`) times an assumed worst-case row for that kind fits 16 MB, or, past that mark,
 when a count of the kind does (more stock items than that are read in spans, below). The mark counts the masters of every kind, so it says little about
 one kind. The limit, on the mark and on the count alike, is 1,152 godowns, 1,168 units,
-1,160 stock groups, 489 stock items (their row is allowed for several dated entries: a row is refused past 16,344 UTF-16 units, about seven further GST entries of the measured size, against 4,373 measured, whatever its state rows), 1,037 cost centres and 1,264 cost categories.
+1,160 stock groups, 489 stock items (their row is allowed for several dated entries: a row is refused past 16,344 UTF-16 units, about seven further GST entries of the measured size, against 4,373 measured, whatever its state rows), 1,030 cost centres and 1,264 cost categories.
 Both stock-heavy client books measured, with marks of about 100,000 and 300,000, are past every
 one of these marks; the counted read was not tried on them, and how common such marks are across
 live books is unmeasured (protocol reference §12a.12). `voucher_types` and `groups` have no size check

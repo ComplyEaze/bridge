@@ -3569,6 +3569,47 @@ mod through_the_tool {
         assert_eq!(items(&second).as_slice(), &whole[4..8]);
     }
 
+    /// The answers of `plans`, read while another company sharing this one's GUID is the one open
+    /// (reference §9.11b). Edited captures: only the company number differs, in the company list and
+    /// in the extent, so name, book dates and both marks are the first one's.
+    fn with_the_guid_sharer_open(plans: Vec<ScenarioPlan>) -> Vec<ScenarioPlan> {
+        let number = "<COMPANYNUMBER TYPE=\"Number\"> 100004</COMPANYNUMBER>";
+        let mut renumbered = 0;
+        let plans = plans
+            .into_iter()
+            .map(|plan| {
+                let body = plan.fixture.body().into_owned();
+                if body.matches(number).count() != 1 {
+                    return plan;
+                }
+                renumbered += 1;
+                xml(body.replace(number, &number.replace("100004", "100099")))
+            })
+            .collect();
+        assert!(renumbered > 0, "no company list named the captured company");
+        plans
+    }
+
+    /// A listing held for one company is not a later page of another's that shares its GUID, though
+    /// its book extent is the same.
+    #[tokio::test]
+    async fn a_listing_held_for_one_company_is_not_served_for_a_sharer_of_its_guid() {
+        let mut plans = basic_plans();
+        plans.extend(with_the_guid_sharer_open(continuation_plans(
+            extent_with_master_mark(219),
+        )));
+        let total = plans.len();
+        let one = OneServer::spawn(plans);
+        let id = snapshot_id(&one.call(json!({"company_guid":GUID,"limit":4})).await);
+        let refused = one
+            .call(json!({"company_guid":GUID,"offset":4,"limit":4,"snapshot_id":id}))
+            .await;
+        let error = refusal(&refused);
+        assert_eq!(error["code"], "listing_snapshot_changed", "{refused}");
+        assert_eq!(error["cause"], "snapshot_not_held", "{refused}");
+        assert_eq!(one.requests(), total);
+    }
+
     /// A book that moved after page 1 is refused when the caller named the
     /// snapshot, and read fresh when it did not.
     #[tokio::test]

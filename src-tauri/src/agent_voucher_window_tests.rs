@@ -9775,6 +9775,76 @@ async fn a_write_through_the_server_drops_a_held_census() {
     one.requests();
 }
 
+/// The answers of `plans`, read while the other part of a company split by year is the one open:
+/// the same company GUID under another company number (reference §9.11b). An edited capture: only
+/// the number differs, so nothing else tells the two parts apart here.
+fn with_the_other_part_open(mut plans: Vec<ScenarioPlan>) -> Vec<ScenarioPlan> {
+    let captured = company_plan().fixture.body().into_owned();
+    let number = "<COMPANYNUMBER TYPE=\"Number\"> 100004</COMPANYNUMBER>";
+    assert_eq!(captured.matches(number).count(), 1);
+    let other = captured.replace(number, &number.replace("100004", "100099"));
+    // Every company list: the identity read's and the ones around each paired read.
+    for plan in &mut plans {
+        if plan.fixture.body() == captured {
+            *plan = xml_plan(other.clone());
+        }
+    }
+    plans
+}
+
+/// Rows read from one part of a split company are never a later page of the other part's, though
+/// the GUID and the dates are the same. It is refused once the company is known: no marks are read.
+#[tokio::test]
+async fn a_page_held_for_one_part_of_a_split_company_is_not_served_for_the_other() {
+    let (one, first_legs) = first_call_then(with_the_other_part_open(identity_plans()));
+    let first = one.call(json!({"limit": 1})).await;
+    let id = page_snapshot(&first)["id"].as_str().unwrap().to_string();
+    let refused = one
+        .call(json!({"offset": 1, "limit": 1, "snapshot_id": id}))
+        .await;
+    let error = refusal_of(&refused);
+    assert_eq!(error["code"], "listing_snapshot_changed", "{refused}");
+    assert_eq!(error["cause"], "snapshot_not_held", "{refused}");
+    assert_eq!(one.requests(), first_legs + identity_plans().len());
+}
+
+/// The same later page without a snapshot named reads the open part afresh, census included.
+#[tokio::test]
+async fn a_later_page_reads_the_open_part_of_a_split_company_afresh() {
+    let (one, first_legs) = first_call_then(with_the_other_part_open(counted_vouchers_plans(
+        three_vouchers(),
+        three_vouchers(),
+    )));
+    let first = one.call(json!({"limit": 1})).await;
+    let second = one.call(json!({"offset": 1, "limit": 2})).await;
+    assert_eq!(page_snapshot(&second)["reused"], false, "{second}");
+    assert_ne!(page_snapshot(&second)["id"], page_snapshot(&first)["id"]);
+    assert_eq!(window_of(&second)["census"]["requests"], 1, "{second}");
+    assert!(
+        window_of(&second).get("census_reused").is_none(),
+        "{second}"
+    );
+    assert_eq!(one.requests(), 2 * first_legs);
+}
+
+/// A first page of the other part counts its own census: the held one is not its count.
+#[tokio::test]
+async fn a_census_held_for_one_part_of_a_split_company_is_not_reused_for_the_other() {
+    let (one, first_legs) = first_call_then(with_the_other_part_open(counted_vouchers_plans(
+        three_vouchers(),
+        three_vouchers(),
+    )));
+    one.call(json!({})).await;
+    assert_eq!(one.server.held_censuses.lock().unwrap().held_count(), 1);
+    let second = one.call(json!({})).await;
+    assert_eq!(window_of(&second)["census"]["requests"], 1, "{second}");
+    assert!(
+        window_of(&second).get("census_reused").is_none(),
+        "{second}"
+    );
+    assert_eq!(one.requests(), 2 * first_legs);
+}
+
 /// Every reader but the `vouchers` tool's first page reads as it always did:
 /// it neither takes a held census nor leaves one.
 #[tokio::test]
@@ -9813,7 +9883,7 @@ async fn a_read_not_given_the_store_neither_takes_nor_leaves_a_census() {
 
 fn held_key(guid: &str) -> CensusKey {
     CensusKey {
-        company_guid: guid.to_string(),
+        identity: VerifiedCompanyIdentity::test_fixture("WR2 Unicode Lab", guid),
         from: tally_date("20260801"),
         to: tally_date("20260831"),
         ledger: None,
@@ -9856,6 +9926,11 @@ fn a_held_census_answers_only_the_question_it_was_counted_for() {
     let fresh = FreshMarks(marks_of(10));
     for other in [
         held_key("00000000-0000-4000-8000-000000000002"),
+        // The other part of a company split by year: the same GUID under another name.
+        CensusKey {
+            identity: VerifiedCompanyIdentity::test_fixture("WR2 Unicode Lab (Later)", GUID),
+            ..key.clone()
+        },
         CensusKey {
             to: tally_date("20260830"),
             ..key.clone()

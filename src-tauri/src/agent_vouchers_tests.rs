@@ -69,7 +69,7 @@ fn described(marks: CompanyMarks) -> Value {
     let day = TallyDate::parse("20250401").unwrap();
     VoucherPageSnapshot::new(
         VoucherPageKey {
-            company_guid: EMPTY_BOOK_GUID.to_string(),
+            identity: VerifiedCompanyIdentity::test_fixture("Empty Book Lab", EMPTY_BOOK_GUID),
             from: day.clone(),
             to: day,
             ledger: None,

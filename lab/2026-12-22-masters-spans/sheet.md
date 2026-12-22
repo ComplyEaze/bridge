@@ -1,6 +1,6 @@
 # Lab sheet cap1224: stock items read in AlterID spans, the two refusals, and the payroll mark
 
-Not for merge. Written 22 Dec 2026 for PRs 2754, 2759 and 2761 (Part of #2753), branch `d67/cost-centre-payroll`, commit `@@HEAD@@`. Every EXPECT below was worked out from the code at that branch and from cap1223's committed results, before the run. It is an expectation, not a result. Nothing in this sheet has been run against Tally.
+Not for merge. Written 22 Dec 2026 for PRs 2754, 2759 and 2761 (Part of #2753), branch `d67/cost-centre-payroll`, commit `16668342ac977d93c6f408eca723a64f59522eef`. Every EXPECT below was worked out from the code at that branch and from cap1223's committed results, before the run. It is an expectation, not a result. Nothing in this sheet has been run against Tally.
 
 **Questions**, all answered by ComplyEaze Bridge's own MCP tool `masters`:
 
@@ -40,14 +40,14 @@ Never resend an ID and never make a `masters` call twice.
 
 **1. Build.** In a worktree of its own:
 
-- `git fetch origin d67/cost-centre-payroll`, check out `@@HEAD@@`, and confirm `git rev-parse HEAD` prints `@@HEAD@@`.
+- `git fetch origin d67/cost-centre-payroll`, check out `16668342ac977d93c6f408eca723a64f59522eef`, and confirm `git rev-parse HEAD` prints `16668342ac977d93c6f408eca723a64f59522eef`.
 - With `RUSTFLAGS=-C target-feature=+crt-static` and its own `CARGO_TARGET_DIR`: `cargo build --locked --release --manifest-path src-tauri/Cargo.toml --bin bridge_mcp`. In cap1223 this needed Strawberry Perl first on `PATH`, with `PERL` set to it.
 - `node scripts/check-no-test-seam.mjs <exe>` and `node scripts/check-static-runtime.mjs <exe>` must both exit 0.
 - Record `certutil -hashfile bridge_mcp.exe SHA256` and the byte size. That hash identifies the build.
 
 **2. Kit.** `cap1224.py` lies beside this sheet. Put it alone in a new empty folder, and there run:
 
-`python -I -c "import hashlib;b=open('cap1224.py','rb').read().replace(b'\r\n',b'\n').replace(b'@@HEAD@@',b'@@'+b'HEAD'+b'@@');print(len(b),hashlib.sha256(b).hexdigest())"`
+`python -I -c "import hashlib;b=open('cap1224.py','rb').read().replace(b'\r\n',b'\n').replace(b'16668342ac977d93c6f408eca723a64f59522eef',b'@@'+b'HEAD'+b'@@');print(len(b),hashlib.sha256(b).hexdigest())"`
 
 It must print `49867 aded85464e5728e7f9a2f470d202a356ba42eb721a03c8ddb4a1b4c79875d1c3`. This is the kit with LF line ends and the build commit taken out again, so it holds for either line ending and any commit. Python must be 3.7 or later and `curl.exe --version` must work. Then:
 

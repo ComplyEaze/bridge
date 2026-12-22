@@ -3,7 +3,7 @@ make | selftest | check | send <ID> | count <file> <ID> | tree <folder> <book|ba
 import contextlib, csv, hashlib, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import xml.etree.ElementTree as ET
 
-BUILD = '@@HEAD@@'   # the commit bridge_mcp.exe is built from
+BUILD = '16668342ac977d93c6f408eca723a64f59522eef'   # the commit bridge_mcp.exe is built from
 HERE = os.path.dirname(os.path.abspath(__file__))
 def P(n): return os.path.join(HERE, n)
 URL, PORT = 'http://127.0.0.1:9001', '9001'

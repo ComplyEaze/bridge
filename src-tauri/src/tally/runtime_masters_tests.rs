@@ -15,7 +15,8 @@ use super::trial_balance_tests::{
 };
 use super::*;
 use bridge_tally_protocol::ledger_census::{
-    render_master_census_slice_request, CensusLimits, CensusPlan, StockGroups, StockItems,
+    render_master_census_slice_request, CensusLimits, CensusPlan, MasterCensus, StockGroups,
+    StockItems,
 };
 use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
@@ -25,6 +26,7 @@ use bridge_tally_protocol::native_voucher_type_numbering::{
     parse_voucher_type_numbering, render_voucher_type_numbering_request, DuplicateSetting,
     NumberingJoinError, NumberingSubMethod, SeriesNumberingMethod, VoucherTypeNumbering,
 };
+use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use bridge_tally_protocol::{decode_tally_xml_response_bytes_limited, ExpectedTallyTextEncoding};
 use tally_protocol_simulator::{
     encode, ObservedRequest, ScenarioPlan, SequenceSimulator, WireEncoding,
@@ -605,22 +607,61 @@ fn stock_lab_census(name: &str) -> String {
     decode(&std::fs::read(path).unwrap()).replace("1edb9b05-8d35-4c0c-9959-dce655730463", GUID)
 }
 
-/// The element one row of a counted kind is.
-fn census_tag(kind: NativeMasterKind) -> &'static str {
-    match kind {
-        NativeMasterKind::StockItems => "STOCKITEM",
-        NativeMasterKind::StockGroups => "STOCKGROUP",
+/// What sets one counted kind's census apart from another's.
+struct CountedKind {
+    /// The element one row is.
+    tag: &'static str,
+    /// The most rows one read is admitted for.
+    most: u64,
+    /// What the census's own refusal codes start with.
+    codes: &'static str,
+    /// The code of a slice's answer that did not read.
+    slice_invalid: &'static str,
+}
+
+fn counted_kind(kind: NativeMasterKind) -> CountedKind {
+    let (tag, most, codes, slice_invalid) = match kind {
+        NativeMasterKind::StockItems => (
+            "STOCKITEM",
+            489,
+            "stock_item_span",
+            "stock_census_slice_invalid",
+        ),
+        NativeMasterKind::StockGroups => (
+            "STOCKGROUP",
+            1_160,
+            "stock_group_span",
+            "stock_census_slice_invalid",
+        ),
         other => panic!("{other:?} has no census"),
+    };
+    CountedKind {
+        tag,
+        most,
+        codes,
+        slice_invalid,
     }
 }
 
-/// The captured census of a counted kind: 55 stock items, or three stock groups.
+/// Whether `error` is the refusal of a census under exactly `code`.
+fn census_refused_as(error: &anyhow::Error, code: &str) -> bool {
+    matches!(
+        cause::<MastersReadError>(error),
+        Some(MastersReadError::CensusRefused(found)) if *found == code
+    )
+}
+
+/// The census of a counted kind: 55 stock items or three stock groups as captured.
 fn captured_census(kind: NativeMasterKind) -> String {
-    stock_lab_census(match kind {
-        NativeMasterKind::StockItems => "stock_item_census_slice_stock_lab_200_300_live",
-        NativeMasterKind::StockGroups => "stock_group_census_slice_stock_lab_0_300_live",
+    match kind {
+        NativeMasterKind::StockItems => {
+            stock_lab_census("stock_item_census_slice_stock_lab_200_300_live")
+        }
+        NativeMasterKind::StockGroups => {
+            stock_lab_census("stock_group_census_slice_stock_lab_0_300_live")
+        }
         other => panic!("{other:?} has no census"),
-    })
+    }
 }
 
 /// The captured census of `kind`, keeping only its rows `kept`.
@@ -628,7 +669,7 @@ fn census_rows(kind: NativeMasterKind, kept: std::ops::Range<usize>) -> String {
     let census = captured_census(kind);
     let end = census.find("</COLLECTION>").unwrap();
     let mut starts: Vec<_> = census
-        .match_indices(&format!("<{} ", census_tag(kind)))
+        .match_indices(&format!("<{} ", counted_kind(kind).tag))
         .map(|(at, _)| at)
         .collect();
     starts.push(end);
@@ -645,7 +686,7 @@ fn census_rows(kind: NativeMasterKind, kept: std::ops::Range<usize>) -> String {
 /// no captured census holds as many as a refusal takes.
 fn census_repeating(kind: NativeMasterKind, count: usize) -> String {
     let one = census_rows(kind, 0..1);
-    let start = one.find(&format!("<{} ", census_tag(kind))).unwrap();
+    let start = one.find(&format!("<{} ", counted_kind(kind).tag)).unwrap();
     let end = one.find("</COLLECTION>").unwrap();
     let row = &one[start..end];
     let suffix = row.find(GUID).unwrap() + GUID.len() + 1;
@@ -664,19 +705,24 @@ fn census_requests(kind: NativeMasterKind, mark: u64) -> Vec<String> {
     };
     let identity = identity();
     let company = identity.company_name();
-    if kind == NativeMasterKind::StockItems {
-        let plan = CensusPlan::<StockItems>::new(mark, limits).unwrap();
-        plan.slices()
-            .iter()
-            .map(|slice| render_master_census_slice_request(company, slice))
-            .collect()
-    } else {
-        let plan = CensusPlan::<StockGroups>::new(mark, limits).unwrap();
-        plan.slices()
-            .iter()
-            .map(|slice| render_master_census_slice_request(company, slice))
-            .collect()
+    match kind {
+        NativeMasterKind::StockItems => render_slices::<StockItems>(company, mark, limits),
+        NativeMasterKind::StockGroups => render_slices::<StockGroups>(company, mark, limits),
+        other => panic!("{other:?} has no census"),
     }
+}
+
+fn render_slices<C: MasterCensus + Copy + std::fmt::Debug>(
+    company: &ValidatedCompanyName,
+    mark: u64,
+    limits: CensusLimits,
+) -> Vec<String> {
+    CensusPlan::<C>::new(mark, limits)
+        .unwrap()
+        .slices()
+        .iter()
+        .map(|slice| render_master_census_slice_request(company, slice))
+        .collect()
 }
 
 /// The one census request at a mark one slice covers.
@@ -815,22 +861,19 @@ async fn a_counted_read_with_another_number_of_rows_than_the_census_refuses() {
 /// the list is never requested.
 #[tokio::test]
 async fn a_count_over_the_limit_refuses_before_the_list() {
-    for (kind, most) in [
-        (NativeMasterKind::StockItems, 489),
-        (NativeMasterKind::StockGroups, 1_160),
-    ] {
+    for kind in COUNTED_KINDS {
+        let most = counted_kind(kind).most;
         let mark = 3_000;
         let (result, observed) = run_observed(
             counted_plans(
                 mark,
-                vec![census_repeating(kind, most + 1)],
+                vec![census_repeating(kind, usize::try_from(most).unwrap() + 1)],
                 vec![extent_with_mark(mark)],
             ),
             MastersKind::Native(kind),
         )
         .await;
         let error = result.expect_err("refused");
-        let most = u64::try_from(most).unwrap();
         assert!(
             matches!(
                 cause::<MastersReadError>(&error),
@@ -893,13 +936,8 @@ async fn a_counted_list_over_the_bytes_of_its_count_refuses() {
 /// reported as a moved book when the mark moved meanwhile.
 #[tokio::test]
 async fn an_empty_census_refuses_before_the_list_and_a_moved_book_is_said_first() {
-    for (kind, code) in [
-        (NativeMasterKind::StockItems, "stock_item_span_census_empty"),
-        (
-            NativeMasterKind::StockGroups,
-            "stock_group_span_census_empty",
-        ),
-    ] {
+    for kind in COUNTED_KINDS {
+        let code = format!("{}_census_empty", counted_kind(kind).codes);
         let mark = largest_admitted_mark(kind) + 1;
         for (closing_mark, moved) in [(mark, false), (mark + 1, true)] {
             let empty = stock_lab_census("stock_item_census_slice_stock_lab_empty_live");
@@ -918,12 +956,11 @@ async fn an_empty_census_refuses_before_the_list_and_a_moved_book_is_said_first(
                     "{kind:?}: {error:?}"
                 );
             } else {
-                let refused = cause::<MastersReadError>(&error).expect("a census refusal");
-                assert!(
-                    matches!(refused, MastersReadError::CensusRefused(found) if *found == code),
-                    "{kind:?}: {error:?}"
+                assert!(census_refused_as(&error, &code), "{kind:?}: {error:?}");
+                assert_eq!(
+                    cause::<MastersReadError>(&error).map(MastersReadError::safe_code),
+                    Some("masters_census_refused")
                 );
-                assert_eq!(refused.safe_code(), "masters_census_refused");
             }
             // The opening, the census slice and the closing extent: no list.
             assert_eq!(observed.len(), 7 + 1 + 4, "{kind:?}");
@@ -938,29 +975,26 @@ async fn an_empty_census_refuses_before_the_list_and_a_moved_book_is_said_first(
 #[tokio::test]
 async fn a_wrong_census_slice_refuses_before_the_list_by_what_was_wrong() {
     let mark = 5_000;
-    for (kind, repeated_code, over_code) in [
-        (
-            NativeMasterKind::StockItems,
-            "stock_item_span_duplicate_identity",
-            "stock_item_span_slice_over_bound",
-        ),
-        (
-            NativeMasterKind::StockGroups,
-            "stock_group_span_duplicate_identity",
-            "stock_group_span_slice_over_bound",
-        ),
-    ] {
+    for kind in COUNTED_KINDS {
+        let CountedKind {
+            tag,
+            codes,
+            slice_invalid,
+            ..
+        } = counted_kind(kind);
+        let repeated_code = format!("{codes}_duplicate_identity");
+        let over_code = format!("{codes}_slice_over_bound");
         let one = census_rows(kind, 0..1);
-        let start = one.find(&format!("<{} ", census_tag(kind))).unwrap();
+        let start = one.find(&format!("<{tag} ")).unwrap();
         let end = one.find("</COLLECTION>").unwrap();
         let twice = format!("{}{}{}", &one[..end], &one[start..end], &one[end..]);
         let failed = one.replacen("<STATUS>1</STATUS>", "<STATUS>0</STATUS>", 1);
         assert_ne!(failed, one, "{kind:?}");
         for (slices, code) in [
-            (vec![failed], "stock_census_slice_invalid"),
-            (vec![twice], "stock_census_slice_invalid"),
-            (vec![one.clone(), one.clone()], repeated_code),
-            (vec![one, census_repeating(kind, 1_001)], over_code),
+            (vec![failed], slice_invalid),
+            (vec![twice], slice_invalid),
+            (vec![one.clone(), one.clone()], repeated_code.as_str()),
+            (vec![one, census_repeating(kind, 1_001)], over_code.as_str()),
         ] {
             let sent = slices.len();
             let (result, observed) = run_observed(
@@ -970,10 +1004,7 @@ async fn a_wrong_census_slice_refuses_before_the_list_by_what_was_wrong() {
             .await;
             let error = result.expect_err("refused");
             assert!(
-                matches!(
-                    cause::<MastersReadError>(&error),
-                    Some(MastersReadError::CensusRefused(found)) if *found == code
-                ),
+                census_refused_as(&error, code),
                 "{kind:?} {code}: {error:?}"
             );
             // The opening, the slices up to the wrong one and the closing extent.
@@ -1027,11 +1058,9 @@ async fn the_largest_mark_the_census_reaches_is_counted_in_a_hundred_requests() 
         .await;
         let error = result.expect_err("refused");
         assert!(
-            matches!(
-                cause::<MastersReadError>(&error),
-                Some(MastersReadError::CensusRefused(
-                    "stock_item_span_census_empty" | "stock_group_span_census_empty"
-                ))
+            census_refused_as(
+                &error,
+                &format!("{}_census_empty", counted_kind(kind).codes)
             ),
             "{kind:?}: {error:?}"
         );
@@ -1045,27 +1074,13 @@ async fn the_largest_mark_the_census_reaches_is_counted_in_a_hundred_requests() 
 /// A mark past 100 slices of 4,000 refuses without sending a census request.
 #[tokio::test]
 async fn a_mark_past_the_census_reach_refuses_without_counting() {
-    for (kind, code) in [
-        (
-            NativeMasterKind::StockItems,
-            "stock_item_span_too_many_slices",
-        ),
-        (
-            NativeMasterKind::StockGroups,
-            "stock_group_span_too_many_slices",
-        ),
-    ] {
+    for kind in COUNTED_KINDS {
+        let code = format!("{}_too_many_slices", counted_kind(kind).codes);
         let mut plans = opening(extent_with_mark(400_001));
         pair(&mut plans, xml(extent_with_mark(400_001)));
         let (result, dispatched) = run(plans, MastersKind::Native(kind)).await;
         let error = result.expect_err("refused");
-        assert!(
-            matches!(
-                cause::<MastersReadError>(&error),
-                Some(MastersReadError::CensusRefused(found)) if *found == code
-            ),
-            "{kind:?}: {error:?}"
-        );
+        assert!(census_refused_as(&error, &code), "{kind:?}: {error:?}");
         assert_eq!(dispatched, 7 + 4, "{kind:?}");
     }
 }
@@ -1074,10 +1089,8 @@ async fn a_mark_past_the_census_reach_refuses_without_counting() {
 /// more refuses with the count and its limit; a count above the mark refuses.
 #[test]
 fn a_count_admits_the_rows_one_read_holds_and_no_more() {
-    for (kind, most) in [
-        (NativeMasterKind::StockItems, 489),
-        (NativeMasterKind::StockGroups, 1_160),
-    ] {
+    for kind in COUNTED_KINDS {
+        let most = counted_kind(kind).most;
         let row_bytes = u64::try_from(masters_worst_row_bytes(kind)).unwrap();
         let admitted = admit_counted_masters(kind, 300_000, most).expect("fits");
         assert_eq!(

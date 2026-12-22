@@ -916,10 +916,12 @@ async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
         ("stock_items", true),
         ("cost_centres", true),
         ("cost_categories", true),
+        ("voucher_types", false),
         ("groups", false),
     ] {
         let plans = match kind {
             "groups" => first_page_plans(groups(), 14),
+            "voucher_types" => captured_voucher_type_plans(14, MARK),
             "stock_items" => item_plans(capture(kind)),
             _ => first_page_plans(capture(kind), 14),
         };

@@ -1412,7 +1412,7 @@ failure_codes! {
         BookSizeUnknown = "invoice_book_size_unknown",
         /// The rate listing returned no GST row for a sales ledger, or did not return the ledger.
         SalesLedgerRateUnknown = "invoice_sales_ledger_rate_unknown",
-        /// A sales ledger has more than one dated GST row.
+        /// A sales ledger has more than one GST row.
         SalesLedgerRateHistoryUnmeasured = "invoice_sales_ledger_rate_history_unmeasured",
         /// A sales ledger's GST row has no valid date on or before the invoice's.
         SalesLedgerRateNotInForce = "invoice_sales_ledger_rate_not_in_force",
@@ -1424,8 +1424,8 @@ failure_codes! {
         SalesLedgerRateNotLedgerSpecified = "invoice_sales_ledger_rate_not_ledger_specified",
         /// A sales ledger's rates are not one block for all states.
         SalesLedgerRateStateWiseUnmeasured = "invoice_sales_ledger_rate_state_wise_unmeasured",
-        /// A rate head is repeated, missing, unknown or not valued on value, or its rate is
-        /// unreadable.
+        /// A CGST, state tax or IGST head is repeated, missing, not valued on value or unreadable,
+        /// or a head is none Bridge knows.
         SalesLedgerRateHeadsUnreadable = "invoice_sales_ledger_rate_heads_unreadable",
         /// A sales ledger's CGST and state tax rates differ.
         SalesLedgerRateHeadsUnequal = "invoice_sales_ledger_rate_heads_unequal",
@@ -1439,13 +1439,15 @@ failure_codes! {
         CessRateNotSupported = "invoice_cess_rate_not_supported",
         /// The invoice's sales ledgers do not all give one rate.
         SalesLedgersRatesDiffer = "invoice_sales_ledgers_rates_differ",
-        /// No HSN or SAC stands on a sales ledger, its groups or the company.
+        /// No HSN or SAC stands on a sales ledger or its groups, and the company holds only the
+        /// empty placeholder.
         SalesLedgerHsnUnresolved = "invoice_sales_ledger_hsn_unresolved",
-        /// The HSN or SAC comes from a source, depth, length or setting the lab did not measure.
+        /// The HSN or SAC cannot be settled: a row, source, date, group chain, length or company
+        /// setting is unreadable, missing or not a measured one.
         SalesLedgerHsnSourceNotMeasured = "invoice_sales_ledger_hsn_source_not_measured",
         /// A tax ledger's own rate is not the one the sales ledgers give.
         TaxLedgerRateMismatch = "invoice_tax_ledger_rate_mismatch",
-        /// A tax ledger rounds its tax.
+        /// A tax ledger's rounding method or limit is not the measured one, or was not returned.
         TaxLedgerRoundingUnsupported = "invoice_tax_ledger_rounding_unsupported",
         /// A tax ledger's GST rows carry a rate, or a shape the lab did not read.
         TaxLedgerGstRateUnmeasured = "invoice_tax_ledger_gst_rate_unmeasured",
@@ -1477,15 +1479,16 @@ failure_codes! {
         NoteSalesMustBeCredit = "note_sales_must_be_credit",
         /// A debit note's tax leg is a debit.
         NoteTaxMustBeCredit = "note_tax_must_be_credit",
-        /// A ledger the invoice names is not in what was read.
+        /// A ledger the invoice names is missing from what was read, or stands there more than
+        /// once.
         LedgerNotObserved = "invoice_ledger_not_observed",
-        /// No reserved group was found above a ledger.
+        /// A ledger's groups could not be followed to the top, or none stands above it.
         LedgerGroupUnresolved = "invoice_ledger_group_unresolved",
         /// A ledger stands under none of the groups an invoice's legs have.
         LedgerRoleUnknown = "invoice_ledger_role_unknown",
         /// More than one leg is a party's.
         MoreThanOneParty = "invoice_more_than_one_party",
-        /// No leg is a party's.
+        /// No leg is a party's, or no leg but the round-off is on the party's side.
         PartyMissing = "invoice_party_missing",
         /// No leg is a sales ledger's.
         NeedsASalesLedger = "invoice_needs_a_sales_ledger",
@@ -1515,7 +1518,7 @@ failure_codes! {
         RoundOffTooLarge = "invoice_round_off_too_large",
         /// The party's amount is not the sum of the other legs.
         PartyAmountDoesNotClose = "invoice_party_amount_does_not_close",
-        /// The party's GST registration type is not Regular.
+        /// The party has a GSTIN in force, and its GST registration type is not Regular.
         PartyNotRegular = "invoice_party_not_regular",
         /// The sources of the party's GSTIN disagree, or do not settle it.
         PartyGstinUnsettled = "invoice_party_gstin_unsettled",
@@ -1527,7 +1530,7 @@ failure_codes! {
         PartyRegistrationTypeNotReported = "invoice_party_registration_type_not_reported",
         /// The party's GSTIN is not a valid one.
         PartyGstinInvalid = "invoice_party_gstin_invalid",
-        /// The party's entry in force says it is registered, and names no GSTIN.
+        /// The party's entry in force names no GSTIN, and its type is not an unregistered one.
         PartyGstinMissing = "invoice_party_gstin_missing",
         /// The party's GSTIN is the company's own.
         PartyGstinIsCompanyOwn = "invoice_party_gstin_is_company_own",
@@ -1545,9 +1548,10 @@ failure_codes! {
         NumberAlreadyUsed = "invoice_number_already_used",
         /// The invoice's number is already used by a voucher that has an IRN.
         NumberAlreadyUsedWithIrn = "invoice_number_already_used_with_irn",
-        /// A sent invoice the number control looks for is not in the answer.
+        /// The invoice verified as posted that the number control looks for is not in the answer.
         NumberControlMissing = "invoice_number_control_missing",
-        /// An invoice stands as sent, and there is no number control to look for.
+        /// An invoice stands as sent, none is verified as posted, and the book is not known to be
+        /// empty.
         NumberControlUnavailable = "invoice_number_control_unavailable",
         /// A ledger's GUID holds a character the read's filter cannot name.
         LedgerGuidUnnameable = "invoice_ledger_guid_unnameable",
@@ -1684,7 +1688,8 @@ failure_codes! {
     pub(crate) enum InvoiceCompanyRegistrationCode {
         /// A tax unit's GUID is not the company's.
         Unbound = "invoice_company_registration_unbound",
-        /// A tax unit's GST markers, dated rows or registration details disagree with each other.
+        /// A tax unit's GST details disagree, repeat a date, hold a GSTIN that is not valid, or
+        /// record an earlier GSTIN.
         Inconsistent = "invoice_company_registration_inconsistent",
         /// A dated row lacks its date, state, type or active flag, or holds an invalid one.
         Incomplete = "invoice_company_registration_incomplete",

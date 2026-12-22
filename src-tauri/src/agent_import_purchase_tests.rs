@@ -353,6 +353,124 @@ fn a_purchase_is_classified_by_its_own_groups_under_its_own_codes() {
     );
 }
 
+/// The pairs of `PURCHASE_CODES` as text: a pair that moved to another code, which the table
+/// alone cannot show, fails here.
+#[test]
+fn the_purchase_table_pairs_these_texts() {
+    let pairs = PURCHASE_CODES
+        .iter()
+        .map(|(sales, purchase)| (sales.as_str(), purchase.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        pairs,
+        [
+            ("invoice_party_missing", "purchase_supplier_missing"),
+            (
+                "invoice_needs_a_sales_ledger",
+                "purchase_needs_a_purchase_ledger"
+            ),
+            (
+                "invoice_too_many_sales_lines",
+                "purchase_too_many_purchase_lines"
+            ),
+            ("invoice_party_not_regular", "purchase_supplier_not_regular"),
+            (
+                "invoice_party_bill_wise_not_supported",
+                "purchase_supplier_bill_wise_not_supported"
+            ),
+            (
+                "invoice_party_bill_wise_unknown",
+                "purchase_supplier_bill_wise_unknown"
+            ),
+            (
+                "invoice_party_gstin_is_company_own",
+                "purchase_supplier_gstin_is_company_own"
+            ),
+            (
+                "invoice_party_registration_not_in_force",
+                "purchase_supplier_registration_not_in_force"
+            ),
+            (
+                "invoice_party_registration_type_not_reported",
+                "purchase_supplier_registration_type_not_reported"
+            ),
+            ("invoice_company_gst_off", "purchase_company_gst_off"),
+            (
+                "invoice_number_already_used",
+                "purchase_number_already_used"
+            ),
+            (
+                "invoice_number_already_used_with_irn",
+                "purchase_number_already_used_with_irn"
+            ),
+            (
+                "invoice_number_control_missing",
+                "purchase_number_control_missing"
+            ),
+            (
+                "invoice_sales_ledger_rate_unknown",
+                "purchase_ledger_rate_unknown"
+            ),
+            (
+                "invoice_sales_ledger_rate_history_unmeasured",
+                "purchase_ledger_rate_history_unmeasured"
+            ),
+            (
+                "invoice_sales_ledger_rate_not_in_force",
+                "purchase_ledger_rate_not_in_force"
+            ),
+            (
+                "invoice_sales_ledger_rate_shape_unmeasured",
+                "purchase_ledger_rate_shape_unmeasured"
+            ),
+            (
+                "invoice_sales_ledger_not_taxable",
+                "purchase_ledger_not_taxable"
+            ),
+            (
+                "invoice_sales_ledger_rate_not_ledger_specified",
+                "purchase_ledger_rate_not_ledger_specified"
+            ),
+            (
+                "invoice_sales_ledger_rate_state_wise_unmeasured",
+                "purchase_ledger_rate_state_wise_unmeasured"
+            ),
+            (
+                "invoice_sales_ledger_rate_heads_unreadable",
+                "purchase_ledger_rate_heads_unreadable"
+            ),
+            (
+                "invoice_sales_ledger_rate_heads_unequal",
+                "purchase_ledger_rate_heads_unequal"
+            ),
+            (
+                "invoice_sales_ledger_rate_igst_not_twice_state",
+                "purchase_ledger_rate_igst_not_twice_state"
+            ),
+            (
+                "invoice_sales_ledger_rate_not_a_slab",
+                "purchase_ledger_rate_not_a_slab"
+            ),
+            (
+                "invoice_sales_ledger_rate_not_measured",
+                "purchase_ledger_rate_not_measured"
+            ),
+            (
+                "invoice_sales_ledgers_rates_differ",
+                "purchase_ledgers_rates_differ"
+            ),
+            (
+                "invoice_sales_ledger_hsn_unresolved",
+                "purchase_ledger_hsn_unresolved"
+            ),
+            (
+                "invoice_sales_ledger_hsn_source_not_measured",
+                "purchase_ledger_hsn_source_not_measured"
+            ),
+        ]
+    );
+}
+
 /// The Purchase codes are one table keyed by the Sales code (`PURCHASE_CODES`):
 /// a Purchase gets the table's code and every other class its own; no code is
 /// listed twice, every Purchase code is new, and a Sales code with a next step

@@ -1422,6 +1422,37 @@ failure_codes! {
 }
 
 failure_codes! {
+    /// The errors of the MCP session itself (`agent_protocol.rs`): a request refused before any
+    /// tool runs, or a standard stream that cannot be read or written.
+    pub(crate) enum ProtocolCode {
+        /// `initialize` was sent again after it had succeeded.
+        AlreadyInitialized = "already_initialized",
+        /// `initialize` names no protocol version.
+        InitializeProtocolVersionRequired = "initialize_protocol_version_required",
+        /// A request other than `ping` came before `initialize`.
+        InitializeRequired = "initialize_required",
+        /// `tools/call` names no tool.
+        ToolNameRequired = "tool_name_required",
+        /// The server has no method of the requested name.
+        MethodNotFound = "method_not_found",
+        /// Standard input could not be read.
+        StdioReadFailed = "stdio_read_failed",
+        /// A response could not be written to standard output.
+        StdioWriteFailed = "stdio_write_failed",
+        /// Standard output could not be flushed after a response.
+        StdioFlushFailed = "stdio_flush_failed",
+        /// The client closed standard input while a post was running.
+        StdioClientDisconnected = "stdio_client_disconnected",
+        /// Too many requests were already waiting behind the call in flight.
+        StdioPendingRequestsExceeded = "stdio_pending_requests_exceeded",
+        /// A request frame is over its size limit.
+        RequestTooLarge = "request_too_large",
+        /// A request's id is too long to be repeated in a refusal under the response limit.
+        RequestIdTooLarge = "request_id_too_large",
+    }
+}
+
+failure_codes! {
     /// The refusal of a response over its size limit (`agent_responses.rs`).
     pub(crate) enum AgentResponseCode {
         /// The response is over its size limit and could not be trimmed to fit.

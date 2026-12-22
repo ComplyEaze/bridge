@@ -53,7 +53,7 @@ mod company_features;
 mod currencies;
 #[path = "agent_failure_code.rs"]
 mod failure_code;
-use failure_code::{AgentSettingCode, AgentToolCode, ArgumentRefusal};
+use failure_code::{AgentSettingCode, AgentToolCode, ArgumentRefusal, FailureCode};
 #[path = "agent_gst_status.rs"]
 mod gst_status;
 #[path = "agent_gst_uncertain.rs"]
@@ -4628,16 +4628,12 @@ fn sha256_hex(bytes: &[u8]) -> String {
     output
 }
 
-fn negotiate_protocol(requested: &str) -> Result<&'static str, String> {
+fn negotiate_protocol(requested: &str) -> Result<&'static str, FailureCode> {
     SUPPORTED_PROTOCOL_VERSIONS
         .into_iter()
         .find(|version| *version == requested)
         .or_else(|| SUPPORTED_PROTOCOL_VERSIONS.first().copied())
-        .ok_or_else(|| {
-            AgentToolCode::UnsupportedProtocolVersion
-                .as_str()
-                .to_string()
-        })
+        .ok_or(AgentToolCode::UnsupportedProtocolVersion.into())
 }
 
 fn sha256_json<T: Serialize>(value: &T) -> String {
@@ -4809,7 +4805,9 @@ pub async fn run_stdio() -> Result<(), String> {
     let server = Server::for_mcp(Settings::from_env()?);
     let stdin = BufReader::new(tokio::io::stdin());
     let mut stdout = tokio::io::stdout();
-    serve_stdio(server, stdin, &mut stdout).await
+    serve_stdio(server, stdin, &mut stdout)
+        .await
+        .map_err(|code| code.as_str().to_string())
 }
 
 fn attach_build_egress_failure(response: &mut Value) -> bool {

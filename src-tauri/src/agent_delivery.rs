@@ -302,7 +302,7 @@ impl Server {
         context: EgressContext,
         response: &Value,
         serialized_response: &str,
-    ) -> Result<PreparedReceipt, String> {
+    ) -> Result<PreparedReceipt, EgressCode> {
         let structured = response
             .get("result")
             .and_then(|result| result.get("structuredContent"));
@@ -341,9 +341,8 @@ impl Server {
             }),
             request_trail: context.request_trail,
         };
-        let line = serde_json::to_string(&receipt)
-            .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
-        append_egress_line(&path, &line).map_err(|code| code.as_str().to_string())?;
+        let line = serde_json::to_string(&receipt).map_err(|_| EgressCode::RecordWriteFailed)?;
+        append_egress_line(&path, &line)?;
         Ok(PreparedReceipt {
             receipt_id: receipt.receipt_id,
             response_sha256: receipt.response_sha256,
@@ -355,7 +354,7 @@ impl Server {
         &self,
         tool: &str,
         args: &Value,
-    ) -> Result<(), String> {
+    ) -> Result<(), EgressCode> {
         let refusal = "tools_call_notification_forbidden";
         let (tool, tool_name_sha256) = receipt_tool_identity(tool);
         let receipt = EgressReceipt {
@@ -379,16 +378,14 @@ impl Server {
             error: None,
             request_trail: None,
         };
-        let line = serde_json::to_string(&receipt)
-            .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
+        let line = serde_json::to_string(&receipt).map_err(|_| EgressCode::RecordWriteFailed)?;
         append_egress_line(&self.settings.data_dir.join("agent-egress.jsonl"), &line)
-            .map_err(|code| code.as_str().to_string())
     }
 
     pub(super) fn append_stdio_write_completed(
         &self,
         prepared: PreparedReceipt,
-    ) -> Result<(), String> {
+    ) -> Result<(), EgressCode> {
         let record = json!({
             "record_type": "stdio_write_completed",
             "receipt_id": prepared.receipt_id,
@@ -400,7 +397,6 @@ impl Server {
             &self.settings.data_dir.join("agent-egress.jsonl"),
             &record.to_string(),
         )
-        .map_err(|code| code.as_str().to_string())
     }
 }
 

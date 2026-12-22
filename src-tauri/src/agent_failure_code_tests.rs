@@ -1244,6 +1244,30 @@ const COMPANY_CHECKPOINT: &[(CompanyCheckpointCode, &str)] = &[
 ];
 
 /// The response size refusal.
+const PROTOCOL: &[(ProtocolCode, &str)] = &[
+    (ProtocolCode::AlreadyInitialized, "already_initialized"),
+    (
+        ProtocolCode::InitializeProtocolVersionRequired,
+        "initialize_protocol_version_required",
+    ),
+    (ProtocolCode::InitializeRequired, "initialize_required"),
+    (ProtocolCode::ToolNameRequired, "tool_name_required"),
+    (ProtocolCode::MethodNotFound, "method_not_found"),
+    (ProtocolCode::StdioReadFailed, "stdio_read_failed"),
+    (ProtocolCode::StdioWriteFailed, "stdio_write_failed"),
+    (ProtocolCode::StdioFlushFailed, "stdio_flush_failed"),
+    (
+        ProtocolCode::StdioClientDisconnected,
+        "stdio_client_disconnected",
+    ),
+    (
+        ProtocolCode::StdioPendingRequestsExceeded,
+        "stdio_pending_requests_exceeded",
+    ),
+    (ProtocolCode::RequestTooLarge, "request_too_large"),
+    (ProtocolCode::RequestIdTooLarge, "request_id_too_large"),
+];
+
 const AGENT_RESPONSE: &[(AgentResponseCode, &str)] =
     &[(AgentResponseCode::TooLarge, "agent_response_too_large")];
 
@@ -1808,6 +1832,7 @@ fn pinned() -> Vec<(FailureCode, &'static str)> {
         of(LEDGER_NAME),
         of(COMPANY),
         of(COMPANY_CHECKPOINT),
+        of(PROTOCOL),
         of(AGENT_RESPONSE),
         of(OUTSTANDINGS_DETAIL),
         of(STOCK_AS_OF),
@@ -1887,6 +1912,7 @@ fn declared_by_enum() -> Vec<(&'static str, Vec<FailureCode>)> {
         of("LedgerNameCode", LedgerNameCode::ALL),
         of("CompanyCode", CompanyCode::ALL),
         of("CompanyCheckpointCode", CompanyCheckpointCode::ALL),
+        of("ProtocolCode", ProtocolCode::ALL),
         of("AgentResponseCode", AgentResponseCode::ALL),
         of("OutstandingsDetailCode", OutstandingsDetailCode::ALL),
         of("StockAsOfCode", StockAsOfCode::ALL),
@@ -1955,7 +1981,7 @@ fn every_enum_the_macro_declares_is_walked_by_declared() {
     walked.sort();
     assert_eq!(
         found.len(),
-        63,
+        64,
         "the failure_codes! blocks found in the source"
     );
     assert_eq!(found, walked);
@@ -2024,6 +2050,7 @@ fn every_variant_has_one_pinned_string() {
     assert_eq!(variants(LEDGER_NAME), LedgerNameCode::ALL);
     assert_eq!(variants(COMPANY), CompanyCode::ALL);
     assert_eq!(variants(COMPANY_CHECKPOINT), CompanyCheckpointCode::ALL);
+    assert_eq!(variants(PROTOCOL), ProtocolCode::ALL);
     assert_eq!(variants(AGENT_RESPONSE), AgentResponseCode::ALL);
     #[cfg(feature = "lab-writes")]
     assert_eq!(variants(LAB_IMPORT), LabImportCode::ALL);
@@ -2112,6 +2139,7 @@ fn each_declared_code_is_the_string_its_site_wrote() {
     check_pins(LEDGER_NAME, LedgerNameCode::as_str);
     check_pins(COMPANY, CompanyCode::as_str);
     check_pins(COMPANY_CHECKPOINT, CompanyCheckpointCode::as_str);
+    check_pins(PROTOCOL, ProtocolCode::as_str);
     check_pins(AGENT_RESPONSE, AgentResponseCode::as_str);
     #[cfg(feature = "lab-writes")]
     check_pins(LAB_IMPORT, LabImportCode::as_str);
@@ -2143,14 +2171,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
         69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
-        10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
+        10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
         72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
-        17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
+        17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 9, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();

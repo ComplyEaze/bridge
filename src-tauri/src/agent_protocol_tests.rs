@@ -704,7 +704,7 @@ async fn incomplete_receipt_log_stops_session_but_preserves_durable_batch_recove
         true,
     )
     .await;
-    assert_eq!(result, Err("egress_log_incomplete".into()));
+    assert_eq!(result, Err(EgressCode::LogIncomplete.into()));
     let response: Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(response["error"]["message"], "egress_log_incomplete");
     assert_eq!(response["error"]["data"]["batch_id"], batch_id);
@@ -723,7 +723,7 @@ async fn incomplete_receipt_log_stops_session_but_preserves_durable_batch_recove
     let mut output = Vec::new();
     assert_eq!(
         serve_stdio(server, BufReader::new(input.as_bytes()), &mut output).await,
-        Err("egress_log_incomplete".into())
+        Err(EgressCode::LogIncomplete.into())
     );
     let responses: Vec<Value> = std::str::from_utf8(&output)
         .unwrap()

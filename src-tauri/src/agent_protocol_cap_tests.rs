@@ -104,11 +104,18 @@ async fn control_final_frame_counts_newline_and_bounds_error_replacements() {
         "JSON fits but its mandatory newline does not"
     );
     let mut output = Vec::new();
-    for result in [Ok(oversized_result), Err("large error".repeat(100_000))] {
-        finish_response(&server, &mut output, id.clone(), result, None, None, false)
-            .await
-            .unwrap();
-    }
+    // An error is a declared code, so only a result can be this large.
+    finish_response(
+        &server,
+        &mut output,
+        id.clone(),
+        Ok(oversized_result),
+        None,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
     for frame in bounded_frames(&output, 256) {
         assert_eq!(frame["id"], id);
         assert_eq!(frame["error"]["code"], -32000);

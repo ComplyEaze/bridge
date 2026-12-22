@@ -1,6 +1,7 @@
 //! Observe real preparation records while injecting stdout failures.
 use super::*;
 use crate::agent::agent_protocol::{finish_response, serve_stdio};
+use crate::agent::failure_code::{FailureCode, ProtocolCode, ToolRequestCode};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -94,9 +95,9 @@ impl AsyncWrite for Writer {
 #[tokio::test]
 async fn delivery_failures_leave_preparation_without_claiming_a_completed_write() {
     for (limit, flush_fails, error) in [
-        (Some(0), false, "stdio_write_failed"),
-        (Some(7), false, "stdio_write_failed"),
-        (None, true, "stdio_flush_failed"),
+        (Some(0), false, ProtocolCode::StdioWriteFailed),
+        (Some(7), false, ProtocolCode::StdioWriteFailed),
+        (None, true, ProtocolCode::StdioFlushFailed),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let server = server(directory.path());
@@ -116,7 +117,7 @@ async fn delivery_failures_leave_preparation_without_claiming_a_completed_write(
                 true
             )
             .await,
-            Err(error.to_string())
+            Err(error.into())
         );
         {
             let history = server.evidence.lock().unwrap();
@@ -194,7 +195,7 @@ async fn delivery_completion_failure_stops_before_another_tool_dispatch() {
             &mut writer
         )
         .await,
-        Err("egress_record_write_failed".into())
+        Err(EgressCode::RecordWriteFailed.into())
     );
     assert_eq!(
         evidence.lock().unwrap().records.len(),
@@ -230,7 +231,7 @@ async fn delivery_preparation_failure_releases_no_tool_response() {
             true
         )
         .await,
-        Err("egress_record_write_failed".into())
+        Err(EgressCode::RecordWriteFailed.into())
     );
     assert!(writer.bytes.is_empty());
 }
@@ -247,8 +248,33 @@ async fn late_receipt(structured: Value) -> Value {
     .await
 }
 
+/// The receipt of a JSON-RPC error whose message is `message`. The session's errors are declared
+/// codes, so `finish_response` cannot be handed any other text; the receipt's own reading of a
+/// message is asked directly.
+fn receipt_of_message(message: &str) -> Value {
+    let directory = tempfile::tempdir().unwrap();
+    let server = server(directory.path());
+    let response = json!({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":message}});
+    let egress = EgressContext {
+        evidence: None,
+        tool: "vouchers".into(),
+        args_sha256: sha256_hex(b"vouchers"),
+        company_guid: None,
+        request_trail: None,
+    };
+    server
+        .append_framed_egress(egress, &response, &format!("{response}\n"))
+        .unwrap();
+    let path = directory.path().join("agent-egress.jsonl");
+    let line = fs::read_to_string(&path).unwrap();
+    assert!(!line.contains("Private"), "{line}");
+    let events = records(&path);
+    assert_eq!(events.len(), 1);
+    events[0].clone()
+}
+
 /// [`late_receipt`] for a whole call result, a JSON-RPC error included.
-async fn late_receipt_for(result: Result<Value, String>) -> Value {
+async fn late_receipt_for(result: Result<Value, FailureCode>) -> Value {
     let directory = tempfile::tempdir().unwrap();
     let server = server(directory.path());
     let path = directory.path().join("agent-egress.jsonl");
@@ -272,7 +298,7 @@ async fn late_receipt_for(result: Result<Value, String>) -> Value {
             true
         )
         .await,
-        Err("stdio_write_failed".to_string())
+        Err(ProtocolCode::StdioWriteFailed.into())
     );
     let line = fs::read_to_string(&path).unwrap();
     assert!(!line.contains("Private"), "{line}");
@@ -385,9 +411,9 @@ async fn a_late_response_keeps_only_its_whitelisted_error_in_the_receipt() {
     );
 
     // A JSON-RPC error keeps its message, which is its code, and only a code.
-    let receipt = late_receipt_for(Err("request_cancelled".to_string())).await;
+    let receipt = late_receipt_for(Err(ToolRequestCode::RequestCancelled.into())).await;
     assert_eq!(receipt["error"], json!({"code": "request_cancelled"}));
-    let receipt = late_receipt_for(Err("Private text".to_string())).await;
+    let receipt = receipt_of_message("Private text");
     assert!(receipt.get("error").is_none(), "{receipt}");
 
     // An error whose code is not a code is not kept at all.
@@ -489,7 +515,7 @@ async fn a_rule_code_or_an_argument_code_is_kept_and_no_other_text_is() {
             json!({"code": code, "cause": code}),
             "{code}"
         );
-        let receipt = late_receipt_for(Err(code.to_string())).await;
+        let receipt = receipt_of_message(code);
         assert_eq!(receipt["error"], json!({"code": code}), "{code}");
     }
     let long_rule = format!("C1-{}", "a".repeat(62));
@@ -554,7 +580,7 @@ async fn a_rule_code_or_an_argument_code_is_kept_and_no_other_text_is() {
             json!({"code": "audit_test_refused"}),
             "{text}"
         );
-        let receipt = late_receipt_for(Err(text.to_string())).await;
+        let receipt = receipt_of_message(text);
         assert!(receipt.get("error").is_none(), "{text}: {receipt}");
     }
 }

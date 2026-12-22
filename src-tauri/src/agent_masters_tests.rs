@@ -2164,8 +2164,8 @@ fn spanned_plans(mark: u64, items: usize, spans: Vec<String>) -> Vec<ScenarioPla
     plans
 }
 
-/// Tally's answer to a census slice with no item in it, standing in for a span with none: what it
-/// answers to that span is not measured.
+/// Tally's answer to a census slice with no item in it, standing in for a span with none:
+/// Tally's own answer to such a span was not captured.
 fn empty_items() -> String {
     decode(include_bytes!(
         "../crates/bridge-tally-protocol/tests/fixtures/stock_item_census_slice_stock_lab_empty_live.utf16le.xml"
@@ -2255,6 +2255,10 @@ async fn spans_that_are_not_the_items_counted_refuse_the_whole_read() {
         let refusal = error(&refused);
         assert_eq!(refusal["code"], "masters_bound_premise_violated", "{cause}");
         assert_eq!(refusal["cause"], cause);
+        assert_eq!(
+            refusal["remediation"],
+            crate::agent::refusal_remediation("masters_bound_premise_violated").unwrap()
+        );
         assert!(refused["structuredContent"]["result"]["masters"].is_null());
         assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4 + reads * 4 + 4, "{cause}");
     }
@@ -2283,6 +2287,7 @@ async fn a_book_that_moved_during_the_spans_is_reported_as_moved() {
 async fn a_count_that_is_not_tallys_own_number_of_items_reads_no_span() {
     for (tally, cause) in [
         (" 900", "stock_item_span_count_differs"),
+        (" 489", "stock_item_span_count_differs"),
         ("", "stock_item_span_count_unavailable"),
     ] {
         let mut plans = through_opening_extent(14, 1_200);
@@ -2297,6 +2302,30 @@ async fn a_count_that_is_not_tallys_own_number_of_items_reads_no_span() {
         assert!(refused["structuredContent"]["result"]["masters"].is_null());
         assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4 + 4, "{cause}");
     }
+}
+
+/// Tally's own count is read by GUID, so a second open company with the same GUID leaves it without
+/// one answer: refused with the cause and its own next step, before any item is read.
+#[tokio::test]
+async fn a_company_that_shares_its_guid_reads_no_span() {
+    let flags = company_counting(" 490");
+    let start = flags.find("<COMPANY NAME=").unwrap();
+    let end = start + flags[start..].find("</COMPANY>").unwrap() + "</COMPANY>".len();
+    let twice = format!("{}{}{}", &flags[..end], &flags[start..end], &flags[end..]);
+    let mut plans = through_opening_extent(14, 1_200);
+    plans.push(census_answer("stock_items", "STOCKITEM", 490));
+    pair(&mut plans, xml(twice));
+    let one = OneServer::spawn(plans);
+    let refused = one.call(args("stock_items", 0, 500, None)).await;
+    let refusal = error(&refused);
+    assert_eq!(refusal["code"], "masters_read_failed");
+    assert_eq!(refusal["cause"], "company_flags_not_one_row");
+    assert_eq!(
+        refusal["remediation"],
+        crate::agent::refusal_remediation("company_flags_not_one_row").unwrap()
+    );
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4);
 }
 
 /// A counted refusal carries the count and the most one read is admitted for.

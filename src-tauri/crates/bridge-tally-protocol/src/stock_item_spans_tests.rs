@@ -35,8 +35,12 @@ fn answer(alter_ids: impl IntoIterator<Item = u64>) -> NativeMasters {
 
 /// A book whose items sit at `held`, counted in slices of ten.
 fn censused(mark: u64, held: &[u64]) -> CensusedMasters<StockItems> {
+    censused_by(10, mark, held)
+}
+
+fn censused_by(slice_width: u64, mark: u64, held: &[u64]) -> CensusedMasters<StockItems> {
     let limits = CensusLimits {
-        slice_width: 10,
+        slice_width,
         max_slices: 100,
     };
     let mut census = Census::new(CensusPlan::<StockItems>::new(mark, limits).unwrap());
@@ -105,6 +109,29 @@ fn every_item_counted_falls_in_exactly_one_span() {
             assert!(inside.count() as u64 <= *most && *most <= READS.rows_per_read);
         }
     }
+}
+
+/// At the sizes `masters` uses, a book of fewer than 5,000 items can need more than 100 spans: ten
+/// slices one item over a read, nine spans each, with a slice of one item on both sides of each.
+#[test]
+fn fewer_than_five_thousand_bunched_items_can_need_too_many_spans() {
+    let limits = StockItemSpanLimits {
+        rows_per_read: 489,
+        max_reads: 100,
+    };
+    let held: Vec<u64> = (0..21)
+        .flat_map(|slice| {
+            let items = if slice % 2 == 1 { 490 } else { 1 };
+            (1..=items).map(move |item| slice * 4_000 + item)
+        })
+        .collect();
+    let new = |held: &[u64]| {
+        StockItemSpanPlan::new(censused_by(4_000, 84_000, held), limits)
+            .map(|plan| plan.0.spans.len())
+    };
+    assert_eq!(held.len(), 4_911);
+    assert_eq!(new(&held), Err(StockItemSpanError::TooManyReads));
+    assert_eq!(new(&held[1..]), Ok(100));
 }
 
 #[test]

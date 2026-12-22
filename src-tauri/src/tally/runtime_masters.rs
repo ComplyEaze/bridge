@@ -246,7 +246,7 @@ pub(crate) fn admit_counted_masters(
 /// The most spans one list of stock items is read in (#2753). UNVERIFIED: the time a span takes on
 /// a large book is not measured. It covers 48,900 items when every span is full, and far fewer when
 /// they are bunched: a census slice of 4,000 AlterIDs that holds more than 489 is cut by width into
-/// up to nine spans, so twelve such slices, 5,880 items at the least, are already too many.
+/// up to nine spans and shares none, so fewer than 5,000 items can already need too many.
 const STOCK_ITEM_MAX_SPAN_READS_UNVERIFIED: usize = 100;
 
 /// How a sized masters list is read once it is admitted.

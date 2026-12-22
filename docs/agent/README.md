@@ -662,9 +662,13 @@ two items of one name, or a counted item that never came refuses the whole read 
 `masters_bound_premise_violated`, with a cause that starts `stock_item_span_`. At most 100 spans
 are read: 48,900 items when every span is full, and far fewer when they are bunched together.
 The count goes 4,000 AlterIDs at a time, and a stretch of those with more than 489 items is cut
-into up to nine spans, so twelve such stretches (5,880 items at the least) need too many. Items
-that need more are refused before any is read, as
-`masters_census_refused` with the cause `stock_item_span_too_many_reads`. How long a span takes
+into up to nine spans that share nothing with the stretches beside it, so fewer than 5,000 items
+can already need too many. Items that need more are refused before any is read, as
+`masters_census_refused` with the cause `stock_item_span_too_many_reads`. Tally's own number was
+compared with the items on small synthetic books only, so it is not known that a correct book of
+thousands of items never refuses there. That number is read by GUID, so a company whose GUID
+another open company shares, as one split by year does, is refused past 489 items, as
+`masters_read_failed` with the cause `company_flags_not_one_row`. How long a span takes
 on a large book is not measured.
 
 A read returning any other number of rows than were counted refuses as

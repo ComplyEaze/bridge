@@ -3,9 +3,10 @@
 //! The census says how many items each slice of `(0, mark]` holds and which they are. This module
 //! turns that into spans one read each can hold, and joins the answers back into one list. Tally's
 //! answer to a slice or a span with no item in it names no company, so no single answer can show
-//! it was complete. Two things together do: Tally's own count of the company's items equals the
-//! items counted, or the spans cannot be read ([`StockItemSpanPlan::confirm`]), and the joined rows
-//! are exactly the items counted, or there is no list ([`StockItemSpanRead::finish`]).
+//! it was complete. Two things are required instead: Tally's own count of the company's items equals
+//! the items counted, or the spans cannot be read ([`StockItemSpanPlan::confirm`]), and the joined
+//! rows are exactly the items counted, or there is no list ([`StockItemSpanRead::finish`]). That
+//! Tally's count is the number of its items was measured on small synthetic books only.
 
 use crate::ledger_census::{CensusedMasters, StockItems, CENSUS_FORMULA_NAME};
 use crate::native_masters::{NativeMasterRow, NativeMasters};

@@ -2622,6 +2622,110 @@ async fn a_declined_approval_records_nothing_and_sends_nothing() {
         .exists());
 }
 
+/// Posts a saved batch of `LEDGER` while an approval is held under that batch's own binding, but
+/// with the approved and held requests `held_for` gives for the batch id. The two match each other,
+/// so the holder's take admits them; the post's own check of the held request must refuse, with
+/// nothing recorded or sent and nothing left held.
+async fn refused_at_the_take<F>(held_for: impl FnOnce(String) -> F)
+where
+    F: std::future::Future<Output = (ApprovedImport, HeldRequest)>,
+{
+    let simulator = SequenceSimulator::spawn(with_sentinel(before_approval())).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let before = journal_bytes(directory.path());
+    let identity = identity();
+    let creates: LedgerCreateBatch = item(LEDGER).into();
+    let origin = server.master_preview_origin().unwrap();
+    let preview = master_review_text(&creates, &identity, &origin).unwrap();
+    let binding =
+        ApprovalBinding::masters(&batch.batch_sha256, &origin, &identity, &creates, &preview);
+    let (approved, held) = held_for(batch.batch_id.clone()).await;
+    server
+        .post_approvals
+        .hold_approved(
+            &batch.batch_id,
+            binding,
+            approved,
+            held,
+            crate::tally::approved_import::Answered {
+                approved: true,
+                at: std::time::Instant::now(),
+                at_wall: std::time::SystemTime::now(),
+            },
+        )
+        .unwrap();
+    let scripted = ScriptedApproval::approving();
+    let response = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let observed = sent(simulator);
+    assert_eq!(
+        error_code(&response),
+        "import_approval_binding_changed",
+        "{response}"
+    );
+    assert!(
+        scripted.masters().is_empty(),
+        "the held approval is redeemed, not asked"
+    );
+    assert!(!server.post_approvals.holds(&batch.batch_id));
+    assert_eq!(observed.len(), before_approval().len(), "no POST");
+    assert_eq!(journal_bytes(directory.path()), before);
+}
+
+#[tokio::test]
+async fn an_approval_held_for_another_ledger_is_refused_at_the_take() {
+    refused_at_the_take(|_| async {
+        let identity = identity();
+        let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
+            crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
+        )
+        .unwrap();
+        let other = item("Other Ledger");
+        (
+            ApprovedImport::approved_masters_for_test(other.clone(), &identity, marks),
+            MasterPostRequest::render(other, &identity).into(),
+        )
+    })
+    .await;
+}
+
+/// A stock item is a master too, so the holder's own check of the kind admits it.
+#[tokio::test]
+async fn an_approval_held_for_a_stock_item_is_refused_at_the_ledger_tools_take() {
+    refused_at_the_take(|batch_id| async {
+        let (_, held, approved, _) =
+            super::super::master_review::tests::approved_stock_item_for("Bolt", batch_id).await;
+        (approved, held)
+    })
+    .await;
+}
+
+/// The redeem-only pass never hands on another redeem. One that did would be refused, not run
+/// a third time.
+#[tokio::test]
+async fn a_redeem_pass_that_asks_for_another_redeem_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let server = unit_server(directory.path());
+    let passes = std::cell::Cell::new(0);
+    let refused = server
+        .master_post_passes(|_| {
+            passes.set(passes.get() + 1);
+            async {
+                Ok(Pass::Redeem {
+                    evidence: empty_evidence(),
+                    call_started: std::time::Instant::now(),
+                })
+            }
+        })
+        .await;
+    let Err(refused) = refused else {
+        panic!("a second redeem is refused");
+    };
+    assert_eq!(refused.code, "import_approval_revoked");
+    assert_eq!(passes.get(), 2);
+}
+
 /// The dialog for a batch is asked about the batch's own count, so a box for
 /// three ledgers says three, and its preview lists all three.
 #[tokio::test]
@@ -4809,8 +4913,8 @@ fn an_append_refusal_after_the_sidecar_was_written_leaves_no_sidecar() {
 
 // --- Education, cancellation and routing -----------------------------------
 
-#[tokio::test]
-async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
+/// As [`before_approval`], the ledger read answered by a Tally in Education mode.
+fn before_approval_in_education() -> Vec<ScenarioPlan> {
     let education = companies().replace(
         "<EDUMODE TYPE=\"Logical\">No</EDUMODE>",
         "<EDUMODE TYPE=\"Logical\">Yes</EDUMODE>",
@@ -4829,7 +4933,13 @@ async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
     let mut plans = verified_company();
     plans.extend(bracket("<ENVELOPE/>"));
     plans.extend(paired(groups()));
-    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    plans
+}
+
+#[tokio::test]
+async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
+    let simulator =
+        SequenceSimulator::spawn(with_sentinel(before_approval_in_education())).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let server = server_at(simulator.address(), directory.path());
     let response = TEST_LEDGER_INDEX
@@ -4845,6 +4955,31 @@ async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
         "{response}"
     );
     assert!(!journal_path(directory.path()).exists());
+}
+
+#[tokio::test]
+async fn a_post_to_an_education_book_is_refused_before_the_person_is_asked() {
+    let simulator =
+        SequenceSimulator::spawn(with_sentinel(before_approval_in_education())).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (_, args) = saved_batch(&server, LEDGER);
+    let before = journal_bytes(directory.path());
+    let scripted = ScriptedApproval::approving();
+    let response = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let observed = sent(simulator);
+    assert_eq!(
+        error_code(&response),
+        "master_writes_need_licensed_mode",
+        "{response}"
+    );
+    assert!(scripted.masters().is_empty(), "nobody is asked");
+    assert_eq!(
+        observed.len(),
+        before_approval_in_education().len(),
+        "no POST"
+    );
+    assert_eq!(journal_bytes(directory.path()), before);
 }
 
 #[test]

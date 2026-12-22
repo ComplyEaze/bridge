@@ -421,8 +421,9 @@ failure_codes! {
         /// anything is sent (#1381) and by either batch's read-back.
         CompanyIdentityMismatch = "company_identity_mismatch",
         /// The Tally that answered is in Education mode, in which no master write has been
-        /// measured: refused by a preview and by a post before the person is asked. The post
-        /// queue's own check refuses with the same text from `ApprovedImportAdmissionError`.
+        /// measured: refused by a preview, and by a post before anything is sent. A post that has
+        /// no approval yet is refused before the person is asked. The post queue's own check
+        /// refuses with the same text from `ApprovedImportAdmissionError`.
         LicensedModeRequired = "master_writes_need_licensed_mode",
     }
 }

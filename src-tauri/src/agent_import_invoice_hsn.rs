@@ -17,6 +17,7 @@
 
 use super::{clean, parse_tree, Node};
 use crate::agent::failure_code::InvoiceReadCode;
+use crate::agent::failure_code::InvoiceRefusalCode;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -43,9 +44,10 @@ const MAX_GROUP_DEPTH: usize = 2;
 const MEASURED_PRIORITY: &str = "Ledger";
 const MEASURED_SECTIONS: &str = "All Sections";
 
-pub(in crate::agent::agent_import) const UNRESOLVED: &str = "invoice_sales_ledger_hsn_unresolved";
-pub(in crate::agent::agent_import) const NOT_MEASURED: &str =
-    "invoice_sales_ledger_hsn_source_not_measured";
+pub(in crate::agent::agent_import) const UNRESOLVED: InvoiceRefusalCode =
+    InvoiceRefusalCode::SalesLedgerHsnUnresolved;
+pub(in crate::agent::agent_import) const NOT_MEASURED: InvoiceRefusalCode =
+    InvoiceRefusalCode::SalesLedgerHsnSourceNotMeasured;
 
 /// One `HSNDETAILS.LIST` element as Tally sent it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,7 +128,7 @@ pub(in crate::agent::agent_import) enum HsnLevel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::agent::agent_import) enum HsnStep {
     Resolved { code: String, level: HsnLevel },
-    Refused(&'static str),
+    Refused(InvoiceRefusalCode),
     NeedsGroups,
 }
 

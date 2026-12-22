@@ -22,7 +22,9 @@ use super::super::super::voucher_type_class::ReservedVoucherClass;
 use super::super::verification::folded_number;
 use super::super::InvoiceClass;
 use super::InvoiceNumber;
+use crate::agent::failure_code::InvoiceCompanyRegistrationCode;
 use crate::agent::failure_code::InvoiceReadCode;
+use crate::agent::failure_code::InvoiceVoucherTypeCode;
 use bridge_tally_core::TallyDate;
 use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use quick_xml::events::Event;
@@ -352,15 +354,15 @@ pub(super) fn resolve_voucher_type(
     types: &[VoucherTypeRow],
     name: &str,
     class: ReservedVoucherClass,
-) -> Result<ResolvedVoucherType, &'static str> {
+) -> Result<ResolvedVoucherType, InvoiceVoucherTypeCode> {
     let named = types
         .iter()
         .filter(|row| row.name == name)
         .collect::<Vec<_>>();
     let target = match named.as_slice() {
-        [] => return Err("invoice_voucher_type_not_found"),
+        [] => return Err(InvoiceVoucherTypeCode::NotFound),
         [one] => *one,
-        _ => return Err("invoice_voucher_type_name_ambiguous"),
+        _ => return Err(InvoiceVoucherTypeCode::NameAmbiguous),
     };
     // Walk to a predefined type; a type whose parent is itself is the root.
     let mut at = target;
@@ -371,7 +373,7 @@ pub(super) fn resolve_voucher_type(
         }
         hops += 1;
         if hops > types.len() {
-            return Err("invoice_voucher_type_chain_cycles");
+            return Err(InvoiceVoucherTypeCode::ChainCycles);
         }
         let parents = types
             .iter()
@@ -379,17 +381,17 @@ pub(super) fn resolve_voucher_type(
             .collect::<Vec<_>>();
         at = match parents.as_slice() {
             [one] => one,
-            [] => return Err("invoice_voucher_type_parent_missing"),
-            _ => return Err("invoice_voucher_type_parent_ambiguous"),
+            [] => return Err(InvoiceVoucherTypeCode::ParentMissing),
+            _ => return Err(InvoiceVoucherTypeCode::ParentAmbiguous),
         };
     };
     if reached != class.name() {
-        return Err("invoice_voucher_type_wrong_class");
+        return Err(InvoiceVoucherTypeCode::WrongClass);
     }
     // The GUID goes into the read-back's formula: checked here, at the build,
     // so a post never finds it unusable after the voucher is in the book.
     if VoucherTypeGuid::parse(&target.guid).is_none() {
-        return Err("invoice_voucher_type_guid_unusable");
+        return Err(InvoiceVoucherTypeCode::GuidUnusable);
     }
     // The series-level method decides what an import's supplied number does,
     // not the top-level field (measured, §9.16: one book's predefined Sales
@@ -407,11 +409,11 @@ pub(super) fn resolve_voucher_type(
     match target.series.as_slice() {
         [(_, method, Some(guard))] if method == "Manual" && guard == "Yes" => {}
         [(_, method, _)] if method == "Manual" => {
-            return Err("invoice_voucher_type_duplicates_allowed")
+            return Err(InvoiceVoucherTypeCode::DuplicatesAllowed)
         }
-        [] => return Err("invoice_voucher_type_series_missing"),
-        [_] => return Err("invoice_voucher_type_numbering_not_manual"),
-        _ => return Err("invoice_voucher_type_several_series"),
+        [] => return Err(InvoiceVoucherTypeCode::SeriesMissing),
+        [_] => return Err(InvoiceVoucherTypeCode::NumberingNotManual),
+        _ => return Err(InvoiceVoucherTypeCode::SeveralSeries),
     }
     Ok(ResolvedVoucherType {
         guid: target.guid.clone(),
@@ -1164,7 +1166,7 @@ pub(super) struct CompanyRegistration {
 /// read (a failed read).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RegistrationOutcome {
-    Refused(&'static str),
+    Refused(InvoiceCompanyRegistrationCode),
     Failed(InvoiceReadCode),
 }
 
@@ -1199,7 +1201,7 @@ pub(super) fn parse_company_registration(
             .map_err(Failed)?
             .ok_or(Failed(InvoiceReadCode::TaxUnitWithoutGuid))?;
         if !guid.to_ascii_lowercase().starts_with(&prefix) {
-            return Err(Refused("invoice_company_registration_unbound"));
+            return Err(Refused(InvoiceCompanyRegistrationCode::Unbound));
         }
         let gstin = unit.one("GSTREGNUMBER").map_err(Failed)?;
         let dated = unit
@@ -1219,7 +1221,7 @@ pub(super) fn parse_company_registration(
         }
         found += 1;
         if markers.contains(&false) {
-            return Err(Refused("invoice_company_registration_inconsistent"));
+            return Err(Refused(InvoiceCompanyRegistrationCode::Inconsistent));
         }
         let mut rows_by_date = Vec::new();
         for row in dated {
@@ -1230,16 +1232,16 @@ pub(super) fn parse_company_registration(
                 row.one("ISINACTIVE").map_err(Failed)?,
             );
             let (Some(from), Some(state), Some(kind), Some(flag @ ("Yes" | "No"))) = fields else {
-                return Err(Refused("invoice_company_registration_incomplete"));
+                return Err(Refused(InvoiceCompanyRegistrationCode::Incomplete));
             };
             if bridge_tally_core::TallyDate::parse(from).is_err() || !super::is_state_name(state) {
-                return Err(Refused("invoice_company_registration_incomplete"));
+                return Err(Refused(InvoiceCompanyRegistrationCode::Incomplete));
             }
             rows_by_date.push((from, state, kind, flag == "Yes"));
         }
         rows_by_date.sort_unstable();
         if rows_by_date.windows(2).any(|pair| pair[0].0 == pair[1].0) {
-            return Err(Refused("invoice_company_registration_inconsistent"));
+            return Err(Refused(InvoiceCompanyRegistrationCode::Inconsistent));
         }
         match rows_by_date.iter().rev().find(|row| row.0 <= as_of) {
             None => {}
@@ -1249,13 +1251,13 @@ pub(super) fn parse_company_registration(
     }
     let (unit, gstin, state, kind) = match in_force.as_slice() {
         [one] => *one,
-        [] if found == 0 => return Err(Refused("invoice_company_registration_absent")),
-        [] if inactive => return Err(Refused("invoice_company_registration_inactive")),
-        [] => return Err(Refused("invoice_company_registration_not_yet_in_force")),
-        _ => return Err(Refused("invoice_company_registration_ambiguous")),
+        [] if found == 0 => return Err(Refused(InvoiceCompanyRegistrationCode::Absent)),
+        [] if inactive => return Err(Refused(InvoiceCompanyRegistrationCode::Inactive)),
+        [] => return Err(Refused(InvoiceCompanyRegistrationCode::NotYetInForce)),
+        _ => return Err(Refused(InvoiceCompanyRegistrationCode::Ambiguous)),
     };
     if kind != "Regular" {
-        return Err(Refused("invoice_company_registration_not_regular"));
+        return Err(Refused(InvoiceCompanyRegistrationCode::NotRegular));
     }
     let gstin = gstin.unwrap_or_default();
     // A GSTIN is held once per unit and is not dated, so after a change an
@@ -1268,7 +1270,7 @@ pub(super) fn parse_company_registration(
         && super::gstin_valid(gstin)
         && super::gstin_state(gstin) == Some(state);
     if !consistent {
-        return Err(Refused("invoice_company_registration_inconsistent"));
+        return Err(Refused(InvoiceCompanyRegistrationCode::Inconsistent));
     }
     Ok(CompanyRegistration {
         gstin: gstin.to_string(),

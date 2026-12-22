@@ -216,6 +216,29 @@ impl MasterCensus for CostCategories {
     const SLICE_INVALID: &'static str = "cost_category_census_slice_invalid";
 }
 
+/// A company's cost centres (#2753); Tally keeps payroll's employees and employee groups among
+/// them, and the list read returns those too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CostCentres {}
+
+impl CensusCollection for CostCentres {
+    const NOUN: &'static str = "cost centre";
+    const CODES: CensusCodes = CensusCodes {
+        plan_invalid: "cost_centre_span_plan_invalid",
+        too_many_slices: "cost_centre_span_too_many_slices",
+        slice_over_bound: "cost_centre_span_slice_over_bound",
+        duplicate_identity: "cost_centre_span_duplicate_identity",
+        census_empty: "cost_centre_span_census_empty",
+        incomplete: "cost_centre_span_incomplete",
+    };
+}
+
+impl MasterCensus for CostCentres {
+    const KIND: NativeMasterKind = NativeMasterKind::CostCentres;
+    const COLLECTION: &'static str = "BridgeCostCentreCensus";
+    const SLICE_INVALID: &'static str = "cost_centre_census_slice_invalid";
+}
+
 pub type LedgerCensusError = CensusError<Ledgers>;
 pub type LedgerCensusSlice = CensusSlice<Ledgers>;
 pub type LedgerCensusPlan = CensusPlan<Ledgers>;

@@ -506,3 +506,24 @@ fn the_cost_category_slice_request_is_the_request_that_was_sent_live() {
         "cost_category_span_",
     );
 }
+
+#[test]
+fn the_cost_centre_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<CostCentres>(
+        [
+            (
+                4_000,
+                4_000,
+                1292,
+                "39d476f458f044555a1490418a37101997fad728767069310fd323a1b1d04e6e",
+            ),
+            (
+                214,
+                213,
+                1294,
+                "8b7d1681171d8d05a623845eed5656213a8406a18150900f92f6fdb72ccd8740",
+            ),
+        ],
+        "cost_centre_span_",
+    );
+}

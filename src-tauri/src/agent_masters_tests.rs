@@ -472,7 +472,9 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
         "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. More than 489 stock items are read in AlterID spans of at most 489, up to 100 spans"
     ));
     assert!(description.contains("A larger count of any other kind refuses"));
-    assert!(description.contains("The counted read has not been run against a live book."));
+    assert!(description.contains(
+        "The counted read ran live once, on one to three rows; the read in spans has not."
+    ));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
     assert!(description.contains("such as text, a reference or CDATA directly in the list"));
@@ -965,11 +967,11 @@ async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
         let one = OneServer::spawn(plans);
         let response = one.call(args(kind, 0, 500, None)).await;
         let said = result(&response)["limitations"].to_string();
-        let not_run = match kind {
-            "stock_items" => "Neither the counted read nor the read in spans has been run by Bridge against a live book",
-            _ => "ounted read has not been run against a live book",
+        let live = match kind {
+            "stock_items" => "Bridge ran the counted read live once, on one synthetic book of three stock items, and has not run the read in spans live",
+            _ => "ounted read ran live once, on one synthetic book",
         };
-        for needle in ["counted first, by AlterID span", not_run] {
+        for needle in ["counted first, by AlterID span", live] {
             assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
         }
         assert!(!said.contains("refused when its master mark"), "{kind}");
@@ -2010,7 +2012,7 @@ async fn an_item_without_entries_says_that_its_group_and_the_company_were_not_re
     assert!(!mentions("not the screen's setting"));
     assert!(mentions("a zero-row stock-item answer"));
     assert!(mentions(
-        "Neither the counted read nor the read in spans has been run by Bridge against a live book"
+        "Bridge ran the counted read live once, on one synthetic book of three stock items, and has not run the read in spans live"
     ));
     assert!(!mentions("stock item count"));
     assert!(mentions("past 16,344 UTF-16 units"));

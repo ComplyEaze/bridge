@@ -4,5 +4,5 @@
   those counted. A count that is not Tally's, and items that need more spans, are refused as
   `masters_census_refused` before any item is read; spans that do not return the items counted refuse
   the whole read as `masters_bound_premise_violated`. PARTIAL: tested on
-  repeated captured rows; the span request was sent by a lab script to one synthetic book of two
-  items, and Bridge has not run it against a live book (part of #2753).
+  repeated captured rows; a lab script sent the span request to one synthetic book of 653 items,
+  and Bridge has not run it against a live book (part of #2753).

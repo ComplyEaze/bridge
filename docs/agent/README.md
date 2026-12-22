@@ -658,12 +658,14 @@ each reported as `masters_extent_changed` instead when the book moved meanwhile.
 item count is not compared, so a count that came out too low is found only after the list was
 read, by that difference. Such a list may be larger than the 16 MB it was admitted for; the transport stops reading at 32 MiB whatever the
 count, and stopping there can leave Tally busy. The counted read is PARTIAL: its tests join,
-cut or repeat captures of different synthetic books until count and list match, and it has not
-been run against a live book. Only for stock groups are a committed count and a committed list of
+cut or repeat captures of different synthetic books until count and list match, and Bridge has
+run it live once (22 December 2026, TallyPrime 7.2 Silver, one synthetic book at a master mark of
+1,300). There each of the six kinds took one counting request, and the answer held the rows of the
+whole list read separately, by GUID: one to three rows of a kind. A mark past 4,000, a count over
+the limit and a count of none have not been tried live. Only for stock groups are a committed count and a committed list of
 the same synthetic book compared (three groups). The counting
-requests for godowns, units, cost centres and cost categories were sent by a lab script to one
-synthetic book on TallyPrime 7.2 Silver, which holds one or two of each; Bridge itself has not
-sent them, and in the tests those four kinds' counts are cut from the captured lists.
+requests for godowns, units, cost centres and cost categories had first been sent by a lab script
+to the same synthetic book; in the tests those four kinds' counts are cut from the captured lists.
 
 The size rests on premises that are checked after the read, not assumed. For
 every kind but `groups`, each row's length is checked against the assumed

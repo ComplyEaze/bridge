@@ -450,7 +450,7 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     assert!(description.contains(
         "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. A larger count refuses"
     ));
-    assert!(description.contains("The counted read has not been run against a live book."));
+    assert!(description.contains("The counted read ran live once, on one to three rows."));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
     assert!(description.contains("such as text, a reference or CDATA directly in the list"));
@@ -930,7 +930,7 @@ async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
         let said = result(&response)["limitations"].to_string();
         for needle in [
             "counted first, by AlterID span",
-            "ounted read has not been run against a live book",
+            "ounted read ran live once, on one synthetic book",
         ] {
             assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
         }
@@ -1850,7 +1850,7 @@ async fn an_item_without_entries_says_that_its_group_and_the_company_were_not_re
     assert!(!mentions("not the screen's setting"));
     assert!(mentions("a zero-row stock-item answer"));
     assert!(mentions(
-        "The counted read has not been run against a live book"
+        "The counted read ran live once, on one synthetic book of three stock items"
     ));
     assert!(!mentions("stock item count"));
     assert!(mentions("past 16,344 UTF-16 units"));

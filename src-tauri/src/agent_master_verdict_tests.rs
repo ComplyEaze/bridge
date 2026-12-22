@@ -2778,56 +2778,105 @@ fn the_captured_company_lists_give_the_coverage_through_the_real_parser() {
     }
 }
 
-/// Every reason's text, in order: the answer and the journal carry these, so a
-/// changed text is a changed answer.
+/// Every reason with its own text, in order: the answer and the journal carry
+/// the texts, so a changed one, or two exchanged, is a changed answer.
 #[test]
 fn each_reason_text_is_the_pinned_one() {
     let pinned = [
-        "company_marks_unavailable",
-        "master_index_unavailable",
-        "party_read_unavailable",
-        "company_scope_changed",
-        "master_index_not_usable",
-        "pre_image_master_changed",
-        "pre_image_master_missing",
-        "tally_reported_altered",
-        "name_resolves_to_existing_master",
-        "other_company_mark_moved",
-        "batch_ledger_absent_without_counters",
-        "not_in_book",
-        "mark_moved_since_intent",
-        "master_new_since_intent",
-        "mark_went_back_since_intent",
-        "ledger_missing_from_parent_read",
-        "ledger_repeated_in_parent_read",
-        "party_read_not_made",
-        "target_mark_step_not_one",
-        "ledger_guid_not_recordable",
-        "counters_unavailable",
-        "ledger_absent_after_post",
-        "name_collides_with_more_than_one_master",
-        "unclassified",
-        "absent_not_measured_in_education",
-        "absent_not_measured_on_this_product",
-        "absent_not_measured_on_this_release",
-        "absent_tally_release_not_known",
-        "ledger_altered_since_create",
-        "ledger_alter_id_not_after_intent",
-        "name_not_one_ledger_in_book",
-        "ledger_guid_in_pre_image",
-        "parent_differs_from_sent",
-        "tax_fields_differ_from_sent",
-        "party_gstin_differs_from_sent",
-        "opening_balance_not_zero",
-        "counters_not_one_created",
-        "target_mark_not_moved",
-        "pre_image_unreadable",
-        "endpoint_dispatch_busy",
+        (Reason::CompanyMarksUnavailable, "company_marks_unavailable"),
+        (Reason::MasterIndexUnavailable, "master_index_unavailable"),
+        (Reason::PartyReadUnavailable, "party_read_unavailable"),
+        (Reason::CompanyScopeChanged, "company_scope_changed"),
+        (Reason::MasterIndexNotUsable, "master_index_not_usable"),
+        (Reason::PreImageMasterChanged, "pre_image_master_changed"),
+        (Reason::PreImageMasterMissing, "pre_image_master_missing"),
+        (Reason::TallyReportedAltered, "tally_reported_altered"),
+        (
+            Reason::NameResolvesToExistingMaster,
+            "name_resolves_to_existing_master",
+        ),
+        (Reason::OtherCompanyMarkMoved, "other_company_mark_moved"),
+        (
+            Reason::BatchLedgerAbsentWithoutCounters,
+            "batch_ledger_absent_without_counters",
+        ),
+        (Reason::NotInBook, "not_in_book"),
+        (Reason::MarkMovedSinceIntent, "mark_moved_since_intent"),
+        (Reason::MasterNewSinceIntent, "master_new_since_intent"),
+        (
+            Reason::MarkWentBackSinceIntent,
+            "mark_went_back_since_intent",
+        ),
+        (
+            Reason::LedgerMissingFromParentRead,
+            "ledger_missing_from_parent_read",
+        ),
+        (
+            Reason::LedgerRepeatedInParentRead,
+            "ledger_repeated_in_parent_read",
+        ),
+        (Reason::PartyReadNotMade, "party_read_not_made"),
+        (Reason::TargetMarkStepNotOne, "target_mark_step_not_one"),
+        (
+            Reason::LedgerGuidNotRecordable,
+            "ledger_guid_not_recordable",
+        ),
+        (Reason::CountersUnavailable, "counters_unavailable"),
+        (Reason::LedgerAbsentAfterPost, "ledger_absent_after_post"),
+        (
+            Reason::NameCollidesWithMoreThanOneMaster,
+            "name_collides_with_more_than_one_master",
+        ),
+        (Reason::Unclassified, "unclassified"),
+        (
+            Reason::AbsentNotMeasuredInEducation,
+            "absent_not_measured_in_education",
+        ),
+        (
+            Reason::AbsentNotMeasuredOnThisProduct,
+            "absent_not_measured_on_this_product",
+        ),
+        (
+            Reason::AbsentNotMeasuredOnThisRelease,
+            "absent_not_measured_on_this_release",
+        ),
+        (
+            Reason::AbsentTallyReleaseNotKnown,
+            "absent_tally_release_not_known",
+        ),
+        (
+            Reason::LedgerAlteredSinceCreate,
+            "ledger_altered_since_create",
+        ),
+        (
+            Reason::LedgerAlterIdNotAfterIntent,
+            "ledger_alter_id_not_after_intent",
+        ),
+        (
+            Reason::NameNotOneLedgerInBook,
+            "name_not_one_ledger_in_book",
+        ),
+        (Reason::LedgerGuidInPreImage, "ledger_guid_in_pre_image"),
+        (Reason::ParentDiffersFromSent, "parent_differs_from_sent"),
+        (
+            Reason::TaxFieldsDifferFromSent,
+            "tax_fields_differ_from_sent",
+        ),
+        (
+            Reason::PartyGstinDiffersFromSent,
+            "party_gstin_differs_from_sent",
+        ),
+        (Reason::OpeningBalanceNotZero, "opening_balance_not_zero"),
+        (Reason::CountersNotOneCreated, "counters_not_one_created"),
+        (Reason::TargetMarkNotMoved, "target_mark_not_moved"),
+        (Reason::PreImageUnreadable, "pre_image_unreadable"),
+        (Reason::EndpointDispatchBusy, "endpoint_dispatch_busy"),
     ];
-    let texts: Vec<&str> = Reason::ALL.iter().map(|reason| reason.as_str()).collect();
-    assert_eq!(texts, pinned);
-    let distinct: std::collections::BTreeSet<&str> = texts.iter().copied().collect();
-    assert_eq!(distinct.len(), texts.len());
+    let declared: Vec<(Reason, &str)> = Reason::ALL
+        .iter()
+        .map(|reason| (*reason, reason.as_str()))
+        .collect();
+    assert_eq!(declared, pinned);
 }
 
 /// Each reason the order was not measured for leads to the step that says so,

@@ -78,7 +78,7 @@ macro_rules! reasons {
 pub(in crate::agent::agent_import) use reasons;
 
 reasons! {
-    /// Each cause the ledger judge can give.
+    /// Each cause a ledger verdict can give.
     Reason,
     CompanyMarksUnavailable = "company_marks_unavailable",
     MasterIndexUnavailable = "master_index_unavailable",

@@ -644,18 +644,23 @@ holding more rows than its span, a GUID in two slices, or, as `godown_census_sli
 answer that did not read, that repeats a GUID or that is another company's (stock groups and
 stock items share `stock_census_slice_invalid`). (A request that fails on the way is
 `masters_read_failed`, as for any read.) A count of none is refused too
-(`godown_span_census_empty`), because it cannot be told from a company Tally no longer has open
-(what a closed company answers to these requests is not measured). So a company past the mark that
-holds none of the kind is refused, where one under the mark lists none.
+(`godown_span_census_empty`), because an answer with no rows carries no company GUID to check (what
+a closed company answers to these requests is not measured). So a company past the mark that
+holds none of the kind is refused, where one under the mark lists none (for cost categories an
+empty list is refused at any mark).
 
 A read returning any other number of rows than were counted refuses as
-`masters_bound_premise_violated`. A refused count, a count over the limit and such a read are
+`masters_bound_premise_violated`. So does a list larger than its count was admitted for. That
+allowance is the count times the worst-case row, with nothing added for the text around the rows,
+so after a count of one or two a row close to the largest size above can be refused though one
+that size passes in a longer list. A refused count, a count over the limit and such a read are
 each reported as `masters_extent_changed` instead when the book moved meanwhile. Tally's own
 item count is not compared, so a count that came out too low is found only after the list was
 read, by that difference. Such a list may be larger than the 16 MB it was admitted for; the transport stops reading at 32 MiB whatever the
-count, and stopping there can leave Tally busy. The counted read is PARTIAL: it is tested on
-captured counts and lists that come from different synthetic books, joined, cut or repeated to
-match in the tests, and has not been run against a live book. The counting
+count, and stopping there can leave Tally busy. The counted read is PARTIAL: its tests join,
+cut or repeat captures of different synthetic books until count and list match, and it has not
+been run against a live book. Only for stock groups are a committed count and a committed list of
+the same synthetic book compared (three groups). The counting
 requests for godowns, units, cost centres and cost categories were sent by a lab script to one
 synthetic book on TallyPrime 7.2 Silver, which holds one or two of each; Bridge itself has not
 sent them, and in the tests those four kinds' counts are cut from the captured lists.

@@ -563,25 +563,6 @@ async fn groups_are_read_by_the_group_snapshot_with_no_size_admission() {
     assert_eq!(dispatched, 18);
 }
 
-/// No sized kind is refused on the mark alone: each is counted past it (#2753).
-#[test]
-fn every_sized_kind_is_counted_past_its_mark() {
-    for kind in SIZED_KINDS {
-        assert!(COUNTED_KINDS.contains(&kind), "{kind:?}");
-    }
-    assert_eq!(COUNTED_KINDS.len(), SIZED_KINDS.len());
-}
-
-/// The kinds counted by their own census past the mark (#2753).
-const COUNTED_KINDS: [NativeMasterKind; 6] = [
-    NativeMasterKind::StockGroups,
-    NativeMasterKind::StockItems,
-    NativeMasterKind::Godowns,
-    NativeMasterKind::Units,
-    NativeMasterKind::CostCategories,
-    NativeMasterKind::CostCentres,
-];
-
 /// A census answer captured on BRIDGE STOCK LAB, its company GUID (and so every
 /// row's GUID prefix) read as the test company's.
 fn stock_lab_census(name: &str) -> String {
@@ -590,6 +571,40 @@ fn stock_lab_census(name: &str) -> String {
         env!("CARGO_MANIFEST_DIR")
     );
     decode(&std::fs::read(path).unwrap()).replace("1edb9b05-8d35-4c0c-9959-dce655730463", GUID)
+}
+
+/// What Tally answered a census slice of `kind` that held no row. The four kinds
+/// captured on 22 December 2026 (protocol reference 12a.12) gave the committed
+/// stock-item answer with their own `MSTDEPTYPE`; the digests are of the captured
+/// answers. No empty stock-group answer is captured: that kind takes the stock
+/// items' one.
+fn empty_census(kind: NativeMasterKind) -> String {
+    let name = "stock_item_census_slice_stock_lab_empty_live";
+    let (own, captured) = match kind {
+        NativeMasterKind::Godowns => (
+            "64",
+            "d95f449368e585c2864c1810a0e4e62366db53626fcfc75d86bbbeb59e2c11d7",
+        ),
+        NativeMasterKind::Units => (
+            "4096",
+            "b5fbda77c4df9513a742a884734cbc565cbce1393b7785f4d9d4de597f1d3a15",
+        ),
+        NativeMasterKind::CostCategories => (
+            "16",
+            "66a8df95a0caa071c57aa0580bc508bfd31512fb7ab8fd512c4f84022a344ee5",
+        ),
+        NativeMasterKind::CostCentres => (
+            "32",
+            "9ec9b8fbbfc810101a9cfe8a4a8b1a82df383be0c678400cf3e5ab82d954909a",
+        ),
+        _ => return stock_lab_census(name),
+    };
+    let answer =
+        stock_lab_census(name).replacen("MSTDEPTYPE=\"512\"", &format!("MSTDEPTYPE=\"{own}\""), 1);
+    // The bytes as Tally sent them: UTF-16, no byte-order mark.
+    let bytes: Vec<u8> = answer.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    assert_eq!(sha256_hex(&bytes), captured, "{kind:?}");
+    answer
 }
 
 /// What sets one counted kind's census apart from another's.
@@ -794,7 +809,7 @@ fn counted_plans(mark: u64, census: Vec<String>, rest: Vec<String>) -> Vec<Scena
 /// by the same request as at the mark, whole. At the mark no census is sent.
 #[tokio::test]
 async fn past_the_mark_a_counted_kind_is_counted_then_read_whole() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let largest = largest_admitted_mark(kind);
         let collection = capture(kind);
         let list_request = render_native_masters_request(kind, identity().company_name());
@@ -838,7 +853,7 @@ async fn past_the_mark_a_counted_kind_is_counted_then_read_whole() {
 /// the slices' rows are added.
 #[tokio::test]
 async fn a_mark_past_one_slice_is_counted_slice_by_slice() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let mark = 5_000;
         let rows = captured_rows(kind);
         let requests = census_requests(kind, mark);
@@ -863,7 +878,7 @@ async fn a_mark_past_one_slice_is_counted_slice_by_slice() {
 /// closing extent, and returns no list: a short list is not a whole one.
 #[tokio::test]
 async fn a_counted_read_with_another_number_of_rows_than_the_census_refuses() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let mark = largest_admitted_mark(kind) + 1;
         let listed = captured_rows(kind);
         for counted in [listed - 1, listed + 1] {
@@ -895,7 +910,7 @@ async fn a_counted_read_with_another_number_of_rows_than_the_census_refuses() {
 /// the list is never requested.
 #[tokio::test]
 async fn a_count_over_the_limit_refuses_before_the_list() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let most = counted_kind(kind).most;
         let mark = 3_000;
         let (result, observed) = run_observed(
@@ -930,7 +945,7 @@ async fn a_count_over_the_limit_refuses_before_the_list() {
 /// whole budget.
 #[tokio::test]
 async fn a_counted_list_over_the_bytes_of_its_count_refuses() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let mark = largest_admitted_mark(kind) + 1;
         let rows = captured_rows(kind);
         // As many UTF-16 characters as the count admits bytes: over it, and far
@@ -965,16 +980,16 @@ async fn a_counted_list_over_the_bytes_of_its_count_refuses() {
     }
 }
 
-/// A census that found nothing is not a count of none: it cannot be told from a
-/// company Tally no longer has open. It refuses before the list request, and is
+/// A census that found nothing is not a count of none: it
+/// carries no company GUID to check. It refuses before the list request, and is
 /// reported as a moved book when the mark moved meanwhile.
 #[tokio::test]
 async fn an_empty_census_refuses_before_the_list_and_a_moved_book_is_said_first() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let code = format!("{}_census_empty", counted_kind(kind).codes);
         let mark = largest_admitted_mark(kind) + 1;
         for (closing_mark, moved) in [(mark, false), (mark + 1, true)] {
-            let empty = stock_lab_census("stock_item_census_slice_stock_lab_empty_live");
+            let empty = empty_census(kind);
             let (result, observed) = run_observed(
                 counted_plans(mark, vec![empty], vec![extent_with_mark(closing_mark)]),
                 MastersKind::Native(kind),
@@ -1009,7 +1024,7 @@ async fn an_empty_census_refuses_before_the_list_and_a_moved_book_is_said_first(
 #[tokio::test]
 async fn a_wrong_census_slice_refuses_before_the_list_by_what_was_wrong() {
     let mark = 5_000;
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let CountedKind {
             tag,
             codes,
@@ -1056,7 +1071,7 @@ async fn the_census_requests_are_folded_into_the_evidence() {
         let failure = error.downcast_ref::<RuntimeReadFailure>().unwrap();
         failure.evidence.request_sha256.clone()
     };
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         // Past the census's reach nothing is counted: the evidence before it.
         let mut plans = opening(extent_with_mark(400_001));
         pair(&mut plans, xml(extent_with_mark(400_001)));
@@ -1064,7 +1079,7 @@ async fn the_census_requests_are_folded_into_the_evidence() {
         let mut chain = evidence(result.expect_err("refused"));
 
         let mark = 5_000;
-        let empty = stock_lab_census("stock_item_census_slice_stock_lab_empty_live");
+        let empty = empty_census(kind);
         let (result, _) = run(
             counted_plans(mark, vec![empty; 2], vec![extent_with_mark(mark)]),
             MastersKind::Native(kind),
@@ -1082,9 +1097,9 @@ async fn the_census_requests_are_folded_into_the_evidence() {
 /// A mark of 400,000 is still counted, in 100 requests.
 #[tokio::test]
 async fn the_largest_mark_the_census_reaches_is_counted_in_a_hundred_requests() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let mark = 400_000;
-        let empty = stock_lab_census("stock_item_census_slice_stock_lab_empty_live");
+        let empty = empty_census(kind);
         let (result, observed) = run_observed(
             counted_plans(mark, vec![empty; 100], vec![extent_with_mark(mark)]),
             MastersKind::Native(kind),
@@ -1108,7 +1123,7 @@ async fn the_largest_mark_the_census_reaches_is_counted_in_a_hundred_requests() 
 /// A mark past 100 slices of 4,000 refuses without sending a census request.
 #[tokio::test]
 async fn a_mark_past_the_census_reach_refuses_without_counting() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let code = format!("{}_too_many_slices", counted_kind(kind).codes);
         let mut plans = opening(extent_with_mark(400_001));
         pair(&mut plans, xml(extent_with_mark(400_001)));
@@ -1123,7 +1138,7 @@ async fn a_mark_past_the_census_reach_refuses_without_counting() {
 /// more refuses with the count and its limit; a count above the mark refuses.
 #[test]
 fn a_count_admits_the_rows_one_read_holds_and_no_more() {
-    for kind in COUNTED_KINDS {
+    for kind in SIZED_KINDS {
         let most = counted_kind(kind).most;
         let row_bytes = u64::try_from(masters_worst_row_bytes(kind)).unwrap();
         let admitted = admit_counted_masters(kind, 300_000, most).expect("fits");

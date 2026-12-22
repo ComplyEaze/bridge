@@ -692,9 +692,11 @@ async fn read_voucher_type_pair(
 /// census (#2753). A mark refusal or a transport failure is the outer
 /// error; what a census found and refused is returned inside, so the closing
 /// extent is read before it and a book that moved mid-census is reported as
-/// moved. An empty census refuses for every kind: it cannot be told from a
-/// company Tally no longer has open (what a closed one answers to these requests
-/// is not measured), and an estimate of zero bytes would admit nothing.
+/// moved. An empty census refuses for every kind: an answer with no rows carries
+/// no company GUID, so nothing in it shows which company gave it (what a closed
+/// one answers to these requests is not measured; the extents around the count
+/// show the company open before and after it, not during it), and an estimate of
+/// zero bytes would admit nothing.
 async fn admit_masters_read(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,

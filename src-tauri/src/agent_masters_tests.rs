@@ -905,6 +905,37 @@ async fn stock_groups_read_end_to_end_with_their_parent() {
     assert_eq!(one.requests(), FIRST_PAGE_REQUESTS);
 }
 
+/// Every kind that is counted past its mark says so, and says that the counted
+/// read was not run live; the kinds that are never counted do not.
+#[tokio::test]
+async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
+    for (kind, counted) in [
+        ("godowns", true),
+        ("units", true),
+        ("stock_groups", true),
+        ("stock_items", true),
+        ("cost_centres", true),
+        ("cost_categories", true),
+        ("groups", false),
+    ] {
+        let plans = match kind {
+            "groups" => first_page_plans(groups(), 14),
+            "stock_items" => item_plans(capture(kind)),
+            _ => first_page_plans(capture(kind), 14),
+        };
+        let one = OneServer::spawn(plans);
+        let response = one.call(args(kind, 0, 500, None)).await;
+        let said = result(&response)["limitations"].to_string();
+        for needle in [
+            "counted first, by AlterID span",
+            "ounted read has not been run against a live book",
+        ] {
+            assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
+        }
+        assert!(!said.contains("refused when its master mark"), "{kind}");
+    }
+}
+
 #[tokio::test]
 async fn cost_centres_read_end_to_end_with_their_category_although_the_setting_is_off() {
     let one = OneServer::spawn(first_page_plans(capture("cost_centres"), 14));

@@ -1,7 +1,7 @@
 //! Thin MCP presentation of the shared masters read.
 use super::trial_balance::page_boundary;
 use super::*;
-use crate::tally::runtime::{MastersKind, MastersRows};
+use crate::tally::runtime::{sized_before_the_read, MastersKind, MastersRows};
 use bridge_tally_protocol::gst_details::GstDetailsObservation;
 use bridge_tally_protocol::native_masters::{
     NativeMasterDetail, NativeMasterKind, NativeMasterRow, NativeNumberingMethod,
@@ -132,7 +132,7 @@ impl Server {
                     "An empty list of cost centres does not say whether the feature is off or no centre is defined; one book with none defined answered an empty list",
                     "An empty list of cost categories is refused, on the expectation that the predefined Primary Cost Category always exists: it was present in the two books whose categories were captured (one with the setting at No, one at Yes), and the categories of a book with none defined were not captured",
                     "This tool does not return how a voucher was allocated to a cost centre: the voucher reads carry it on each ledger entry (`cost_centre_allocations`), so look there",
-                    "Measured on three synthetic books for cost centres and two for cost categories (the first two on one release; the third was captured in a separate sitting, and that sitting's own status read recorded TallyPrime 7.1, licence Silver, Education mode off; the status answer is not committed); centres nested more than one level deep, a centre with an alias beyond its own name and a larger book are not measured, and a larger book is refused when its master mark is too large for the response budget",
+                    "Measured on three synthetic books for cost centres and two for cost categories (the first two on one release; the third was captured in a separate sitting, and that sitting's own status read recorded TallyPrime 7.1, licence Silver, Education mode off; the status answer is not committed); centres nested more than one level deep, a centre with an alias beyond its own name and a larger book are not measured",
                 ]);
             }
             MastersKind::Native(NativeMasterKind::StockItems) => limitations.extend(STOCK_ITEM_LIMITATIONS),
@@ -140,6 +140,12 @@ impl Server {
                 "Groups are read whole from the group snapshot, with no size check before the read",
             ),
             _ => {}
+        }
+        // The stock-item answer says this in its own size line.
+        if matches!(kind, MastersKind::Native(native)
+            if sized_before_the_read(native) && native != NativeMasterKind::StockItems)
+        {
+            limitations.push(COUNTED_READ_LIMITATION);
         }
         let mut result = json!({
             "state": "observed", "basis": "tally_native_masters",
@@ -179,6 +185,9 @@ pub(super) fn first_pair_differed_json(first: &RuntimeReadEvidence) -> Value {
         "note": "The voucher-types read was repeated once: its first pair disagreed and the second pair agreed. These are the first pair's combined digests over its two reads, and bytes is the sum of both. Tally leaves an element out of the first read after a company is loaded (protocol reference 12a.25).",
     })
 }
+
+/// What an answer of a kind that is counted past its mark says of that count (#2753).
+const COUNTED_READ_LIMITATION: &str = "A book whose master mark is too large for one read of this kind has this kind's rows counted first, by AlterID span, up to a mark of 400,000: they are read when the count fits the response budget and refused when it does not, and a count of none is refused. That counted read has not been run against a live book";
 
 /// What a `stock_items` answer says about its two lists. The size line names the
 /// master mark above which the items are counted first: the response budget over the

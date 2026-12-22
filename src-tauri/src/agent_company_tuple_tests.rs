@@ -179,7 +179,7 @@ async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
             "split by year",
             "ambiguous_duplicate_guid",
             "company_number",
-            "Ask the user which one they mean, and to close the others marked so in Tally",
+            "Ask the user which one they mean, and to close the others with this company_guid in Tally",
             "the company it was prepared for",
             "call list_companies again, and repeat the request only if",
         ] {

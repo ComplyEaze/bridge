@@ -1564,8 +1564,8 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              list_companies again before repeating the request.",
         ),
         // Open companies under one GUID: the parts of a company split by year keep it (reference
-        // §9.11b), and so does a restored copy. A request names a company by its GUID alone, so it
-        // cannot say which of them it means; closing the others is the user's act.
+        // §9.11b). A request names a company by its GUID alone, so it cannot say which of them it
+        // means; closing the others is the user's act.
         "company_identity_ambiguous" => Some(
             "More than one company open in Tally has this company_guid, so ComplyEaze Bridge could \
              not tell which one was meant and returned nothing from any of their books. This \
@@ -1573,10 +1573,10 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              company_guid. Repeating the request while more than one of them is open is refused \
              again. Call list_companies: it marks them ambiguous_duplicate_guid and gives each \
              one's name and company_number. Ask the user which one they mean, and to close the \
-             others marked so in Tally. For a batch already prepared, the one to keep open is the \
-             company it was prepared for. Then call list_companies again, and repeat the request \
-             only if the company listed with this company_guid is the one the user chose; if it is \
-             not, ask the user.",
+             others with this company_guid in Tally. For a batch already prepared, the one to \
+             keep open is the company it was prepared for. Then call list_companies again, and \
+             repeat the request only if the company listed with this company_guid is the one the \
+             user chose; if it is not, ask the user.",
         ),
         "setting_retired" => Some(
             "BRIDGE_AGENT_ENABLE_BATCH_POST was retired: batch posting now follows the posting \

@@ -91,7 +91,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/agent_ledger_candidates.rs", 3),
     ("src/agent_ledgers.rs", 1),
     ("src/agent_master_ledger.rs", 0),
-    ("src/agent_master_tools.rs", 8),
+    ("src/agent_master_tools.rs", 7),
     ("src/agent_master_verify.rs", 3),
     ("src/agent_masters.rs", 2),
     ("src/agent_movement.rs", 1),

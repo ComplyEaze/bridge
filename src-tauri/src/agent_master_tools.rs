@@ -792,7 +792,7 @@ impl Server {
             let (company, identity, identity_evidence) = self.verified_company(&guid).await?;
             accumulated = combine_evidence(accumulated.clone(), identity_evidence);
             if !same_company(&company.name, &identity, &batch.company) {
-                return Err("company_identity_mismatch".to_string().into());
+                return Err(MasterPostCode::CompanyIdentityMismatch.into());
             }
             // Rendered once. Its digest must be the batch's, so a record the
             // journal holds that no longer renders to its own digest is not sent.

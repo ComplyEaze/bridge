@@ -353,7 +353,7 @@ fn a_stock_item_census_tiles_and_counts_as_the_ledger_census_does() {
 #[test]
 fn the_stock_item_slice_request_is_the_ledger_formula_over_stock_items() {
     let plan = CensusPlan::<StockItems>::new(10, LIMITS).unwrap();
-    let request = render_stock_item_census_slice_request(
+    let request = render_master_census_slice_request(
         &ValidatedCompanyName::new("A & B <LAB>").unwrap(),
         &plan.slices()[0],
     );
@@ -380,7 +380,7 @@ fn the_stock_item_slice_request_keeps_its_bytes() {
         },
     )
     .unwrap();
-    let sent = crate::encode_tally_xml_request_utf16le(&render_stock_item_census_slice_request(
+    let sent = crate::encode_tally_xml_request_utf16le(&render_master_census_slice_request(
         &ValidatedCompanyName::new("BRIDGE STOCK LAB").unwrap(),
         &plan.slices()[0],
     ));
@@ -396,11 +396,11 @@ fn the_stock_item_slice_request_keeps_its_bytes() {
 #[test]
 fn the_stock_group_slice_request_is_the_stock_item_shape_over_stock_groups() {
     let plan = CensusPlan::<StockGroups>::new(10, LIMITS).unwrap();
-    let groups = render_stock_group_census_slice_request(
+    let groups = render_master_census_slice_request(
         &ValidatedCompanyName::new("A & B <LAB>").unwrap(),
         &plan.slices()[0],
     );
-    let items = render_stock_item_census_slice_request(
+    let items = render_master_census_slice_request(
         &ValidatedCompanyName::new("A & B <LAB>").unwrap(),
         &CensusPlan::<StockItems>::new(10, LIMITS).unwrap().slices()[0],
     );

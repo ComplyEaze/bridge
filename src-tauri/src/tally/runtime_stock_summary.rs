@@ -9,8 +9,8 @@ use crate::tally::connection::{
     compliance_estimate, LEDGER_CENSUS_MAX_SLICES_UNVERIFIED, LEDGER_CENSUS_SLICE_WIDTH_UNVERIFIED,
 };
 use bridge_tally_protocol::ledger_census::{
-    render_stock_group_census_slice_request, render_stock_item_census_slice_request, Census,
-    CensusCollection, CensusError, CensusLimits, CensusPlan, CensusSlice,
+    render_master_census_slice_request, Census, CensusError, CensusLimits, CensusPlan,
+    MasterCensus, StockGroups, StockItems,
 };
 use bridge_tally_protocol::native_masters::{
     MASTERS_ASSUMED_NAME_CHARS, MASTERS_RESPONSE_BUDGET_BYTES,
@@ -24,10 +24,7 @@ use bridge_tally_protocol::native_stock_summary::{
 };
 use bridge_tally_protocol::outstandings_shared::OutstandingsError;
 use bridge_tally_protocol::xml_read_profiles::{ValidatedCompanyName, ValidatedDateRange};
-use bridge_tally_protocol::{
-    parse_stock_group_census_slice, parse_stock_item_census_slice, StandardLedgerCatalogError,
-    MAX_STANDARD_LEDGER_IDENTITY_ROWS,
-};
+use bridge_tally_protocol::{parse_master_census_slice, MAX_STANDARD_LEDGER_IDENTITY_ROWS};
 
 /// A completed observation of a company's stock at a date: its inventory
 /// flags, and its stock items after the sum of the top-level lines of Tally's
@@ -352,12 +349,10 @@ pub(crate) fn admit_counted_stock(
 ///
 /// The outer error is a transport failure; the inner one is the code of what the census found and
 /// refused, which each caller puts in its own error. The masters read counts by this too (#2753).
-pub(super) async fn count_by_span<C: CensusCollection + Copy>(
+pub(super) async fn count_by_span<C: MasterCensus + Copy>(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
     mark: u64,
-    render: fn(&ValidatedCompanyName, &CensusSlice<C>) -> String,
-    parse: fn(&str, &str, u64) -> Result<Vec<String>, StandardLedgerCatalogError>,
     none_is_a_count: bool,
     evidence: &mut RuntimeReadEvidence,
 ) -> anyhow::Result<Result<u64, &'static str>> {
@@ -367,19 +362,19 @@ pub(super) async fn count_by_span<C: CensusCollection + Copy>(
     };
     let mut census = Census::new(plan);
     while let Some(slice) = census.next_slice() {
-        let request = render(identity.company_name(), &slice);
+        let request = render_master_census_slice_request(identity.company_name(), &slice);
         let (body, bytes, sha256) = client.fetch_census_slice(request.clone()).await?;
         *evidence = evidence
             .clone()
             .combine(RuntimeReadEvidence::single(&request, sha256, bytes));
         // The parser only bounds what it will hold, as the ledger census's does; the slice's
         // width is enforced once, by the census, under its own code.
-        let Ok(guids) = parse(
+        let Ok(guids) = parse_master_census_slice::<C>(
             &body,
             identity.company_guid(),
             MAX_STANDARD_LEDGER_IDENTITY_ROWS as u64,
         ) else {
-            return Ok(Err("stock_census_slice_invalid"));
+            return Ok(Err(C::SLICE_INVALID));
         };
         if let Err(error) = census.accept(guids) {
             return Ok(Err(error.safe_code()));
@@ -402,29 +397,13 @@ async fn admit_on_census(
     tally_items: NativeStockItemCount,
     evidence: &mut RuntimeReadEvidence,
 ) -> anyhow::Result<CountedAdmission> {
-    let items = count_by_span(
-        client,
-        identity,
-        mark,
-        render_stock_item_census_slice_request,
-        parse_stock_item_census_slice,
-        false,
-        evidence,
-    )
-    .await?
-    .map_err(StockSummaryReadError::CensusRefused)?;
+    let items = count_by_span::<StockItems>(client, identity, mark, false, evidence)
+        .await?
+        .map_err(StockSummaryReadError::CensusRefused)?;
     admit_counted_stock(mark, items, 0, tally_items)?;
-    let groups = count_by_span(
-        client,
-        identity,
-        mark,
-        render_stock_group_census_slice_request,
-        parse_stock_group_census_slice,
-        true,
-        evidence,
-    )
-    .await?
-    .map_err(StockSummaryReadError::CensusRefused)?;
+    let groups = count_by_span::<StockGroups>(client, identity, mark, true, evidence)
+        .await?
+        .map_err(StockSummaryReadError::CensusRefused)?;
     Ok(admit_counted_stock(mark, items, groups, tally_items)?)
 }
 

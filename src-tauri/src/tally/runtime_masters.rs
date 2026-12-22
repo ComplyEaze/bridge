@@ -2,9 +2,7 @@
 use super::stock_summary::count_by_span;
 use super::*;
 use crate::tally::connection::compliance_estimate;
-use bridge_tally_protocol::ledger_census::{
-    render_stock_group_census_slice_request, render_stock_item_census_slice_request,
-};
+use bridge_tally_protocol::ledger_census::{StockGroups, StockItems};
 #[cfg(test)]
 use bridge_tally_protocol::native_masters::NativeMastersError;
 use bridge_tally_protocol::native_masters::{
@@ -21,9 +19,7 @@ use bridge_tally_protocol::native_voucher_type_numbering::{
     NumberingJoinError, VoucherTypeNumbering, VoucherTypeNumberingRow,
 };
 use bridge_tally_protocol::outstandings_shared::OutstandingsError;
-use bridge_tally_protocol::{
-    parse_stock_group_census_slice, parse_stock_item_census_slice, TallyNamedMaster,
-};
+use bridge_tally_protocol::TallyNamedMaster;
 use std::collections::HashSet;
 
 /// The masters a read can return: one native collection per kind, or the
@@ -715,28 +711,10 @@ async fn admit_masters_read(
     };
     let counted = match native {
         NativeMasterKind::StockItems => {
-            count_by_span(
-                client,
-                identity,
-                mark,
-                render_stock_item_census_slice_request,
-                parse_stock_item_census_slice,
-                false,
-                evidence,
-            )
-            .await?
+            count_by_span::<StockItems>(client, identity, mark, false, evidence).await?
         }
         NativeMasterKind::StockGroups => {
-            count_by_span(
-                client,
-                identity,
-                mark,
-                render_stock_group_census_slice_request,
-                parse_stock_group_census_slice,
-                false,
-                evidence,
-            )
-            .await?
+            count_by_span::<StockGroups>(client, identity, mark, false, evidence).await?
         }
         NativeMasterKind::VoucherTypes
         | NativeMasterKind::Godowns

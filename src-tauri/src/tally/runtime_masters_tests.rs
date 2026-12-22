@@ -15,8 +15,7 @@ use super::trial_balance_tests::{
 };
 use super::*;
 use bridge_tally_protocol::ledger_census::{
-    render_stock_group_census_slice_request, render_stock_item_census_slice_request, CensusLimits,
-    CensusPlan, StockGroups, StockItems,
+    render_master_census_slice_request, CensusLimits, CensusPlan, StockGroups, StockItems,
 };
 use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
@@ -669,13 +668,13 @@ fn census_requests(kind: NativeMasterKind, mark: u64) -> Vec<String> {
         let plan = CensusPlan::<StockItems>::new(mark, limits).unwrap();
         plan.slices()
             .iter()
-            .map(|slice| render_stock_item_census_slice_request(company, slice))
+            .map(|slice| render_master_census_slice_request(company, slice))
             .collect()
     } else {
         let plan = CensusPlan::<StockGroups>::new(mark, limits).unwrap();
         plan.slices()
             .iter()
-            .map(|slice| render_stock_group_census_slice_request(company, slice))
+            .map(|slice| render_master_census_slice_request(company, slice))
             .collect()
     }
 }

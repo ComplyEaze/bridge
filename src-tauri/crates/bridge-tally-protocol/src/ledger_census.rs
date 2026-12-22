@@ -21,7 +21,8 @@
 //!
 //! The plan and the census are generic over the collection counted
 //! ([`CensusCollection`]): [`Ledgers`], which the compliance read sends, and
-//! [`StockItems`] (#1233), whose request no read sends yet. The ledger names
+//! the master kinds of [`MasterCensus`], which the `masters` and stock summary
+//! reads send past the mark one read admits (#1233, #2753). The ledger names
 //! (`LedgerCensus` and the rest) are that collection's instances, and the
 //! ledger census's codes, texts and request bytes are as they were.
 //!
@@ -47,6 +48,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::marker::PhantomData;
 
+use crate::native_masters::NativeMasterKind;
 use crate::xml_read_profiles::ValidatedCompanyName;
 
 /// The name of the `SYSTEM` formula a census slice request adds.
@@ -60,6 +62,17 @@ pub trait CensusCollection {
     const NOUN: &'static str;
     /// The refusal codes.
     const CODES: CensusCodes;
+}
+
+/// A census of one kind of master the `masters` read lists. Its rows are asked for by the very
+/// `TYPE` that kind's list request names, so the count and the list are of the same masters.
+pub trait MasterCensus: CensusCollection {
+    /// The kind counted.
+    const KIND: NativeMasterKind;
+    /// The request's own collection name.
+    const COLLECTION: &'static str;
+    /// The code of a slice's answer that did not read as this census's rows.
+    const SLICE_INVALID: &'static str;
 }
 
 /// One code per [`CensusError`] variant.
@@ -107,6 +120,12 @@ impl CensusCollection for StockItems {
     };
 }
 
+impl MasterCensus for StockItems {
+    const KIND: NativeMasterKind = NativeMasterKind::StockItems;
+    const COLLECTION: &'static str = "BridgeStockItemCensus";
+    const SLICE_INVALID: &'static str = "stock_census_slice_invalid";
+}
+
 /// A company's stock groups (#1233), counted to size the Stock Summary report before it is read:
 /// its top-level lines are at most the stock items and stock groups together. Captured, and not
 /// yet run through Bridge past that mark, as the stock-item census is.
@@ -123,6 +142,12 @@ impl CensusCollection for StockGroups {
         census_empty: "stock_group_span_census_empty",
         incomplete: "stock_group_span_incomplete",
     };
+}
+
+impl MasterCensus for StockGroups {
+    const KIND: NativeMasterKind = NativeMasterKind::StockGroups;
+    const COLLECTION: &'static str = "BridgeStockGroupCensus";
+    const SLICE_INVALID: &'static str = "stock_census_slice_invalid";
 }
 
 pub type LedgerCensusError = CensusError<Ledgers>;
@@ -384,40 +409,21 @@ pub fn render_ledger_census_slice_request(
     )
 }
 
-/// The census request for one slice of stock items: a `StockItem` collection
-/// fetching each item's GUID, with the company's GUID computed on every row,
-/// restricted to the slice's AlterID span by the ledger census's formula. The
-/// stock summary read sends it past the mark one read admits (#1233). These
-/// bytes were sent to a lab book by a lab script and its answers captured
-/// (`STOCK_CAPTURE_PROVENANCE.md`); a read past that mark has run through
-/// Bridge once, on one real book. Like the ledger census, it has no period variables: AlterID
-/// is not period-scoped.
-pub fn render_stock_item_census_slice_request(
-    company: &ValidatedCompanyName,
-    slice: &CensusSlice<StockItems>,
-) -> String {
-    render_master_census_slice("BridgeStockItemCensus", "StockItem", company, slice)
-}
-
-/// The census request for one slice of stock groups: the stock-item request's shape over a
-/// `StockGroup` collection, sent after it by the same read (#1233). Its bytes were sent to a lab
-/// book by a lab script and its answer captured (`STOCK_CAPTURE_PROVENANCE.md`); a read past the
-/// mark has run through Bridge once, on one real book.
-pub fn render_stock_group_census_slice_request(
-    company: &ValidatedCompanyName,
-    slice: &CensusSlice<StockGroups>,
-) -> String {
-    render_master_census_slice("BridgeStockGroupCensus", "StockGroup", company, slice)
-}
-
-/// One census slice over a master collection. The collection's name and type are literals of the
-/// two functions above, never data; the company is escaped once and the span is two integers.
-fn render_master_census_slice<C>(
-    collection: &str,
-    master_type: &str,
+/// The census request for one slice of a master kind (#1233, #2753): a collection of that kind's
+/// `TYPE` fetching each row's GUID, with the company's GUID computed on every row, restricted to
+/// the slice's AlterID span by the ledger census's formula. The collection's name and type are
+/// constants of the kind, never data; the company is escaped once and the span is two integers.
+/// Like the ledger census, it has no period variables: AlterID is not period-scoped.
+///
+/// These bytes were sent to lab books by a lab script and their answers captured, for stock items
+/// and stock groups (`STOCK_CAPTURE_PROVENANCE.md`). A read past the mark has run through Bridge
+/// once, for those two, on one real book.
+pub fn render_master_census_slice_request<C: MasterCensus>(
     company: &ValidatedCompanyName,
     slice: &CensusSlice<C>,
 ) -> String {
+    let collection = C::COLLECTION;
+    let master_type = C::KIND.master_type();
     format!(
         r#"<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection}</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><SYSTEM TYPE="Formulae" NAME="{formula}">$AlterID &gt; {after} AND $AlterID &lt;= {through}</SYSTEM><COLLECTION NAME="{collection}" ISMODIFY="No"><TYPE>{master_type}</TYPE><FETCH>GUID</FETCH><COMPUTE>BRIDGECOMPANYGUID:$GUID:Company:##SVCurrentCompany</COMPUTE><FILTERS>{formula}</FILTERS></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"#,
         static_variables =

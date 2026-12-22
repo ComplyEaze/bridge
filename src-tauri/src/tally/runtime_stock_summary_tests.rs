@@ -14,7 +14,7 @@ use super::trial_balance_tests::{
 };
 use super::*;
 use bridge_tally_protocol::ledger_census::{
-    render_stock_item_census_slice_request, CensusLimits, CensusPlan, StockItems,
+    render_master_census_slice_request, CensusLimits, CensusPlan, StockItems,
 };
 use bridge_tally_protocol::native_masters::MASTERS_RESPONSE_BUDGET_BYTES;
 use bridge_tally_protocol::native_stock_summary::{
@@ -602,7 +602,7 @@ async fn a_book_at_the_edge_reads_and_one_past_it_is_refused_before_the_items_re
     let identity = identity();
     assert!(was_sent(
         &observed,
-        &render_stock_item_census_slice_request(identity.company_name(), &census.slices()[0])
+        &render_master_census_slice_request(identity.company_name(), &census.slices()[0])
     ));
     let [_, items, report] = sent_requests();
     assert!(!was_sent(&observed, &items));
@@ -671,7 +671,7 @@ async fn a_book_past_the_mark_is_counted_then_read_whole() {
     let identity = identity();
     assert!(was_sent(
         &observed,
-        &render_stock_item_census_slice_request(
+        &render_master_census_slice_request(
             identity.company_name(),
             &CensusPlan::<StockItems>::new(mark, limits)
                 .unwrap()
@@ -680,7 +680,7 @@ async fn a_book_past_the_mark_is_counted_then_read_whole() {
     ));
     assert!(was_sent(
         &observed,
-        &bridge_tally_protocol::ledger_census::render_stock_group_census_slice_request(
+        &bridge_tally_protocol::ledger_census::render_master_census_slice_request(
             identity.company_name(),
             &CensusPlan::<bridge_tally_protocol::ledger_census::StockGroups>::new(mark, limits)
                 .unwrap()

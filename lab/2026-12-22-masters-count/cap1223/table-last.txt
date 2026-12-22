@@ -1,0 +1,49 @@
+kind | below: total raw sent held_ms | past: census raw_whole total same_guids sent held_ms order | EXPECT
+godowns | 1 1 22 26 | 3 3 3 True 23 44 ['count', 'read', 'read'] | MET
+units | 1 1 22 31 | 3 3 3 True 23 41 ['count', 'read', 'read'] | MET
+stock_groups | 0 0 22 31 | 3 3 3 True 23 46 ['count', 'read', 'read'] | MET
+stock_items | 2 2 22 43 | 3 3 3 True 23 42 ['count', 'read', 'read'] | MET
+cost_centres | 2 2 22 28 | 2 2 2 True 23 38 ['count', 'read', 'read'] | MET
+cost_categories | 1 1 22 38 | 1 1 1 True 23 41 ['count', 'read', 'read'] | MET
+00 ROWS rows 1 seconds 0.022932 request 2524 answer 4012 40ffd364f35e109e86733bf73530a21c342c676d30438cff5803e0a8495e168c mark None [] [] 
+M0 ROWS rows 1 seconds 0.004046 request 1894 answer 5740 99142b67197c5cbd39f9e9c5d4f6736e8ffa9aad356239fbd150cd2196b5fb7c mark 218 [] [] 
+G0 ROWS rows 1 seconds 0.003967 request 1108 answer 4146 ffd9debdad2648d2ca38d413e76e88fb9fc6f600409df4d846765efcf860e659 mark None [] [] EXPECT MET
+U0 ROWS rows 1 seconds 0.004655 request 1166 answer 4040 30a427977a9b43e7258f3c6d3f2084e8c9284cc9013b8c69aecc8857668d1c12 mark None [] [] EXPECT MET
+T0 EMPTY rows 0 seconds 0.003462 request 1136 answer 2998 31f0974839de95aba8015df487b3e37e5ccb125deae1efe2999720024ff729ae mark None [] [] EXPECT MET
+S0 ROWS rows 2 seconds 0.006855 request 1198 answer 5694 7c0979ddd7de1b1e0ccd21bf92dc040971c2760711779eb77cc90a32c623d373 mark None [] [] EXPECT MET
+C0 ROWS rows 2 seconds 0.004084 request 1156 answer 5570 85c76e18c4aa8ddf9cc800205583c02b19e64b49de31dbedce3d7fa589cd9a1c mark None [] [] EXPECT MET
+K0 ROWS rows 1 seconds 0.003477 request 1238 answer 4458 d36d8d66d441c003d6ef35968ea4773573164ca4087d721fb6add16bab83ed7d mark None [] [] EXPECT MET
+MA ROWS rows 1 seconds 0.003842 request 1894 answer 5740 99142b67197c5cbd39f9e9c5d4f6736e8ffa9aad356239fbd150cd2196b5fb7c mark 218 [] [] 
+I1 CREATED rows None seconds 0.423132 request 1268 answer 538 9cca0f382ec8c2448cdebb3b2fafb9f6d1aaad12600867ddec73a36a401b7320 mark None [] [] 
+I2 CREATED rows None seconds 0.273148 request 1362 answer 538 789ddc306f2212017cb66e03c263dd9780a75a02bc995ee754690958a31109a7 mark None [] [] 
+I3 CREATED rows None seconds 0.34577 request 958 answer 538 1b72152a8fd20ccb9366277864bf32357b8891e536cde2a54992adaa60a97010 mark None [] [] 
+I4 CREATED rows None seconds 0.288076 request 1248 answer 538 9cca0f382ec8c2448cdebb3b2fafb9f6d1aaad12600867ddec73a36a401b7320 mark None [] [] 
+M1 ROWS rows 1 seconds 0.004119 request 1894 answer 5740 c9c0b0793a5642ec0cca052ddea8a3691b94d81dff84d141c9b56c460c374a53 mark 226 [] [] 
+I5 CREATED rows None seconds 0.374684 request 4132 answer 540 aa84abe2d73f84d0e5f57dd1b7ab965b9cfe1e63700ab7e624f56feffe1b0eea mark None [] [] 
+M2 ROWS rows 1 seconds 0.003813 request 1894 answer 5742 a0077a73c5ce8fa912309331237f72f5c2def907605886890ac69325bbb2f674 mark 236 [] [] 
+I6 CREATED rows None seconds 11.716014 request 368816 answer 544 72988ee2559c3039fafb4f1d2b729cf1ff4b76a15fb030f112957fe05ebbfb06 mark None [] [] 
+M3 ROWS rows 1 seconds 0.003856 request 1894 answer 5748 ac22f7af411f849aea147e11580fbb875657ab4944a24497fbc349b547b2cc33 mark 1300 [] [] 
+G1 ROWS rows 3 seconds 0.005596 request 1268 answer 4464 fcb6597388bb95e89a13c3ff78773e6efc87dd61b99251eaa55f6972d1742b14 mark None [] [] EXPECT MET
+U1 ROWS rows 3 seconds 0.003958 request 1256 answer 4372 69ef0a8754cbe869514f12f037bd291ff319cbb6df069e1e25a4aef5cc940d3c mark None [] [] EXPECT MET
+T1 ROWS rows 3 seconds 0.00607 request 1292 answer 4496 ed9f771aff9bc456662b8d07de565324d0deaf7053fed40252debe0bba5a80d9 mark None [] [] EXPECT MET
+S1 ROWS rows 3 seconds 0.005787 request 1286 answer 4490 ff23fd7d1997eecf6832ac6f6b0705beb10abfbee13e4f3921d851fac34d2c08 mark None [] [] EXPECT MET
+C1 ROWS rows 2 seconds 0.003451 request 1292 answer 4000 718d858854633712b43cd80915bc51b1b873617fc18836a5c10602cbc34ab58e mark None [] [] EXPECT MET
+K1 ROWS rows 1 seconds 0.003976 request 1304 answer 3528 be8e66767251c97e3deb1309a259001abfedfe5df0f6151c3da541c62249c41a mark None [] [] EXPECT MET
+G2 ROWS rows 3 seconds 0.004433 request 1108 answer 6264 61e4076d70e33d07918e2862777bc39187705b4f5ac80eec2fc66a1787cce370 mark None [] [] EXPECT MET
+U2 ROWS rows 3 seconds 0.003423 request 1166 answer 5894 22c0125e3eb8b694b023ad6ec670f822e41716b336c85b90fe7e7c50eb4ef70a mark None [] [] EXPECT MET
+T2 ROWS rows 3 seconds 0.008005 request 1136 answer 6176 473c03c2788a093abfe861730a23f7216e8ef482d562e3ec2789f716b12e208b mark None [] [] EXPECT MET
+S2 ROWS rows 3 seconds 0.00613 request 1198 answer 6948 3062f5cadcd50d3b04b5cc1d2392870dd537da75d80ecb3a5816101d9b1ce5ba mark None [] [] EXPECT MET
+C2 ROWS rows 2 seconds 0.003715 request 1156 answer 5576 a0bc33db7c40d819a24e21e694a896d4418996c6e4d022617493cabd3312cd7e mark None [] [] EXPECT MET
+K2 ROWS rows 1 seconds 0.00354 request 1238 answer 4464 193dce759bf6fbfabffacf18cf1475e0d24dea3a8b2d95693a22d92296bbe75e mark None [] [] EXPECT MET
+MB ROWS rows 1 seconds 0.004005 request 1894 answer 5748 ac22f7af411f849aea147e11580fbb875657ab4944a24497fbc349b547b2cc33 mark 1300 [] [] 
+J1 CREATED rows None seconds 6.869962 request 183972 answer 542 390b2fe86f192f8aceffe4e5c24f2f6a89ab3092eaf51236797ba7da06765194 mark None [] [] 
+MC ROWS rows 1 seconds 0.004729 request 1894 answer 5752 780441620ba02ecfb4112548a984bb1fe1ce6b33ec0f3e2337aeecd82197991c mark 1950 [] [] 
+Q1 ROWS rows 653 seconds 0.042788 request 1286 answer 325594 9a8938a0c6f95d2667f10954a436e78d66dc92134f2952b7743eaa45b8ff18f2 mark None [] [] EXPECT MET
+Q2 ROWS rows 653 seconds 0.295729 request 1198 answer 818152 8c62ad3282bfa2b4a7c8b99dfd161d4571e6f3be00bd46e48ecd53ac5a59074a mark None [] [] EXPECT MET
+Q3 ROWS rows 403 seconds 0.035967 request 1436 answer 506152 5990094e66dfeaac862e3ef5f66563f094351534ad7869bc1bb966ca259b11e4 mark None [] [] EXPECT MET
+Q4 ROWS rows 489 seconds 0.039955 request 1442 answer 613284 02a2fb14d84fcdb4c87980e5b5a2871bdb310a8db47ecdba8613f8d8369d60cd mark None [] [] EXPECT MET
+Q5 ROWS rows 161 seconds 0.024166 request 1442 answer 203940 d6afd3cdafd4968c21c104091597530cc8c9b2163914e40882a17dbc2cd323c8 mark None [] [] EXPECT MET
+Q6 EMPTY rows 0 seconds 0.016015 request 1440 answer 3008 9ef1b28a7889233e0190d4eaaa66efe61ded9d433bec406be1d62ad7a5d8f89c mark None [] [] EXPECT MET
+Q7 EMPTY rows 0 seconds 0.015456 request 1442 answer 3008 9ef1b28a7889233e0190d4eaaa66efe61ded9d433bec406be1d62ad7a5d8f89c mark None [] [] EXPECT MET
+MD ROWS rows 1 seconds 0.003772 request 1894 answer 5752 780441620ba02ecfb4112548a984bb1fe1ce6b33ec0f3e2337aeecd82197991c mark 1950 [] [] 
+MR ROWS rows 1 seconds 0.003916 request 1894 answer 5740 99142b67197c5cbd39f9e9c5d4f6736e8ffa9aad356239fbd150cd2196b5fb7c mark 218 [] [] 

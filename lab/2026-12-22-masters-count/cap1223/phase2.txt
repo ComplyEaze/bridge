@@ -1,0 +1,15 @@
+MET | census Q1 = full list Q2, by GUID | rows 653 and 653, only in the first 0, only in the second 0
+MET | spans Q4 and Q5 = census of the same range (Q1 less S1), by GUID | rows 650 and 650, only in the first 0, only in the second 0
+MET | no GUID twice in Q4 and Q5 | rows 650, repeated 0
+MET | every ALTERID of Q3 is inside its span | span (0, 1700], rows 403, outside or without ALTERID 0
+MET | every ALTERID of Q4 is inside its span | span (1300, 1789], rows 489, outside or without ALTERID 0
+MET | every ALTERID of Q5 is inside its span | span (1789, 2278], rows 161, outside or without ALTERID 0
+MET | every row of Q3 is byte-identical to its row in Q2 | rows 403, different or not in the list 0
+MET | every row of Q4 is byte-identical to its row in Q2 | rows 489, different or not in the list 0
+MET | every row of Q5 is byte-identical to its row in Q2 | rows 161, different or not in the list 0
+MET | wide span Q3 holds 1 to 489 rows | rows 403
+MET | wide span Q3 = the rows of Q2 in its range, by GUID | rows 403 and 403, only in the first 0, only in the second 0
+MET | Q6, inside the mark, holds no row | rows 0, bytes 3008, sha256 9ef1b28a7889233e0190d4eaaa66efe61ded9d433bec406be1d62ad7a5d8f89c, DATA '<DATA>\r\n   <COLLECTION ISMSTDEPTYPE="Yes" MSTDEPTYPE="512">   </COLLECTION>\r\n  </DATA>\r\n </BODY>\r\n</ENVELOPE>\r\n'
+MET | Q7, above the mark, holds no row | rows 0, bytes 3008, sha256 9ef1b28a7889233e0190d4eaaa66efe61ded9d433bec406be1d62ad7a5d8f89c, DATA '<DATA>\r\n   <COLLECTION ISMSTDEPTYPE="Yes" MSTDEPTYPE="512">   </COLLECTION>\r\n  </DATA>\r\n </BODY>\r\n</ENVELOPE>\r\n'
+MET | Q6 and Q7 answers are the same bytes | byte-identical
+PHASE 2 MET 14 NOT MET 0 NOT RUN 0 of 14

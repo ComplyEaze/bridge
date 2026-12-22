@@ -415,7 +415,7 @@ failure_codes! {
 }
 
 failure_codes! {
-    /// The refusal, by a ledger or stock-item post before anything is sent (#1381) and by a ledger
+    /// The refusal, by a ledger or stock-item post before anything is sent (#1381) and by either
     /// batch's read-back, of a batch whose stored company is not the company verified now.
     pub(crate) enum MasterPostCode {
         CompanyIdentityMismatch = "company_identity_mismatch",

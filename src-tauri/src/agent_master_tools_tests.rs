@@ -1517,6 +1517,59 @@ async fn a_sent_batch_whose_company_was_renamed_is_not_read_back() {
     assert_eq!(journal_bytes(directory.path()), before);
 }
 
+/// A batch not yet sent, whose company is loaded under another name at the call
+/// that redeems the approval: the post is refused after the identity read, the
+/// approval is withdrawn, and nothing is sent or recorded.
+#[tokio::test]
+async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity_read() {
+    let renamed = companies().replace(COMPANY, "Synthetic Renamed Lab");
+    assert_ne!(renamed, companies());
+    let mut plans = before_approval();
+    plans.extend([xml(renamed.clone()), status(), xml(renamed), status()]);
+    let expected_reads = plans.len();
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let scripted = ScriptedApproval::held();
+    let pending = posting(
+        &scripted,
+        server.call_tool("post_ledger_creates", args.clone()),
+    )
+    .await;
+    assert_eq!(
+        result(&pending)["approval"]["state"],
+        "pending",
+        "{pending}"
+    );
+    scripted.answer(true);
+    until_answered(&server, &batch.batch_id).await;
+    assert!(server.post_approvals.holds(&batch.batch_id));
+    let refused = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let observed = sent(simulator);
+    assert_eq!(
+        error_code(&refused),
+        "company_identity_mismatch",
+        "{refused}"
+    );
+    let answered = result(&refused);
+    assert_eq!(answered["attempt_recorded"], false);
+    assert_eq!(answered["dispatch"]["state"], "not_dispatched");
+    assert_eq!(answered["dispatch"]["resent"], false);
+    assert_eq!(scripted.masters().len(), 1, "one dialog, asked once");
+    assert!(
+        !server.post_approvals.holds(&batch.batch_id),
+        "the held approval was withdrawn"
+    );
+    assert_eq!(
+        observed.len(),
+        expected_reads,
+        "the identity read is the last"
+    );
+    assert!(!create_was_sent(&observed, &expected_request()));
+    assert_eq!(record_types(directory.path()), ["master_batch"]);
+}
+
 /// One row of the table of next steps: the step a path gives, the one it should
 /// give, and whether it must tell the person to create nothing by hand meanwhile.
 struct StepRow {

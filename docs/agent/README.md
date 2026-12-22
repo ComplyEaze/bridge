@@ -667,8 +667,9 @@ can already need too many. Items that need more are refused before any is read, 
 `masters_census_refused` with the cause `stock_item_span_too_many_reads`. Tally's own number was
 compared with the items on small synthetic books only, so it is not known that a correct book of
 thousands of items never refuses there. That number is read by GUID, so a company opened during
-the call that shares the GUID, or the company being closed, refuses as `masters_read_failed` with
-the cause `company_flags_not_one_row`. How long a span takes on a large book is not measured.
+the call that shares the GUID refuses as `masters_read_failed` with the cause
+`company_flags_not_one_row`. What Tally answers there once the company has been closed is not
+measured. How long a span takes on a large book is not measured.
 
 A read returning any other number of rows than were counted refuses as
 `masters_bound_premise_violated`. So does a list larger than its count was admitted for. That
@@ -1502,8 +1503,9 @@ report agrees (above). A book in which no
 item has a closing value returns no item today; it waits for a capture of such a
 book.
 
-A company split by year, whose sibling companies share the GUID, is refused: the
-company-flags read requires exactly one Company row for the GUID
+Two open companies that share a GUID, as the years of a split company can, are refused before
+anything is read from either (`company_identity_ambiguous`). If the second is opened during the
+call, the company-flags read finds more than one Company row for the GUID and refuses
 (`company_flags_not_one_row`).
 
 Under `mask_parties`, an item's `name` and `parent` are masked like a party name,

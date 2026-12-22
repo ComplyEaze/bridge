@@ -172,6 +172,28 @@ impl MasterCensus for Godowns {
     const SLICE_INVALID: &'static str = "godown_census_slice_invalid";
 }
 
+/// A company's units of measure (#2753).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Units {}
+
+impl CensusCollection for Units {
+    const NOUN: &'static str = "unit";
+    const CODES: CensusCodes = CensusCodes {
+        plan_invalid: "unit_span_plan_invalid",
+        too_many_slices: "unit_span_too_many_slices",
+        slice_over_bound: "unit_span_slice_over_bound",
+        duplicate_identity: "unit_span_duplicate_identity",
+        census_empty: "unit_span_census_empty",
+        incomplete: "unit_span_incomplete",
+    };
+}
+
+impl MasterCensus for Units {
+    const KIND: NativeMasterKind = NativeMasterKind::Units;
+    const COLLECTION: &'static str = "BridgeUnitCensus";
+    const SLICE_INVALID: &'static str = "unit_census_slice_invalid";
+}
+
 pub type LedgerCensusError = CensusError<Ledgers>;
 pub type LedgerCensusSlice = CensusSlice<Ledgers>;
 pub type LedgerCensusPlan = CensusPlan<Ledgers>;

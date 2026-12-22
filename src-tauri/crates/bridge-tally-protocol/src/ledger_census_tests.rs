@@ -464,3 +464,24 @@ fn the_godown_slice_request_is_the_request_that_was_sent_live() {
         "godown_span_",
     );
 }
+
+#[test]
+fn the_unit_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<Units>(
+        [
+            (
+                4_000,
+                4_000,
+                1256,
+                "1ed90c2b6f97921c68c3e8de9ae300943bb04d634525170ae294228f7ac97683",
+            ),
+            (
+                210,
+                209,
+                1258,
+                "c0bf53d214e60736562523d56cab5ef638d637de6c7f5d9c79bae6bcf032c25a",
+            ),
+        ],
+        "unit_span_",
+    );
+}

@@ -16,7 +16,7 @@ use super::trial_balance_tests::{
 use super::*;
 use bridge_tally_protocol::ledger_census::{
     render_master_census_slice_request, CensusLimits, CensusPlan, Godowns, MasterCensus,
-    StockGroups, StockItems,
+    StockGroups, StockItems, Units,
 };
 use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
@@ -564,7 +564,7 @@ async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
         .into_iter()
         .filter(|kind| !COUNTED_KINDS.contains(kind))
         .collect();
-    assert_eq!(refused_on_the_mark.len(), 3);
+    assert_eq!(refused_on_the_mark.len(), 2);
     for kind in refused_on_the_mark {
         let mark = largest_admitted_mark(kind) + 1;
         let (result, dispatched) =
@@ -594,10 +594,11 @@ async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
 }
 
 /// The kinds counted by their own census past the mark (#2753).
-const COUNTED_KINDS: [NativeMasterKind; 3] = [
+const COUNTED_KINDS: [NativeMasterKind; 4] = [
     NativeMasterKind::StockGroups,
     NativeMasterKind::StockItems,
     NativeMasterKind::Godowns,
+    NativeMasterKind::Units,
 ];
 
 /// A census answer captured on BRIDGE STOCK LAB, its company GUID (and so every
@@ -642,6 +643,7 @@ fn counted_kind(kind: NativeMasterKind) -> CountedKind {
             "godown_span",
             "godown_census_slice_invalid",
         ),
+        NativeMasterKind::Units => ("UNIT", 1_168, "unit_span", "unit_census_slice_invalid"),
         other => panic!("{other:?} has no census"),
     };
     CountedKind {
@@ -671,6 +673,7 @@ fn captured_census(kind: NativeMasterKind) -> String {
             stock_lab_census("stock_group_census_slice_stock_lab_0_300_live")
         }
         NativeMasterKind::Godowns => census_of_the_listed(kind),
+        NativeMasterKind::Units => census_of_the_listed(kind),
         other => panic!("{other:?} has no census"),
     }
 }
@@ -741,6 +744,7 @@ fn census_requests(kind: NativeMasterKind, mark: u64) -> Vec<String> {
         NativeMasterKind::StockItems => render_slices::<StockItems>(company, mark, limits),
         NativeMasterKind::StockGroups => render_slices::<StockGroups>(company, mark, limits),
         NativeMasterKind::Godowns => render_slices::<Godowns>(company, mark, limits),
+        NativeMasterKind::Units => render_slices::<Units>(company, mark, limits),
         other => panic!("{other:?} has no census"),
     }
 }

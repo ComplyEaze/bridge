@@ -20,6 +20,7 @@
 //! post time, or whose answer was lost, stays non-terminal and its name stays
 //! held until row 1381-B adds a rule. The five other terminal states rest on
 //! ledger-only evidence or the unmeasured ALTERID rule, and are never given.
+use super::super::super::master_tools::verdict::reasons;
 use super::super::{is_canonical_guid, MasterMark, MasterVerdictState};
 use super::{BasisRefusal, Journal, StockItemBatch, StockItemReadBackBasis};
 use crate::tally::stock_item_create::StockItemCatalogue;
@@ -28,31 +29,9 @@ use crate::tally::VerifiedCompanyIdentity;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-macro_rules! reasons {
-    ($($variant:ident = $text:literal,)+) => {
-        /// Each cause the judge can give (#2716), declared once, with the text
-        /// the answer's `reasons` and the journal's verdict `reason` carry.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub(in crate::agent::agent_import) enum Reason {
-            $($variant,)+
-        }
-
-        impl Reason {
-            /// Every variant, for the test that pins each one's text.
-            #[cfg(test)]
-            pub(in crate::agent::agent_import) const ALL: &'static [Reason] =
-                &[$(Reason::$variant,)+];
-
-            pub(in crate::agent::agent_import) const fn as_str(self) -> &'static str {
-                match self {
-                    $(Reason::$variant => $text,)+
-                }
-            }
-        }
-    };
-}
-
 reasons! {
+    /// Each cause the stock-item judge can give (#2716).
+    Reason,
     MastersUnconfirmed = "masters_unconfirmed",
     PreImageUnreadable = "pre_image_unreadable",
     LaterCallDoesNotVerify = "later_call_does_not_verify",

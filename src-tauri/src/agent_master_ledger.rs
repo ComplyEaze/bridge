@@ -838,7 +838,7 @@ impl MasterVerdict {
         judgement: &super::master_tools::verdict::Judgement,
     ) -> Self {
         let reason = (judgement.state() != MasterVerdictState::PostedVerified)
-            .then(|| judgement.reasons().join(","));
+            .then(|| judgement.reason_texts().join(","));
         Self {
             batch_id: batch.batch_id.clone(),
             batch_sha256: batch.batch_sha256.clone(),

@@ -24,7 +24,7 @@ use super::super::master_ledger::{
 };
 use super::verdict::{
     judge, party_read_needed, Facts, Judgement, Moment, OrderCoverage, PartyRead, PartyView,
-    ReadBack,
+    ReadBack, Reason,
 };
 use super::*;
 use crate::tally::VerifiedCompanyIdentity;
@@ -119,17 +119,17 @@ pub(super) fn judged_next_step(judgement: &Judgement, moment: Moment) -> &'stati
     if judgement.state() != MasterVerdictState::ReconciliationRequired {
         return settled_next_step(judgement.state());
     }
-    if judgement.reasons().contains(&"company_scope_changed") {
+    if judgement.reasons().contains(&Reason::CompanyScopeChanged) {
         NEXT_LOAD_SAME_COMPANIES
-    } else if judgement.reasons().contains(&"other_company_mark_moved") {
+    } else if judgement.reasons().contains(&Reason::OtherCompanyMarkMoved) {
         NEXT_ELSEWHERE_UNCOVERED
     } else if judgement.reasons().iter().any(|reason| {
         matches!(
             *reason,
-            "absent_not_measured_in_education"
-                | "absent_not_measured_on_this_product"
-                | "absent_not_measured_on_this_release"
-                | "absent_tally_release_not_known"
+            Reason::AbsentNotMeasuredInEducation
+                | Reason::AbsentNotMeasuredOnThisProduct
+                | Reason::AbsentNotMeasuredOnThisRelease
+                | Reason::AbsentTallyReleaseNotKnown
         )
     }) {
         NEXT_ABSENT_UNCOVERED
@@ -343,7 +343,7 @@ impl Server {
         let mut masters: Option<Vec<IndexedMaster>> = None;
         let mut profile = None;
         // Not measured until the index read says which Tally answered.
-        let mut order_coverage = OrderCoverage::NotMeasured("absent_tally_release_not_known");
+        let mut order_coverage = OrderCoverage::NotMeasured(Reason::AbsentTallyReleaseNotKnown);
         let ledgers = match ledger_name_index_read(company) {
             Ok(request) => self.post_read_observing_tally(identity, request).await,
             Err(_) => Err(ToolFailure::from("master_request_invalid".to_string())),
@@ -493,7 +493,7 @@ impl Server {
             Err(_) => (
                 Judgement::open(
                     super::verdict::OpenVerdict::ReconciliationRequired,
-                    "pre_image_unreadable",
+                    Reason::PreImageUnreadable,
                 ),
                 json!({"state": "not_attempted"}),
             ),
@@ -545,7 +545,7 @@ impl Server {
         let creates = creates_from_batch(&state.batch)?;
         let judgement = Judgement::open(
             super::verdict::OpenVerdict::MastersAfterPostUnconfirmed,
-            "endpoint_dispatch_busy",
+            Reason::EndpointDispatchBusy,
         );
         let recorded = self.record_master_verdict(state, &judgement, None);
         Ok(verification_result(
@@ -656,7 +656,7 @@ fn verification_result(
     let alert = settled_alert(judgement.state()).or_else(|| {
         judgement
             .reasons()
-            .contains(&"other_company_mark_moved")
+            .contains(&Reason::OtherCompanyMarkMoved)
             .then_some(NOTE_ALERT_ELSEWHERE)
     });
     let counters = counters.as_ref();
@@ -683,7 +683,7 @@ fn verification_result(
             "settled": judgement.state().is_terminal() && verdict_recorded,
             "guid": judgement.guid(),
             "checks": judgement.checks(),
-            "reasons": judgement.reasons(),
+            "reasons": judgement.reason_texts(),
             "read_back": read_back,
             // Recorded: the journal holds this verdict. Written: this call
             // appended it (an open verdict already held in the same words is not

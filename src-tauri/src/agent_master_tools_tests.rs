@@ -13,7 +13,7 @@ use super::super::master_ledger::{
     read_pre_image, MasterVerdict, MasterVerdictState, VerdictItem, TEST_FAULTS,
 };
 use super::super::master_post::{TEST_LEDGER_INDEX, TEST_LEDGER_INDEX_AFTER_POST};
-use super::verdict::OrderCoverage;
+use super::verdict::{OrderCoverage, Reason};
 use super::verify::{judged_next_step, not_read_back_next_step, TEST_ORDER_COVERAGE};
 use super::*;
 use crate::agent::failure_code::AgentSettingCode;
@@ -1384,9 +1384,9 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
             found.then(|| NEW_GUID.to_string()),
             Checks::none(),
             if scope {
-                vec!["company_scope_changed"]
+                vec![Reason::CompanyScopeChanged]
             } else {
-                vec!["counters_unavailable"]
+                vec![Reason::CountersUnavailable]
             },
             absent,
         )
@@ -1446,22 +1446,22 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
         verify::NEXT_UNATTRIBUTED,
         false,
     );
-    let not_measured = |reasons: Vec<&'static str>| {
+    let not_measured = |reasons: Vec<Reason>| {
         let judgement =
             Judgement::for_test(ReconciliationRequired, None, Checks::none(), reasons, true);
         judged(&judgement, r)
     };
     row(
         "name absent, order not measured",
-        not_measured(vec!["absent_not_measured_on_this_release"]),
+        not_measured(vec![Reason::AbsentNotMeasuredOnThisRelease]),
         verify::NEXT_ABSENT_UNCOVERED,
         false,
     );
     row(
         "elsewhere, order not measured",
         not_measured(vec![
-            "other_company_mark_moved",
-            "absent_not_measured_on_this_release",
+            Reason::OtherCompanyMarkMoved,
+            Reason::AbsentNotMeasuredOnThisRelease,
         ]),
         verify::NEXT_ELSEWHERE_UNCOVERED,
         false,
@@ -1500,7 +1500,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
                 ReconciliationRequired,
                 vec![Some(NEW_GUID.to_string()), None],
                 Checks::none(),
-                vec!["counters_unavailable"],
+                vec![Reason::CountersUnavailable],
                 false,
             ),
             r,
@@ -1515,7 +1515,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
                 ReconciliationRequired,
                 vec![Some(NEW_GUID.to_string()), Some(NEW_GUID.to_string())],
                 Checks::none(),
-                vec!["counters_unavailable"],
+                vec![Reason::CountersUnavailable],
                 false,
             ),
             r,
@@ -1530,7 +1530,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
                 ReconciliationRequired,
                 vec![None, Some(NEW_GUID.to_string())],
                 Checks::none(),
-                vec!["ledger_absent_after_post"],
+                vec![Reason::LedgerAbsentAfterPost],
                 false,
             ),
             p,
@@ -1983,6 +1983,7 @@ fn the_codes_and_fields_the_guide_names_exist_in_the_code() {
     let sources = [
         include_str!("agent_import_post.rs"),
         include_str!("agent_master_tools.rs"),
+        include_str!("agent_master_verdict.rs"),
         include_str!("agent_master_verify.rs"),
         include_str!("tally/approved_import.rs"),
     ]
@@ -2175,9 +2176,9 @@ fn the_hand_key_step_appears_only_for_a_read_that_found_the_name_absent_and_did_
                             found.then(|| NEW_GUID.to_string()),
                             Checks::none(),
                             if scope_changed {
-                                vec!["company_scope_changed"]
+                                vec![Reason::CompanyScopeChanged]
                             } else {
-                                vec!["counters_unavailable"]
+                                vec![Reason::CountersUnavailable]
                             },
                             absent,
                         );
@@ -2209,7 +2210,7 @@ fn the_hand_key_step_appears_only_for_a_read_that_found_the_name_absent_and_did_
                 found.then(|| NEW_GUID.to_string()),
                 Checks::none(),
                 if scope_changed {
-                    vec!["company_scope_changed"]
+                    vec![Reason::CompanyScopeChanged]
                 } else {
                     vec![]
                 },

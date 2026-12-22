@@ -48,6 +48,80 @@ use bridge_tally_protocol::{GstDutyHeadObservation, ParsedSourceRecord, PartyLed
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+/// Declares a verdict's reasons as one enum, for the ledger verdict here and
+/// the stock-item verdict.
+macro_rules! reasons {
+    ($(#[$doc:meta])* $name:ident, $($variant:ident = $text:literal,)+) => {
+        $(#[$doc])*
+        ///
+        /// Declared once, with the text the answer's `reasons` and the journal's
+        /// verdict `reason` carry.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(in crate::agent::agent_import) enum $name {
+            $($variant,)+
+        }
+
+        impl $name {
+            /// Every variant, for the test that pins each one's text.
+            #[cfg(test)]
+            pub(in crate::agent::agent_import) const ALL: &'static [$name] =
+                &[$($name::$variant,)+];
+
+            pub(in crate::agent::agent_import) const fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $text,)+
+                }
+            }
+        }
+    };
+}
+pub(in crate::agent::agent_import) use reasons;
+
+reasons! {
+    /// Each cause a ledger verdict can give.
+    Reason,
+    CompanyMarksUnavailable = "company_marks_unavailable",
+    MasterIndexUnavailable = "master_index_unavailable",
+    PartyReadUnavailable = "party_read_unavailable",
+    CompanyScopeChanged = "company_scope_changed",
+    MasterIndexNotUsable = "master_index_not_usable",
+    PreImageMasterChanged = "pre_image_master_changed",
+    PreImageMasterMissing = "pre_image_master_missing",
+    TallyReportedAltered = "tally_reported_altered",
+    NameResolvesToExistingMaster = "name_resolves_to_existing_master",
+    OtherCompanyMarkMoved = "other_company_mark_moved",
+    BatchLedgerAbsentWithoutCounters = "batch_ledger_absent_without_counters",
+    NotInBook = "not_in_book",
+    MarkMovedSinceIntent = "mark_moved_since_intent",
+    MasterNewSinceIntent = "master_new_since_intent",
+    MarkWentBackSinceIntent = "mark_went_back_since_intent",
+    LedgerMissingFromParentRead = "ledger_missing_from_parent_read",
+    LedgerRepeatedInParentRead = "ledger_repeated_in_parent_read",
+    PartyReadNotMade = "party_read_not_made",
+    TargetMarkStepNotOne = "target_mark_step_not_one",
+    LedgerGuidNotRecordable = "ledger_guid_not_recordable",
+    CountersUnavailable = "counters_unavailable",
+    LedgerAbsentAfterPost = "ledger_absent_after_post",
+    NameCollidesWithMoreThanOneMaster = "name_collides_with_more_than_one_master",
+    Unclassified = "unclassified",
+    AbsentNotMeasuredInEducation = "absent_not_measured_in_education",
+    AbsentNotMeasuredOnThisProduct = "absent_not_measured_on_this_product",
+    AbsentNotMeasuredOnThisRelease = "absent_not_measured_on_this_release",
+    AbsentTallyReleaseNotKnown = "absent_tally_release_not_known",
+    LedgerAlteredSinceCreate = "ledger_altered_since_create",
+    LedgerAlterIdNotAfterIntent = "ledger_alter_id_not_after_intent",
+    NameNotOneLedgerInBook = "name_not_one_ledger_in_book",
+    LedgerGuidInPreImage = "ledger_guid_in_pre_image",
+    ParentDiffersFromSent = "parent_differs_from_sent",
+    TaxFieldsDifferFromSent = "tax_fields_differ_from_sent",
+    PartyGstinDiffersFromSent = "party_gstin_differs_from_sent",
+    OpeningBalanceNotZero = "opening_balance_not_zero",
+    CountersNotOneCreated = "counters_not_one_created",
+    TargetMarkNotMoved = "target_mark_not_moved",
+    PreImageUnreadable = "pre_image_unreadable",
+    EndpointDispatchBusy = "endpoint_dispatch_busy",
+}
+
 /// When the verdict is asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Moment {
@@ -134,22 +208,24 @@ pub(super) struct ReadBack {
 pub(super) enum OrderCoverage {
     Measured,
     /// The reason the batch stays open, naming what is not covered.
-    NotMeasured(&'static str),
+    NotMeasured(Reason),
 }
 
 impl OrderCoverage {
     pub(super) fn of(tally: &crate::tally::ObservedTally) -> Self {
         if tally.education {
-            return Self::NotMeasured("absent_not_measured_in_education");
+            return Self::NotMeasured(Reason::AbsentNotMeasuredInEducation);
         }
         let product = tally.product.as_deref();
         if product.is_some_and(|product| product != "TallyPrime") {
-            return Self::NotMeasured("absent_not_measured_on_this_product");
+            return Self::NotMeasured(Reason::AbsentNotMeasuredOnThisProduct);
         }
         match (product, tally.release.as_deref(), tally.license_tier) {
             (Some("TallyPrime"), Some("7.2"), Some(_)) => Self::Measured,
-            (Some(_), Some(_), Some(_)) => Self::NotMeasured("absent_not_measured_on_this_release"),
-            _ => Self::NotMeasured("absent_tally_release_not_known"),
+            (Some(_), Some(_), Some(_)) => {
+                Self::NotMeasured(Reason::AbsentNotMeasuredOnThisRelease)
+            }
+            _ => Self::NotMeasured(Reason::AbsentTallyReleaseNotKnown),
         }
     }
 }
@@ -289,11 +365,11 @@ impl FirstChangeAfterIntent {
     /// was changed after the create (or another master change came first); one
     /// at or below the mark, or a mark with no successor, is not after the
     /// intent at all.
-    fn of(intent_mark: u64, ledger_alter_id: u64) -> Result<Self, &'static str> {
+    fn of(intent_mark: u64, ledger_alter_id: u64) -> Result<Self, Reason> {
         match intent_mark.checked_add(1) {
             Some(next) if ledger_alter_id == next => Ok(Self(())),
-            Some(next) if ledger_alter_id > next => Err("ledger_altered_since_create"),
-            _ => Err("ledger_alter_id_not_after_intent"),
+            Some(next) if ledger_alter_id > next => Err(Reason::LedgerAlteredSinceCreate),
+            _ => Err(Reason::LedgerAlterIdNotAfterIntent),
         }
     }
 }
@@ -314,7 +390,7 @@ pub(in crate::agent::agent_import) struct Judgement {
     guids: Vec<Option<String>>,
     checks: Checks,
     /// Static reasons, carrying no book data, for any verdict other than `posted_verified`.
-    reasons: Vec<&'static str>,
+    reasons: Vec<Reason>,
     /// A fact about the read, not a verdict: the paired index was read and was
     /// usable, and the item name collides with no master in it under any key.
     /// False where the index was not read or not usable.
@@ -355,7 +431,7 @@ impl Judgement {
         state: MasterVerdictState,
         guids: Vec<Option<String>>,
         checks: Checks,
-        reasons: Vec<&'static str>,
+        reasons: Vec<Reason>,
         name_absent_in_read_book: bool,
     ) -> Self {
         Self {
@@ -376,8 +452,13 @@ impl Judgement {
         &self.checks
     }
 
-    pub(in crate::agent::agent_import) fn reasons(&self) -> &[&'static str] {
+    pub(in crate::agent::agent_import) fn reasons(&self) -> &[Reason] {
         &self.reasons
+    }
+
+    /// The same reasons, as the texts the answer and the journal carry.
+    pub(in crate::agent::agent_import) fn reason_texts(&self) -> Vec<&'static str> {
+        self.reasons.iter().map(|reason| reason.as_str()).collect()
     }
 
     pub(super) fn name_absent_in_read_book(&self) -> bool {
@@ -385,7 +466,7 @@ impl Judgement {
     }
 
     /// An open verdict, with nothing read back: no GUID, no check passed.
-    pub(super) fn open(verdict: OpenVerdict, reason: &'static str) -> Self {
+    pub(super) fn open(verdict: OpenVerdict, reason: Reason) -> Self {
         Self {
             state: match verdict {
                 OpenVerdict::ReconciliationRequired => MasterVerdictState::ReconciliationRequired,
@@ -415,7 +496,7 @@ impl Judgement {
             MasterVerdictState::PostedUnattributed,
             guids,
             checks,
-            vec!["counters_unavailable"],
+            vec![Reason::CountersUnavailable],
             name_absent_in_read_book,
         )
     }
@@ -426,7 +507,7 @@ impl Judgement {
         state: MasterVerdictState,
         guid: Option<String>,
         checks: Checks,
-        reasons: Vec<&'static str>,
+        reasons: Vec<Reason>,
         name_absent_in_read_book: bool,
     ) -> Self {
         Self::read(state, vec![guid], checks, reasons, name_absent_in_read_book)
@@ -438,7 +519,7 @@ impl Judgement {
         state: MasterVerdictState,
         guids: Vec<Option<String>>,
         checks: Checks,
-        reasons: Vec<&'static str>,
+        reasons: Vec<Reason>,
         name_absent_in_read_book: bool,
     ) -> Self {
         Self::read(state, guids, checks, reasons, name_absent_in_read_book)
@@ -550,7 +631,7 @@ fn party_checks(item: &LedgerCreateItem, row: &PartyView, checks: &mut Checks) {
 /// `step_reason` is what a failed [`Checks::target_mark_step_one`] says:
 /// straight after the POST, that the step was not one; on a later read, why the
 /// ledger's `ALTERID` is not the first change after the intent.
-fn reasons_of(checks: &Checks, step_reason: &'static str) -> Vec<&'static str> {
+fn reasons_of(checks: &Checks, step_reason: Reason) -> Vec<Reason> {
     // A mark that did not move, or a ledger whose `ALTERID` already names the
     // doubt, has given its own reason for a failed step.
     let step = if checks.target_mark_moved == Check::Failed
@@ -561,16 +642,16 @@ fn reasons_of(checks: &Checks, step_reason: &'static str) -> Vec<&'static str> {
         checks.target_mark_step_one
     };
     [
-        (checks.name, "name_not_one_ledger_in_book"),
-        (checks.guid_new, "ledger_guid_in_pre_image"),
-        (checks.parent, "parent_differs_from_sent"),
-        (checks.tax_fields, "tax_fields_differ_from_sent"),
-        (checks.party_gstin, "party_gstin_differs_from_sent"),
-        (checks.opening_balance, "opening_balance_not_zero"),
-        (checks.counters, "counters_not_one_created"),
-        (checks.target_mark_moved, "target_mark_not_moved"),
+        (checks.name, Reason::NameNotOneLedgerInBook),
+        (checks.guid_new, Reason::LedgerGuidInPreImage),
+        (checks.parent, Reason::ParentDiffersFromSent),
+        (checks.tax_fields, Reason::TaxFieldsDifferFromSent),
+        (checks.party_gstin, Reason::PartyGstinDiffersFromSent),
+        (checks.opening_balance, Reason::OpeningBalanceNotZero),
+        (checks.counters, Reason::CountersNotOneCreated),
+        (checks.target_mark_moved, Reason::TargetMarkNotMoved),
         (step, step_reason),
-        (checks.other_marks_unmoved, "other_company_mark_moved"),
+        (checks.other_marks_unmoved, Reason::OtherCompanyMarkMoved),
     ]
     .into_iter()
     .filter(|(check, _)| *check == Check::Failed)
@@ -654,10 +735,7 @@ fn all_of(checks: impl IntoIterator<Item = Check>) -> Check {
 /// `ALTERID` past `M+N` is a ledger changed since its create (or a create that
 /// another change came before); otherwise one is not after the intent. `None`
 /// while any ledger is not found.
-fn span_after_intent(
-    intent_mark: u64,
-    alter_ids: &[Option<u64>],
-) -> Option<Result<(), &'static str>> {
+fn span_after_intent(intent_mark: u64, alter_ids: &[Option<u64>]) -> Option<Result<(), Reason>> {
     let mut found = alter_ids.iter().copied().collect::<Option<Vec<u64>>>()?;
     found.sort_unstable();
     let count = found.len() as u64;
@@ -673,9 +751,9 @@ fn span_after_intent(
             .iter()
             .any(|alter_id| last.is_some_and(|last| *alter_id > last))
         {
-            "ledger_altered_since_create"
+            Reason::LedgerAlteredSinceCreate
         } else {
-            "ledger_alter_id_not_after_intent"
+            Reason::LedgerAlterIdNotAfterIntent
         },
     ))
 }
@@ -690,17 +768,17 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
     checks.counters = facts.counters.map_or(Check::NotChecked, |counters| {
         passed(counters.are_exactly(count, 0, 0))
     });
-    let mut reasons = Vec::<&'static str>::new();
+    let mut reasons = Vec::<Reason>::new();
 
     // 1. A read-back that could not be made leaves the outcome open.
     if read.marks.is_none() {
-        reasons.push("company_marks_unavailable");
+        reasons.push(Reason::CompanyMarksUnavailable);
     }
     if read.masters.is_none() {
-        reasons.push("master_index_unavailable");
+        reasons.push(Reason::MasterIndexUnavailable);
     }
     if read.party == PartyRead::Unavailable {
-        reasons.push("party_read_unavailable");
+        reasons.push(Reason::PartyReadUnavailable);
     }
     let (Some(now_marks), Some(masters), false) = (
         &read.marks,
@@ -730,7 +808,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
         && pre.len() == facts.pre_marks.len()
         && pre.keys().eq(now.keys());
     if !same_companies {
-        reasons.push("company_scope_changed");
+        reasons.push(Reason::CompanyScopeChanged);
     }
     let others_moved = pre
         .iter()
@@ -780,7 +858,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
         })
         .collect::<Option<Vec<ItemRead>>>()
     else {
-        reasons.push("master_index_not_usable");
+        reasons.push(Reason::MasterIndexNotUsable);
         return Judgement::read(
             MasterVerdictState::ReconciliationRequired,
             Vec::new(),
@@ -804,10 +882,10 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
     }
     checks.pre_image_unchanged = passed(!changed && !missing);
     if changed {
-        reasons.push("pre_image_master_changed");
+        reasons.push(Reason::PreImageMasterChanged);
     }
     if missing {
-        reasons.push("pre_image_master_missing");
+        reasons.push(Reason::PreImageMasterMissing);
     }
     checks.name = all_of(item_reads.iter().map(|item| item.checks.name));
     checks.guid_new = all_of(item_reads.iter().map(|item| item.checks.guid_new));
@@ -830,10 +908,10 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
     // 3. Another loaded company's master mark moved.
     let located = if altered || any_into_pre_image {
         if altered {
-            reasons.push("tally_reported_altered");
+            reasons.push(Reason::TallyReportedAltered);
         }
         if any_into_pre_image {
-            reasons.push("name_resolves_to_existing_master");
+            reasons.push(Reason::NameResolvesToExistingMaster);
         }
         let guids = item_reads
             .iter()
@@ -845,7 +923,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
             .collect();
         Some((MasterVerdictState::PostedIntoExistingMaster, guids))
     } else if others_moved {
-        reasons.push("other_company_mark_moved");
+        reasons.push(Reason::OtherCompanyMarkMoved);
         // This verdict releases the names too, so with every name absent and
         // Tally's answer lost, when a create may still be waiting, it needs the
         // same measured order as the absent states; elsewhere the batch stays
@@ -871,7 +949,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
                 Judgement::read(state, guids, checks, reasons, name_absent)
             }
             WriteLocated::NotForAbsentItems => {
-                reasons.push("batch_ledger_absent_without_counters");
+                reasons.push(Reason::BatchLedgerAbsentWithoutCounters);
                 Judgement::read(
                     MasterVerdictState::ReconciliationRequired,
                     Vec::new(),
@@ -902,7 +980,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
             MasterVerdictState::ConfirmedAbsent,
             Vec::new(),
             checks,
-            vec!["not_in_book"],
+            vec![Reason::NotInBook],
             name_absent,
         );
     }
@@ -920,7 +998,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
             MasterVerdictState::ConfirmedAbsentAfterChange,
             Vec::new(),
             checks,
-            vec!["not_in_book", "mark_moved_since_intent"],
+            vec![Reason::NotInBook, Reason::MarkMovedSinceIntent],
             name_absent,
         );
     }
@@ -928,9 +1006,9 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
     // cause, on any Tally.
     if absent_and_unchanged {
         if moved_forward && master_new_since_intent {
-            reasons.push("master_new_since_intent");
+            reasons.push(Reason::MasterNewSinceIntent);
         } else if target_marks.is_some_and(|(before, after)| after < before) {
-            reasons.push("mark_went_back_since_intent");
+            reasons.push(Reason::MarkWentBackSinceIntent);
         }
     }
 
@@ -952,11 +1030,11 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
                         }
                         party_checks(item, row, &mut read_item.checks);
                     }
-                    (None, _) => reasons.push("ledger_missing_from_parent_read"),
-                    (Some(_), Some(_)) => reasons.push("ledger_repeated_in_parent_read"),
+                    (None, _) => reasons.push(Reason::LedgerMissingFromParentRead),
+                    (Some(_), Some(_)) => reasons.push(Reason::LedgerRepeatedInParentRead),
                 }
             }
-            PartyRead::NotRead => reasons.push("party_read_not_made"),
+            PartyRead::NotRead => reasons.push(Reason::PartyReadNotMade),
             PartyRead::Unavailable => {}
         }
     }
@@ -969,7 +1047,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
     // On a later read the step is the ledgers' own `ALTERID`s, and a failure
     // names what they show: a ledger changed since its create (by the person,
     // or after another change that came first), or one not after the intent.
-    let mut step_reason = "target_mark_step_not_one";
+    let mut step_reason = Reason::TargetMarkStepNotOne;
     if facts.moment == Moment::Reconcile {
         if let Some(intent_mark) = pre.get(facts.company_guid) {
             let alter_ids = item_reads
@@ -999,7 +1077,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
         .iter()
         .all(|guid| guid.as_deref().is_some_and(is_canonical_guid));
     if found.iter().any(Option::is_some) && !recordable {
-        reasons.push("ledger_guid_not_recordable");
+        reasons.push(Reason::LedgerGuidNotRecordable);
     }
     if checks.all_passed() && recordable {
         return Judgement::read(
@@ -1042,16 +1120,16 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
     reasons.extend(reasons_of(&checks, step_reason));
     reasons.extend(first_change);
     if checks.counters == Check::NotChecked {
-        reasons.push("counters_unavailable");
+        reasons.push(Reason::CountersUnavailable);
     }
     if facts.moment == Moment::JustPosted && item_reads.iter().any(|item| item.absent) {
-        reasons.push("ledger_absent_after_post");
+        reasons.push(Reason::LedgerAbsentAfterPost);
     }
     if item_reads.iter().any(|item| item.located.masters_hit > 1) {
-        reasons.push("name_collides_with_more_than_one_master");
+        reasons.push(Reason::NameCollidesWithMoreThanOneMaster);
     }
     if reasons.is_empty() {
-        reasons.push("unclassified");
+        reasons.push(Reason::Unclassified);
     }
     let guids = found
         .into_iter()

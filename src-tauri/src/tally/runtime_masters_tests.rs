@@ -941,6 +941,39 @@ async fn a_count_over_the_limit_refuses_before_the_list() {
     }
 }
 
+/// A book that moved during a counted read is reported as moved, not as a count
+/// over the limit nor as rows that differ from the count: either may be nothing
+/// but the move.
+#[tokio::test]
+async fn a_book_that_moved_during_a_counted_read_is_said_first() {
+    for kind in SIZED_KINDS {
+        let over = usize::try_from(counted_kind(kind).most).unwrap() + 1;
+        let differing = captured_rows(kind) + 1;
+        for (mark, counted, after) in [
+            (3_000, over, vec![extent_with_mark(3_001)]),
+            (
+                largest_admitted_mark(kind) + 1,
+                differing,
+                vec![
+                    capture(kind),
+                    extent_with_mark(largest_admitted_mark(kind) + 2),
+                ],
+            ),
+        ] {
+            let plans = counted_plans(mark, vec![census_repeating(kind, counted)], after);
+            let (result, _) = run(plans, MastersKind::Native(kind)).await;
+            let error = result.expect_err("refused");
+            assert!(
+                matches!(
+                    cause::<PairedReadValidationError>(&error),
+                    Some(PairedReadValidationError::MastersExtent)
+                ),
+                "{kind:?} counted {counted}: {error:?}"
+            );
+        }
+    }
+}
+
 /// A counted read is held to the bytes its count was admitted at, not to the
 /// whole budget.
 #[tokio::test]

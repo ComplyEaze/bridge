@@ -905,8 +905,8 @@ async fn stock_groups_read_end_to_end_with_their_parent() {
     assert_eq!(one.requests(), FIRST_PAGE_REQUESTS);
 }
 
-/// Every kind that is counted past its mark says so, and says that the counted
-/// read was not run live; the kinds that are never counted do not.
+/// Every kind that is counted past its mark says so, and says how far the
+/// counted read was run live; the kinds that are never counted do not.
 #[tokio::test]
 async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
     for (kind, counted) in [

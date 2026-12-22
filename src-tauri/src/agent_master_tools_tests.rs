@@ -14,7 +14,9 @@ use super::super::master_ledger::{
 };
 use super::super::master_post::{TEST_LEDGER_INDEX, TEST_LEDGER_INDEX_AFTER_POST};
 use super::verdict::{OrderCoverage, Reason};
-use super::verify::{judged_next_step, not_read_back_next_step, TEST_ORDER_COVERAGE};
+use super::verify::{
+    judged_next_step, not_read_back_next_step, PartyReadFailure, TEST_ORDER_COVERAGE,
+};
 use super::*;
 use crate::agent::failure_code::AgentSettingCode;
 use crate::agent::{master_writes_effective, MASTER_WRITES_PLACEHOLDER, MASTER_WRITES_SETTING_KEY};
@@ -790,6 +792,143 @@ async fn every_refusal_of_a_ledger_input_reaches_the_caller_as_its_own_code() {
     assert!(!journal_path(directory.path()).exists());
 }
 
+/// Each refusal is the declared value, not only its text, and is told to the
+/// caller in that text. The published schema refuses an empty and an overlong
+/// name, an empty list and too long a list before these, so the values for
+/// them are held here.
+#[test]
+fn a_refused_ledger_input_is_its_declared_code() {
+    use LedgerInputError::{LedgerInvalid, LedgersInvalid, Refused};
+    let suspense = json!({"name": LEDGER, "kind": "suspense"});
+    let party = |gstin: &str| json!({"name": LEDGER, "kind": "party", "side": "sundry_debtors", "gstin": gstin});
+    let named = |name: &str| json!({"ledger": {"name": name, "kind": "suspense"}});
+    let duty =
+        |head: &str| json!({"ledger": {"name": LEDGER, "kind": "gst_duty", "duty_head": head}});
+    let many = (0..11)
+        .map(|index| json!({"name": format!("Batch Ledger {index:02}"), "kind": "suspense"}))
+        .collect::<Vec<_>>();
+    for (args, refused, text) in [
+        (
+            json!({"ledger": "text"}),
+            LedgerInvalid,
+            "argument_invalid:ledger",
+        ),
+        (
+            json!({"ledger": {"name": 5, "kind": "suspense"}}),
+            LedgerInvalid,
+            "argument_invalid:ledger",
+        ),
+        (
+            json!({"ledger": suspense, "ledgers": [suspense]}),
+            LedgersInvalid,
+            "argument_invalid:ledgers",
+        ),
+        (
+            json!({"ledgers": []}),
+            LedgersInvalid,
+            "argument_invalid:ledgers",
+        ),
+        (
+            json!({}),
+            Refused(MasterLedgerCode::LedgerRequired),
+            "ledger_required",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "bank"}}),
+            Refused(MasterLedgerCode::KindNotAdmitted),
+            "master_kind_not_admitted",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "suspense", "bill_wise": false}}),
+            Refused(MasterLedgerCode::FieldNotForKind),
+            "ledger_field_not_for_kind",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "party"}}),
+            Refused(MasterLedgerCode::PartySideRequired),
+            "party_side_required",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "party", "side": "both"}}),
+            Refused(MasterLedgerCode::PartySideInvalid),
+            "party_side_invalid",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "gst_duty"}}),
+            Refused(MasterLedgerCode::GstDutyHeadRequired),
+            "gst_duty_head_required",
+        ),
+        (
+            duty("Nonsense"),
+            Refused(MasterLedgerCode::GstDutyHeadNotAdmitted),
+            "gst_duty_head_not_admitted",
+        ),
+        (
+            duty("CGST"),
+            Refused(MasterLedgerCode::GstDutyHeadNotAdmitted),
+            "gst_duty_head_not_admitted",
+        ),
+        (
+            named(""),
+            Refused(MasterLedgerCode::NameEmpty),
+            "master_name_empty",
+        ),
+        (
+            named("Caf\u{e9}"),
+            Refused(MasterLedgerCode::NameNotAscii),
+            "master_name_not_ascii",
+        ),
+        (
+            named("a\tb"),
+            Refused(MasterLedgerCode::NameControlCharacter),
+            "master_name_control_character",
+        ),
+        (
+            named(" lead"),
+            Refused(MasterLedgerCode::NameSurroundingWhitespace),
+            "master_name_surrounding_whitespace",
+        ),
+        (
+            named("a  b"),
+            Refused(MasterLedgerCode::NameRepeatedSpaces),
+            "master_name_repeated_spaces",
+        ),
+        (
+            named(&"a".repeat(100_000)),
+            Refused(MasterLedgerCode::NameTooLong),
+            "master_name_too_long",
+        ),
+        (
+            json!({"ledger": party("X")}),
+            Refused(MasterLedgerCode::GstinShapeInvalid),
+            "gstin_shape_invalid",
+        ),
+        (
+            json!({"ledger": party("08ZZZZZ0000Z2ZQ")}),
+            Refused(MasterLedgerCode::GstinCheckCharacterInvalid),
+            "gstin_check_character_invalid",
+        ),
+        (
+            json!({"ledgers": many}),
+            Refused(MasterLedgerCode::BatchTooLarge),
+            "master_batch_too_large",
+        ),
+        (
+            json!({"ledgers": [suspense, {"name": "Other Creditor", "kind": "party", "side": "sundry_creditors"}]}),
+            Refused(MasterLedgerCode::BatchMixedParents),
+            "master_batch_mixed_parents",
+        ),
+        (
+            json!({"ledgers": [suspense, {"name": LEDGER.to_uppercase(), "kind": "suspense"}]}),
+            Refused(MasterLedgerCode::BatchNamesMayBeOneMaster),
+            "master_batch_names_may_be_one_master",
+        ),
+    ] {
+        assert_eq!(parse_ledger_creates(&args).unwrap_err(), refused, "{text}");
+        assert_eq!(ToolFailure::from(refused).code, text);
+    }
+}
+
 #[test]
 fn the_admitted_inputs_parse_to_exactly_their_typed_items() {
     let debtor = parse_ledger_item(&json!({
@@ -1340,6 +1479,97 @@ async fn a_sent_batch_whose_company_is_not_loaded_says_to_load_the_same_companie
     assert_eq!(journal_bytes(directory.path()), before);
 }
 
+/// A sent batch whose company is loaded under another name than the batch
+/// recorded is not read back either: the answer names the mismatch, and it
+/// sends and writes nothing.
+#[tokio::test]
+async fn a_sent_batch_whose_company_was_renamed_is_not_read_back() {
+    let renamed = companies().replace(COMPANY, "Synthetic Renamed Lab");
+    assert_ne!(renamed, companies());
+    let simulator = SequenceSimulator::spawn(with_sentinel(vec![
+        xml(renamed.clone()),
+        status(),
+        xml(renamed),
+        status(),
+    ]))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let sent_batch = dispatched_batch_in(directory.path(), LEDGER, GUID);
+    let before = journal_bytes(directory.path());
+    let response = posting(
+        &ScriptedApproval::approving(),
+        server.call_tool(
+            "post_ledger_creates",
+            json!({"batch_id": sent_batch.batch_id}),
+        ),
+    )
+    .await;
+    let observed = sent(simulator);
+    assert!(!create_was_sent(&observed, &expected_request()));
+    let answered = result(&response);
+    assert_eq!(answered["state"], "reconciliation_required", "{response}");
+    assert_eq!(
+        answered["verification"],
+        json!({"attempted": false, "error": {"code": "company_identity_mismatch"}})
+    );
+    assert_eq!(answered["next_step"], verify::NEXT_LOAD_SAME_COMPANIES);
+    assert_eq!(journal_bytes(directory.path()), before);
+}
+
+/// A batch not yet sent, whose company is loaded under another name at the call
+/// that redeems the approval: the post is refused after the identity read, the
+/// approval is withdrawn, and nothing is sent or recorded.
+#[tokio::test]
+async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity_read() {
+    let renamed = companies().replace(COMPANY, "Synthetic Renamed Lab");
+    assert_ne!(renamed, companies());
+    let mut plans = before_approval();
+    plans.extend([xml(renamed.clone()), status(), xml(renamed), status()]);
+    let expected_reads = plans.len();
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let scripted = ScriptedApproval::held();
+    let pending = posting(
+        &scripted,
+        server.call_tool("post_ledger_creates", args.clone()),
+    )
+    .await;
+    assert_eq!(
+        result(&pending)["approval"]["state"],
+        "pending",
+        "{pending}"
+    );
+    scripted.answer(true);
+    until_answered(&server, &batch.batch_id).await;
+    assert!(server.post_approvals.holds(&batch.batch_id));
+    let refused = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let observed = sent(simulator);
+    assert_eq!(
+        error_code(&refused),
+        "company_identity_mismatch",
+        "{refused}"
+    );
+    let answered = result(&refused);
+    assert_eq!(answered["attempt_recorded"], false);
+    assert_eq!(answered["dispatch"]["state"], "not_dispatched");
+    assert_eq!(answered["dispatch"]["resent"], false);
+    assert_eq!(scripted.masters().len(), 1, "one dialog, asked once");
+    assert!(
+        !server.post_approvals.holds(&batch.batch_id),
+        "the held approval was withdrawn"
+    );
+    assert_eq!(
+        observed.len(),
+        expected_reads,
+        "the identity read is the last"
+    );
+    assert!(!create_was_sent(&observed, &expected_request()));
+    assert_eq!(record_types(directory.path()), ["master_batch"]);
+}
+
 /// One row of the table of next steps: the step a path gives, the one it should
 /// give, and whether it must tell the person to create nothing by hand meanwhile.
 struct StepRow {
@@ -1807,8 +2037,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
         ..open_state.clone()
     };
     let report_step = |state: &BatchState, code: Option<&str>| {
-        Server::journal_report(state, empty_evidence(), code.map(str::to_string)).payload["result"]
-            ["next_step"]
+        Server::journal_report(state, empty_evidence(), code).payload["result"]["next_step"]
             .as_str()
             .unwrap_or("")
             .to_string()
@@ -5635,6 +5864,49 @@ async fn a_party_row_that_differs_from_what_was_sent_is_a_doubt_not_a_verified_c
     }
 }
 
+/// A party master that cannot be read back is said in the status of that read,
+/// with its reason, and never settles the batch.
+#[tokio::test]
+async fn a_party_master_that_does_not_parse_is_named_in_the_read_back_status() {
+    let other_company =
+        party_answer("Suspense A/c", "", "0.00").replace(GUID, crate::synthetic_guid(0x2222));
+    let mut plans = through_post(xml(created_one()));
+    plans.extend(read_back(8, 3, Some(other_company)));
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let response = posting_then(
+        &ScriptedApproval::approving(),
+        book_after(),
+        server.call_tool("post_ledger_creates", args),
+    )
+    .await;
+    sent(simulator);
+    let answered = result(&response);
+    assert_eq!(
+        answered["verification"]["read_back"]["party_read"], "unavailable:unparsed",
+        "{response}"
+    );
+    assert!(!state_of(directory.path(), &batch.batch_id).is_settled());
+}
+
+#[test]
+fn each_party_read_failure_keeps_its_reason() {
+    for (failure, reason) in [
+        (PartyReadFailure::PeriodInvalid, "period_invalid"),
+        (PartyReadFailure::PeriodUnsupported, "period_unsupported"),
+        (PartyReadFailure::ParentUnsupported, "parent_unsupported"),
+        (
+            PartyReadFailure::Read(MasterPostCode::CompanyIdentityMismatch.into()),
+            "company_identity_mismatch",
+        ),
+        (PartyReadFailure::Unparsed, "unparsed"),
+    ] {
+        assert_eq!(failure.reason(), reason);
+    }
+}
+
 #[test]
 fn every_verdict_state_has_its_code_and_only_the_loud_ones_carry_an_alert() {
     use MasterVerdictState::{
@@ -6193,7 +6465,7 @@ fn a_failed_verdict_append_is_an_error_even_when_the_state_held_the_same_words()
     let before = journal_bytes(directory.path());
     let mut answer_recorded = false;
     let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded, read_journal);
-    assert_eq!(recorded, Err("master_ledger_invalid".to_string()));
+    assert_eq!(recorded, Err(MasterJournalCode::Invalid.into()));
     assert_eq!(journal_bytes(directory.path()), before);
 }
 

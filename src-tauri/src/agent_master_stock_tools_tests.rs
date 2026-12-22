@@ -167,6 +167,51 @@ async fn prepare_refuses_by_its_declared_code_and_records_nothing() {
     }
 }
 
+/// A name Bridge does not accept, for the new item or for its sibling, is
+/// refused by its own code before Tally is contacted.
+#[tokio::test]
+async fn prepare_refuses_a_name_bridge_does_not_accept_before_any_request() {
+    let simulator = SequenceSimulator::spawn(identity_answers(false)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = Server::new(Settings {
+        endpoint: TallyEndpointConfig {
+            host: simulator.address().ip().to_string(),
+            port: simulator.address().port(),
+        },
+        data_dir: directory.path().to_path_buf(),
+        max_rows: 10,
+        max_bytes: 200_000,
+        redaction: Redaction::None,
+        import_enabled: true,
+        posting: Posting::On,
+        master_writes_enabled: true,
+        audit_enabled: false,
+    });
+    let too_long = "A".repeat(bridge_tally_core::master_binding::MAX_NAME_CHARS + 1);
+    for (bad, code) in [
+        ("", "master_name_empty"),
+        ("Sm\u{f6}rg\u{e5}s", "master_name_not_ascii"),
+        ("Two\tWords", "master_name_control_character"),
+        (" Lead", "master_name_surrounding_whitespace"),
+        ("Two  Spaces", "master_name_repeated_spaces"),
+        (too_long.as_str(), "master_name_too_long"),
+    ] {
+        for (name, sibling) in [(bad, STOCK_SOURCE), (STOCK_PROPOSED, bad)] {
+            match server.prepare_stock_item(SHAPE_GUID, name, sibling).await {
+                Ok(outcome) => panic!("the prepare answered: {}", outcome.payload),
+                Err(failure) => assert_eq!(failure.code, code),
+            }
+        }
+    }
+    simulator.cancel();
+    let requests = simulator.finish().unwrap();
+    assert!(
+        requests.iter().all(|request| request.method.is_empty()),
+        "nothing contacted Tally"
+    );
+    assert!(!directory.path().join(STOCK_JOURNAL).exists());
+}
+
 #[tokio::test]
 async fn prepare_refuses_another_companys_guid_before_any_stock_read() {
     // The R1 book's GUID: not a company the run's list holds.

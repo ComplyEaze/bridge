@@ -328,6 +328,34 @@ const MASTER_LEDGER: &[(MasterLedgerCode, &str)] = &[
         MasterLedgerCode::GstDutyHeadNotAdmitted,
         "gst_duty_head_not_admitted",
     ),
+    (MasterLedgerCode::NameEmpty, "master_name_empty"),
+    (MasterLedgerCode::NameNotAscii, "master_name_not_ascii"),
+    (
+        MasterLedgerCode::NameControlCharacter,
+        "master_name_control_character",
+    ),
+    (
+        MasterLedgerCode::NameSurroundingWhitespace,
+        "master_name_surrounding_whitespace",
+    ),
+    (
+        MasterLedgerCode::NameRepeatedSpaces,
+        "master_name_repeated_spaces",
+    ),
+    (MasterLedgerCode::NameTooLong, "master_name_too_long"),
+    (MasterLedgerCode::GstinShapeInvalid, "gstin_shape_invalid"),
+    (
+        MasterLedgerCode::GstinCheckCharacterInvalid,
+        "gstin_check_character_invalid",
+    ),
+    (
+        MasterLedgerCode::BatchMixedParents,
+        "master_batch_mixed_parents",
+    ),
+    (
+        MasterLedgerCode::BatchNamesMayBeOneMaster,
+        "master_batch_names_may_be_one_master",
+    ),
     (MasterLedgerCode::LedgerRequired, "ledger_required"),
     (MasterLedgerCode::BatchInvalid, "master_batch_invalid"),
     (MasterLedgerCode::BatchTooLarge, "master_batch_too_large"),
@@ -2075,14 +2103,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
+        69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
         10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 11, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
+        72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
         17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9,
     ]
     .iter()

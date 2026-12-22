@@ -18,7 +18,7 @@
 //! [`judge`] decides; the verdict is appended to the masters journal (the
 //! first terminal verdict of a batch is its last: the journal refuses a later
 //! one), and the answer reports the state, the GUID when found and each check.
-use super::super::super::failure_code::MasterLedgerCode;
+use super::super::super::failure_code::{FailureCode, MasterLedgerCode};
 use super::super::master_ledger::{
     read_pre_image, JournalBatchState, JournalRecord, MasterMark, MasterVerdict, MasterVerdictState,
 };
@@ -245,7 +245,7 @@ struct Recording {
     /// `Ok(true)`: this call appended the verdict. `Ok(false)`: the journal
     /// already held it in the same words. `Err`: it is not recorded, with the
     /// code of what stopped it.
-    verdict: Result<bool, String>,
+    verdict: Result<bool, FailureCode>,
     /// Whether the journal holds Tally's answer for the batch.
     answer_recorded: bool,
 }
@@ -257,6 +257,31 @@ pub(super) fn marks_failure(error: &anyhow::Error) -> String {
             refusal.safe_code().to_string()
         }
         Some(WireRefusal::Unavailable) | None => "read_failed".to_string(),
+    }
+}
+
+/// Why the party master could not be read back. It is told to the caller only
+/// as the status text of that read, never as a refusal, so its own reasons are
+/// not declared codes.
+#[derive(Debug)]
+pub(super) enum PartyReadFailure {
+    PeriodInvalid,
+    PeriodUnsupported,
+    ParentUnsupported,
+    Read(ToolFailure),
+    Unparsed,
+}
+
+impl PartyReadFailure {
+    /// What follows `unavailable:` in the status.
+    pub(super) fn reason(&self) -> &str {
+        match self {
+            Self::PeriodInvalid => "period_invalid",
+            Self::PeriodUnsupported => "period_unsupported",
+            Self::ParentUnsupported => "parent_unsupported",
+            Self::Read(failure) => &failure.code,
+            Self::Unparsed => "unparsed",
+        }
     }
 }
 
@@ -398,8 +423,8 @@ impl Server {
                             status["party_read"] = json!("read");
                             PartyRead::Rows(rows)
                         }
-                        Err(code) => {
-                            status["party_read"] = unavailable(&code);
+                        Err(failure) => {
+                            status["party_read"] = unavailable(failure.reason());
                             PartyRead::Unavailable
                         }
                     }
@@ -429,13 +454,13 @@ impl Server {
         parent: &str,
         boundary: DateBoundaryProfile,
         evidence: &mut Evidence,
-    ) -> Result<Vec<PartyView>, String> {
+    ) -> Result<Vec<PartyView>, PartyReadFailure> {
         let books_from =
             bridge_tally_core::TallyDate::parse(identity.books_from_yyyymmdd().to_string())
-                .map_err(|_| "period_invalid".to_string())?;
+                .map_err(|_| PartyReadFailure::PeriodInvalid)?;
         let period = NativeLedgerExportPeriod::new(boundary, books_from.clone(), books_from)
-            .map_err(|_| "period_unsupported".to_string())?;
-        let part = single_parent_part(parent).ok_or("parent_unsupported".to_string())?;
+            .map_err(|_| PartyReadFailure::PeriodUnsupported)?;
+        let part = single_parent_part(parent).ok_or(PartyReadFailure::ParentUnsupported)?;
         let request = crate::agent::read_profiles::party_ledger_master_for_parent_read(
             identity.company_name(),
             &period,
@@ -444,13 +469,13 @@ impl Server {
         let (xml, read_evidence) = self
             .post_read(identity, request)
             .await
-            .map_err(|failure| failure.code)?;
+            .map_err(PartyReadFailure::Read)?;
         *evidence = combine_evidence(evidence.clone(), read_evidence);
         let parsed = bridge_tally_protocol::parse_native_party_ledger_master_records_with_evidence(
             &xml,
             identity.company_guid(),
         )
-        .map_err(|_| "unparsed".to_string())?;
+        .map_err(|_| PartyReadFailure::Unparsed)?;
         Ok(parsed
             .records
             .iter()
@@ -591,7 +616,7 @@ impl Server {
         unrecorded: Option<&MasterDispatchResponse>,
         answer_recorded: &mut bool,
         read: KindReader<B>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, FailureCode> {
         let data_dir = &self.settings.data_dir;
         // An open verdict the journal already held, in the same words, stays
         // recorded when the lock cannot be taken or the journal cannot be read:
@@ -601,10 +626,10 @@ impl Server {
         let locked = (|| {
             #[cfg(test)]
             if super::super::master_ledger::test_fault_fires("verdict_lock_busy") {
-                return Err("import_admission_busy".to_string());
+                return Err(crate::agent::failure_code::ImportFileCode::AdmissionBusy.into());
             }
             let lock = ExclusiveAdmission::acquire(data_dir)?;
-            let journal = read(data_dir).map_err(|error| error.code().to_string())?;
+            let journal = read(data_dir).map_err(|error| error.journal_code())?;
             Ok((lock, journal))
         })();
         let (lock, journal) = match locked {
@@ -614,7 +639,7 @@ impl Server {
         };
         let held = journal
             .state(state.batch.batch_id())
-            .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
+            .ok_or(MasterLedgerCode::BatchNotFound)?;
         *answer_recorded = held.response.is_some();
         if let (Some(response), false) = (unrecorded, *answer_recorded) {
             append(
@@ -622,14 +647,14 @@ impl Server {
                 &lock,
                 JournalRecord::<B>::DispatchResponse(response.clone()),
             )
-            .map_err(|error| error.code().to_string())?;
+            .map_err(|error| error.journal_code())?;
             *answer_recorded = true;
         }
         if held.verdict.as_ref() == Some(&verdict) {
             return Ok(false);
         }
         append(data_dir, &lock, JournalRecord::<B>::Verdict(verdict))
-            .map_err(|error| error.code().to_string())?;
+            .map_err(|error| error.journal_code())?;
         Ok(true)
     }
 }
@@ -691,7 +716,7 @@ fn verification_result(
         "note": settled_note(judgement.state()),
     });
     if let Err(code) = &recorded.verdict {
-        result["verification"]["verdict_record_error"] = json!(code);
+        result["verification"]["verdict_record_error"] = json!(code.as_str());
     }
     if counters.is_none() {
         // A read-back with no recorded answer has no counters of its own, and

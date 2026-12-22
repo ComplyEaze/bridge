@@ -1521,7 +1521,7 @@ failure_codes! {
         RoundOffTooLarge = "invoice_round_off_too_large",
         /// The party's amount is not the sum of the other legs.
         PartyAmountDoesNotClose = "invoice_party_amount_does_not_close",
-        /// The party has a GSTIN in force, and its GST registration type is not Regular.
+        /// The party has a GSTIN in force, and its reported GST registration type is not Regular.
         PartyNotRegular = "invoice_party_not_regular",
         /// The sources of the party's GSTIN disagree, or do not settle it.
         PartyGstinUnsettled = "invoice_party_gstin_unsettled",
@@ -1533,7 +1533,8 @@ failure_codes! {
         PartyRegistrationTypeNotReported = "invoice_party_registration_type_not_reported",
         /// The party's GSTIN is not a valid one.
         PartyGstinInvalid = "invoice_party_gstin_invalid",
-        /// The party's entry in force names no GSTIN, and its type is not an unregistered one.
+        /// The party's entry in force names no GSTIN, and its reported type is not an unregistered
+        /// one.
         PartyGstinMissing = "invoice_party_gstin_missing",
         /// The party's GSTIN is the company's own.
         PartyGstinIsCompanyOwn = "invoice_party_gstin_is_company_own",
@@ -1553,8 +1554,8 @@ failure_codes! {
         NumberAlreadyUsedWithIrn = "invoice_number_already_used_with_irn",
         /// The invoice verified as posted that the number control looks for is not in the answer.
         NumberControlMissing = "invoice_number_control_missing",
-        /// An invoice stands as sent, none is verified as posted, and the book is not known to be
-        /// empty.
+        /// An invoice of this class (a sale, a credit note, a debit note or a purchase) stands as
+        /// sent, none of the class is verified as posted, and the book is not known to be empty.
         NumberControlUnavailable = "invoice_number_control_unavailable",
         /// A ledger's GUID holds a character the read's filter cannot name.
         LedgerGuidUnnameable = "invoice_ledger_guid_unnameable",

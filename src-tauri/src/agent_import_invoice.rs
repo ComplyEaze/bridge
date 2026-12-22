@@ -1710,6 +1710,22 @@ fn admission_of(verdict: Verdict) -> InvoiceAdmission {
     }
 }
 
+/// What the re-read before a post answers when the invoice is refused again: the first
+/// refusal under its own code.
+fn recheck_refusal(refusals: &[InvoiceRefusal]) -> super::super::ToolFailure {
+    match refusals.first() {
+        // The month and why travel with this code alone (#628).
+        Some(InvoiceRefusal {
+            code,
+            detail: RefusalDetail::Value(detail),
+        }) if *code == PurchaseRefusalCode::SupplierBillsNotChecked.into() => {
+            super::super::ToolFailure::from(*code).with_supplier_bills(detail.clone())
+        }
+        Some(first) => super::super::ToolFailure::from(first.code),
+        None => masters_changed(NOT_RECORDED),
+    }
+}
+
 impl super::super::Server {
     /// Read the invoice's masters again. The invoice must be admitted again
     /// (every leg's group and duty head, the type's series, the number still
@@ -1747,18 +1763,7 @@ impl super::super::Server {
                 // The refusal's own code is the answer: a number now in use is not
                 // "a master changed", and a rebuild would only be refused again.
                 Err(InvoiceAdmission::Refused(refusals)) => {
-                    return Err(match refusals.first() {
-                        // The month and why travel with this code alone (#628).
-                        Some(InvoiceRefusal {
-                            code,
-                            detail: RefusalDetail::Value(detail),
-                        }) if *code == PurchaseRefusalCode::SupplierBillsNotChecked.into() => {
-                            super::super::ToolFailure::from(*code)
-                                .with_supplier_bills(detail.clone())
-                        }
-                        Some(first) => super::super::ToolFailure::from(first.code),
-                        None => masters_changed(NOT_RECORDED),
-                    });
+                    return Err(recheck_refusal(&refusals));
                 }
             };
         let now = fresh

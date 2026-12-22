@@ -353,6 +353,42 @@ fn a_purchase_is_classified_by_its_own_groups_under_its_own_codes() {
     );
 }
 
+/// The re-read before a post and the endpoint queue both name the month a supplier's bill could
+/// not be checked in, and neither carries another refusal's detail as if it were that month.
+#[test]
+fn only_the_supplier_bill_refusal_names_its_month_at_the_post() {
+    let month = "20260401 to 20260430: supplier_bills_month_too_large";
+    let bills = || refuse_value(PurchaseRefusalCode::SupplierBillsNotChecked, month);
+    let other = || refuse_value(InvoiceRefusalCode::NumberAlreadyUsed, month);
+    let recheck = |refusals: &[InvoiceRefusal]| {
+        let failure = recheck_refusal(refusals);
+        let named = failure
+            .read_detail
+            .and_then(|detail| detail.supplier_bills.clone());
+        (failure.code, named)
+    };
+    assert_eq!(
+        recheck(&[bills(), other()]),
+        (
+            "purchase_supplier_bills_not_checked".to_string(),
+            Some(month.to_string())
+        )
+    );
+    assert_eq!(
+        recheck(&[other(), bills()]),
+        ("invoice_number_already_used".to_string(), None)
+    );
+    let queued = |refusal| queued_refusal(Verdict::Refused(vec![refusal]));
+    assert!(matches!(
+        queued(bills()),
+        ApprovedImportAdmissionError::SupplierBillsNotChecked { detail } if detail == month
+    ));
+    assert!(matches!(
+        queued(other()),
+        ApprovedImportAdmissionError::InvoiceRefused { code } if code == "invoice_number_already_used"
+    ));
+}
+
 /// The pairs of `PURCHASE_CODES` as text: a pair that moved to another code, which the table
 /// alone cannot show, fails here.
 #[test]

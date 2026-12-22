@@ -688,13 +688,11 @@ async fn read_voucher_type_pair(
         .require_stable(PairedReadValidationError::MastersCollection)
 }
 
-/// Admits one kind's read: on the master mark, or past it, for stock groups and
-/// stock items, on that kind's own census (#2753). The other sized kinds have
-/// no census request captured from a live Tally yet, so past the mark they
-/// refuse as they did. A mark refusal or a transport failure is the outer
+/// Admits one kind's read: on the master mark, or past it, on that kind's own
+/// census (#2753). A mark refusal or a transport failure is the outer
 /// error; what a census found and refused is returned inside, so the closing
 /// extent is read before it and a book that moved mid-census is reported as
-/// moved. An empty census refuses for both kinds: it cannot be told from a
+/// moved. An empty census refuses for every kind: it cannot be told from a
 /// company Tally no longer has open (what a closed one answers to these requests
 /// is not measured), and an estimate of zero bytes would admit nothing.
 async fn admit_masters_read(

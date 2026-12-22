@@ -620,36 +620,33 @@ its read in memory and a later page continues from it while the extent is
 unchanged (`snapshot`, `snapshot_id`, `listing_snapshot_changed`), as
 `trial_balance` does.
 
-Godowns, units, cost centres and cost categories are read whole only when the master-alteration
-mark (`ALTMSTID`) times an assumed worst-case row for that kind fits 16 MB. The
-mark counts the masters of every kind, so a book with few of this kind can be
-refused. That admits a mark of at most 1,152 for godowns, 1,168 for units,
-1,160 for stock groups, 489 for stock items (their row is allowed for several dated entries: a row is refused past 16,344 UTF-16 units, about seven further GST entries of the measured size, against 4,373 measured, whatever its state rows), 1,037 for cost centres and 1,264 for cost categories; a book past the mark of godowns, units, cost centres or cost categories is refused before any collection request
-as `masters_too_large`, with `size` (`master_alter_id`, `estimated_bytes`,
-`limit_bytes`, and `limit_master_alter_id`, the largest mark this kind would be
-read at). Retrying refuses again. Both stock-heavy client books measured, with
-marks of about 100,000 and 300,000, refuse godowns and units (cost centres and categories were not tried on them, nor
-were counted stock groups and stock items); how common such
-marks are across live books is unmeasured (protocol reference §12a.12). `voucher_types` and `groups` have no size check
+Every kind but `voucher_types` and `groups` is read whole only when the master-alteration
+mark (`ALTMSTID`) times an assumed worst-case row for that kind fits 16 MB, or, past that mark,
+when a count of the kind does. The mark counts the masters of every kind, so it says little about
+one kind. The limit, on the mark and on the count alike, is 1,152 godowns, 1,168 units,
+1,160 stock groups, 489 stock items (their row is allowed for several dated entries: a row is refused past 16,344 UTF-16 units, about seven further GST entries of the measured size, against 4,373 measured, whatever its state rows), 1,037 cost centres and 1,264 cost categories.
+Both stock-heavy client books measured, with marks of about 100,000 and 300,000, are past every
+one of these marks; the counted read was not tried on them, and how common such marks are across
+live books is unmeasured (protocol reference §12a.12). `voucher_types` and `groups` have no size check
 before the read: voucher types keep the policy of Bridge's other voucher-type
 read (their second, numbering read is likewise sent with no size check), and groups that of the group read `profit_and_loss` and `balance_sheet`
 make.
 
-Past its mark a stock-group or stock-item list is counted instead of refused: the kind is
-first counted by AlterID span, in slices of 4,000 AlterIDs (a mark of at most 400,000), with
-the same requests `stock_summary` counts with, and the count admits the same single read: at
-most 1,160 stock groups or 489 stock items. So a book with a mark of 100,000 sends 25 counting
-requests before the read. More are refused before the read as `masters_too_large`, with
-`counted_items` and `limit_items` in `size` (for stock groups too; `limit_master_alter_id`
-then carries the same limit). A count Bridge refuses is reported as
-`masters_census_refused`, with its own code in `error.cause`: a mark past 400,000, a slice
-holding more rows than its span, a GUID in two slices, or `stock_census_slice_invalid` for an
-answer that did not read, that repeats a GUID or that is another company's. (A request
-that fails on the way is `masters_read_failed`, as for any read.) A count of none is refused too
-(`stock_item_span_census_empty`, `stock_group_span_census_empty`), because it cannot be told
-from a company Tally no longer has open (what a closed company answers to these requests is not
-measured). So a company past the mark that holds no stock group or no stock item is refused,
-where one under the mark lists none.
+Past the limit mark the kind is first counted by AlterID span, in slices of 4,000 AlterIDs (a
+mark of at most 400,000), and a count within the limit admits the same single read. So a book
+with a mark of 100,000 sends 25 counting requests before the read. For stock groups and stock
+items these are the requests `stock_summary` counts with. A larger count is refused before the
+read as `masters_too_large`, with `size` (`master_alter_id`, `estimated_bytes`, `limit_bytes`,
+`counted_items`, and `limit_items`, which `limit_master_alter_id` repeats). Retrying refuses
+again. A count Bridge refuses is reported as `masters_census_refused`, with its own code in
+`error.cause`, which names the kind: a mark past 400,000 (`godown_span_too_many_slices`), a slice
+holding more rows than its span, a GUID in two slices, or, as `godown_census_slice_invalid`, an
+answer that did not read, that repeats a GUID or that is another company's (stock groups and
+stock items share `stock_census_slice_invalid`). (A request that fails on the way is
+`masters_read_failed`, as for any read.) A count of none is refused too
+(`godown_span_census_empty`), because it cannot be told from a company Tally no longer has open
+(what a closed company answers to these requests is not measured). So a company past the mark that
+holds none of the kind is refused, where one under the mark lists none.
 
 A read returning any other number of rows than were counted refuses as
 `masters_bound_premise_violated`. A refused count, a count over the limit and such a read are
@@ -658,8 +655,10 @@ item count is not compared, so a count that came out too low is found only after
 read, by that difference. Such a list may be larger than the 16 MB it was admitted for; the transport stops reading at 32 MiB whatever the
 count, and stopping there can leave Tally busy. The counted read is PARTIAL: it is tested on
 captured counts and lists that come from different synthetic books, joined, cut or repeated to
-match in the tests, and has not been run against a live book. The other sized kinds have no
-counting request captured from a live Tally, so they still refuse past their mark.
+match in the tests, and has not been run against a live book. The counting
+requests for godowns, units, cost centres and cost categories were sent by a lab script to one
+synthetic book on TallyPrime 7.2 Silver, which holds one or two of each; Bridge itself has not
+sent them, and in the tests those four kinds' counts are cut from the captured lists.
 
 The size rests on premises that are checked after the read, not assumed. For
 every kind but `groups`, each row's length is checked against the assumed

@@ -231,14 +231,15 @@ pub(crate) fn check_stock_premise(
     Ok(())
 }
 
-/// The stock censuses' limits (#1233): the ledger census's own slice width and slice count, both
+/// The master censuses' limits (#1233, #2753): the ledger census's own slice width and slice count, both
 /// UNVERIFIED as that census's are, so they cover a mark of 400,000. A slice holds at most its width in rows. A captured stock-item census
 /// row (BRIDGE STOCK LAB, `STOCK_CAPTURE_PROVENANCE.md`) is about 496 bytes as received: 228
 /// characters besides its name, which it carries once, with no language list. With a name of 128
 /// characters, each escaped to six, a row is at most 2 x (228 + 6 x 128) = 1,992 bytes, so a full
 /// slice of 4,000 is about 8 MB, half the masters budget. PARTIAL: one book, short names, no
-/// aliases; a stock-group row was the same shape.
-const STOCK_CENSUS_LIMITS: CensusLimits = CensusLimits {
+/// aliases; a stock-group row was the same shape, and so, on another synthetic book, were a godown,
+/// a unit, a cost category and a cost centre.
+const MASTER_CENSUS_LIMITS: CensusLimits = CensusLimits {
     slice_width: LEDGER_CENSUS_SLICE_WIDTH_UNVERIFIED,
     max_slices: LEDGER_CENSUS_MAX_SLICES_UNVERIFIED,
 };
@@ -356,7 +357,7 @@ pub(super) async fn count_by_span<C: MasterCensus + Copy>(
     none_is_a_count: bool,
     evidence: &mut RuntimeReadEvidence,
 ) -> anyhow::Result<Result<u64, &'static str>> {
-    let plan = match CensusPlan::<C>::new(mark, STOCK_CENSUS_LIMITS) {
+    let plan = match CensusPlan::<C>::new(mark, MASTER_CENSUS_LIMITS) {
         Ok(plan) => plan,
         Err(error) => return Ok(Err(error.safe_code())),
     };

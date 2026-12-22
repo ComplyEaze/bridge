@@ -1736,9 +1736,9 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              worst-case row of this kind is over ComplyEaze Bridge's response budget \
              (`size.limit_bytes`), so the list was not requested. The mark also counts \
              masters of every other kind, so a company with fewer masters of this kind may \
-             be refused. With `size.counted_items` (stock groups and stock items), the masters \
-             of this kind were counted instead: `size.estimated_bytes` is that count times the \
-             row, and there are more than one read is admitted for (`size.limit_items`). \
+             be refused. With `size.counted_items`, the masters of this kind were counted \
+             instead: `size.estimated_bytes` is that count times the row, and there are more \
+             than one read is admitted for (`size.limit_items`). \
              A larger book refuses; retrying this call refuses again.",
         ),
         // #2753: the census that counts a kind past its mark could not finish.
@@ -1746,12 +1746,12 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
             "The company's master-alteration mark is past what one read of this kind is \
              admitted at, and ComplyEaze Bridge could not count the masters of this kind \
              instead, so the list was not requested; `error.cause` names why (a census slice \
-             holding more rows than its span, a GUID in two slices, none found, or, as \
-             `stock_census_slice_invalid`, an answer that did not read, that repeats a GUID or \
-             that is another company's). A mark past 400,000 always refuses (`stock_item_span_too_many_slices`, \
-             `stock_group_span_too_many_slices`), so calling again will not help. None found \
-             (`stock_item_span_census_empty`, `stock_group_span_census_empty`) refuses every time \
-             for a company that holds none of the kind. Otherwise check \
+             holding more rows than its span, a GUID in two slices, none found, or, as a \
+             cause ending `_census_slice_invalid`, an answer that did not read, that repeats a \
+             GUID or that is another company's). A mark past 400,000 always refuses (a cause \
+             ending `_span_too_many_slices`), so calling again will not help. None found (a \
+             cause ending `_span_census_empty`) refuses every time for a company that holds \
+             none of the kind. Otherwise check \
              that the company is open in Tally and unchanged, then call again once.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,

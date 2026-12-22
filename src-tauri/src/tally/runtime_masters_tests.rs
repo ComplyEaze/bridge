@@ -406,6 +406,12 @@ fn the_admission_edge_is_the_largest_mark_that_fits_and_the_next_refuses() {
                 && estimated_bytes == (largest + 1) * row_bytes
                 && limit_master_alter_id == largest
         ));
+        assert_eq!(
+            admit_masters_size(kind, largest + 1)
+                .unwrap_err()
+                .safe_code(),
+            "masters_too_large"
+        );
     }
     assert!(!sized_before_the_read(NativeMasterKind::VoucherTypes));
     // A mark so large that its product would overflow refuses; it never wraps.
@@ -557,40 +563,13 @@ async fn groups_are_read_by_the_group_snapshot_with_no_size_admission() {
     assert_eq!(dispatched, 18);
 }
 
-#[tokio::test]
-async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
-    // Stock groups and stock items are counted past the mark instead (#2753).
-    let refused_on_the_mark: Vec<_> = SIZED_KINDS
-        .into_iter()
-        .filter(|kind| !COUNTED_KINDS.contains(kind))
-        .collect();
-    assert_eq!(refused_on_the_mark.len(), 0);
-    for kind in refused_on_the_mark {
-        let mark = largest_admitted_mark(kind) + 1;
-        let (result, dispatched) =
-            run(opening(extent_with_mark(mark)), MastersKind::Native(kind)).await;
-
-        let error = result.expect_err("refused");
-        let row_bytes = u64::try_from(masters_worst_row_bytes(kind)).unwrap();
-        assert!(
-            matches!(
-                cause::<MastersReadError>(&error),
-                Some(MastersReadError::TooLarge {
-                    master_alter_id,
-                    estimated_bytes,
-                    limit_bytes: 16_000_000,
-                    ..
-                }) if *master_alter_id == mark && *estimated_bytes == mark * row_bytes
-            ),
-            "{kind:?}: {error:?}"
-        );
-        assert_eq!(
-            cause::<MastersReadError>(&error).map(MastersReadError::safe_code),
-            Some("masters_too_large")
-        );
-        // Mode probe, identity and the opening extent: no collection request.
-        assert_eq!(dispatched, 7, "{kind:?}");
+/// No sized kind is refused on the mark alone: each is counted past it (#2753).
+#[test]
+fn every_sized_kind_is_counted_past_its_mark() {
+    for kind in SIZED_KINDS {
+        assert!(COUNTED_KINDS.contains(&kind), "{kind:?}");
     }
+    assert_eq!(COUNTED_KINDS.len(), SIZED_KINDS.len());
 }
 
 /// The kinds counted by their own census past the mark (#2753).

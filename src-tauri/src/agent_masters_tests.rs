@@ -435,7 +435,7 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     let items =
         MASTERS_RESPONSE_BUDGET_BYTES / masters_worst_row_bytes(NativeMasterKind::StockItems);
     assert_eq!(items, 489);
-    assert!(description.contains(&format!("{items} for stock items")));
+    assert!(description.contains(&format!("{items} stock items (the item row")));
     // The ITC element goes out under the name of its meaning, with what is and
     // is not known; the old claim and the ledger's key are not used for items.
     assert!(description.contains("`ineligible_itc` (Tally's `GSTINELIGIBLEITC` as sent"));
@@ -448,8 +448,7 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     // The kind's reach, its cut-off and what is unmeasured.
     assert!(description.contains("refused past 16,344 UTF-16 units"));
     assert!(description.contains(
-        "a request per 4,000 AlterIDs, to a mark of 400,000) and read if the count is at most \
-         1,160 or 489"
+        "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. A larger count refuses"
     ));
     assert!(description.contains("The counted read has not been run against a live book."));
     assert!(!description.contains("stock item count instead"));
@@ -845,6 +844,50 @@ async fn a_book_too_large_for_a_whole_read_is_refused_with_its_size() {
     // Identity, the runtime read's mode probe, identity and extent, one census
     // slice and the closing extent: no list request.
     assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4);
+}
+
+/// Past its mark each of these kinds is counted, read, and refused under its own
+/// code, never a stock one (#2753).
+#[tokio::test]
+async fn a_book_past_the_mark_is_counted_under_the_code_of_the_kind_asked_for() {
+    // One past the largest limit of the four.
+    let over = 1_265;
+    for (kind, tag, empty) in [
+        ("godowns", "GODOWN", "godown_span_census_empty"),
+        ("units", "UNIT", "unit_span_census_empty"),
+        (
+            "cost_centres",
+            "COSTCENTRE",
+            "cost_centre_span_census_empty",
+        ),
+        (
+            "cost_categories",
+            "COSTCATEGORY",
+            "cost_category_span_census_empty",
+        ),
+    ] {
+        let before_the_census = through_opening_extent(14, over).len();
+        let list = capture(kind);
+        let rows = list.matches(&format!("<{tag} NAME=")).count();
+        assert!(rows > 0, "{kind}");
+        let mut plans = first_page_plans_at(list, 14, over);
+        plans.insert(before_the_census, census_answer(kind, tag, rows));
+        let sent = plans.len();
+        let one = OneServer::spawn(plans);
+        let response = one.call(args(kind, 0, 500, None)).await;
+        assert_eq!(result(&response)["total"], rows, "{kind}");
+        assert_eq!(one.requests(), sent, "{kind}");
+
+        let mut plans = through_opening_extent(14, over);
+        plans.push(census_answer(kind, tag, 0));
+        pair(&mut plans, xml(extents(14, over)));
+        let sent = plans.len();
+        let one = OneServer::spawn(plans);
+        let refused = one.call(args(kind, 0, 500, None)).await;
+        assert_eq!(error(&refused)["code"], "masters_census_refused", "{kind}");
+        assert_eq!(error(&refused)["cause"], empty);
+        assert_eq!(one.requests(), sent, "{kind}");
+    }
 }
 
 #[tokio::test]

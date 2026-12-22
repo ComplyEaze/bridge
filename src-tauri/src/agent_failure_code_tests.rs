@@ -2221,6 +2221,18 @@ fn a_tool_failure_from_a_declared_code_carries_its_string() {
 /// Every declared code is one the receipt keeps as it stands: 1 to 64 bytes of lower-case ASCII
 /// letters, digits and underscores, with no colon, so the receipt never drops a declared code. No
 /// two variants, in the same enum or in two, share a string.
+/// The judge declares the text the read admission gives, so the two must stay one text.
+#[test]
+fn the_judges_dispatch_code_is_the_read_admissions_text() {
+    let refused =
+        crate::tally::agent_read_request::AgentReadRequest::parse("<ENVELOPE/>".to_string())
+            .unwrap_err();
+    assert_eq!(
+        InvoiceJudgeCode::DispatchForbidden.as_str(),
+        refused.to_string()
+    );
+}
+
 #[test]
 fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     let mut seen = std::collections::BTreeSet::new();

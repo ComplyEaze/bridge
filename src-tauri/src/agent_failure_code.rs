@@ -1328,12 +1328,13 @@ failure_codes! {
     /// Why an answer to one of an invoice's reads could not be used
     /// (`agent_import_invoice_wire.rs`, `agent_import_invoice_hsn.rs`).
     pub(crate) enum InvoiceReadCode {
-        /// The answer is not the XML its reader takes: it does not parse, does not close, or holds a
-        /// value its reader does not know.
+        /// The answer is not the XML its reader takes: it does not parse or close, has another shape,
+        /// or lacks a value its reader needs or holds one it does not know.
         Malformed = "invoice_read_malformed",
         /// A field that is read once stands more than once in one row.
         FieldRepeated = "invoice_read_field_repeated",
-        /// The answer states its status more than once.
+        /// The answer states its status more than once, where the reader counts it; the readers of
+        /// the ledger rates, groups, company and tax units say `StatusNotSuccess` for that.
         StatusRepeated = "invoice_read_status_repeated",
         /// The answer does not state success.
         StatusNotSuccess = "invoice_read_status_not_success",
@@ -1361,9 +1362,9 @@ failure_codes! {
         LedgerRatesCompanyMismatch = "invoice_ledger_rates_company_mismatch",
         /// A row of the ledger rates listing has no name.
         LedgerRatesRowUnnamed = "invoice_ledger_rates_row_unnamed",
-        /// A rate of the ledger rates listing names no duty head.
+        /// A rate of a ledger the invoice names has no duty head.
         LedgerRatesHeadUnnamed = "invoice_ledger_rates_head_unnamed",
-        /// Two rows of the ledger rates listing carry one name.
+        /// Two rows of the ledger rates listing carry the name of one ledger the invoice names.
         LedgerRatesNameRepeated = "invoice_ledger_rates_name_repeated",
         /// The groups' HSN/SAC listing holds no group.
         GroupHsnListingEmpty = "invoice_group_hsn_listing_empty",
@@ -1388,12 +1389,13 @@ failure_codes! {
     /// Why an invoice's judge could not go on, apart from an answer it could not use
     /// (`agent_import_invoice.rs`).
     pub(crate) enum InvoiceJudgeCode {
-        /// The answers in hand are not the ones the judge's own plan asks for.
+        /// The judge's own plan does not hold: the answers in hand are not the ones it asks for, or
+        /// the voucher has no invoice class or no months to read, which it was built to have.
         PlanInconsistent = "invoice_read_plan_inconsistent",
-        /// The number control cannot be used: the journal's record of it could not be read, its date
-        /// lies in no financial year, or its number cannot be read by.
+        /// The number control cannot be used: the journal's record of it could not be read, there is
+        /// none to read, its date lies in no financial year, or its number is not one Bridge takes.
         NumberControlUnreadable = "invoice_number_control_unreadable",
-        /// The journal's record of a stopped invoice could not be read.
+        /// The journal's record of a stopped invoice could not be read, or its lock not taken.
         StopUnreadable = "invoice_stop_unreadable",
         /// A request the judge planned is not an admitted read (`tally::agent_read_request`).
         DispatchForbidden = "agent_write_dispatch_forbidden",

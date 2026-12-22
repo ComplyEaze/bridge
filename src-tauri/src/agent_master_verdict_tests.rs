@@ -2875,6 +2875,15 @@ fn each_reason_text_is_the_pinned_one() {
     assert_eq!(declared, pinned);
 }
 
+/// Two reasons with one text could not be told apart in the answer or the
+/// journal, and the list above would accept them once it was written to match.
+#[test]
+fn no_two_reasons_share_a_text() {
+    let texts: std::collections::BTreeSet<_> =
+        Reason::ALL.iter().map(|reason| reason.as_str()).collect();
+    assert_eq!(texts.len(), Reason::ALL.len());
+}
+
 /// Each reason the order was not measured for leads to the step that says so,
 /// and no other reason does.
 #[test]

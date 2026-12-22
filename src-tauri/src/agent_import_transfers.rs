@@ -421,7 +421,7 @@ pub(super) const TRANSFER_VIEW_REFUSED_MESSAGE: &str = "Nothing was sent. Comply
 /// The company number and book start recorded by the batch in
 /// `blocking_batch_id`, or null when its record holds none or could not be read.
 const BLOCKING_BATCH_COMPANY: &str = "blocking_batch_company";
-const OTHER_PART_STEP: &str = "A company split by year has the same GUID in both parts, so these may be two parts of one company, and whether that voucher is also in this company's books is not established. Before any step above, ask the user to look for it there. If it is not there, stop and tell the user: ComplyEaze Bridge can neither skip that row nor build it while that batch holds it. verify_import on that batch needs the company it was built for to be open.";
+const OTHER_PART_STEP: &str = "A company split by year has the same GUID in both parts, so these may be two parts of one company. Whether this company's books hold a voucher for the rows listed in skipped_rows is not established: before any step above, ask the user to look for them there. If one is not there, this refusal still stands: stop and ask the user what to do about that row. verify_import on that batch fails unless the company it was built for is open.";
 
 /// A refusal made when a batch is sent, not when it is built.
 const NOTHING_SENT: &str =

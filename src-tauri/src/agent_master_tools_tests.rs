@@ -1479,6 +1479,44 @@ async fn a_sent_batch_whose_company_is_not_loaded_says_to_load_the_same_companie
     assert_eq!(journal_bytes(directory.path()), before);
 }
 
+/// A sent batch whose company is loaded under another name than the batch
+/// recorded is not read back either: the answer names the mismatch, and it
+/// sends and writes nothing.
+#[tokio::test]
+async fn a_sent_batch_whose_company_was_renamed_is_not_read_back() {
+    let renamed = companies().replace(COMPANY, "Synthetic Renamed Lab");
+    assert_ne!(renamed, companies());
+    let simulator = SequenceSimulator::spawn(with_sentinel(vec![
+        xml(renamed.clone()),
+        status(),
+        xml(renamed),
+        status(),
+    ]))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let sent_batch = dispatched_batch_in(directory.path(), LEDGER, GUID);
+    let before = journal_bytes(directory.path());
+    let response = posting(
+        &ScriptedApproval::approving(),
+        server.call_tool(
+            "post_ledger_creates",
+            json!({"batch_id": sent_batch.batch_id}),
+        ),
+    )
+    .await;
+    let observed = sent(simulator);
+    assert!(!create_was_sent(&observed, &expected_request()));
+    let answered = result(&response);
+    assert_eq!(answered["state"], "reconciliation_required", "{response}");
+    assert_eq!(
+        answered["verification"],
+        json!({"attempted": false, "error": {"code": "company_identity_mismatch"}})
+    );
+    assert_eq!(answered["next_step"], verify::NEXT_LOAD_SAME_COMPANIES);
+    assert_eq!(journal_bytes(directory.path()), before);
+}
+
 /// One row of the table of next steps: the step a path gives, the one it should
 /// give, and whether it must tell the person to create nothing by hand meanwhile.
 struct StepRow {

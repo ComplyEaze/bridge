@@ -2217,9 +2217,10 @@ fn the_tools_and_the_post_queue_refuse_education_in_the_same_words() {
     assert!(require_licensed_mode(DateBoundaryProfile::ModeAgnostic).is_ok());
 }
 
-/// A preview for an endpoint that is not on this computer is refused with its declared code.
+/// The check that gives a preview its Tally address refuses one that is not this computer. A
+/// whole preview does not reach it: the company read before it goes to the same address.
 #[test]
-fn a_preview_for_an_endpoint_off_this_computer_is_refused() {
+fn the_preview_address_check_refuses_an_endpoint_off_this_computer() {
     let directory = tempfile::tempdir().unwrap();
     let origin = |address: &str| {
         server_at(address.parse().unwrap(), directory.path()).master_preview_origin()
@@ -2632,6 +2633,8 @@ where
 {
     let simulator = SequenceSimulator::spawn(with_sentinel(before_approval())).unwrap();
     let directory = tempfile::tempdir().unwrap();
+    // The holder writes a lapse note only where this folder exists; a voucher build makes it.
+    std::fs::create_dir(directory.path().join("imports")).unwrap();
     let server = server_at(simulator.address(), directory.path());
     let (batch, args) = saved_batch(&server, LEDGER);
     let before = journal_bytes(directory.path());
@@ -2669,6 +2672,10 @@ where
         "the held approval is redeemed, not asked"
     );
     assert!(!server.post_approvals.holds(&batch.batch_id));
+    // The holder's take and the post's own check refuse with the same code, so the note tells
+    // them apart: the take would have written `approval_binding_changed`.
+    let note = server.post_approvals.lapse_note(&batch.batch_id).unwrap();
+    assert_eq!(note["reason"], "post_refused_before_intent", "{note}");
     assert_eq!(observed.len(), before_approval().len(), "no POST");
     assert_eq!(journal_bytes(directory.path()), before);
 }

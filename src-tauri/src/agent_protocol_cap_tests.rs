@@ -134,3 +134,26 @@ fn a_response_may_fill_the_limit_with_its_newline_and_no_more() {
         Err(AgentResponseCode::TooLarge.into())
     );
 }
+
+/// The number a refusal goes out with: a cancelled request and an unknown method
+/// have their own, and any other refusal is an invalid parameter.
+#[tokio::test]
+async fn a_refusal_goes_out_with_the_number_of_its_kind() {
+    let directory = tempfile::tempdir().unwrap();
+    let server = server(directory.path());
+    for (code, number) in [
+        (FailureCode::from(ToolRequestCode::RequestCancelled), -32800),
+        (ProtocolCode::MethodNotFound.into(), -32601),
+        (ProtocolCode::AlreadyInitialized.into(), -32602),
+    ] {
+        let mut output = Vec::new();
+        finish_response(&server, &mut output, json!(7), Err(code), None, None, false)
+            .await
+            .unwrap();
+        let response: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(
+            response["error"],
+            json!({"code": number, "message": code.as_str()})
+        );
+    }
+}

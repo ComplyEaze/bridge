@@ -416,3 +416,51 @@ fn the_stock_group_slice_request_is_the_stock_item_shape_over_stock_groups() {
         .iter()
         .all(|code| code.starts_with("stock_group_span_")));
 }
+
+/// Holds one kind's census to its captures: the last slice of each plan is, byte for byte, a
+/// request sent to a synthetic lab book on TallyPrime 7.2 Silver on 22 Dec 2026 and answered with
+/// that kind's rows (#2753), and every refusal names that kind.
+fn assert_sent_live<C: MasterCensus + Copy + std::fmt::Debug>(
+    sent_live: [(u64, u64, usize, &str); 2],
+    codes: &str,
+) {
+    for (mark, slice_width, bytes, sha256) in sent_live {
+        let limits = CensusLimits {
+            slice_width,
+            max_slices: 2,
+        };
+        let plan = CensusPlan::<C>::new(mark, limits).unwrap();
+        let sent = crate::encode_tally_xml_request_utf16le(&render_master_census_slice_request(
+            &ValidatedCompanyName::new("BRIDGE FEATURES LAB").unwrap(),
+            plan.slices().last().unwrap(),
+        ));
+        assert_eq!((sent.len(), sha256_hex(&sent).as_str()), (bytes, sha256));
+    }
+    let refusals = every_refusal::<C>().map(CensusError::safe_code);
+    assert_eq!(
+        refusals.iter().collect::<HashSet<_>>().len(),
+        refusals.len()
+    );
+    assert!(refusals.iter().all(|code| code.starts_with(codes)));
+}
+
+#[test]
+fn the_godown_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<Godowns>(
+        [
+            (
+                4_000,
+                4_000,
+                1268,
+                "566aebc752d0b01f9003923622ede219c3edbe23b3155026e81be777d3f69a3c",
+            ),
+            (
+                100,
+                99,
+                1268,
+                "297c9f51aaa18c7ad08565473d609dca90166b13a05eea7879d4d617340ce250",
+            ),
+        ],
+        "godown_span_",
+    );
+}

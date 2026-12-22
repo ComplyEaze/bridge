@@ -794,29 +794,57 @@ async fn groups_come_from_the_group_snapshot_with_their_own_row_shape() {
     assert_eq!(one.requests(), FIRST_PAGE_REQUESTS);
 }
 
+/// A census answer of `count` rows: the captured list of `kind` with its first
+/// row, `count` times, each cut to its name and its company's GUID and given its
+/// own GUID, the shape a live census answer had (#2753).
+fn census_answer(kind: &str, tag: &str, count: usize) -> ScenarioPlan {
+    let list = capture(kind);
+    let start = list.find(&format!("<{tag} NAME=")).unwrap();
+    let opening = &list[start..=start + list[start..].find('>').unwrap()];
+    let end = list.find("</COLLECTION>").unwrap();
+    let rows: String = (1..=count)
+        .map(|n| {
+            format!(
+                "{opening}<GUID TYPE=\"String\">{GUID}-{n:08x}</GUID>\
+                 <BRIDGECOMPANYGUID TYPE=\"String\">{GUID}</BRIDGECOMPANYGUID></{tag}>"
+            )
+        })
+        .collect();
+    xml(format!("{}{rows}{}", &list[..start], &list[end..]))
+}
+
 #[tokio::test]
 async fn a_book_too_large_for_a_whole_read_is_refused_with_its_size() {
-    let mark = u64::try_from(
+    let largest = u64::try_from(
         MASTERS_RESPONSE_BUDGET_BYTES / masters_worst_row_bytes(NativeMasterKind::Godowns),
     )
-    .unwrap()
-        + 1;
-    let one = OneServer::spawn(through_opening_extent(14, mark));
+    .unwrap();
+    let over = largest + 1;
+    let mut plans = through_opening_extent(14, over);
+    plans.push(census_answer(
+        "godowns",
+        "GODOWN",
+        usize::try_from(over).unwrap(),
+    ));
+    pair(&mut plans, xml(extents(14, over)));
+    let one = OneServer::spawn(plans);
     let refused = one.call(args("godowns", 0, 500, None)).await;
     let refusal = error(&refused);
     assert_eq!(refusal["code"], "masters_too_large");
-    assert_eq!(refusal["size"]["master_alter_id"], mark);
+    assert_eq!(refusal["size"]["master_alter_id"], over);
     assert_eq!(refusal["size"]["limit_bytes"], 16_000_000);
     assert!(refusal["size"]["estimated_bytes"].as_u64().unwrap() > 16_000_000);
-    // The largest mark a godown read is admitted at: one below this refusal.
-    assert_eq!(refusal["size"]["limit_master_alter_id"], mark - 1);
+    // The most godowns one read is admitted for: one below this count.
+    assert_eq!(refusal["size"]["counted_items"], over);
+    assert_eq!(refusal["size"]["limit_items"], largest);
+    assert_eq!(refusal["size"]["limit_master_alter_id"], largest);
     assert!(refusal["remediation"]
         .as_str()
         .unwrap()
         .contains("A larger book refuses"));
-    // Identity, then the runtime read's mode probe, identity and extent: no
-    // collection request.
-    assert_eq!(one.requests(), 4 + 3 + 4);
+    // Identity, the runtime read's mode probe, identity and extent, one census
+    // slice and the closing extent: no list request.
+    assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4);
 }
 
 #[tokio::test]

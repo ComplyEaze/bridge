@@ -150,6 +150,28 @@ impl MasterCensus for StockGroups {
     const SLICE_INVALID: &'static str = "stock_census_slice_invalid";
 }
 
+/// A company's godowns (#2753).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Godowns {}
+
+impl CensusCollection for Godowns {
+    const NOUN: &'static str = "godown";
+    const CODES: CensusCodes = CensusCodes {
+        plan_invalid: "godown_span_plan_invalid",
+        too_many_slices: "godown_span_too_many_slices",
+        slice_over_bound: "godown_span_slice_over_bound",
+        duplicate_identity: "godown_span_duplicate_identity",
+        census_empty: "godown_span_census_empty",
+        incomplete: "godown_span_incomplete",
+    };
+}
+
+impl MasterCensus for Godowns {
+    const KIND: NativeMasterKind = NativeMasterKind::Godowns;
+    const COLLECTION: &'static str = "BridgeGodownCensus";
+    const SLICE_INVALID: &'static str = "godown_census_slice_invalid";
+}
+
 pub type LedgerCensusError = CensusError<Ledgers>;
 pub type LedgerCensusSlice = CensusSlice<Ledgers>;
 pub type LedgerCensusPlan = CensusPlan<Ledgers>;

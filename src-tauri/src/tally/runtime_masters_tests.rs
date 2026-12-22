@@ -15,8 +15,8 @@ use super::trial_balance_tests::{
 };
 use super::*;
 use bridge_tally_protocol::ledger_census::{
-    render_master_census_slice_request, CensusLimits, CensusPlan, MasterCensus, StockGroups,
-    StockItems,
+    render_master_census_slice_request, CensusLimits, CensusPlan, Godowns, MasterCensus,
+    StockGroups, StockItems,
 };
 use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
@@ -564,7 +564,7 @@ async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
         .into_iter()
         .filter(|kind| !COUNTED_KINDS.contains(kind))
         .collect();
-    assert_eq!(refused_on_the_mark.len(), 4);
+    assert_eq!(refused_on_the_mark.len(), 3);
     for kind in refused_on_the_mark {
         let mark = largest_admitted_mark(kind) + 1;
         let (result, dispatched) =
@@ -594,8 +594,11 @@ async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
 }
 
 /// The kinds counted by their own census past the mark (#2753).
-const COUNTED_KINDS: [NativeMasterKind; 2] =
-    [NativeMasterKind::StockGroups, NativeMasterKind::StockItems];
+const COUNTED_KINDS: [NativeMasterKind; 3] = [
+    NativeMasterKind::StockGroups,
+    NativeMasterKind::StockItems,
+    NativeMasterKind::Godowns,
+];
 
 /// A census answer captured on BRIDGE STOCK LAB, its company GUID (and so every
 /// row's GUID prefix) read as the test company's.
@@ -633,6 +636,12 @@ fn counted_kind(kind: NativeMasterKind) -> CountedKind {
             "stock_group_span",
             "stock_census_slice_invalid",
         ),
+        NativeMasterKind::Godowns => (
+            "GODOWN",
+            1_152,
+            "godown_span",
+            "godown_census_slice_invalid",
+        ),
         other => panic!("{other:?} has no census"),
     };
     CountedKind {
@@ -651,7 +660,8 @@ fn census_refused_as(error: &anyhow::Error, code: &str) -> bool {
     )
 }
 
-/// The census of a counted kind: 55 stock items or three stock groups as captured.
+/// The census of a counted kind: 55 stock items or three stock groups as captured, or another
+/// kind's captured list cut to a census's lines.
 fn captured_census(kind: NativeMasterKind) -> String {
     match kind {
         NativeMasterKind::StockItems => {
@@ -660,8 +670,30 @@ fn captured_census(kind: NativeMasterKind) -> String {
         NativeMasterKind::StockGroups => {
             stock_lab_census("stock_group_census_slice_stock_lab_0_300_live")
         }
+        NativeMasterKind::Godowns => census_of_the_listed(kind),
         other => panic!("{other:?} has no census"),
     }
+}
+
+/// The census answer for the rows of `kind`'s captured list: the list's own lines, each row cut to
+/// its name, its GUID and its company's GUID, the shape a live census answer had on 22 Dec 2026
+/// (#2753; that lab book's one or two rows are too few for these tests).
+fn census_of_the_listed(kind: NativeMasterKind) -> String {
+    let tag = counted_kind(kind).tag;
+    let kept = [
+        format!("<{tag} NAME="),
+        format!("</{tag}>"),
+        "<GUID ".to_owned(),
+        "<BRIDGECOMPANYGUID ".to_owned(),
+    ];
+    let list = capture(kind);
+    let start = list.find(&kept[0]).unwrap();
+    let end = list.find("</COLLECTION>").unwrap();
+    let rows: String = list[start..end]
+        .split_inclusive('\n')
+        .filter(|line| kept.iter().any(|kept| line.trim_start().starts_with(kept)))
+        .collect();
+    format!("{}{rows}{}", &list[..start], &list[end..])
 }
 
 /// The captured census of `kind`, keeping only its rows `kept`.
@@ -708,6 +740,7 @@ fn census_requests(kind: NativeMasterKind, mark: u64) -> Vec<String> {
     match kind {
         NativeMasterKind::StockItems => render_slices::<StockItems>(company, mark, limits),
         NativeMasterKind::StockGroups => render_slices::<StockGroups>(company, mark, limits),
+        NativeMasterKind::Godowns => render_slices::<Godowns>(company, mark, limits),
         other => panic!("{other:?} has no census"),
     }
 }

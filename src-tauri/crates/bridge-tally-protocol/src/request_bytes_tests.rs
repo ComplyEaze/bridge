@@ -23,7 +23,7 @@ use bridge_tally_primitives::{company_guid::CompanyGuid, TallyDate};
 use crate::import_envelope::{render_import_envelope, ImportReport};
 use crate::ledger_census::{
     render_ledger_census_slice_request, render_master_census_slice_request, CensusLimits,
-    CensusPlan, LedgerCensusPlan, StockGroups, StockItems,
+    CensusPlan, Godowns, LedgerCensusPlan, StockGroups, StockItems,
 };
 use crate::ledger_guid_part::{LedgerGuid, LedgerGuidPart};
 use crate::native_cash_flow::{render_native_cash_flow_request, WholeMonthWindow};
@@ -211,6 +211,10 @@ const TABLE: &[(&str, &str)] = &[
     (
         "render_master_census_slice_request/stock_groups/(10,20]",
         "aba0c2d0cda86f11c650e733a025e3103733a0c3e62b2ec142f7932e5c5f80fd",
+    ),
+    (
+        "render_master_census_slice_request/godowns/(10,20]",
+        "9b89a28882476adebcabde3ee109a62bc504a97fcb80cfc2af61705621ae5c63",
     ),
     (
         "render_native_statement_request/BalanceSheet",
@@ -632,6 +636,12 @@ fn built_requests() -> Vec<(String, String)> {
     row(
         "render_master_census_slice_request/stock_groups/(10,20]".into(),
         render_master_census_slice_request(&company, &group_plan.slices()[1]),
+    );
+
+    let godown_plan = CensusPlan::<Godowns>::new(25, CENSUS_LIMITS).expect("a census plan");
+    row(
+        "render_master_census_slice_request/godowns/(10,20]".into(),
+        render_master_census_slice_request(&company, &godown_plan.slices()[1]),
     );
 
     for kind in every!(NativeStatementKind: BalanceSheet, ProfitAndLoss) {

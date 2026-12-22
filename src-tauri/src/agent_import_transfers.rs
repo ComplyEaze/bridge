@@ -418,6 +418,11 @@ pub(super) const SEND_REFUSALS: [&str; 6] = [
 pub(super) const TRANSFER_REFUSED_MESSAGE: &str = "Nothing was sent. The company's transfer records do not allow this batch to be sent as built: build it again. Asking for approval again refuses the same way.";
 pub(super) const TRANSFER_VIEW_REFUSED_MESSAGE: &str = "Nothing was sent. ComplyEaze Bridge could not read its own record of the skipped rows and Contras of this company, so it cannot tell whether this batch books a transfer twice. Building it again meets the same record: report it, or send with the later release that wrote it.";
 
+/// The company number and book start recorded by the batch in
+/// `blocking_batch_id`, or null when they could not be read from its record.
+const BLOCKING_BATCH_COMPANY: &str = "blocking_batch_company";
+const OTHER_PART_STEP: &str = "A company split by year has the same GUID in both parts, so these may be two parts of one company. Which of them holds that voucher is not established: before any step above, ask the user which company the batch named belongs to.";
+
 /// A refusal made when a batch is sent, not when it is built.
 const NOTHING_SENT: &str =
     "Nothing was sent to Tally, and any approval of this batch is withdrawn.";
@@ -461,6 +466,27 @@ impl TransferRefusal {
         Self { next_step, ..self }
     }
 
+    /// The same refusal, saying so when the batch it names was built for another
+    /// company number or book start than the one refused. The two parts of a
+    /// company split by year share a GUID (§9.11b), and batches are matched by
+    /// GUID. It states what the two records hold and not which part has the
+    /// voucher, which nothing here reads. A batch that recorded no company adds
+    /// nothing: that is unknown, not the same part.
+    fn naming_another_part(mut self, number: &str, books_from: &str) -> Self {
+        let held = &self.detail[BLOCKING_BATCH_COMPANY];
+        if let (Some(held_number), Some(held_from)) =
+            (held["company_number"].as_str(), held["books_from"].as_str())
+        {
+            if (held_number, held_from) != (number, books_from) {
+                self.next_step = format!(
+                    "{} That batch was built for company number {held_number}, books from {held_from}; this one is for company number {number}, books from {books_from}. {OTHER_PART_STEP}",
+                    self.next_step
+                );
+            }
+        }
+        self
+    }
+
     /// The reason, what the refusal lists, and what to do about it.
     pub(super) fn into_parts(self) -> (&'static str, Value, String) {
         (self.reason, self.detail, self.next_step)
@@ -472,10 +498,14 @@ impl TransferRefusal {
         evidence: &Evidence,
         company_guid: &str,
     ) -> ToolOutcome {
-        let mut result = json!({"state": "refused", "reason": self.reason});
-        if let (Some(result), Some(detail)) = (result.as_object_mut(), self.detail.as_object()) {
+        let refusal = match (&company.company_number, &company.books_from) {
+            (Some(number), Some(books_from)) => self.naming_another_part(number, books_from),
+            _ => self,
+        };
+        let mut result = json!({"state": "refused", "reason": refusal.reason});
+        if let (Some(result), Some(detail)) = (result.as_object_mut(), refusal.detail.as_object()) {
             result.extend(detail.clone());
-            result.insert("next_step".into(), json!(self.next_step));
+            result.insert("next_step".into(), json!(refusal.next_step));
         }
         ToolOutcome {
             payload: json!({"company": company_json(company, std::slice::from_ref(company)),
@@ -804,9 +834,21 @@ impl Server {
                     &input.skip_rows,
                 )? {
                     let (listed, omitted) = rows_listed(rows);
+                    // The refusal stands whether or not that batch's company can be
+                    // read, so a failed read leaves it null and is not an error.
+                    let company = self
+                        .import_snapshot_while_admitted(Some(&batch))
+                        .ok()
+                        .flatten()
+                        .and_then(|snapshot| snapshot.batch.company)
+                        .map(|company| {
+                            json!({"company_number": company.company_number,
+                                "books_from": company.books_from})
+                        });
                     return Ok(Admission::Refused(TransferRefusal {
                         reason: "skip_row_already_posted",
-                        detail: json!({"blocking_batch_id": batch, "skipped_rows": listed,
+                        detail: json!({"blocking_batch_id": batch,
+                            BLOCKING_BATCH_COMPANY: company, "skipped_rows": listed,
                             "skipped_rows_omitted": omitted}),
                         next_step: SKIP_ROW_ALREADY_POSTED_NEXT_STEP.into(),
                     }));
@@ -1058,7 +1100,14 @@ impl Server {
             return Ok(None);
         }
         Ok(match self.admit_transfers_while_admitted(input)? {
-            Admission::Refused(refusal) => Some(refusal.for_send()),
+            Admission::Refused(refusal) => {
+                let refusal = refusal.for_send();
+                Some(match &line.company {
+                    Some(company) => refusal
+                        .naming_another_part(&company.company_number, company.books_from.as_str()),
+                    None => refusal,
+                })
+            }
             Admission::Admitted(_) => None,
         })
     }

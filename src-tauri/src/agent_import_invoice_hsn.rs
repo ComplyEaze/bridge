@@ -16,6 +16,7 @@
 //! code.
 
 use super::{clean, parse_tree, Node};
+use crate::agent::failure_code::InvoiceReadCode;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -232,7 +233,7 @@ fn measured_minimum_length(company: &CompanyHsn, as_of: &str) -> Option<usize> {
 /// read them. A code shorter than the company's minimum length is not one
 /// Tally was seen to accept.
 pub(in crate::agent::agent_import) fn resolve_hsn(
-    ledger: &Result<HsnRows, &'static str>,
+    ledger: &Result<HsnRows, InvoiceReadCode>,
     chain: Option<&[String]>,
     groups: Option<&BTreeMap<String, HsnRows>>,
     company: &CompanyHsn,
@@ -399,7 +400,7 @@ pub(in crate::agent::agent_import) fn hsn_warnings(
 }
 
 /// The `HSNDETAILS.LIST` children of a master, or `None` when there are none.
-pub(super) fn hsn_rows(master: &Node) -> Result<HsnRows, &'static str> {
+pub(super) fn hsn_rows(master: &Node) -> Result<HsnRows, InvoiceReadCode> {
     let mut rows = Vec::new();
     for details in master.all("HSNDETAILS.LIST") {
         rows.push(HsnRow {
@@ -427,30 +428,30 @@ pub(super) fn hsn_rows(master: &Node) -> Result<HsnRows, &'static str> {
 pub(in crate::agent::agent_import) fn parse_group_hsn(
     xml: &str,
     company_guid: &str,
-) -> Result<BTreeMap<String, HsnRows>, &'static str> {
+) -> Result<BTreeMap<String, HsnRows>, InvoiceReadCode> {
     let envelope = parse_tree(xml)?;
     let collection = envelope
         .all("BODY")
         .next()
         .and_then(|body| body.all("DATA").next())
         .and_then(|data| data.all("COLLECTION").next())
-        .ok_or("invoice_read_collection_absent")?;
+        .ok_or(InvoiceReadCode::CollectionAbsent)?;
     if collection.all("GROUP").next().is_none() {
-        return Err("invoice_group_hsn_listing_empty");
+        return Err(InvoiceReadCode::GroupHsnListingEmpty);
     }
     let mut out = BTreeMap::new();
     for group in collection.all("GROUP") {
         let bound = group.text_of("BRIDGECOMPANYGUID")?;
         if !bound.is_some_and(|guid| guid.eq_ignore_ascii_case(company_guid)) {
-            return Err("invoice_group_hsn_company_mismatch");
+            return Err(InvoiceReadCode::GroupHsnCompanyMismatch);
         }
         let name = group
             .attributes
             .get("NAME")
             .cloned()
-            .ok_or("invoice_group_hsn_row_unnamed")?;
+            .ok_or(InvoiceReadCode::GroupHsnRowUnnamed)?;
         if out.insert(name, hsn_rows(group).unwrap_or(None)).is_some() {
-            return Err("invoice_group_hsn_name_repeated");
+            return Err(InvoiceReadCode::GroupHsnNameRepeated);
         }
     }
     Ok(out)
@@ -464,7 +465,7 @@ pub(in crate::agent::agent_import) fn parse_group_hsn(
 pub(in crate::agent::agent_import) fn parse_company_hsn(
     xml: &str,
     company_guid: &str,
-) -> Result<CompanyHsn, &'static str> {
+) -> Result<CompanyHsn, InvoiceReadCode> {
     let envelope = parse_tree(xml)?;
     let mut companies = envelope
         .all("BODY")
@@ -472,11 +473,11 @@ pub(in crate::agent::agent_import) fn parse_company_hsn(
         .flat_map(|data| data.all("TALLYMESSAGE"))
         .flat_map(|message| message.all("COMPANY"));
     let (Some(company), None) = (companies.next(), companies.next()) else {
-        return Err("invoice_company_object_absent");
+        return Err(InvoiceReadCode::CompanyObjectAbsent);
     };
     let guid = company.text_of("GUID")?;
     if !guid.is_some_and(|guid| guid.eq_ignore_ascii_case(company_guid)) {
-        return Err("invoice_company_object_mismatch");
+        return Err(InvoiceReadCode::CompanyObjectMismatch);
     }
     let mut settings = Vec::new();
     for details in company.all("CMPGSTDETAILS.LIST") {

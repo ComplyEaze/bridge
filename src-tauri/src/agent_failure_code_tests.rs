@@ -1186,6 +1186,125 @@ const INVOICE_MASTERS: &[(InvoiceMastersCode, &str)] = &[(
     "import_invoice_masters_changed",
 )];
 
+/// Why an answer to one of an invoice's reads could not be used.
+const INVOICE_READ: &[(InvoiceReadCode, &str)] = &[
+    (InvoiceReadCode::Malformed, "invoice_read_malformed"),
+    (
+        InvoiceReadCode::FieldRepeated,
+        "invoice_read_field_repeated",
+    ),
+    (
+        InvoiceReadCode::StatusRepeated,
+        "invoice_read_status_repeated",
+    ),
+    (
+        InvoiceReadCode::StatusNotSuccess,
+        "invoice_read_status_not_success",
+    ),
+    (
+        InvoiceReadCode::CollectionAbsent,
+        "invoice_read_collection_absent",
+    ),
+    (
+        InvoiceReadCode::VoucherTypeRowUnnamed,
+        "invoice_voucher_type_row_unnamed",
+    ),
+    (
+        InvoiceReadCode::VoucherTypeRowWithoutGuid,
+        "invoice_voucher_type_row_without_guid",
+    ),
+    (
+        InvoiceReadCode::VoucherTypeSeriesUnreadable,
+        "invoice_voucher_type_series_unreadable",
+    ),
+    (
+        InvoiceReadCode::NumberClassUnread,
+        "invoice_number_class_unread",
+    ),
+    (
+        InvoiceReadCode::NumberRowGuidMissing,
+        "invoice_number_row_guid_missing",
+    ),
+    (
+        InvoiceReadCode::NumberRowGuidRepeated,
+        "invoice_number_row_guid_repeated",
+    ),
+    (InvoiceReadCode::LegUnnamed, "invoice_readback_leg_unnamed"),
+    (
+        InvoiceReadCode::LegWithoutAmount,
+        "invoice_readback_leg_without_amount",
+    ),
+    (
+        InvoiceReadCode::LedgerRatesListingEmpty,
+        "invoice_ledger_rates_listing_empty",
+    ),
+    (
+        InvoiceReadCode::LedgerRatesCompanyMismatch,
+        "invoice_ledger_rates_company_mismatch",
+    ),
+    (
+        InvoiceReadCode::LedgerRatesRowUnnamed,
+        "invoice_ledger_rates_row_unnamed",
+    ),
+    (
+        InvoiceReadCode::LedgerRatesHeadUnnamed,
+        "invoice_ledger_rates_head_unnamed",
+    ),
+    (
+        InvoiceReadCode::LedgerRatesNameRepeated,
+        "invoice_ledger_rates_name_repeated",
+    ),
+    (
+        InvoiceReadCode::GroupHsnListingEmpty,
+        "invoice_group_hsn_listing_empty",
+    ),
+    (
+        InvoiceReadCode::GroupHsnCompanyMismatch,
+        "invoice_group_hsn_company_mismatch",
+    ),
+    (
+        InvoiceReadCode::GroupHsnRowUnnamed,
+        "invoice_group_hsn_row_unnamed",
+    ),
+    (
+        InvoiceReadCode::GroupHsnNameRepeated,
+        "invoice_group_hsn_name_repeated",
+    ),
+    (
+        InvoiceReadCode::CompanyObjectAbsent,
+        "invoice_company_object_absent",
+    ),
+    (
+        InvoiceReadCode::CompanyObjectMismatch,
+        "invoice_company_object_mismatch",
+    ),
+    (
+        InvoiceReadCode::CompanyRegistrationUnread,
+        "invoice_company_registration_unread",
+    ),
+    (
+        InvoiceReadCode::TaxUnitWithoutGuid,
+        "invoice_tax_unit_without_guid",
+    ),
+];
+
+/// Why an invoice's judge could not go on.
+const INVOICE_JUDGE: &[(InvoiceJudgeCode, &str)] = &[
+    (
+        InvoiceJudgeCode::PlanInconsistent,
+        "invoice_read_plan_inconsistent",
+    ),
+    (
+        InvoiceJudgeCode::NumberControlUnreadable,
+        "invoice_number_control_unreadable",
+    ),
+    (InvoiceJudgeCode::StopUnreadable, "invoice_stop_unreadable"),
+    (
+        InvoiceJudgeCode::DispatchForbidden,
+        "agent_write_dispatch_forbidden",
+    ),
+];
+
 /// An invoice read-back's differences that are not one field.
 const INVOICE_READBACK: &[(InvoiceReadbackCode, &str)] = &[
     (InvoiceReadbackCode::NotObserved, "invoice_not_observed"),
@@ -1830,6 +1949,8 @@ fn pinned() -> Vec<(FailureCode, &'static str)> {
         of(IMPORT_PUBLICATION),
         of(INVOICE_MASTERS),
         of(INVOICE_READBACK),
+        of(INVOICE_READ),
+        of(INVOICE_JUDGE),
         of(LEDGER_NAME),
         of(COMPANY),
         of(COMPANY_CHECKPOINT),
@@ -1910,6 +2031,8 @@ fn declared_by_enum() -> Vec<(&'static str, Vec<FailureCode>)> {
         of("ImportPublicationCode", ImportPublicationCode::ALL),
         of("InvoiceMastersCode", InvoiceMastersCode::ALL),
         of("InvoiceReadbackCode", InvoiceReadbackCode::ALL),
+        of("InvoiceReadCode", InvoiceReadCode::ALL),
+        of("InvoiceJudgeCode", InvoiceJudgeCode::ALL),
         of("LedgerNameCode", LedgerNameCode::ALL),
         of("CompanyCode", CompanyCode::ALL),
         of("CompanyCheckpointCode", CompanyCheckpointCode::ALL),
@@ -1982,7 +2105,7 @@ fn every_enum_the_macro_declares_is_walked_by_declared() {
     walked.sort();
     assert_eq!(
         found.len(),
-        64,
+        66,
         "the failure_codes! blocks found in the source"
     );
     assert_eq!(found, walked);
@@ -2048,6 +2171,8 @@ fn every_variant_has_one_pinned_string() {
     assert_eq!(variants(IMPORT_PUBLICATION), ImportPublicationCode::ALL);
     assert_eq!(variants(INVOICE_MASTERS), InvoiceMastersCode::ALL);
     assert_eq!(variants(INVOICE_READBACK), InvoiceReadbackCode::ALL);
+    assert_eq!(variants(INVOICE_READ), InvoiceReadCode::ALL);
+    assert_eq!(variants(INVOICE_JUDGE), InvoiceJudgeCode::ALL);
     assert_eq!(variants(LEDGER_NAME), LedgerNameCode::ALL);
     assert_eq!(variants(COMPANY), CompanyCode::ALL);
     assert_eq!(variants(COMPANY_CHECKPOINT), CompanyCheckpointCode::ALL);
@@ -2137,6 +2262,8 @@ fn each_declared_code_is_the_string_its_site_wrote() {
     check_pins(IMPORT_PUBLICATION, ImportPublicationCode::as_str);
     check_pins(INVOICE_MASTERS, InvoiceMastersCode::as_str);
     check_pins(INVOICE_READBACK, InvoiceReadbackCode::as_str);
+    check_pins(INVOICE_READ, InvoiceReadCode::as_str);
+    check_pins(INVOICE_JUDGE, InvoiceJudgeCode::as_str);
     check_pins(LEDGER_NAME, LedgerNameCode::as_str);
     check_pins(COMPANY, CompanyCode::as_str);
     check_pins(COMPANY_CHECKPOINT, CompanyCheckpointCode::as_str);
@@ -2159,6 +2286,18 @@ fn a_tool_failure_from_a_declared_code_carries_its_string() {
     }
 }
 
+/// The judge declares the text the read admission gives, so the two must stay one text.
+#[test]
+fn the_judges_dispatch_code_is_the_read_admissions_text() {
+    let refused =
+        crate::tally::agent_read_request::AgentReadRequest::parse("<ENVELOPE/>".to_string())
+            .unwrap_err();
+    assert_eq!(
+        InvoiceJudgeCode::DispatchForbidden.as_str(),
+        refused.to_string()
+    );
+}
+
 /// Every declared code is one the receipt keeps as it stands: 1 to 64 bytes of lower-case ASCII
 /// letters, digits and underscores, with no colon, so the receipt never drops a declared code. No
 /// two variants, in the same enum or in two, share a string.
@@ -2172,14 +2311,14 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
         69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
-        10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 3, 2, 2, 2, 9,
+        10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 3, 2, 2, 2, 9, 26, 4,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
         72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
-        17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 9, 3, 2, 2, 2, 9,
+        17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 9, 3, 2, 2, 2, 9, 26, 4,
     ]
     .iter()
     .sum();

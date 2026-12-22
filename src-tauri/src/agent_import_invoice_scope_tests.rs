@@ -6,6 +6,7 @@
 //! (fixtures/agent/pilot-lab/PROVENANCE.md, "The ledger-filter round"); the
 //! rule cases use small synthetic catalogues and say so.
 use super::*;
+use crate::agent::agent_import::invoice::tests::declared;
 use crate::agent::agent_import::invoice::wire;
 use bridge_tally_protocol::StandardLedgerCatalogV2;
 
@@ -177,7 +178,7 @@ fn an_answer_that_is_not_the_scopes_is_refused_on_its_rows() {
         assert_eq!(
             scope.prove(&listed(answer)),
             Err(refuse_value(
-                "invoice_ledger_rates_rows_differ",
+                declared("invoice_ledger_rates_rows_differ"),
                 "ledger_scope_row_count_differs"
             )),
             "{label}"
@@ -204,7 +205,12 @@ fn an_answer_with_no_ledger_is_a_failed_read() {
 #[test]
 fn one_row_of_the_real_answer_changed_is_refused() {
     let scope = scope_of(&pilot_catalogue(), &FIVE).unwrap();
-    let differs = |cause: &str| Err(refuse_value("invoice_ledger_rates_rows_differ", cause));
+    let differs = |cause: &str| {
+        Err(refuse_value(
+            declared("invoice_ledger_rates_rows_differ"),
+            cause,
+        ))
+    };
     let rows = listed(GUID_ANSWER);
 
     let mut lost = rows.clone();
@@ -289,7 +295,7 @@ fn a_scope_of_no_ledger_is_unplannable() {
     assert_eq!(
         scope_of(&book(), &[]).err(),
         Some(refuse_value(
-            "invoice_ledger_scope_unplannable",
+            declared("invoice_ledger_scope_unplannable"),
             "ledger_guid_part_empty"
         ))
     );
@@ -338,7 +344,7 @@ fn only_the_named_ledgers_are_read() {
             row(3, "Output CGST", "Duties & Taxes"),
         ]),
         Err(refuse_value(
-            "invoice_ledger_rates_rows_differ",
+            declared("invoice_ledger_rates_rows_differ"),
             "ledger_scope_row_count_differs"
         ))
     );
@@ -381,7 +387,7 @@ fn a_row_parent_with_a_trailing_space_is_read_verbatim() {
     assert_eq!(
         scope.prove(&[row(0, "Sales", "Sales Accounts")]),
         Err(refuse_value(
-            "invoice_ledger_rates_rows_differ",
+            declared("invoice_ledger_rates_rows_differ"),
             "ledger_scope_row_differs_from_catalogue"
         ))
     );
@@ -392,7 +398,7 @@ fn a_name_is_resolved_exactly() {
     for name in ["customer", "Customer ", "Nobody"] {
         assert_eq!(
             scope_of(&book(), &["Sales", name]).err(),
-            Some(refuse_ledger("invoice_ledger_not_observed", name)),
+            Some(refuse_ledger(declared("invoice_ledger_not_observed"), name)),
             "{name:?}"
         );
     }
@@ -423,7 +429,7 @@ fn a_ledger_whose_parent_the_catalogue_cannot_carry_is_refused() {
     assert_eq!(
         scope_of(&catalogue, &["Customer", "Sales"]).err(),
         Some(refuse_ledger(
-            "invoice_ledger_parent_unnameable",
+            declared("invoice_ledger_parent_unnameable"),
             "Customer"
         ))
     );
@@ -444,7 +450,10 @@ fn a_ledger_whose_guid_is_of_another_form_is_refused() {
     ]);
     assert_eq!(
         scope_of(&catalogue, &["Customer", "Sales"]).err(),
-        Some(refuse_ledger("invoice_ledger_guid_unnameable", "Customer"))
+        Some(refuse_ledger(
+            declared("invoice_ledger_guid_unnameable"),
+            "Customer"
+        ))
     );
     assert!(scope_of(&catalogue, &["Sales"]).is_ok());
 }
@@ -475,7 +484,10 @@ fn the_first_unresolvable_name_in_name_order_is_the_one_refused() {
     ] {
         assert_eq!(
             scope_of(&book(), named).err(),
-            Some(refuse_ledger("invoice_ledger_not_observed", "Alpha")),
+            Some(refuse_ledger(
+                declared("invoice_ledger_not_observed"),
+                "Alpha"
+            )),
             "{named:?}"
         );
     }
@@ -488,7 +500,7 @@ fn a_part_of_a_name_resolves_no_ledger() {
     for name in ["Custom", "ustomer", "Cust", "ale", ""] {
         assert_eq!(
             scope_of(&book(), &["Sales", name]).err(),
-            Some(refuse_ledger("invoice_ledger_not_observed", name)),
+            Some(refuse_ledger(declared("invoice_ledger_not_observed"), name)),
             "{name:?}"
         );
     }
@@ -504,7 +516,7 @@ fn a_parent_the_catalogue_would_not_carry_is_refused_as_unnameable() {
         assert_eq!(
             scope_of(&catalogue, &["Customer", "Sales"]).err(),
             Some(refuse_ledger(
-                "invoice_ledger_parent_unnameable",
+                declared("invoice_ledger_parent_unnameable"),
                 "Customer"
             )),
             "{} bytes",
@@ -522,7 +534,7 @@ fn a_ledger_with_no_parent_is_refused_as_unnameable() {
     assert_eq!(
         scope_of(&catalogue, &["Customer", "Sales"]).err(),
         Some(refuse_ledger(
-            "invoice_ledger_parent_unnameable",
+            declared("invoice_ledger_parent_unnameable"),
             "Customer"
         ))
     );
@@ -574,14 +586,17 @@ fn a_name_with_spaces_at_its_ends_is_kept_as_spelt() {
     let catalogue = synthetic(&[(" Sales ", "Sales Accounts")]);
     assert_eq!(
         scope_of(&catalogue, &["Sales"]).err(),
-        Some(refuse_ledger("invoice_ledger_not_observed", "Sales"))
+        Some(refuse_ledger(
+            declared("invoice_ledger_not_observed"),
+            "Sales"
+        ))
     );
     let scope = scope_of(&catalogue, &[" Sales "]).unwrap();
     assert_eq!(scope.prove(&[row(0, " Sales ", "Sales Accounts")]), Ok(()));
     assert_eq!(
         scope.prove(&[row(0, "Sales", "Sales Accounts")]),
         Err(refuse_value(
-            "invoice_ledger_rates_rows_differ",
+            declared("invoice_ledger_rates_rows_differ"),
             "ledger_scope_row_differs_from_catalogue"
         ))
     );
@@ -594,7 +609,12 @@ fn a_name_with_spaces_at_its_ends_is_kept_as_spelt() {
 #[test]
 fn a_fault_in_any_one_row_of_the_real_answer_is_refused_at_its_position() {
     let scope = scope_of(&pilot_catalogue(), &FIVE).unwrap();
-    let differs = |cause: &str| Err(refuse_value("invoice_ledger_rates_rows_differ", cause));
+    let differs = |cause: &str| {
+        Err(refuse_value(
+            declared("invoice_ledger_rates_rows_differ"),
+            cause,
+        ))
+    };
     let rows = listed(GUID_ANSWER);
     assert_eq!(scope.prove(&rows), Ok(()));
     // The other case, so that a name already in capitals is still changed.

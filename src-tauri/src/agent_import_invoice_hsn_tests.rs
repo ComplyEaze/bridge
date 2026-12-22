@@ -779,8 +779,8 @@ fn the_company_gst_setting_is_on_only_for_yes_and_off_only_for_no() {
 /// Each refusal code is one the response has advice for, and its own advice.
 #[test]
 fn each_refusal_code_has_its_own_advice() {
-    let unresolved = crate::agent::refusal_remediation(UNRESOLVED);
-    let not_measured = crate::agent::refusal_remediation(NOT_MEASURED);
+    let unresolved = crate::agent::refusal_remediation(UNRESOLVED.as_str());
+    let not_measured = crate::agent::refusal_remediation(NOT_MEASURED.as_str());
     assert!(unresolved.is_some() && not_measured.is_some());
     assert_ne!(unresolved, not_measured);
 }

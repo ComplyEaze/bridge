@@ -21,6 +21,7 @@
 
 use super::wire::ListedLedger;
 use super::{refuse_ledger, refuse_value, InvoiceRefusal};
+use crate::agent::failure_code::InvoiceRefusalCode;
 use crate::tally::runtime::PartyLedgerMasterListing;
 use bridge_tally_protocol::ledger_guid_part::{LedgerGuid, LedgerGuidPart};
 use bridge_tally_protocol::parent_partition::ParentObservation;
@@ -62,12 +63,15 @@ impl InvoiceLedgerScope {
             // The catalogue's parse refuses a repeated spelling, so a name
             // resolves to one ledger or to none.
             let Some((_, guid, parent)) = rows.iter().find(|(row, _, _)| *row == name) else {
-                return Err(refuse_ledger("invoice_ledger_not_observed", name));
+                return Err(refuse_ledger(InvoiceRefusalCode::LedgerNotObserved, name));
             };
             let guid = LedgerGuid::parse(guid)
-                .map_err(|_| refuse_ledger("invoice_ledger_guid_unnameable", name))?;
+                .map_err(|_| refuse_ledger(InvoiceRefusalCode::LedgerGuidUnnameable, name))?;
             let ParentObservation::Named(parent) = parent else {
-                return Err(refuse_ledger("invoice_ledger_parent_unnameable", name));
+                return Err(refuse_ledger(
+                    InvoiceRefusalCode::LedgerParentUnnameable,
+                    name,
+                ));
             };
             expected.insert(
                 guid.as_str().to_ascii_lowercase(),
@@ -78,8 +82,9 @@ impl InvoiceLedgerScope {
             );
             guids.push(guid);
         }
-        let part = LedgerGuidPart::new(guids)
-            .map_err(|error| refuse_value("invoice_ledger_scope_unplannable", error.code()))?;
+        let part = LedgerGuidPart::new(guids).map_err(|error| {
+            refuse_value(InvoiceRefusalCode::LedgerScopeUnplannable, error.code())
+        })?;
         Ok(Self { part, expected })
     }
 
@@ -104,7 +109,7 @@ impl InvoiceLedgerScope {
     /// `invoice_ledger_rates_rows_differ`, naming which way: a filter Tally did
     /// not apply, a ledger that moved or was renamed, or a read that lost a row.
     pub(super) fn prove(&self, listed: &[ListedLedger]) -> Result<(), InvoiceRefusal> {
-        let differs = |cause: &str| refuse_value("invoice_ledger_rates_rows_differ", cause);
+        let differs = |cause: &str| refuse_value(InvoiceRefusalCode::LedgerRatesRowsDiffer, cause);
         if listed.len() != self.expected.len() {
             return Err(differs("ledger_scope_row_count_differs"));
         }
@@ -137,7 +142,8 @@ impl InvoiceLedgerScope {
         &self,
         listing: &PartyLedgerMasterListing,
     ) -> Result<(), InvoiceRefusal> {
-        let differs = |cause: &str| refuse_value("invoice_ledger_listing_rows_differ", cause);
+        let differs =
+            |cause: &str| refuse_value(InvoiceRefusalCode::LedgerListingRowsDiffer, cause);
         for record in &listing.records {
             let name = &record.ledger.name;
             let guid = listing

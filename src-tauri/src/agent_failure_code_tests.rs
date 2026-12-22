@@ -1270,6 +1270,549 @@ const INVOICE_JUDGE: &[(InvoiceJudgeCode, &str)] = &[
     ),
 ];
 
+/// Why an invoice of any class is refused.
+const INVOICE_REFUSAL: &[(InvoiceRefusalCode, &str)] = &[
+    (
+        InvoiceRefusalCode::BookTooManyVouchers,
+        "invoice_book_too_many_vouchers",
+    ),
+    (
+        InvoiceRefusalCode::BookSizeUnknown,
+        "invoice_book_size_unknown",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateUnknown,
+        "invoice_sales_ledger_rate_unknown",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateHistoryUnmeasured,
+        "invoice_sales_ledger_rate_history_unmeasured",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateNotInForce,
+        "invoice_sales_ledger_rate_not_in_force",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateShapeUnmeasured,
+        "invoice_sales_ledger_rate_shape_unmeasured",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerNotTaxable,
+        "invoice_sales_ledger_not_taxable",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateNotLedgerSpecified,
+        "invoice_sales_ledger_rate_not_ledger_specified",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateStateWiseUnmeasured,
+        "invoice_sales_ledger_rate_state_wise_unmeasured",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateHeadsUnreadable,
+        "invoice_sales_ledger_rate_heads_unreadable",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateHeadsUnequal,
+        "invoice_sales_ledger_rate_heads_unequal",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateIgstNotTwiceState,
+        "invoice_sales_ledger_rate_igst_not_twice_state",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateNotASlab,
+        "invoice_sales_ledger_rate_not_a_slab",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateNotMeasured,
+        "invoice_sales_ledger_rate_not_measured",
+    ),
+    (
+        InvoiceRefusalCode::CessRateNotSupported,
+        "invoice_cess_rate_not_supported",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgersRatesDiffer,
+        "invoice_sales_ledgers_rates_differ",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerHsnUnresolved,
+        "invoice_sales_ledger_hsn_unresolved",
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerHsnSourceNotMeasured,
+        "invoice_sales_ledger_hsn_source_not_measured",
+    ),
+    (
+        InvoiceRefusalCode::TaxLedgerRateMismatch,
+        "invoice_tax_ledger_rate_mismatch",
+    ),
+    (
+        InvoiceRefusalCode::TaxLedgerRoundingUnsupported,
+        "invoice_tax_ledger_rounding_unsupported",
+    ),
+    (
+        InvoiceRefusalCode::TaxLedgerGstRateUnmeasured,
+        "invoice_tax_ledger_gst_rate_unmeasured",
+    ),
+    (
+        InvoiceRefusalCode::TaxLedgerHeadUnknown,
+        "invoice_tax_ledger_head_unknown",
+    ),
+    (
+        InvoiceRefusalCode::TaxLedgerRateUnknown,
+        "invoice_tax_ledger_rate_unknown",
+    ),
+    (
+        InvoiceRefusalCode::TaxHeadNotExpected,
+        "invoice_tax_head_not_expected",
+    ),
+    (
+        InvoiceRefusalCode::TaxRoundingUnmeasured,
+        "invoice_tax_rounding_unmeasured",
+    ),
+    (InvoiceRefusalCode::AmountInvalid, "invoice_amount_invalid"),
+    (
+        InvoiceRefusalCode::PartyMustBeDebit,
+        "invoice_party_must_be_debit",
+    ),
+    (
+        InvoiceRefusalCode::SalesMustBeCredit,
+        "invoice_sales_must_be_credit",
+    ),
+    (
+        InvoiceRefusalCode::TaxMustBeCredit,
+        "invoice_tax_must_be_credit",
+    ),
+    (
+        InvoiceRefusalCode::NotePartyMustBeCredit,
+        "note_party_must_be_credit",
+    ),
+    (
+        InvoiceRefusalCode::NoteSalesMustBeDebit,
+        "note_sales_must_be_debit",
+    ),
+    (
+        InvoiceRefusalCode::NoteTaxMustBeDebit,
+        "note_tax_must_be_debit",
+    ),
+    (
+        InvoiceRefusalCode::NotePartyMustBeDebit,
+        "note_party_must_be_debit",
+    ),
+    (
+        InvoiceRefusalCode::NoteSalesMustBeCredit,
+        "note_sales_must_be_credit",
+    ),
+    (
+        InvoiceRefusalCode::NoteTaxMustBeCredit,
+        "note_tax_must_be_credit",
+    ),
+    (
+        InvoiceRefusalCode::LedgerNotObserved,
+        "invoice_ledger_not_observed",
+    ),
+    (
+        InvoiceRefusalCode::LedgerGroupUnresolved,
+        "invoice_ledger_group_unresolved",
+    ),
+    (
+        InvoiceRefusalCode::LedgerRoleUnknown,
+        "invoice_ledger_role_unknown",
+    ),
+    (
+        InvoiceRefusalCode::MoreThanOneParty,
+        "invoice_more_than_one_party",
+    ),
+    (InvoiceRefusalCode::PartyMissing, "invoice_party_missing"),
+    (
+        InvoiceRefusalCode::NeedsASalesLedger,
+        "invoice_needs_a_sales_ledger",
+    ),
+    (
+        InvoiceRefusalCode::NeedsExactlyOneCgstLedger,
+        "invoice_needs_exactly_one_cgst_ledger",
+    ),
+    (
+        InvoiceRefusalCode::NeedsExactlyOneStateTaxLedger,
+        "invoice_needs_exactly_one_state_tax_ledger",
+    ),
+    (
+        InvoiceRefusalCode::TooManySalesLines,
+        "invoice_too_many_sales_lines",
+    ),
+    (
+        InvoiceRefusalCode::IgstNotSupported,
+        "invoice_igst_not_supported",
+    ),
+    (
+        InvoiceRefusalCode::CessNotSupported,
+        "invoice_cess_not_supported",
+    ),
+    (
+        InvoiceRefusalCode::PlaceOfSupplyNotCompanyState,
+        "invoice_place_of_supply_not_company_state",
+    ),
+    (
+        InvoiceRefusalCode::RoundOffLedgerGroup,
+        "invoice_round_off_ledger_group",
+    ),
+    (
+        InvoiceRefusalCode::RoundOffLedgerGstUnknown,
+        "invoice_round_off_ledger_gst_unknown",
+    ),
+    (
+        InvoiceRefusalCode::RoundOffLedgerGstRowAbsent,
+        "invoice_round_off_ledger_gst_row_absent",
+    ),
+    (
+        InvoiceRefusalCode::RoundOffLedgerGstRow,
+        "invoice_round_off_ledger_gst_row",
+    ),
+    (
+        InvoiceRefusalCode::RoundOffLedgerTaxFields,
+        "invoice_round_off_ledger_tax_fields",
+    ),
+    (
+        InvoiceRefusalCode::RoundOffTooLarge,
+        "invoice_round_off_too_large",
+    ),
+    (
+        InvoiceRefusalCode::PartyAmountDoesNotClose,
+        "invoice_party_amount_does_not_close",
+    ),
+    (
+        InvoiceRefusalCode::PartyNotRegular,
+        "invoice_party_not_regular",
+    ),
+    (
+        InvoiceRefusalCode::PartyGstinUnsettled,
+        "invoice_party_gstin_unsettled",
+    ),
+    (
+        InvoiceRefusalCode::PartyRegistrationNotReported,
+        "invoice_party_registration_not_reported",
+    ),
+    (
+        InvoiceRefusalCode::PartyRegistrationNotInForce,
+        "invoice_party_registration_not_in_force",
+    ),
+    (
+        InvoiceRefusalCode::PartyRegistrationTypeNotReported,
+        "invoice_party_registration_type_not_reported",
+    ),
+    (
+        InvoiceRefusalCode::PartyGstinInvalid,
+        "invoice_party_gstin_invalid",
+    ),
+    (
+        InvoiceRefusalCode::PartyGstinMissing,
+        "invoice_party_gstin_missing",
+    ),
+    (
+        InvoiceRefusalCode::PartyGstinIsCompanyOwn,
+        "invoice_party_gstin_is_company_own",
+    ),
+    (
+        InvoiceRefusalCode::PlaceOfSupplyNotPartyState,
+        "invoice_place_of_supply_not_party_state",
+    ),
+    (
+        InvoiceRefusalCode::PartyBillWiseUnknown,
+        "invoice_party_bill_wise_unknown",
+    ),
+    (
+        InvoiceRefusalCode::PartyBillWiseNotSupported,
+        "invoice_party_bill_wise_not_supported",
+    ),
+    (InvoiceRefusalCode::CompanyGstOff, "invoice_company_gst_off"),
+    (
+        InvoiceRefusalCode::CompanyGstUnstated,
+        "invoice_company_gst_unstated",
+    ),
+    (
+        InvoiceRefusalCode::NumberAlreadyUsed,
+        "invoice_number_already_used",
+    ),
+    (
+        InvoiceRefusalCode::NumberAlreadyUsedWithIrn,
+        "invoice_number_already_used_with_irn",
+    ),
+    (
+        InvoiceRefusalCode::NumberControlMissing,
+        "invoice_number_control_missing",
+    ),
+    (
+        InvoiceRefusalCode::NumberControlUnavailable,
+        "invoice_number_control_unavailable",
+    ),
+    (
+        InvoiceRefusalCode::LedgerGuidUnnameable,
+        "invoice_ledger_guid_unnameable",
+    ),
+    (
+        InvoiceRefusalCode::LedgerParentUnnameable,
+        "invoice_ledger_parent_unnameable",
+    ),
+    (
+        InvoiceRefusalCode::LedgerScopeUnplannable,
+        "invoice_ledger_scope_unplannable",
+    ),
+    (
+        InvoiceRefusalCode::LedgerRatesRowsDiffer,
+        "invoice_ledger_rates_rows_differ",
+    ),
+    (
+        InvoiceRefusalCode::LedgerListingRowsDiffer,
+        "invoice_ledger_listing_rows_differ",
+    ),
+    (
+        InvoiceRefusalCode::NoteOriginalInvoiceNotInBook,
+        "note_original_invoice_not_in_book",
+    ),
+    (
+        InvoiceRefusalCode::NoteOriginalInvoiceCancelled,
+        "note_original_invoice_cancelled",
+    ),
+    (
+        InvoiceRefusalCode::NoteRegisteredCustomerNotSupported,
+        "note_registered_customer_not_supported",
+    ),
+];
+
+/// Why a Purchase is refused, in its own words.
+const PURCHASE_REFUSAL: &[(PurchaseRefusalCode, &str)] = &[
+    (
+        PurchaseRefusalCode::PartyMustBeCredit,
+        "purchase_party_must_be_credit",
+    ),
+    (
+        PurchaseRefusalCode::LineMustBeDebit,
+        "purchase_line_must_be_debit",
+    ),
+    (
+        PurchaseRefusalCode::TaxMustBeDebit,
+        "purchase_tax_must_be_debit",
+    ),
+    (
+        PurchaseRefusalCode::SupplierOtherState,
+        "purchase_supplier_other_state",
+    ),
+    (
+        PurchaseRefusalCode::SupplierUnregistered,
+        "purchase_supplier_unregistered",
+    ),
+    (
+        PurchaseRefusalCode::SupplierBillAlreadyBooked,
+        "purchase_supplier_bill_already_booked",
+    ),
+    (
+        PurchaseRefusalCode::SupplierBillPossiblyBooked,
+        "purchase_supplier_bill_possibly_booked",
+    ),
+    (
+        PurchaseRefusalCode::SupplierBillsNotChecked,
+        "purchase_supplier_bills_not_checked",
+    ),
+    (
+        PurchaseRefusalCode::SupplierMissing,
+        "purchase_supplier_missing",
+    ),
+    (
+        PurchaseRefusalCode::NeedsAPurchaseLedger,
+        "purchase_needs_a_purchase_ledger",
+    ),
+    (
+        PurchaseRefusalCode::TooManyPurchaseLines,
+        "purchase_too_many_purchase_lines",
+    ),
+    (
+        PurchaseRefusalCode::SupplierNotRegular,
+        "purchase_supplier_not_regular",
+    ),
+    (
+        PurchaseRefusalCode::SupplierBillWiseNotSupported,
+        "purchase_supplier_bill_wise_not_supported",
+    ),
+    (
+        PurchaseRefusalCode::SupplierBillWiseUnknown,
+        "purchase_supplier_bill_wise_unknown",
+    ),
+    (
+        PurchaseRefusalCode::SupplierGstinIsCompanyOwn,
+        "purchase_supplier_gstin_is_company_own",
+    ),
+    (
+        PurchaseRefusalCode::SupplierRegistrationNotInForce,
+        "purchase_supplier_registration_not_in_force",
+    ),
+    (
+        PurchaseRefusalCode::SupplierRegistrationTypeNotReported,
+        "purchase_supplier_registration_type_not_reported",
+    ),
+    (
+        PurchaseRefusalCode::CompanyGstOff,
+        "purchase_company_gst_off",
+    ),
+    (
+        PurchaseRefusalCode::NumberAlreadyUsed,
+        "purchase_number_already_used",
+    ),
+    (
+        PurchaseRefusalCode::NumberAlreadyUsedWithIrn,
+        "purchase_number_already_used_with_irn",
+    ),
+    (
+        PurchaseRefusalCode::NumberControlMissing,
+        "purchase_number_control_missing",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateUnknown,
+        "purchase_ledger_rate_unknown",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateHistoryUnmeasured,
+        "purchase_ledger_rate_history_unmeasured",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateNotInForce,
+        "purchase_ledger_rate_not_in_force",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateShapeUnmeasured,
+        "purchase_ledger_rate_shape_unmeasured",
+    ),
+    (
+        PurchaseRefusalCode::LedgerNotTaxable,
+        "purchase_ledger_not_taxable",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateNotLedgerSpecified,
+        "purchase_ledger_rate_not_ledger_specified",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateStateWiseUnmeasured,
+        "purchase_ledger_rate_state_wise_unmeasured",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateHeadsUnreadable,
+        "purchase_ledger_rate_heads_unreadable",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateHeadsUnequal,
+        "purchase_ledger_rate_heads_unequal",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateIgstNotTwiceState,
+        "purchase_ledger_rate_igst_not_twice_state",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateNotASlab,
+        "purchase_ledger_rate_not_a_slab",
+    ),
+    (
+        PurchaseRefusalCode::LedgerRateNotMeasured,
+        "purchase_ledger_rate_not_measured",
+    ),
+    (
+        PurchaseRefusalCode::LedgersRatesDiffer,
+        "purchase_ledgers_rates_differ",
+    ),
+    (
+        PurchaseRefusalCode::LedgerHsnUnresolved,
+        "purchase_ledger_hsn_unresolved",
+    ),
+    (
+        PurchaseRefusalCode::LedgerHsnSourceNotMeasured,
+        "purchase_ledger_hsn_source_not_measured",
+    ),
+];
+
+/// Why a voucher type cannot carry the invoice.
+const INVOICE_VOUCHER_TYPE: &[(InvoiceVoucherTypeCode, &str)] = &[
+    (
+        InvoiceVoucherTypeCode::NotFound,
+        "invoice_voucher_type_not_found",
+    ),
+    (
+        InvoiceVoucherTypeCode::NameAmbiguous,
+        "invoice_voucher_type_name_ambiguous",
+    ),
+    (
+        InvoiceVoucherTypeCode::ChainCycles,
+        "invoice_voucher_type_chain_cycles",
+    ),
+    (
+        InvoiceVoucherTypeCode::ParentMissing,
+        "invoice_voucher_type_parent_missing",
+    ),
+    (
+        InvoiceVoucherTypeCode::ParentAmbiguous,
+        "invoice_voucher_type_parent_ambiguous",
+    ),
+    (
+        InvoiceVoucherTypeCode::WrongClass,
+        "invoice_voucher_type_wrong_class",
+    ),
+    (
+        InvoiceVoucherTypeCode::GuidUnusable,
+        "invoice_voucher_type_guid_unusable",
+    ),
+    (
+        InvoiceVoucherTypeCode::DuplicatesAllowed,
+        "invoice_voucher_type_duplicates_allowed",
+    ),
+    (
+        InvoiceVoucherTypeCode::SeriesMissing,
+        "invoice_voucher_type_series_missing",
+    ),
+    (
+        InvoiceVoucherTypeCode::NumberingNotManual,
+        "invoice_voucher_type_numbering_not_manual",
+    ),
+    (
+        InvoiceVoucherTypeCode::SeveralSeries,
+        "invoice_voucher_type_several_series",
+    ),
+];
+
+/// Why the company's own GST registration cannot carry the invoice.
+const INVOICE_COMPANY_REGISTRATION: &[(InvoiceCompanyRegistrationCode, &str)] = &[
+    (
+        InvoiceCompanyRegistrationCode::Unbound,
+        "invoice_company_registration_unbound",
+    ),
+    (
+        InvoiceCompanyRegistrationCode::Inconsistent,
+        "invoice_company_registration_inconsistent",
+    ),
+    (
+        InvoiceCompanyRegistrationCode::Incomplete,
+        "invoice_company_registration_incomplete",
+    ),
+    (
+        InvoiceCompanyRegistrationCode::Absent,
+        "invoice_company_registration_absent",
+    ),
+    (
+        InvoiceCompanyRegistrationCode::Inactive,
+        "invoice_company_registration_inactive",
+    ),
+    (
+        InvoiceCompanyRegistrationCode::NotYetInForce,
+        "invoice_company_registration_not_yet_in_force",
+    ),
+    (
+        InvoiceCompanyRegistrationCode::Ambiguous,
+        "invoice_company_registration_ambiguous",
+    ),
+    (
+        InvoiceCompanyRegistrationCode::NotRegular,
+        "invoice_company_registration_not_regular",
+    ),
+];
+
 /// An invoice read-back's differences that are not one field.
 const INVOICE_READBACK: &[(InvoiceReadbackCode, &str)] = &[
     (InvoiceReadbackCode::NotObserved, "invoice_not_observed"),
@@ -1890,6 +2433,10 @@ fn pinned() -> Vec<(FailureCode, &'static str)> {
         of(INVOICE_READBACK),
         of(INVOICE_READ),
         of(INVOICE_JUDGE),
+        of(INVOICE_REFUSAL),
+        of(PURCHASE_REFUSAL),
+        of(INVOICE_VOUCHER_TYPE),
+        of(INVOICE_COMPANY_REGISTRATION),
         of(LEDGER_NAME),
         of(COMPANY),
         of(COMPANY_CHECKPOINT),
@@ -1970,6 +2517,13 @@ fn declared_by_enum() -> Vec<(&'static str, Vec<FailureCode>)> {
         of("InvoiceReadbackCode", InvoiceReadbackCode::ALL),
         of("InvoiceReadCode", InvoiceReadCode::ALL),
         of("InvoiceJudgeCode", InvoiceJudgeCode::ALL),
+        of("InvoiceRefusalCode", InvoiceRefusalCode::ALL),
+        of("PurchaseRefusalCode", PurchaseRefusalCode::ALL),
+        of("InvoiceVoucherTypeCode", InvoiceVoucherTypeCode::ALL),
+        of(
+            "InvoiceCompanyRegistrationCode",
+            InvoiceCompanyRegistrationCode::ALL,
+        ),
         of("LedgerNameCode", LedgerNameCode::ALL),
         of("CompanyCode", CompanyCode::ALL),
         of("CompanyCheckpointCode", CompanyCheckpointCode::ALL),
@@ -2041,7 +2595,7 @@ fn every_enum_the_macro_declares_is_walked_by_declared() {
     walked.sort();
     assert_eq!(
         found.len(),
-        64,
+        68,
         "the failure_codes! blocks found in the source"
     );
     assert_eq!(found, walked);
@@ -2108,6 +2662,13 @@ fn every_variant_has_one_pinned_string() {
     assert_eq!(variants(INVOICE_READBACK), InvoiceReadbackCode::ALL);
     assert_eq!(variants(INVOICE_READ), InvoiceReadCode::ALL);
     assert_eq!(variants(INVOICE_JUDGE), InvoiceJudgeCode::ALL);
+    assert_eq!(variants(INVOICE_REFUSAL), InvoiceRefusalCode::ALL);
+    assert_eq!(variants(PURCHASE_REFUSAL), PurchaseRefusalCode::ALL);
+    assert_eq!(variants(INVOICE_VOUCHER_TYPE), InvoiceVoucherTypeCode::ALL);
+    assert_eq!(
+        variants(INVOICE_COMPANY_REGISTRATION),
+        InvoiceCompanyRegistrationCode::ALL
+    );
     assert_eq!(variants(LEDGER_NAME), LedgerNameCode::ALL);
     assert_eq!(variants(COMPANY), CompanyCode::ALL);
     assert_eq!(variants(COMPANY_CHECKPOINT), CompanyCheckpointCode::ALL);
@@ -2197,6 +2758,13 @@ fn each_declared_code_is_the_string_its_site_wrote() {
     check_pins(INVOICE_READBACK, InvoiceReadbackCode::as_str);
     check_pins(INVOICE_READ, InvoiceReadCode::as_str);
     check_pins(INVOICE_JUDGE, InvoiceJudgeCode::as_str);
+    check_pins(INVOICE_REFUSAL, InvoiceRefusalCode::as_str);
+    check_pins(PURCHASE_REFUSAL, PurchaseRefusalCode::as_str);
+    check_pins(INVOICE_VOUCHER_TYPE, InvoiceVoucherTypeCode::as_str);
+    check_pins(
+        INVOICE_COMPANY_REGISTRATION,
+        InvoiceCompanyRegistrationCode::as_str,
+    );
     check_pins(LEDGER_NAME, LedgerNameCode::as_str);
     check_pins(COMPANY, CompanyCode::as_str);
     check_pins(COMPANY_CHECKPOINT, CompanyCheckpointCode::as_str);
@@ -2243,14 +2811,15 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
         69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
-        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9, 26, 4,
+        10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 3, 2, 2, 2, 9, 26, 4, 79, 36, 11, 8,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
         72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 1, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
-        17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9, 26, 4,
+        17, 10, 6, 2, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 1, 9, 3, 2, 2, 2, 9, 26, 4, 79, 36, 11,
+        8,
     ]
     .iter()
     .sum();

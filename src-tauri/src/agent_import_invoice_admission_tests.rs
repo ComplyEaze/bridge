@@ -466,7 +466,7 @@ async fn admit_on(
             .into_iter()
             .map(|refusal| {
                 (
-                    refusal.code,
+                    refusal.code.as_str(),
                     match refusal.detail {
                         invoice::RefusalDetail::Nothing => String::new(),
                         invoice::RefusalDetail::Ledger(name) => name,
@@ -2533,7 +2533,7 @@ fn a_number_the_literal_cannot_hold_is_refused_before_either_number_read() {
     match judge.request(invoice::Need::Number(0)) {
         Err(invoice::Verdict::Refused(refusals)) => {
             assert_eq!(refusals.len(), 1);
-            assert_eq!(refusals[0].code, "invoice_number_invalid");
+            assert_eq!(refusals[0].code.as_str(), "invoice_number_invalid");
         }
         other => panic!("{other:?}"),
     }
@@ -2718,7 +2718,8 @@ async fn a_listing_row_is_held_to_the_catalogue_at_every_position() {
                 (Err(invoice::Verdict::Refused(refusals)), Some(cause)) => {
                     assert_eq!(refusals.len(), 1, "{label} at {at}");
                     assert_eq!(
-                        refusals[0].code, "invoice_ledger_listing_rows_differ",
+                        refusals[0].code.as_str(),
+                        "invoice_ledger_listing_rows_differ",
                         "{label} at {at}"
                     );
                     assert_eq!(
@@ -2766,7 +2767,10 @@ async fn a_parent_the_listing_did_not_return_is_not_a_group_called_not_observed(
     {
         Err(invoice::Verdict::Refused(refusals)) => {
             assert_eq!(refusals.len(), 1);
-            assert_eq!(refusals[0].code, "invoice_ledger_listing_rows_differ");
+            assert_eq!(
+                refusals[0].code.as_str(),
+                "invoice_ledger_listing_rows_differ"
+            );
             assert_eq!(
                 refusals[0].detail,
                 invoice::RefusalDetail::Value(

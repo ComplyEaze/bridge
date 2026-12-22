@@ -74,13 +74,18 @@ fn a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name() {
     );
     assert_eq!(
         resolve("Sales Auto"),
-        Err("invoice_voucher_type_numbering_not_manual")
+        Err(voucher_type_code(
+            "invoice_voucher_type_numbering_not_manual"
+        ))
     );
     assert_eq!(
         resolve("Sales Two"),
-        Err("invoice_voucher_type_several_series")
+        Err(voucher_type_code("invoice_voucher_type_several_series"))
     );
-    assert_eq!(resolve("Decoy"), Err("invoice_voucher_type_wrong_class"));
+    assert_eq!(
+        resolve("Decoy"),
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
+    );
     // A Manual series that lets a number repeat, or that does not say, is refused.
     for (guard, name) in [
         ("<PREVENTDUPLICATES>No</PREVENTDUPLICATES>", "Dup No"),
@@ -90,18 +95,21 @@ fn a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name() {
         let types = parse_voucher_types(&types_xml(&row)).unwrap();
         assert_eq!(
             resolve_voucher_type(&types, name, ReservedVoucherClass::Sales),
-            Err("invoice_voucher_type_duplicates_allowed"),
+            Err(voucher_type_code("invoice_voucher_type_duplicates_allowed")),
             "{name}"
         );
     }
     assert_eq!(
         resolve("Attendance"),
-        Err("invoice_voucher_type_wrong_class")
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
     );
-    assert_eq!(resolve("Sales Acx"), Err("invoice_voucher_type_not_found"));
+    assert_eq!(
+        resolve("Sales Acx"),
+        Err(voucher_type_code("invoice_voucher_type_not_found"))
+    );
     assert_eq!(
         resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Purchase),
-        Err("invoice_voucher_type_wrong_class")
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
     );
 }
 
@@ -111,19 +119,19 @@ fn a_name_two_types_carry_and_a_broken_chain_are_refused() {
     let types = parse_voucher_types(&types_xml(twin)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_name_ambiguous")
+        Err(voucher_type_code("invoice_voucher_type_name_ambiguous"))
     );
     let orphan = "<VOUCHERTYPE NAME=\"Orphan\" RESERVEDNAME=\"\"><GUID>0f-08</GUID><PARENT>Nowhere</PARENT><VOUCHERNUMBERSERIES.LIST><NAME>Default</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE>";
     let types = parse_voucher_types(&types_xml(orphan)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Orphan", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_parent_missing")
+        Err(voucher_type_code("invoice_voucher_type_parent_missing"))
     );
     let cycle = "<VOUCHERTYPE NAME=\"C1\" RESERVEDNAME=\"\"><GUID>c1-09</GUID><PARENT>C2</PARENT><VOUCHERNUMBERSERIES.LIST><NAME>D</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE><VOUCHERTYPE NAME=\"C2\" RESERVEDNAME=\"\"><GUID>c2-0a</GUID><PARENT>C1</PARENT><VOUCHERNUMBERSERIES.LIST><NAME>D</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE>";
     let types = parse_voucher_types(&types_xml(cycle)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "C1", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_chain_cycles")
+        Err(voucher_type_code("invoice_voucher_type_chain_cycles"))
     );
 }
 
@@ -196,7 +204,7 @@ fn a_type_whose_guid_cannot_go_into_the_read_back_formula_is_refused_at_the_buil
     let types = parse_voucher_types(&types_xml(odd)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Sales Odd", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_guid_unusable")
+        Err(voucher_type_code("invoice_voucher_type_guid_unusable"))
     );
     // Another type's odd GUID does not stop the named one.
     assert!(resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Sales).is_ok());
@@ -280,7 +288,7 @@ fn a_chain_through_every_type_to_an_absent_parent_is_a_missing_parent_not_a_cycl
         let types = parse_voucher_types(&collection_xml(&answer)).unwrap();
         assert_eq!(
             resolve_voucher_type(&types, name, ReservedVoucherClass::Sales),
-            Err("invoice_voucher_type_parent_missing"),
+            Err(voucher_type_code("invoice_voucher_type_parent_missing")),
             "{name}"
         );
     }
@@ -292,7 +300,7 @@ fn a_type_with_no_number_series_is_refused_as_having_none() {
     let types = parse_voucher_types(&types_xml(bare)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Sales Bare", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_series_missing")
+        Err(voucher_type_code("invoice_voucher_type_series_missing"))
     );
 }
 
@@ -991,9 +999,17 @@ fn registration(xml: &str, as_of: &str) -> Result<CompanyRegistration, Registrat
     parse_company_registration(xml, &pilot_lab_guid(), as_of)
 }
 
+/// The voucher-type code whose text is `text`.
+fn voucher_type_code(text: &str) -> InvoiceVoucherTypeCode {
+    *InvoiceVoucherTypeCode::ALL
+        .iter()
+        .find(|code| code.as_str() == text)
+        .unwrap_or_else(|| panic!("no voucher type code reads {text}"))
+}
+
 fn refused_as(xml: &str, as_of: &str) -> &'static str {
     match registration(xml, as_of) {
-        Err(RegistrationOutcome::Refused(code)) => code,
+        Err(RegistrationOutcome::Refused(code)) => code.as_str(),
         other => panic!("not refused: {other:?}"),
     }
 }
@@ -1264,15 +1280,17 @@ fn the_pilot_labs_voucher_types_resolve_its_manual_type_and_refuse_the_automatic
     );
     assert_eq!(
         resolve_voucher_type(&types, "Sales", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_numbering_not_manual")
+        Err(voucher_type_code(
+            "invoice_voucher_type_numbering_not_manual"
+        ))
     );
     assert_eq!(
         resolve_voucher_type(&types, "BRIDGE Sales", ReservedVoucherClass::Purchase),
-        Err("invoice_voucher_type_wrong_class")
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
     );
     assert_eq!(
         resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_not_found")
+        Err(voucher_type_code("invoice_voucher_type_not_found"))
     );
 }
 

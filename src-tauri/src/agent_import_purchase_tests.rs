@@ -75,7 +75,7 @@ fn observed_purchase() -> ImportVoucher {
 fn classify(v: &ImportVoucher, facts: &BTreeMap<String, LedgerFacts>) -> Vec<&'static str> {
     match classify_sales_invoice(v, facts, RAJ, AS_OF) {
         Ok(_) => Vec::new(),
-        Err(refusals) => refusals.into_iter().map(|r| r.code).collect(),
+        Err(refusals) => refusals.into_iter().map(|r| r.code.as_str()).collect(),
     }
 }
 
@@ -360,17 +360,20 @@ fn a_purchase_is_classified_by_its_own_groups_under_its_own_codes() {
 #[test]
 fn each_purchase_code_is_the_tables_and_says_what_to_do_where_the_sales_code_does() {
     let mut seen = std::collections::BTreeSet::new();
+    let class_code = |class, text| code_for_class(class, declared(text)).as_str();
+    assert_eq!(PURCHASE_CODES.len(), 28);
     for (sales, purchase) in PURCHASE_CODES {
+        let (sales, purchase) = (sales.as_str(), purchase.as_str());
         assert!(sales.starts_with("invoice_"), "{sales}");
         assert!(purchase.starts_with("purchase_"), "{purchase}");
-        assert!(seen.insert(*sales) && seen.insert(*purchase), "{sales}");
-        assert_eq!(code_for_class(InvoiceClass::Purchase, sales), *purchase);
+        assert!(seen.insert(sales) && seen.insert(purchase), "{sales}");
+        assert_eq!(class_code(InvoiceClass::Purchase, sales), purchase);
         for class in [
             InvoiceClass::Sales,
             InvoiceClass::CreditNote,
             InvoiceClass::DebitNote,
         ] {
-            assert_eq!(code_for_class(class, sales), *sales);
+            assert_eq!(class_code(class, sales), sales);
         }
         if crate::agent::refusal_remediation(sales).is_some() {
             assert!(
@@ -401,7 +404,7 @@ fn each_purchase_code_is_the_tables_and_says_what_to_do_where_the_sales_code_doe
         assert_names_no_sale(code, step);
     }
     assert_eq!(
-        code_for_class(InvoiceClass::Purchase, "invoice_igst_not_supported"),
+        class_code(InvoiceClass::Purchase, "invoice_igst_not_supported"),
         "invoice_igst_not_supported"
     );
 }

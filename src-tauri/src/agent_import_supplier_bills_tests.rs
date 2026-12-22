@@ -676,7 +676,10 @@ fn a_month_too_large_or_too_slow_refuses_as_not_checked_and_another_failure_stay
             ) {
                 InvoiceAdmission::Refused(refusals) => {
                     assert_eq!(refusals.len(), 1, "{code}");
-                    assert_eq!(refusals[0].code, "purchase_supplier_bills_not_checked");
+                    assert_eq!(
+                        refusals[0].code.as_str(),
+                        "purchase_supplier_bills_not_checked"
+                    );
                     assert_eq!(
                         refusals[0].detail,
                         RefusalDetail::Value(format!(

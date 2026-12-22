@@ -5,6 +5,27 @@ use crate::agent::agent_import::VoucherAction;
 use crate::agent::agent_import::VoucherType;
 use serde_json::json;
 
+/// The declared refusal code whose text is `text`, so a test can name the string a caller sees; a
+/// text no enum declares fails here.
+pub(super) fn declared(text: &str) -> FailureCode {
+    fn of<C: Copy + Into<FailureCode>>(all: &[C]) -> impl Iterator<Item = FailureCode> + '_ {
+        all.iter().map(|code| (*code).into())
+    }
+    of(InvoiceRefusalCode::ALL)
+        .chain(of(PurchaseRefusalCode::ALL))
+        .chain(of(InvoiceInputCode::ALL))
+        .find(|code| code.as_str() == text)
+        .unwrap_or_else(|| panic!("no refusal code reads {text}"))
+}
+
+/// The invoice refusal code that reads `text`; the test fails when none does.
+fn refusal_code(text: &str) -> InvoiceRefusalCode {
+    *InvoiceRefusalCode::ALL
+        .iter()
+        .find(|code| code.as_str() == text)
+        .unwrap_or_else(|| panic!("no invoice refusal code reads {text}"))
+}
+
 const RAJ: &str = "Rajasthan";
 /// The invoice date of the fixtures here, as the build normalizes it.
 const AS_OF: &str = "20260310";
@@ -160,7 +181,11 @@ fn good_facts() -> BTreeMap<String, LedgerFacts> {
 }
 
 fn codes(result: Result<InvoiceRoles, Vec<InvoiceRefusal>>) -> Vec<&'static str> {
-    result.unwrap_err().into_iter().map(|r| r.code).collect()
+    result
+        .unwrap_err()
+        .into_iter()
+        .map(|r| r.code.as_str())
+        .collect()
 }
 
 #[test]
@@ -404,7 +429,7 @@ fn a_bill_wise_party_is_refused_and_one_that_is_not_is_admitted() {
     assert_eq!(
         classify_sales_invoice(&voucher(), &facts, RAJ, AS_OF),
         Err(vec![InvoiceRefusal {
-            code: "invoice_party_bill_wise_not_supported",
+            code: declared("invoice_party_bill_wise_not_supported"),
             detail: RefusalDetail::Ledger("Customer A".into()),
         }])
     );
@@ -428,7 +453,7 @@ fn arithmetic_must_close_and_each_head_must_be_the_per_line_tax() {
     assert_eq!(
         got,
         vec![refuse_value(
-            "invoice_tax_head_not_expected",
+            declared("invoice_tax_head_not_expected"),
             "CGST 1000.00 expected 900.00"
         )]
     );
@@ -599,7 +624,7 @@ fn a_round_off_ledger_is_admitted_only_with_the_empty_gst_row_the_lab_read() {
     assert_eq!(
         with(Some(absent)),
         Err(vec![refuse_ledger(
-            "invoice_round_off_ledger_gst_row_absent",
+            declared("invoice_round_off_ledger_gst_row_absent"),
             "Round Off"
         )])
     );
@@ -609,7 +634,7 @@ fn a_round_off_ledger_is_admitted_only_with_the_empty_gst_row_the_lab_read() {
     assert_eq!(
         with(Some(two)),
         Err(vec![refuse_ledger(
-            "invoice_round_off_ledger_gst_row",
+            declared("invoice_round_off_ledger_gst_row"),
             "Round Off"
         )])
     );
@@ -617,14 +642,14 @@ fn a_round_off_ledger_is_admitted_only_with_the_empty_gst_row_the_lab_read() {
     assert_eq!(
         with(Some(lab["BRIDGE Svc 998313 5%"].clone())),
         Err(vec![refuse_ledger(
-            "invoice_round_off_ledger_gst_row",
+            declared("invoice_round_off_ledger_gst_row"),
             "Round Off"
         )])
     );
     assert_eq!(
         with(None),
         Err(vec![refuse_ledger(
-            "invoice_round_off_ledger_gst_unknown",
+            declared("invoice_round_off_ledger_gst_unknown"),
             "Round Off"
         )])
     );
@@ -667,7 +692,7 @@ fn a_round_off_ledgers_gst_row_with_an_attribute_is_not_the_empty_row_the_lab_re
         assert_eq!(
             round_off_with(rates.remove("BRIDGE Round Off").unwrap()),
             Err(vec![refuse_ledger(
-                "invoice_round_off_ledger_gst_row",
+                declared("invoice_round_off_ledger_gst_row"),
                 "Round Off"
             )]),
             "{attributed}"
@@ -720,7 +745,7 @@ fn a_round_off_ledger_is_admitted_only_with_the_rate_and_rounding_fields_the_lab
         assert_eq!(
             round_off_with(row),
             Err(vec![refuse_ledger(
-                "invoice_round_off_ledger_tax_fields",
+                declared("invoice_round_off_ledger_tax_fields"),
                 "Round Off"
             )]),
             "{label}"
@@ -2164,7 +2189,7 @@ fn an_amount_too_large_to_add_or_multiply_is_refused_instead_of_overflowing() {
 /// a person can renumber, and tell the assistant never to alter the number.
 #[test]
 fn an_invoice_number_refusal_names_rule_46b_and_what_it_allows() {
-    let invalid = refuse_value("invoice_number_invalid", "INV 0042").to_json();
+    let invalid = refuse_value(declared("invoice_number_invalid"), "INV 0042").to_json();
     assert_eq!(invalid["code"], "invoice_number_invalid");
     assert_eq!(invalid["detail"], "INV 0042");
     assert_eq!(
@@ -2177,7 +2202,7 @@ fn an_invoice_number_refusal_names_rule_46b_and_what_it_allows() {
          refuses it. Do not shorten or change the number yourself: tell the user the rule and \
          ask which number to use."
     );
-    let used = refuse_value("invoice_number_already_used", "278").to_json();
+    let used = refuse_value(declared("invoice_number_already_used"), "278").to_json();
     assert_eq!(
         used["remediation"],
         "GST rule 46(b) needs an invoice number to be unique in the financial year (1 April to \
@@ -2195,7 +2220,7 @@ fn an_invoice_number_refusal_names_rule_46b_and_what_it_allows() {
         invalid["remediation"].as_str()
     );
     // A code with no next step of its own carries none, never filler.
-    let plain = refuse("invoice_party_missing").to_json();
+    let plain = refuse(declared("invoice_party_missing")).to_json();
     assert_eq!(
         plain,
         json!({"code": "invoice_party_missing", "detail": ""})
@@ -2278,13 +2303,21 @@ fn each_note_refusal_says_its_rule_and_what_to_ask() {
             "{code}"
         );
     }
-    let absent = refuse_value("note_original_invoice_not_in_book", "BP/26-27/0010").to_json();
+    let absent = refuse_value(
+        declared("note_original_invoice_not_in_book"),
+        "BP/26-27/0010",
+    )
+    .to_json();
     assert_eq!(absent["detail"], "BP/26-27/0010");
     assert_eq!(absent["remediation"], texts[5].1);
-    let cancelled = refuse_value("note_original_invoice_cancelled", "BP/26-27/0041").to_json();
+    let cancelled =
+        refuse_value(declared("note_original_invoice_cancelled"), "BP/26-27/0041").to_json();
     assert_eq!(cancelled["remediation"], texts[6].1);
-    let registered =
-        refuse_ledger("note_registered_customer_not_supported", "Customer A").to_json();
+    let registered = refuse_ledger(
+        declared("note_registered_customer_not_supported"),
+        "Customer A",
+    )
+    .to_json();
     assert_eq!(
         registered["detail"],
         json!(crate::agent::party_name("Customer A"))
@@ -2300,7 +2333,7 @@ fn each_note_refusal_says_its_rule_and_what_to_ask() {
 fn a_missing_control_refusal_says_what_the_answer_held() {
     let refusal = |guid| {
         InvoiceRefusal {
-            code: "invoice_number_control_missing",
+            code: declared("invoice_number_control_missing"),
             detail: RefusalDetail::ControlMissing(Box::new(ControlMissing {
                 batch_id: "b1".to_string(),
                 number: "BP/26-27/0001".to_string(),
@@ -2365,13 +2398,13 @@ fn the_book_size_guard_admits_at_each_bound_and_refuses_one_past_it() {
     assert_eq!(
         voucher_mark_refusal(Some(30_001)),
         Some(refuse_value(
-            "invoice_book_too_many_vouchers",
+            declared("invoice_book_too_many_vouchers"),
             "voucher mark 30001"
         ))
     );
     assert_eq!(
         voucher_mark_refusal(None),
-        Some(refuse("invoice_book_size_unknown"))
+        Some(refuse(declared("invoice_book_size_unknown")))
     );
 }
 
@@ -2607,7 +2640,7 @@ fn each_rate_is_admitted_on_the_ledgers_own_rate_and_no_other() {
         v.entries[2].amount = ImportAmount::parse(leg).unwrap();
         v.entries[3].amount = ImportAmount::parse(leg).unwrap();
         v.entries[0].amount = ImportAmount::parse(total).unwrap();
-        classify_sales_invoice(&v, &facts, RAJ, AS_OF).map_err(|refusals| refusals[0].code)
+        classify_sales_invoice(&v, &facts, RAJ, AS_OF).map_err(|refusals| refusals[0].code.as_str())
     };
     for (half, igst, leg, total) in [
         ("2.5", "5", "250.00", "10500.00"),
@@ -2750,7 +2783,7 @@ fn the_rule_admits_what_tallys_gstr_1_included_and_refuses_what_it_flagged() {
             (false, Err(refusals)) => assert!(
                 refusals
                     .iter()
-                    .all(|refusal| refusal.code == "invoice_tax_head_not_expected"),
+                    .all(|refusal| refusal.code.as_str() == "invoice_tax_head_not_expected"),
                 "{number}: {refusals:?}"
             ),
             (included, outcome) => {
@@ -2765,7 +2798,7 @@ fn the_rule_admits_what_tallys_gstr_1_included_and_refuses_what_it_flagged() {
 #[test]
 fn refusal_details_follow_the_masking_setting() {
     use crate::agent::{redact_value, Redaction};
-    let ledger = refuse_ledger("invoice_party_gstin_unsettled", "Customer A").to_json();
+    let ledger = refuse_ledger(declared("invoice_party_gstin_unsettled"), "Customer A").to_json();
     assert_eq!(
         redact_value(ledger.clone(), Redaction::None)["detail"],
         "Customer A"
@@ -2773,7 +2806,11 @@ fn refusal_details_follow_the_masking_setting() {
     let masked = redact_value(ledger, Redaction::MaskParties);
     assert!(masked["detail"].is_string(), "{masked}");
     assert_ne!(masked["detail"], "Customer A", "{masked}");
-    let value = refuse_value("invoice_place_of_supply_not_company_state", "Haryana").to_json();
+    let value = refuse_value(
+        declared("invoice_place_of_supply_not_company_state"),
+        "Haryana",
+    )
+    .to_json();
     assert_eq!(
         redact_value(value, Redaction::MaskParties)["detail"],
         "Haryana"
@@ -3033,19 +3070,19 @@ fn several_sales_legs_share_one_pair_of_tax_heads() {
 #[test]
 fn without_a_control_only_an_empty_book_or_no_standing_invoice_is_believed() {
     assert_eq!(
-        absence_without_control(false, Some(0)).map_err(|r| r.code),
+        absence_without_control(false, Some(0)).map_err(|r| r.code.as_str()),
         Ok(NumberAbsence::EmptyBook)
     );
     assert_eq!(
-        absence_without_control(true, Some(0)).map_err(|r| r.code),
+        absence_without_control(true, Some(0)).map_err(|r| r.code.as_str()),
         Ok(NumberAbsence::EmptyBook)
     );
     assert_eq!(
-        absence_without_control(false, Some(40)).map_err(|r| r.code),
+        absence_without_control(false, Some(40)).map_err(|r| r.code.as_str()),
         Ok(NumberAbsence::NoStandingInvoice)
     );
     assert_eq!(
-        absence_without_control(true, Some(40)).map_err(|refusal| refusal.code),
+        absence_without_control(true, Some(40)).map_err(|refusal| refusal.code.as_str()),
         Err("invoice_number_control_unavailable")
     );
 }
@@ -3061,33 +3098,33 @@ fn each_doubt_about_a_sales_ledgers_rate_has_its_own_code() {
     assert_eq!(with(&|_| {}), Ok(2_500));
     assert_eq!(
         with(&|r| r.gst_rows.clear()),
-        Err("invoice_sales_ledger_rate_unknown")
+        Err(refusal_code("invoice_sales_ledger_rate_unknown"))
     );
     assert_eq!(
         with(&|r| {
             let again = r.gst_rows[0].clone();
             r.gst_rows.push(again)
         }),
-        Err("invoice_sales_ledger_rate_history_unmeasured")
+        Err(refusal_code("invoice_sales_ledger_rate_history_unmeasured"))
     );
     // A row that starts after the invoice date says nothing of that day.
     assert_eq!(
         with(&|r| r.gst_rows[0].applicable_from = Some("20260401".into())),
-        Err("invoice_sales_ledger_rate_not_in_force")
+        Err(refusal_code("invoice_sales_ledger_rate_not_in_force"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].applicable_from = None),
-        Err("invoice_sales_ledger_rate_not_in_force")
+        Err(refusal_code("invoice_sales_ledger_rate_not_in_force"))
     );
     // The date it starts is a calendar day: text that sorts before one is no date.
     assert_eq!(
         with(&|r| r.gst_rows[0].applicable_from = Some("!!!!!!!!".into())),
-        Err("invoice_sales_ledger_rate_not_in_force")
+        Err(refusal_code("invoice_sales_ledger_rate_not_in_force"))
     );
     // Eight digits that name no calendar day are no date either (#2009).
     assert_eq!(
         with(&|r| r.gst_rows[0].applicable_from = Some("20251340".into())),
-        Err("invoice_sales_ledger_rate_not_in_force")
+        Err(refusal_code("invoice_sales_ledger_rate_not_in_force"))
     );
     // A row that starts on the invoice date is in force on it.
     assert_eq!(
@@ -3097,88 +3134,96 @@ fn each_doubt_about_a_sales_ledgers_rate_has_its_own_code() {
     // A row with an element or a slab list the lab's rows did not carry.
     assert_eq!(
         with(&|r| r.gst_rows[0].shape = wire::RowShape::Unmeasured),
-        Err("invoice_sales_ledger_rate_shape_unmeasured")
+        Err(refusal_code("invoice_sales_ledger_rate_shape_unmeasured"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].taxability = Some("Exempt".into())),
-        Err("invoice_sales_ledger_not_taxable")
+        Err(refusal_code("invoice_sales_ledger_not_taxable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].taxability = None),
-        Err("invoice_sales_ledger_not_taxable")
+        Err(refusal_code("invoice_sales_ledger_not_taxable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].source = Some("As per Company/Group".into())),
-        Err("invoice_sales_ledger_rate_not_ledger_specified")
+        Err(refusal_code(
+            "invoice_sales_ledger_rate_not_ledger_specified"
+        ))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].state = Some("Rajasthan".into())),
-        Err("invoice_sales_ledger_rate_state_wise_unmeasured")
+        Err(refusal_code(
+            "invoice_sales_ledger_rate_state_wise_unmeasured"
+        ))
     );
     assert_eq!(
         with(&|r| {
             let again = r.gst_rows[0].states[0].clone();
             r.gst_rows[0].states.push(again)
         }),
-        Err("invoice_sales_ledger_rate_state_wise_unmeasured")
+        Err(refusal_code(
+            "invoice_sales_ledger_rate_state_wise_unmeasured"
+        ))
     );
     // A state head that is not the other, or an IGST that is not their sum.
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[1].rate = Some("3".into())),
-        Err("invoice_sales_ledger_rate_heads_unequal")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unequal"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[2].rate = Some("6".into())),
-        Err("invoice_sales_ledger_rate_igst_not_twice_state")
+        Err(refusal_code(
+            "invoice_sales_ledger_rate_igst_not_twice_state"
+        ))
     );
     // A head with no rate, a rate that is not a number, a repeated head.
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[0].rate = None),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[0].rate = Some("2.5x".into())),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[0].rate = Some("2.5555".into())),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[0].rate = Some("0".into())),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[0].valuation = Some("Not Applicable".into())),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         with(&|r| {
             let again = r.gst_rows[0].states[0].heads[0].clone();
             r.gst_rows[0].states[0].heads.push(again)
         }),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[1].head = "CGST".into()),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[0].head = "UTGST".into()),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     // Cess: a rate on it, or a valuation other than Not Applicable, is not supported.
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[3].rate = Some("1".into())),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[3].valuation = Some("Based on Value".into())),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[4].rate = Some("1".into())),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     // A rate GST has no slab for: the ledger and the invoice may agree, and it is refused.
     for (state, igst) in [
@@ -3191,18 +3236,18 @@ fn each_doubt_about_a_sales_ledgers_rate_has_its_own_code() {
         row.gst_rows[0].states[0].heads[0].rate = Some(state.into());
         assert_eq!(
             sales_rate_milli(&row, AS_OF),
-            Err("invoice_sales_ledger_rate_not_a_slab"),
+            Err(refusal_code("invoice_sales_ledger_rate_not_a_slab")),
             "{igst}"
         );
     }
     // State Cess is admitted only as the lab's rows read it: on value, with no rate.
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[4].valuation = Some("Based on Quantity".into())),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     assert_eq!(
         with(&|r| r.gst_rows[0].states[0].heads[4].valuation = None),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     // Tally writes a rate with a leading space and a decimal tail: " 2.50" reads as 2.5.
     let mut padded = sales_rates("2.50", "5");
@@ -3232,13 +3277,13 @@ fn only_the_measured_rates_are_admitted_and_each_other_slab_is_refused_as_unmeas
     for (half, igst) in [("6", "12"), ("14", "28"), ("20", "40")] {
         assert_eq!(
             rate(half, igst),
-            Err("invoice_sales_ledger_rate_not_measured"),
+            Err(refusal_code("invoice_sales_ledger_rate_not_measured")),
             "{igst}"
         );
     }
     assert_eq!(
         rate("1.5", "3"),
-        Err("invoice_sales_ledger_rate_not_a_slab")
+        Err(refusal_code("invoice_sales_ledger_rate_not_a_slab"))
     );
 }
 
@@ -3252,7 +3297,7 @@ fn the_labs_tax_ledgers_are_admitted_at_their_own_rate_and_refused_at_another() 
         assert_eq!(check(name, 2_500), None, "{name}");
         assert_eq!(
             check(name, 9_000),
-            Some("invoice_tax_ledger_rate_mismatch"),
+            Some(refusal_code("invoice_tax_ledger_rate_mismatch")),
             "{name}"
         );
     }
@@ -3260,13 +3305,13 @@ fn the_labs_tax_ledgers_are_admitted_at_their_own_rate_and_refused_at_another() 
         assert_eq!(check(name, 9_000), None, "{name}");
         assert_eq!(
             check(name, 2_500),
-            Some("invoice_tax_ledger_rate_mismatch"),
+            Some(refusal_code("invoice_tax_ledger_rate_mismatch")),
             "{name}"
         );
     }
     assert_eq!(
         check("BRIDGE Output CGST XML", 2_500),
-        Some("invoice_tax_ledger_rate_mismatch")
+        Some(refusal_code("invoice_tax_ledger_rate_mismatch"))
     );
 }
 
@@ -3281,23 +3326,23 @@ fn a_tax_ledger_must_carry_the_rate_and_no_rounding() {
     };
     assert_eq!(
         check(&|r| r.rate_of_tax_calculation = None),
-        Some("invoice_tax_ledger_rate_mismatch")
+        Some(refusal_code("invoice_tax_ledger_rate_mismatch"))
     );
     assert_eq!(
         check(&|r| r.rounding_method = None),
-        Some("invoice_tax_ledger_rounding_unsupported")
+        Some(refusal_code("invoice_tax_ledger_rounding_unsupported"))
     );
     assert_eq!(
         check(&|r| r.rounding_method = Some("Upward".into())),
-        Some("invoice_tax_ledger_rounding_unsupported")
+        Some(refusal_code("invoice_tax_ledger_rounding_unsupported"))
     );
     assert_eq!(
         check(&|r| r.rounding_limit = Some("1".into())),
-        Some("invoice_tax_ledger_rounding_unsupported")
+        Some(refusal_code("invoice_tax_ledger_rounding_unsupported"))
     );
     assert_eq!(
         check(&|r| r.rounding_limit = None),
-        Some("invoice_tax_ledger_rounding_unsupported")
+        Some(refusal_code("invoice_tax_ledger_rounding_unsupported"))
     );
 }
 
@@ -3354,35 +3399,35 @@ fn zero_per_unit_cess_heads_are_admitted_only_at_the_text_zero() {
     assert_eq!(zero(&|_| {}), Ok(2_500));
     assert_eq!(
         zero(&|h| h[CESS].rate = None),
-        Err("invoice_sales_ledger_rate_shape_unmeasured")
+        Err(refusal_code("invoice_sales_ledger_rate_shape_unmeasured"))
     );
     assert_eq!(
         zero(&|h| h[STATE_CESS].rate = None),
-        Err("invoice_sales_ledger_rate_shape_unmeasured")
+        Err(refusal_code("invoice_sales_ledger_rate_shape_unmeasured"))
     );
     for rate in ["1", "0.00"] {
         assert_eq!(
             zero(&|h| h[CESS].rate = Some(rate.into())),
-            Err("invoice_cess_rate_not_supported"),
+            Err(refusal_code("invoice_cess_rate_not_supported")),
             "Cess {rate}"
         );
         assert_eq!(
             zero(&|h| h[STATE_CESS].rate = Some(rate.into())),
-            Err("invoice_cess_rate_not_supported"),
+            Err(refusal_code("invoice_cess_rate_not_supported")),
             "State Cess {rate}"
         );
     }
     assert_eq!(
         zero(&|h| h[CESS].valuation = Some("Based on Value".into())),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     assert_eq!(
         zero(&|h| h[STATE_CESS].valuation = Some("Not Applicable".into())),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     assert_eq!(
         zero(&|h| h[CESS].valuation = None),
-        Err("invoice_cess_rate_not_supported")
+        Err(refusal_code("invoice_cess_rate_not_supported"))
     );
     // A missing rate is named before a wrong valuation.
     assert_eq!(
@@ -3390,7 +3435,7 @@ fn zero_per_unit_cess_heads_are_admitted_only_at_the_text_zero() {
             h[CESS].rate = None;
             h[CESS].valuation = Some("Based on Value".into());
         }),
-        Err("invoice_sales_ledger_rate_shape_unmeasured")
+        Err(refusal_code("invoice_sales_ledger_rate_shape_unmeasured"))
     );
     // Each captured row has one head of each cess: a zero per-unit row with
     // one absent, both absent or one repeated was not seen.
@@ -3405,18 +3450,18 @@ fn zero_per_unit_cess_heads_are_admitted_only_at_the_text_zero() {
     for (case, change) in unseen.iter().enumerate() {
         assert_eq!(
             zero(change),
-            Err("invoice_sales_ledger_rate_shape_unmeasured"),
+            Err(refusal_code("invoice_sales_ledger_rate_shape_unmeasured")),
             "case {case}"
         );
     }
     // The state heads are read as in a plain row.
     assert_eq!(
         zero(&|h| h[0].rate = Some("0".into())),
-        Err("invoice_sales_ledger_rate_heads_unreadable")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unreadable"))
     );
     assert_eq!(
         zero(&|h| h[1].rate = Some("3".into())),
-        Err("invoice_sales_ledger_rate_heads_unequal")
+        Err(refusal_code("invoice_sales_ledger_rate_heads_unequal"))
     );
     // A plain row with a cess rate of `0`, as before.
     let plain = |head: usize| {
@@ -3424,8 +3469,14 @@ fn zero_per_unit_cess_heads_are_admitted_only_at_the_text_zero() {
         row.gst_rows[0].states[0].heads[head].rate = Some("0".into());
         sales_rate_milli(&row, AS_OF)
     };
-    assert_eq!(plain(CESS), Err("invoice_cess_rate_not_supported"));
-    assert_eq!(plain(STATE_CESS), Err("invoice_cess_rate_not_supported"));
+    assert_eq!(
+        plain(CESS),
+        Err(refusal_code("invoice_cess_rate_not_supported"))
+    );
+    assert_eq!(
+        plain(STATE_CESS),
+        Err(refusal_code("invoice_cess_rate_not_supported"))
+    );
     // A plain row with a cess head absent or repeated is read as before.
     let plain_heads = |change: &dyn Fn(&mut Vec<wire::HeadRate>)| {
         let mut row = sales_rates("2.5", "5");
@@ -3440,7 +3491,7 @@ fn zero_per_unit_cess_heads_are_admitted_only_at_the_text_zero() {
     unmeasured.gst_rows[0].shape = wire::RowShape::Unmeasured;
     assert_eq!(
         sales_rate_milli(&unmeasured, AS_OF),
-        Err("invoice_sales_ledger_rate_shape_unmeasured")
+        Err(refusal_code("invoice_sales_ledger_rate_shape_unmeasured"))
     );
 }
 
@@ -3460,7 +3511,7 @@ fn a_tax_ledger_with_a_zero_per_unit_row_is_refused() {
             }
             assert_eq!(
                 tax_ledger_refusal(&edited, 2_500),
-                Some("invoice_tax_ledger_gst_rate_unmeasured"),
+                Some(refusal_code("invoice_tax_ledger_gst_rate_unmeasured")),
                 "{name} {shape:?}"
             );
         }
@@ -3499,7 +3550,7 @@ fn a_tax_ledger_whose_gst_row_carries_a_rate_is_refused() {
                     .unwrap();
             assert_eq!(
                 tax_ledger_refusal(&rates[name], 2_500),
-                Some("invoice_tax_ledger_gst_rate_unmeasured"),
+                Some(refusal_code("invoice_tax_ledger_gst_rate_unmeasured")),
                 "{name}"
             );
         }
@@ -3518,7 +3569,10 @@ fn the_tax_check_refuses_on_the_ledgers_doubts_and_names_them() {
     // The listing returned no row for the sales ledger.
     assert_eq!(
         refused(&|f| f.get_mut("Sales").unwrap().rates = None),
-        vec![refuse_ledger("invoice_sales_ledger_rate_unknown", "Sales")]
+        vec![refuse_ledger(
+            declared("invoice_sales_ledger_rate_unknown"),
+            "Sales"
+        )]
     );
     // A listing that holds rows, but none of the sales ledger: the lab's own,
     // read for this invoice's ledgers, which it does not carry.
@@ -3527,7 +3581,10 @@ fn the_tax_check_refuses_on_the_ledgers_doubts_and_names_them() {
             let listed = lab_rates(&["Sales"]);
             f.get_mut("Sales").unwrap().rates = listed.get("Sales").cloned();
         }),
-        vec![refuse_ledger("invoice_sales_ledger_rate_unknown", "Sales")]
+        vec![refuse_ledger(
+            declared("invoice_sales_ledger_rate_unknown"),
+            "Sales"
+        )]
     );
     // A tax ledger that rounds, or whose own rate is not the sales ledger's.
     assert_eq!(
@@ -3539,7 +3596,7 @@ fn the_tax_check_refuses_on_the_ledgers_doubts_and_names_them() {
             .unwrap()
             .rounding_limit = Some("1".into())),
         vec![refuse_ledger(
-            "invoice_tax_ledger_rounding_unsupported",
+            declared("invoice_tax_ledger_rounding_unsupported"),
             "Output SGST"
         )]
     );
@@ -3548,14 +3605,14 @@ fn the_tax_check_refuses_on_the_ledgers_doubts_and_names_them() {
     assert_eq!(
         refused(&|f| f.get_mut("Output CGST").unwrap().rates = None),
         vec![refuse_ledger(
-            "invoice_tax_ledger_rate_unknown",
+            declared("invoice_tax_ledger_rate_unknown"),
             "Output CGST"
         )]
     );
     assert_eq!(
         refused(&|f| f.get_mut("Output SGST").unwrap().rates = None),
         vec![refuse_ledger(
-            "invoice_tax_ledger_rate_unknown",
+            declared("invoice_tax_ledger_rate_unknown"),
             "Output SGST"
         )]
     );
@@ -3563,7 +3620,7 @@ fn the_tax_check_refuses_on_the_ledgers_doubts_and_names_them() {
     assert_eq!(
         refused(&|f| f.get_mut("Output CGST").unwrap().rates = Some(lab_row("BRIDGE CGST 2.5%"))),
         vec![refuse_ledger(
-            "invoice_tax_ledger_rate_mismatch",
+            declared("invoice_tax_ledger_rate_mismatch"),
             "Output CGST"
         )]
     );
@@ -3582,8 +3639,8 @@ fn the_tax_check_refuses_on_the_ledgers_doubts_and_names_them() {
     assert_eq!(
         lab_five_percent("9").unwrap_err(),
         vec![
-            refuse_ledger("invoice_tax_ledger_rate_mismatch", "Output CGST"),
-            refuse_ledger("invoice_tax_ledger_rate_mismatch", "Output SGST"),
+            refuse_ledger(declared("invoice_tax_ledger_rate_mismatch"), "Output CGST"),
+            refuse_ledger(declared("invoice_tax_ledger_rate_mismatch"), "Output SGST"),
         ]
     );
     assert!(lab_five_percent("2.5").is_ok());
@@ -3605,7 +3662,7 @@ fn the_tax_check_refuses_on_the_ledgers_doubts_and_names_them() {
     facts.get_mut("Sales B").unwrap().rates = Some(sales_rates("2.5", "5"));
     assert_eq!(
         classify_sales_invoice(&two, &facts, RAJ, AS_OF).unwrap_err(),
-        vec![refuse("invoice_sales_ledgers_rates_differ")]
+        vec![refuse(declared("invoice_sales_ledgers_rates_differ"))]
     );
 }
 
@@ -5078,7 +5135,9 @@ fn a_round_off_counts_by_the_partys_side_of_each_class() {
         classify_sales_invoice(&v, &facts, RAJ, AS_OF).map(|roles| roles.round_off)
     };
     let closes = Ok(Some(4));
-    let open = Err(vec![refuse("invoice_party_amount_does_not_close")]);
+    let open = Err(vec![refuse(declared(
+        "invoice_party_amount_does_not_close",
+    ))]);
     for (class, raises) in [
         (VoucherType::Sales, EntrySide::Cr),
         (VoucherType::DebitNote, EntrySide::Cr),
@@ -5398,7 +5457,7 @@ fn a_note_to_a_bill_wise_customer_is_refused_with_the_sales_invoices_code() {
         assert_eq!(
             classify_sales_invoice(&v, &facts, RAJ, AS_OF),
             Err(vec![InvoiceRefusal {
-                code: "invoice_party_bill_wise_not_supported",
+                code: declared("invoice_party_bill_wise_not_supported"),
                 detail: RefusalDetail::Ledger("Customer A".into()),
             }]),
             "{class:?}"

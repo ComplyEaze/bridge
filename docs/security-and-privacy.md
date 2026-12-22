@@ -213,11 +213,11 @@ made for 0.5.1. A server started by hand with `BRIDGE_TERMS_ACCEPTED` set to
       read) send each one's name, its parent (a cost centre's parent is another
       cost centre or the top level), its category for a cost centre, three
       yes-or-no allocation flags for a cost category, and the Tally identifier
-      and alteration number of each. After release 0.9.0 a cost centre also
-      says whether Tally marks it as payroll: one that is marked is an employee
-      or an employee group, so its name can be an employee's name. Names,
-      parents and categories are shortened under `mask_parties`; the flags are
-      not names. In the answers
+      and alteration number of each. Tally keeps payroll employees as cost
+      centres, so in a book with payroll these names can be employees' names, in
+      every release that has this list. After release 0.9.0 a cost centre also
+      says whether Tally marks it as payroll. Names, parents and categories are
+      shortened under `mask_parties`; the flags are not names. In the answers
       captured they carry no amounts and no narrations. How a voucher was
       allocated to a cost centre is not returned in 0.5.0, 0.5.1 and 0.6.0 (Tally's
       answer to the vouchers read carries it, and those releases drop it); from

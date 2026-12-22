@@ -508,14 +508,16 @@ and a cost centre's category are masked, as godown, stock-group and stock-item n
 ("Cost-centre allocations in voucher reads" below), not by this tool.
 
 Each cost centre says in `for_payroll` whether Tally marks it as payroll: `yes`, `no`, or
-`not_stated` when Tally sent none for that row, which is not a `no`. Any other value is refused
-as `masters_row_field_invalid:for_payroll`. Payroll employees and employee groups are cost
-centres in Tally: a `yes` row is an employee or an employee group, and Bridge does not say
-which, so employee names are in the answer (masked under `mask_parties`, as every cost
-centre's name is). PARTIAL: the mark was measured on two synthetic books on TallyPrime 7.2, by a lab
-script and not by this tool. One held an employee group and its employee, both `yes`; the other held four
-centres, all `no`. No row without the mark was seen there, and the three books named as evidence
-for the row shape below were read without asking for it (protocol reference §12a.35 and §12a.36).
+`not_stated` when Tally sent none for that row, which is not a `no`. Any other value on one row
+refuses the whole list, as `masters_row_field_invalid:for_payroll`. Payroll employees and
+employee groups are cost centres in Tally: `yes` was seen on one employee and on its group.
+Bridge does not say which a row is, and whether Tally marks anything else `yes` is not measured.
+Expect employee names in the answer (masked under `mask_parties`, as every cost centre's name
+is). PARTIAL: the mark was measured on two synthetic books on TallyPrime 7.2, by a lab script
+and not by this tool. One held an employee group and its employee, both `yes`; the other held
+four centres, all `no`. No row without the mark was seen there, and the three books named as
+evidence for the row shape below were read without asking for it (protocol reference §12a.35 and
+§12a.36).
 
 A `stock_items` row carries the item's own dated `hsn` and `gst` lists, each as Tally
 sent it, and `inherited_from_group_or_company: not_read`. Each list is an `observation`:

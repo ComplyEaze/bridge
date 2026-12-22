@@ -1966,7 +1966,9 @@ fn a_payroll_element_on_a_row_of_another_kind_is_skipped_as_before() {
             &close,
             &format!("<FORPAYROLL>Maybe</FORPAYROLL><FORPAYROLL/>{close}"),
         );
-        assert_eq!(parse(kind, &with_field), parse(kind, &response(kind)));
+        let plain = parse(kind, &response(kind));
+        assert!(plain.is_ok(), "{kind:?}");
+        assert_eq!(parse(kind, &with_field), plain);
     }
 }
 

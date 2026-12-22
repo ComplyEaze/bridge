@@ -518,13 +518,17 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
         "godown, stock-group, stock-item, cost-centre and cost-category names, their parents and a cost centre's category are masked"
     ));
     assert!(description.contains("configuration labels, not counterparties"));
-    // The payroll mark: a `yes` row is one of two things, which one is not said, and so
-    // employee names are in the answer. An unsent mark has its own word.
-    for (place, text) in [("the tool text", description), ("README", flat.as_str())] {
+    // The payroll mark: what `yes` was seen on, that the two are not told apart, and that
+    // employee names are to be expected. An unsent mark has its own word.
+    for (place, text, apart) in [
+        ("the tool text", description, "not told apart here"),
+        ("README", flat.as_str(), "does not say which a row is"),
+    ] {
         for said in [
             "`not_stated` when Tally sent none",
-            "a `yes` row is an employee or an employee group",
-            "does not say which, so employee names are in the answer",
+            "`yes` was seen on one employee and",
+            "xpect employee names in the answer",
+            apart,
         ] {
             assert!(text.contains(said), "{place}: {said}");
         }
@@ -1215,7 +1219,7 @@ async fn each_cost_centre_says_whether_tally_marks_it_as_payroll() {
         );
         let said = page["limitations"].to_string();
         assert!(
-            said.contains("so employee names are in this answer"),
+            said.contains("Expect employee names in this answer"),
             "{book}"
         );
         assert!(said.contains("which is not a `no`"), "{book}");

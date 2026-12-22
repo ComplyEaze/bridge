@@ -2894,3 +2894,34 @@ fn only_the_unmeasured_order_reasons_lead_to_the_uncovered_step() {
         );
     }
 }
+
+/// Which cause puts which reason in the verdict, written out: the tests above
+/// read the pairs from the table itself, so they would follow two exchanged ones.
+#[test]
+fn each_unmeasured_order_cause_gives_its_own_reason() {
+    let pairs: Vec<_> = UnmeasuredOrder::ALL
+        .iter()
+        .map(|cause| (*cause, cause.reason()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (
+                UnmeasuredOrder::Education,
+                Reason::AbsentNotMeasuredInEducation
+            ),
+            (
+                UnmeasuredOrder::Product,
+                Reason::AbsentNotMeasuredOnThisProduct
+            ),
+            (
+                UnmeasuredOrder::Release,
+                Reason::AbsentNotMeasuredOnThisRelease
+            ),
+            (
+                UnmeasuredOrder::ReleaseNotKnown,
+                Reason::AbsentTallyReleaseNotKnown
+            ),
+        ]
+    );
+}

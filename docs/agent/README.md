@@ -666,10 +666,9 @@ into up to nine spans that share nothing with the stretches beside it, so fewer 
 can already need too many. Items that need more are refused before any is read, as
 `masters_census_refused` with the cause `stock_item_span_too_many_reads`. Tally's own number was
 compared with the items on small synthetic books only, so it is not known that a correct book of
-thousands of items never refuses there. That number is read by GUID, so a company whose GUID
-another open company shares, as one split by year does, is refused past 489 items, as
-`masters_read_failed` with the cause `company_flags_not_one_row`. How long a span takes
-on a large book is not measured.
+thousands of items never refuses there. That number is read by GUID, so a company opened during
+the call that shares the GUID, or the company being closed, refuses as `masters_read_failed` with
+the cause `company_flags_not_one_row`. How long a span takes on a large book is not measured.
 
 A read returning any other number of rows than were counted refuses as
 `masters_bound_premise_violated`. So does a list larger than its count was admitted for. That

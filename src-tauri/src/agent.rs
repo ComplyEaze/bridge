@@ -1755,23 +1755,27 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              (`stock_item_span_too_many_reads`), so calling again will not help. A cause of \
              `stock_item_span_count_differs` or `stock_item_span_count_unavailable` means that \
              Tally's own number of stock items is not the number counted, or was not given, so \
-             the list could not be shown to be complete. For those two and any other cause, \
-             check that the company is open in Tally and unchanged, then call again once; if it \
-             refuses the same way, stop and tell the user.",
+             the list could not be shown to be complete. For any cause except the three that \
+             always refuse, check that the company is open in Tally and unchanged, then call \
+             again once; if it refuses the same way, stop and tell the user.",
         ),
         // The rows read do not bear out the premise the read was sized or counted on.
         "masters_bound_premise_violated" => Some(
             "Tally's answer did not fit what ComplyEaze Bridge had worked out before the read \
-             (the number of masters counted, their AlterIDs, or the size of the answer), so the \
-             answer was not used; `error.cause`, where given, names what differed. Check that the \
-             company is open in Tally and unchanged. If this call only reads, call again once; if \
-             it refuses the same way, stop and tell the user.",
+             (the number of masters counted, their AlterIDs or names, or the size of the answer), \
+             so the answer was not used; `error.cause`, where given, names what differed. Check \
+             that the company is open in Tally and unchanged. A call that only reads may be made \
+             again once. For a call that prepares or posts, tell the user and let them decide \
+             before it is made again. If it refuses the same way, stop and tell the user.",
         ),
-        // A cause of the stock summary's and the stock item list's read of one company's flags.
+        // A cause of every read of one company's flags. The company list, read first, held this
+        // GUID once: two open companies that share it are refused there, before this read.
         "company_flags_not_one_row" => Some(
-            "Tally did not return exactly one open company with this GUID. A company split by \
-             year can share its GUID with the companies it was split into. Ask the user to leave \
-             only the one they mean open in Tally, then call again once.",
+            "Tally did not return exactly one open company with this GUID, though its company \
+             list held one when this call started, so a company may have been opened or closed \
+             since. Ask the user to check that the company is open in Tally and that no other \
+             open company shares its GUID, as one split by year can, then call again once; if it \
+             refuses the same way, stop and tell the user.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,
         // whatever voucher window is asked for (#485).

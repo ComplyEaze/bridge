@@ -48,7 +48,7 @@ pub enum StockItemSpanError {
 }
 
 impl StockItemSpanError {
-    /// A stable, data-free name for the failure, for a refusal's `cause`.
+    /// A stable name for the failure, for a refusal's `cause`. It carries nothing from the book.
     pub const fn safe_code(self) -> &'static str {
         match self {
             Self::LimitsInvalid => "stock_item_span_limits_invalid",

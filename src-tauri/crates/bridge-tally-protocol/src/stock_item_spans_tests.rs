@@ -111,7 +111,9 @@ fn every_item_counted_falls_in_exactly_one_span() {
     }
 }
 
-/// At the sizes `masters` uses, a book of fewer than 5,000 items can need more than 100 spans: ten
+/// At 489 items a read, 100 reads and 4,000 AlterIDs a slice, a book of fewer than 5,000 items can
+/// need more than 100 spans. `masters` had those sizes when this was written; they are set in the
+/// bridge crate, so a change there does not reach this test. The book is ten
 /// slices one item over a read, nine spans each, with a slice of one item on both sides of each.
 #[test]
 fn fewer_than_five_thousand_bunched_items_can_need_too_many_spans() {

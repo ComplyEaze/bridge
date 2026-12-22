@@ -2304,10 +2304,11 @@ async fn a_count_that_is_not_tallys_own_number_of_items_reads_no_span() {
     }
 }
 
-/// Tally's own count is read by GUID, so a second open company with the same GUID leaves it without
-/// one answer: refused with the cause and its own next step, before any item is read.
+/// Tally's own count is read by GUID. The company list held the GUID once, and a second company
+/// with it is open by the time of the count: refused with the cause and its own next step, before
+/// any item is read. Two that share it from the start are refused as the company is selected.
 #[tokio::test]
-async fn a_company_that_shares_its_guid_reads_no_span() {
+async fn a_second_company_with_the_guid_opened_mid_call_reads_no_span() {
     let flags = company_counting(" 490");
     let start = flags.find("<COMPANY NAME=").unwrap();
     let end = start + flags[start..].find("</COMPANY>").unwrap() + "</COMPANY>".len();

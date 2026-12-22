@@ -1,0 +1,89 @@
+00 ROWS rows 1 seconds 0.005033 request 2524 answer 4012 40ffd364f35e109e86733bf73530a21c342c676d30438cff5803e0a8495e168c mark None [] 
+M0 ROWS rows 1 seconds 0.033551 request 1894 answer 5740 99142b67197c5cbd39f9e9c5d4f6736e8ffa9aad356239fbd150cd2196b5fb7c mark 218 [] 
+MA ROWS rows 1 seconds 0.008543 request 1894 answer 5740 99142b67197c5cbd39f9e9c5d4f6736e8ffa9aad356239fbd150cd2196b5fb7c mark 218 [] 
+J1 CREATED rows None seconds 12.089882 request 183972 answer 542 390b2fe86f192f8aceffe4e5c24f2f6a89ab3092eaf51236797ba7da06765194 mark None [] 
+M1 ROWS rows 1 seconds 0.009673 request 1894 answer 5744 4396551017156f426e01a2ce78c33de2abe7d1cfe5ead7ccd5a841bba2d1c726 mark 868 [] 
+S1 ROWS rows 652 seconds 0.08926 request 1198 answer 814298 3f846c5c8931171fa5ad84962a40f1fe44905b8a8878def61c5e01a740c0162b mark None [] EXPECT MET
+J2 CREATED rows None seconds 11.472067 request 368816 answer 544 72988ee2559c3039fafb4f1d2b729cf1ff4b76a15fb030f112957fe05ebbfb06 mark None [] 
+M2 ROWS rows 1 seconds 0.003759 request 1894 answer 5752 1e39ca43955b431c700ff5dcd45f4775a30d746fd6cfc01a302e3dab857d79e3 mark 1932 [] 
+T2 EMPTY rows 0 seconds 0.016489 request 1136 answer 3008 357a812e5e71bb747c1888694982046c76cd01d82e00602cd6d9c060adf6a9c4 mark None [] EXPECT MET
+J3 CREATED rows None seconds 11.399215 request 368816 answer 544 72988ee2559c3039fafb4f1d2b729cf1ff4b76a15fb030f112957fe05ebbfb06 mark None [] 
+M3 ROWS rows 1 seconds 0.00325 request 1894 answer 5752 41ef6defadd425fc701a14ced9226e43b38cc47eaa998485069e7c097ebd923d mark 2996 [] 
+J4 CREATED rows None seconds 2.462598 request 141072 answer 542 17411f127cffda68c5f2557fd6e308c7e570d59b5f2b71c9eacab8174969642d mark None [] 
+M4 ROWS rows 1 seconds 0.003847 request 1894 answer 5756 08e3f634c9161c951435497892f9d636bf8638c7f90219429c2edf40a482be80 mark 3596 [] 
+J5 CREATED rows None seconds 2.21036 request 131946 answer 542 dfc06c651555d3807214d34aa469fd485acb55b2ab57e8cbe02177de1cea22c4 mark None [] 
+M5 ROWS rows 1 seconds 0.027531 request 1894 answer 5758 59fe1b392a7ef565c7de9550f4c691b99a6609df383e0af62939e3d0086fddec mark 4157 [] 
+J6 CREATED rows None seconds 0.377244 request 3492 answer 540 aa84abe2d73f84d0e5f57dd1b7ab965b9cfe1e63700ab7e624f56feffe1b0eea mark None [] 
+M6 ROWS rows 1 seconds 0.003331 request 1894 answer 5758 1339f8dc7a1160bb75b73f3f5412c33186368fb07d8fe7995529d7eeb301275a mark 4167 [] 
+S6 ROWS rows 662 seconds 0.12362 request 1198 answer 826790 5f70780b4a856f19b7787da4f234b7a67b7b213ab90883df48a60807071d9c33 mark None [] EXPECT MET
+C6 ROWS rows 2 seconds 0.003658 request 1180 answer 5786 0034d062a1e8fb75e864867513e38574a207acc8ae8262b7a96c3524065431dd mark None [] EXPECT MET
+MB ROWS rows 1 seconds 0.004042 request 1894 answer 5758 1339f8dc7a1160bb75b73f3f5412c33186368fb07d8fe7995529d7eeb301275a mark 4167 [] 
+MR None rows None seconds None request None answer None None mark None None 
+N0 None rows None seconds None request None answer None None mark None None 
+NM None rows None seconds None request None answer None None mark None None 
+NC None rows None seconds None request None answer None None mark None None 
+
+Q1 MET | kind stock_items seconds 0.929 pages [326, 326] sent 31 omitted 0 held_ms of the sends shown 211
+  MET | every page is an observed answer | 2 pages
+  MET | the pages follow each other to the end | [326, None]
+  MET | one snapshot, read at the mark of M1 | [868, 868]
+  MET | total = rows returned = raw rows | total [652], rows 652, raw 652
+  MET | no GUID twice | repeated 0
+  MET | the GUIDs of the raw list | only in Bridge 0, only in the raw list 0
+  MET | the first pair of reads agreed | 
+  MET | the plan is the one in the sheet | sends 31, sheet 31
+  MET | Bridge's own record: 31 sends, in the planned order | 
+  MET | the last page: 10 sends, no count and no list among them | sent 10
+  TRAIL opening:2524 opening:status opening:2524 opening:status opening:status opening:2524 opening:2524 opening:1100 opening:status opening:1100 opening:status count (0,868]:1284 company item count:1646 status:status company item count:1646 status:status span (0,489]:1434 status:status span (0,489]:1434 status:status span (489,868]:1438 status:status span (489,868]:1438 status:status closing:1100 closing:status closing:1100 closing:status closing:2524 closing:status closing:2524
+
+Q4 MET | kind stock_groups seconds 0.652 pages None sent 16 omitted 0 held_ms of the sends shown 32
+  MET | the raw list holds no row | rows 0
+  MET | refused with masters_census_refused | code masters_census_refused
+  MET | cause stock_group_span_census_empty | cause stock_group_span_census_empty
+  MET | no size field | size {}
+  MET | the plan is the one in the sheet | sends 16, sheet 16
+  MET | Bridge's own record: 16 sends, in the planned order | 
+  TRAIL opening:2524 opening:status opening:2524 opening:status opening:status opening:2524 opening:2524 opening:1100 opening:status opening:1100 opening:status count (0,1932]:1292 closing:1100 closing:status closing:1100 closing:status
+
+Q2 MET | kind stock_items seconds 1.296 pages [326, 326, 10] sent 64 omitted 32 held_ms of the sends shown 191
+  MET | every page is an observed answer | 3 pages
+  MET | the pages follow each other to the end | [326, 652, None]
+  MET | one snapshot, read at the mark of M6 | [4167, 4167, 4167]
+  MET | total = rows returned = raw rows | total [662], rows 662, raw 662
+  MET | no GUID twice | repeated 0
+  MET | the GUIDs of the raw list | only in Bridge 0, only in the raw list 0
+  MET | the first pair of reads agreed | 
+  MET | the plan is the one in the sheet | sends 64, sheet 64
+  MET | Bridge's own record: 64 sends, in the planned order | 
+  MET | the last page: 10 sends, no count and no list among them | sent 10
+  TRAIL status:status span (1956,2445]:1442 status:status span (1956,2445]:1442 status:status span (2445,2934]:1442 status:status span (2445,2934]:1442 status:status span (2934,3423]:1442 status:status span (2934,3423]:1442 status:status span (3423,3912]:1442 status:status span (3423,3912]:1442 status:status span (3912,4000]:1442 status:status span (3912,4000]:1442 status:status span (4000,4167]:1442 status:status span (4000,4167]:1442 status:status closing:1100 closing:status closing:1100 closing:status closing:2524 closing:status closing:2524
+
+Q3 MET | kind stock_groups seconds 0.757 pages None sent 17 omitted 0 held_ms of the sends shown 153
+  MET | refused with masters_too_large | code masters_too_large
+  MET | size.master_alter_id is 4167 | 4167
+  MET | size.counted_items is 1161 | 1161
+  MET | size.limit_items is 1160 | 1160
+  MET | size.limit_master_alter_id is 1160 | 1160
+  MET | size.limit_bytes is 16000000 | 16000000
+  MET | size.estimated_bytes is 16007868 | 16007868
+  MET | the plan is the one in the sheet | sends 17, sheet 17
+  MET | Bridge's own record: 17 sends, in the planned order | 
+  TRAIL opening:2524 opening:status opening:2524 opening:status opening:status opening:2524 opening:2524 opening:1100 opening:status opening:1100 opening:status count (0,4000]:1292 count (4000,4167]:1298 closing:1100 closing:status closing:1100 closing:status
+
+Q5 NOT RUN | kind cost_centres seconds 0.656 pages [2] sent 24 omitted 0 held_ms of the sends shown 46
+  MET | every page is an observed answer | 1 pages
+  MET | the pages follow each other to the end | [None]
+  MET | one snapshot, read at the mark of M6 | [4167]
+  MET | total = rows returned = raw rows | total [2], rows 2, raw 2
+  MET | no GUID twice | repeated 0
+  MET | the GUIDs of the raw list | only in Bridge 0, only in the raw list 0
+  MET | the first pair of reads agreed | 
+  MET | for_payroll of every row = raw FORPAYROLL of its GUID | Bridge ['yes', 'yes'], raw ['yes', 'yes']
+  MET | a yes row was compared | raw rows 2
+  NOT RUN | a no row was compared | raw rows 0
+  MET | the plan is the one in the sheet | sends 24, sheet 24
+  MET | Bridge's own record: 24 sends, in the planned order | 
+  TRAIL opening:2524 opening:status opening:2524 opening:status opening:status opening:2524 opening:2524 opening:1100 opening:status opening:1100 opening:status count (0,4000]:1292 count (4000,4167]:1298 list:1180 status:status list:1180 status:status closing:1100 closing:status closing:1100 closing:status closing:2524 closing:status closing:2524
+
+N5 NOT RUN | kind None seconds None pages None sent None omitted None held_ms of the sends shown None
+  TRAIL 

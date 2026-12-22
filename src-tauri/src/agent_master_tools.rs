@@ -33,7 +33,8 @@
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
 use super::super::failure_code::{
-    AgentToolCode, FailureCode, ImportPostCode, MasterJournalCode, MasterLedgerCode, MasterPostCode,
+    AgentToolCode, FailureCode, ImportApprovalCode, ImportPostCode, MasterJournalCode,
+    MasterLedgerCode, MasterPostCode, ToolRequestCode,
 };
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
@@ -606,7 +607,7 @@ impl Server {
     /// canonical loopback origin.
     fn master_preview_origin(&self) -> Result<String, ToolFailure> {
         super::super::canonical_loopback_origin(&self.settings.endpoint)
-            .map_err(|_| "host_setting_invalid".to_string().into())
+            .map_err(|_| ToolRequestCode::HostSettingInvalid.into())
     }
 
     /// Prepare ONE ledger for creation. Nothing is written to Tally.
@@ -721,7 +722,7 @@ impl Server {
         });
         match crate::tally::runtime::with_operation_wire_budget_of(budget, redeemed).await? {
             Pass::Done(outcome) => Ok(outcome),
-            Pass::Redeem { .. } => Err("import_approval_revoked".to_string().into()),
+            Pass::Redeem { .. } => Err(ImportApprovalCode::Revoked.into()),
         }
     }
 
@@ -801,7 +802,7 @@ impl Server {
                 return Err(ImportPostCode::BatchChanged.into());
             }
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| "host_setting_invalid".to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
             // The name against the book as it stands, before the person is
             // asked about it; the queue checks again, twice, after the approval.
             let (ledgers, evidence, profile) = self
@@ -884,10 +885,10 @@ impl Server {
             // The licence the send needs names this batch: bind the approval to it.
             let approved = approved.bound_to_batch(batch_id);
             let HeldRequest::Masters(held) = held else {
-                return Err("import_approval_binding_changed".to_string().into());
+                return Err(ImportApprovalCode::BindingChanged.into());
             };
             if held != request || !approved.sends_exactly(request.xml()) {
-                return Err("import_approval_binding_changed".to_string().into());
+                return Err(ImportApprovalCode::BindingChanged.into());
             }
             let _endpoint_dispatch_lease =
                 dispatch_lease::acquire(&self.settings.endpoint).map_err(lease_refusal)?;
@@ -1648,7 +1649,7 @@ fn require_licensed_mode(profile: DateBoundaryProfile) -> Result<(), ToolFailure
     match profile {
         DateBoundaryProfile::ModeAgnostic => Ok(()),
         DateBoundaryProfile::EducationRestricted => {
-            Err("master_writes_need_licensed_mode".to_string().into())
+            Err(MasterPostCode::LicensedModeRequired.into())
         }
     }
 }

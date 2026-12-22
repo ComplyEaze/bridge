@@ -415,10 +415,16 @@ failure_codes! {
 }
 
 failure_codes! {
-    /// The refusal, by a ledger or stock-item post before anything is sent (#1381) and by either
-    /// batch's read-back, of a batch whose stored company is not the company verified now.
+    /// The refusals the ledger and stock item tools share about the book a batch is for.
     pub(crate) enum MasterPostCode {
+        /// The batch's stored company is not the company verified now: refused by a post before
+        /// anything is sent (#1381) and by either batch's read-back.
         CompanyIdentityMismatch = "company_identity_mismatch",
+        /// The Tally that answered is in Education mode, in which no master write has been
+        /// measured: refused by a preview, and by a post before anything is sent. A post that has
+        /// no approval yet is refused before the person is asked. The post queue's own check
+        /// refuses with the same text from `ApprovedImportAdmissionError`.
+        LicensedModeRequired = "master_writes_need_licensed_mode",
     }
 }
 

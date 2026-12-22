@@ -447,6 +447,10 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     assert!(!description.contains("`itc_eligible` (true"));
     // The kind's reach, its cut-off and what is unmeasured.
     assert!(description.contains("refused past 16,344 UTF-16 units"));
+    assert!(description.contains(
+        "a request per 4,000 AlterIDs, to a mark of 400,000) and read if the count is at most \
+         1,160 or 489"
+    ));
     assert!(description.contains("The counted read has not been run against a live book."));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
@@ -1960,6 +1964,18 @@ async fn a_book_over_the_stock_item_mark_is_counted_then_read_or_refused() {
     let response = one.call(args("stock_items", 0, 500, None)).await;
     assert_eq!(result(&response)["total"], 12);
     // The census slice, then the list pair, the closing extent, identity and mode.
+    assert_eq!(one.requests(), before_the_census + 1 + 4 + 4 + 3);
+
+    // The stock groups are counted the same way, past their own mark: the
+    // captured census and the captured list both hold three.
+    let mut plans = first_page_plans_at(capture("stock_groups"), 14, 1_161);
+    plans.insert(
+        before_the_census,
+        xml(census("stock_group_census_slice_stock_lab_0_300_live")),
+    );
+    let one = OneServer::spawn(plans);
+    let response = one.call(args("stock_groups", 0, 500, None)).await;
+    assert_eq!(result(&response)["total"], 3);
     assert_eq!(one.requests(), before_the_census + 1 + 4 + 4 + 3);
 
     // One item more than a read holds: the count and its limit are said.

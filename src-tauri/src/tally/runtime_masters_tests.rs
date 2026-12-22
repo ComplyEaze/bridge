@@ -934,6 +934,87 @@ async fn an_empty_census_refuses_before_the_list_and_a_moved_book_is_said_first(
     }
 }
 
+/// Each way a slice's answer can be wrong refuses before the list is requested,
+/// under the code of what was wrong. The last span at this mark is of 1,000.
+#[tokio::test]
+async fn a_wrong_census_slice_refuses_before_the_list_by_what_was_wrong() {
+    let mark = 5_000;
+    for (kind, repeated_code, over_code) in [
+        (
+            NativeMasterKind::StockItems,
+            "stock_item_span_duplicate_identity",
+            "stock_item_span_slice_over_bound",
+        ),
+        (
+            NativeMasterKind::StockGroups,
+            "stock_group_span_duplicate_identity",
+            "stock_group_span_slice_over_bound",
+        ),
+    ] {
+        let one = census_rows(kind, 0..1);
+        let start = one.find(&format!("<{} ", census_tag(kind))).unwrap();
+        let end = one.find("</COLLECTION>").unwrap();
+        let twice = format!("{}{}{}", &one[..end], &one[start..end], &one[end..]);
+        let failed = one.replacen("<STATUS>1</STATUS>", "<STATUS>0</STATUS>", 1);
+        assert_ne!(failed, one, "{kind:?}");
+        for (slices, code) in [
+            (vec![failed], "stock_census_slice_invalid"),
+            (vec![twice], "stock_census_slice_invalid"),
+            (vec![one.clone(), one.clone()], repeated_code),
+            (vec![one, census_repeating(kind, 1_001)], over_code),
+        ] {
+            let sent = slices.len();
+            let (result, observed) = run_observed(
+                counted_plans(mark, slices, vec![extent_with_mark(mark)]),
+                MastersKind::Native(kind),
+            )
+            .await;
+            let error = result.expect_err("refused");
+            assert!(
+                matches!(
+                    cause::<MastersReadError>(&error),
+                    Some(MastersReadError::CensusRefused(found)) if *found == code
+                ),
+                "{kind:?} {code}: {error:?}"
+            );
+            // The opening, the slices up to the wrong one and the closing extent.
+            assert_eq!(observed.len(), 7 + sent + 4, "{kind:?} {code}");
+            let list = render_native_masters_request(kind, identity().company_name());
+            assert_eq!(times_sent(&observed, &list), 0, "{kind:?} {code}");
+        }
+    }
+}
+
+/// Each counting request is a link of the read's evidence, in the order sent.
+#[tokio::test]
+async fn the_census_requests_are_folded_into_the_evidence() {
+    let evidence = |error: anyhow::Error| {
+        let failure = error.downcast_ref::<RuntimeReadFailure>().unwrap();
+        failure.evidence.request_sha256.clone()
+    };
+    for kind in COUNTED_KINDS {
+        // Past the census's reach nothing is counted: the evidence before it.
+        let mut plans = opening(extent_with_mark(400_001));
+        pair(&mut plans, xml(extent_with_mark(400_001)));
+        let (result, _) = run(plans, MastersKind::Native(kind)).await;
+        let mut chain = evidence(result.expect_err("refused"));
+
+        let mark = 5_000;
+        let empty = stock_lab_census("stock_item_census_slice_stock_lab_empty_live");
+        let (result, _) = run(
+            counted_plans(mark, vec![empty; 2], vec![extent_with_mark(mark)]),
+            MastersKind::Native(kind),
+        )
+        .await;
+        let requests = census_requests(kind, mark);
+        assert_eq!(requests.len(), 2, "{kind:?}");
+        for request in &requests {
+            chain = sha256_hex(format!("{chain}:{}", request_hash(request)).as_bytes());
+        }
+        assert_eq!(evidence(result.expect_err("refused")), chain, "{kind:?}");
+    }
+}
+
 /// A mark of 400,000 is still counted, in 100 requests.
 #[tokio::test]
 async fn the_largest_mark_the_census_reaches_is_counted_in_a_hundred_requests() {

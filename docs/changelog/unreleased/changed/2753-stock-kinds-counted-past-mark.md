@@ -5,5 +5,6 @@
   carries `counted_items` and `limit_items`. A list with any other number of rows than were counted
   is refused as `masters_bound_premise_violated`. A mark above 400,000, and a book past the size
   limit that holds none of that kind, are refused as `masters_census_refused`. The other kinds are
-  refused on the mark as before. PARTIAL: tested on captured answers only; the counted read has not
-  been run against a live book (part of #2753).
+  refused on the mark as before. PARTIAL: tested on captured answers, cut, joined or
+  repeated where no capture has the size needed; the counted read has not been run against a live
+  book (part of #2753).

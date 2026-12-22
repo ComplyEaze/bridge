@@ -210,9 +210,10 @@ impl MastersAdmission {
     }
 }
 
-/// Admits a read past the mark on `rows`, the census's count of the kind. A
-/// count above the mark cannot be, as every master holds its own AlterID at or
-/// under it, so it refuses rather than admits.
+/// Admits a read past the mark on `rows`, the census's count of the kind. The
+/// census refuses a slice of more rows than its span, and its spans add up to
+/// the mark, so it never returns a count above the mark; one is refused here
+/// too rather than relied on.
 pub(crate) fn admit_counted_masters(
     kind: NativeMasterKind,
     master_alter_id: u64,

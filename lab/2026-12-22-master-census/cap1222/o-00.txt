@@ -1,0 +1,9 @@
+FILE a-00.xml bytes 4012 sha256 40ffd364f35e109e86733bf73530a21c342c676d30438cff5803e0a8495e168c
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {}
+BRIDGECOMPANYGUID {} missing 1 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 1 (keep this answer on the lab PC; never commit it)
+VERDICT ROWS 1 by tag {'COMPANY': 1}
+COMPANY {'NAME': 'BRIDGE FEATURES LAB', 'GUID': '97b62ea6-ed02-43ca-939d-64194cff13a8', 'BOOKSFROM': '20250401', 'EDUMODE': 'No', 'SILVER': 'Yes', 'BRIDGERELEASE': '7.2'}
+GATE PASS
+RESULT {"attrs": {}, "bytes": 4012, "expect": null, "guid": "97b62ea6-ed02-43ca-939d-64194cff13a8", "id": "00", "items": [], "marks": [], "notes": [], "private": 1, "rows": 1, "sha256": "40ffd364f35e109e86733bf73530a21c342c676d30438cff5803e0a8495e168c", "stops": [], "tags": {"COMPANY": 1}, "verdict": "ROWS"}

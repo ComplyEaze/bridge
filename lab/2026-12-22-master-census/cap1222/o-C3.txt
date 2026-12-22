@@ -1,0 +1,11 @@
+FILE a-C3.xml bytes 3504 sha256 91651cd22a7a317af881f35ccf1beead4fe3afef7355f13ddffcc9ef3f7ee733
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '32'}
+ROW COSTCENTRE 'BFL EMPLOYEE ONE' GUID 97b62ea6-ed02-43ca-939d-64194cff13a8-000000d1 ALTERID absent children ['BRIDGECOMPANYGUID', 'GUID'] 
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 0 (no private element)
+VERDICT ROWS 1 by tag {'COSTCENTRE': 1}
+SPAN (214, 4000] should hold 1 rows: [('BFL EMPLOYEE ONE', 215)]
+EXPECT MET
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "32"}, "bytes": 3504, "expect": "MET", "id": "C3", "items": [["97b62ea6-ed02-43ca-939d-64194cff13a8-000000d1", null, "BFL EMPLOYEE ONE", "02c0d6ff29851aa8f8a9b6202262c5ffe68c988ff8e7e78d1c8c34f7c0f5764a"]], "marks": [], "notes": [], "private": 0, "rows": 1, "sha256": "91651cd22a7a317af881f35ccf1beead4fe3afef7355f13ddffcc9ef3f7ee733", "stops": [], "tags": {"COSTCENTRE": 1}, "verdict": "ROWS"}

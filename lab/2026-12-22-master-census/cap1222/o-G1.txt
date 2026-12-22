@@ -1,0 +1,11 @@
+FILE a-G1.xml bytes 3482 sha256 c9090a8cd4f0555abdce9f086bf67e8b66f451465fdc210a0e9e03976ada44b6
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '64'}
+ROW GODOWN 'Main Location' GUID 97b62ea6-ed02-43ca-939d-64194cff13a8-00000063 ALTERID absent children ['BRIDGECOMPANYGUID', 'GUID'] 
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 0 (no private element)
+VERDICT ROWS 1 by tag {'GODOWN': 1}
+SPAN (0, 4000] should hold 1 rows: [('Main Location', 100)]
+EXPECT MET
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "64"}, "bytes": 3482, "expect": "MET", "id": "G1", "items": [["97b62ea6-ed02-43ca-939d-64194cff13a8-00000063", null, "Main Location", "698db02f1fa55f3793295b455eb5aa17411999a15537731135bc31b8def099cd"]], "marks": [], "notes": [], "private": 0, "rows": 1, "sha256": "c9090a8cd4f0555abdce9f086bf67e8b66f451465fdc210a0e9e03976ada44b6", "stops": [], "tags": {"GODOWN": 1}, "verdict": "ROWS"}

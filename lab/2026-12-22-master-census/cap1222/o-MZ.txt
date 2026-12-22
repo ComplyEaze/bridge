@@ -1,0 +1,9 @@
+FILE a-MZ.xml bytes 5740 sha256 99142b67197c5cbd39f9e9c5d4f6736e8ffa9aad356239fbd150cd2196b5fb7c
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {}
+BRIDGECOMPANYGUID {} missing 1 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 1 (keep this answer on the lab PC; never commit it)
+VERDICT ROWS 1 by tag {'COMPANY': 1}
+MARKS [{'NAME': 'BRIDGE FEATURES LAB', 'GUID': '97b62ea6-ed02-43ca-939d-64194cff13a8', 'ALTVCHID': '', 'ALTMSTID': '218', 'LASTVOUCHERDATE': '20250401'}]
+GATE PASS
+RESULT {"attrs": {}, "bytes": 5740, "expect": null, "id": "MZ", "items": [], "marks": [{"ALTMSTID": "218", "ALTVCHID": "", "GUID": "97b62ea6-ed02-43ca-939d-64194cff13a8", "LASTVOUCHERDATE": "20250401", "NAME": "BRIDGE FEATURES LAB"}], "notes": [], "private": 1, "rows": 1, "sha256": "99142b67197c5cbd39f9e9c5d4f6736e8ffa9aad356239fbd150cd2196b5fb7c", "stops": [], "tags": {"COMPANY": 1}, "verdict": "ROWS"}

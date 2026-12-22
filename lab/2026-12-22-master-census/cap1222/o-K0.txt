@@ -1,0 +1,9 @@
+FILE a-K0.xml bytes 4458 sha256 d36d8d66d441c003d6ef35968ea4773573164ca4087d721fb6add16bab83ed7d
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '16'}
+ROW COSTCATEGORY 'Primary Cost Category' GUID 97b62ea6-ed02-43ca-939d-64194cff13a8-00000062 ALTERID 99 children ['AFFECTSSTOCK', 'ALLOCATENONREVENUE', 'ALLOCATEREVENUE', 'ALTERID', 'BRIDGECOMPANYGUID', 'GUID', 'LANGUAGENAME.LIST', 'MASTERID'] 
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 0 (no private element)
+VERDICT ROWS 1 by tag {'COSTCATEGORY': 1}
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "16"}, "bytes": 4458, "expect": null, "id": "K0", "items": [["97b62ea6-ed02-43ca-939d-64194cff13a8-00000062", 99, "Primary Cost Category", "385b398c115fdb149743fc7f8f00be3d8dc3cfb2c46f2a72a0010a588390bfd8"]], "marks": [], "notes": [], "private": 0, "rows": 1, "sha256": "d36d8d66d441c003d6ef35968ea4773573164ca4087d721fb6add16bab83ed7d", "stops": [], "tags": {"COSTCATEGORY": 1}, "verdict": "ROWS"}

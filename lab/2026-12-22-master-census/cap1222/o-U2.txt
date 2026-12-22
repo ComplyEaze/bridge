@@ -1,0 +1,11 @@
+FILE a-U2.xml bytes 3458 sha256 61c3c3b9c3d78cb0d319bfe29f59703b11971375a4a3e848aebdb839a85ea733
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '4096'}
+ROW UNIT 'Nos' GUID 97b62ea6-ed02-43ca-939d-64194cff13a8-000000cd ALTERID absent children ['BRIDGECOMPANYGUID', 'GUID'] 
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 0 (no private element)
+VERDICT ROWS 1 by tag {'UNIT': 1}
+SPAN (209, 210] should hold 1 rows: [('Nos', 210)]
+EXPECT MET
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "4096"}, "bytes": 3458, "expect": "MET", "id": "U2", "items": [["97b62ea6-ed02-43ca-939d-64194cff13a8-000000cd", null, "Nos", "584530a44d4164857ceed18e6a7c869ce11165dd6e1b3be4d609c955078592a2"]], "marks": [], "notes": [], "private": 0, "rows": 1, "sha256": "61c3c3b9c3d78cb0d319bfe29f59703b11971375a4a3e848aebdb839a85ea733", "stops": [], "tags": {"UNIT": 1}, "verdict": "ROWS"}

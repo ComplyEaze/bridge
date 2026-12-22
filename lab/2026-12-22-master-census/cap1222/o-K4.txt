@@ -1,0 +1,10 @@
+FILE a-K4.xml bytes 2996 sha256 66a8df95a0caa071c57aa0580bc508bfd31512fb7ab8fd512c4f84022a344ee5
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '16'}
+BRIDGECOMPANYGUID {} missing 0 | ROW GUID PREFIX {} missing 0
+PRIVATE 0 (no private element)
+VERDICT EMPTY (complete envelope, empty COLLECTION)
+SPAN (400000, 400010] should hold 0 rows: []
+EXPECT MET
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "16"}, "bytes": 2996, "expect": "MET", "id": "K4", "items": [], "marks": [], "notes": [], "private": 0, "rows": 0, "sha256": "66a8df95a0caa071c57aa0580bc508bfd31512fb7ab8fd512c4f84022a344ee5", "stops": [], "tags": {}, "verdict": "EMPTY"}

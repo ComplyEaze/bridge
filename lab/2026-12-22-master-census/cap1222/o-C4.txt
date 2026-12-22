@@ -1,0 +1,10 @@
+FILE a-C4.xml bytes 2996 sha256 9ec9b8fbbfc810101a9cfe8a4a8b1a82df383be0c678400cf3e5ab82d954909a
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '32'}
+BRIDGECOMPANYGUID {} missing 0 | ROW GUID PREFIX {} missing 0
+PRIVATE 0 (no private element)
+VERDICT EMPTY (complete envelope, empty COLLECTION)
+SPAN (400000, 400010] should hold 0 rows: []
+EXPECT MET
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "32"}, "bytes": 2996, "expect": "MET", "id": "C4", "items": [], "marks": [], "notes": [], "private": 0, "rows": 0, "sha256": "9ec9b8fbbfc810101a9cfe8a4a8b1a82df383be0c678400cf3e5ab82d954909a", "stops": [], "tags": {}, "verdict": "EMPTY"}

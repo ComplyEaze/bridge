@@ -1,0 +1,10 @@
+FILE a-U3.xml bytes 3000 sha256 b5fbda77c4df9513a742a884734cbc565cbce1393b7785f4d9d4de597f1d3a15
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '4096'}
+BRIDGECOMPANYGUID {} missing 0 | ROW GUID PREFIX {} missing 0
+PRIVATE 0 (no private element)
+VERDICT EMPTY (complete envelope, empty COLLECTION)
+SPAN (210, 4000] should hold 0 rows: []
+EXPECT MET
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "4096"}, "bytes": 3000, "expect": "MET", "id": "U3", "items": [], "marks": [], "notes": [], "private": 0, "rows": 0, "sha256": "b5fbda77c4df9513a742a884734cbc565cbce1393b7785f4d9d4de597f1d3a15", "stops": [], "tags": {}, "verdict": "EMPTY"}

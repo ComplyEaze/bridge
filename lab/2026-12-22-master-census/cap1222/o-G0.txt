@@ -1,0 +1,9 @@
+FILE a-G0.xml bytes 4146 sha256 ffd9debdad2648d2ca38d413e76e88fb9fc6f600409df4d846765efcf860e659
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '64'}
+ROW GODOWN 'Main Location' GUID 97b62ea6-ed02-43ca-939d-64194cff13a8-00000063 ALTERID 100 children ['ALTERID', 'BRIDGECOMPANYGUID', 'GUID', 'LANGUAGENAME.LIST', 'MASTERID', 'PARENT'] 
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 0 (no private element)
+VERDICT ROWS 1 by tag {'GODOWN': 1}
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "64"}, "bytes": 4146, "expect": null, "id": "G0", "items": [["97b62ea6-ed02-43ca-939d-64194cff13a8-00000063", 100, "Main Location", "610ff1c7321e268825cd1fb1b41e5efe2626206bdd5e2a39de678846a9d15765"]], "marks": [], "notes": [], "private": 0, "rows": 1, "sha256": "ffd9debdad2648d2ca38d413e76e88fb9fc6f600409df4d846765efcf860e659", "stops": [], "tags": {"GODOWN": 1}, "verdict": "ROWS"}

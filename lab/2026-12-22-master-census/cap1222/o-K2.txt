@@ -1,0 +1,11 @@
+FILE a-K2.xml bytes 3522 sha256 44a35a93d9cd42402b73c7c3e8641887b0b4766e22a77de105b4bf067f43046c
+ROOT ENVELOPE STATUS 1 LINEERROR 0 COLLECTIONS 1
+CONTAINER attrs {'ISMSTDEPTYPE': 'Yes', 'MSTDEPTYPE': '16'}
+ROW COSTCATEGORY 'Primary Cost Category' GUID 97b62ea6-ed02-43ca-939d-64194cff13a8-00000062 ALTERID absent children ['BRIDGECOMPANYGUID', 'GUID'] 
+BRIDGECOMPANYGUID {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0 | ROW GUID PREFIX {'97b62ea6-ed02-43ca-939d-64194cff13a8': 1} missing 0
+PRIVATE 0 (no private element)
+VERDICT ROWS 1 by tag {'COSTCATEGORY': 1}
+SPAN (98, 99] should hold 1 rows: [('Primary Cost Category', 99)]
+EXPECT MET
+GATE PASS
+RESULT {"attrs": {"ISMSTDEPTYPE": "Yes", "MSTDEPTYPE": "16"}, "bytes": 3522, "expect": "MET", "id": "K2", "items": [["97b62ea6-ed02-43ca-939d-64194cff13a8-00000062", null, "Primary Cost Category", "30dbfb228761082c51cddf76f2ae72b842cff4c3fa00e795cc7ae03a9b843823"]], "marks": [], "notes": [], "private": 0, "rows": 1, "sha256": "44a35a93d9cd42402b73c7c3e8641887b0b4766e22a77de105b4bf067f43046c", "stops": [], "tags": {"COSTCATEGORY": 1}, "verdict": "ROWS"}

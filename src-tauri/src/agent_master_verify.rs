@@ -24,7 +24,7 @@ use super::super::master_ledger::{
 };
 use super::verdict::{
     judge, party_read_needed, Facts, Judgement, Moment, OrderCoverage, PartyRead, PartyView,
-    ReadBack, Reason,
+    ReadBack, Reason, UnmeasuredOrder,
 };
 use super::*;
 use crate::tally::VerifiedCompanyIdentity;
@@ -123,15 +123,10 @@ pub(super) fn judged_next_step(judgement: &Judgement, moment: Moment) -> &'stati
         NEXT_LOAD_SAME_COMPANIES
     } else if judgement.reasons().contains(&Reason::OtherCompanyMarkMoved) {
         NEXT_ELSEWHERE_UNCOVERED
-    } else if judgement.reasons().iter().any(|reason| {
-        matches!(
-            *reason,
-            Reason::AbsentNotMeasuredInEducation
-                | Reason::AbsentNotMeasuredOnThisProduct
-                | Reason::AbsentNotMeasuredOnThisRelease
-                | Reason::AbsentTallyReleaseNotKnown
-        )
-    }) {
+    } else if UnmeasuredOrder::ALL
+        .iter()
+        .any(|cause| judgement.reasons().contains(&cause.reason()))
+    {
         NEXT_ABSENT_UNCOVERED
     } else if moment == Moment::Reconcile && judgement.name_absent_in_read_book() {
         NEXT_ABSENT_NOT_SETTLED
@@ -343,7 +338,7 @@ impl Server {
         let mut masters: Option<Vec<IndexedMaster>> = None;
         let mut profile = None;
         // Not measured until the index read says which Tally answered.
-        let mut order_coverage = OrderCoverage::NotMeasured(Reason::AbsentTallyReleaseNotKnown);
+        let mut order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown);
         let ledgers = match ledger_name_index_read(company) {
             Ok(request) => self.post_read_observing_tally(identity, request).await,
             Err(_) => Err(ToolFailure::from("master_request_invalid".to_string())),

@@ -18,7 +18,7 @@
 //! [`judge`] decides; the verdict is appended to the masters journal (the
 //! first terminal verdict of a batch is its last: the journal refuses a later
 //! one), and the answer reports the state, the GUID when found and each check.
-use super::super::super::failure_code::MasterLedgerCode;
+use super::super::super::failure_code::{FailureCode, MasterLedgerCode};
 use super::super::master_ledger::{
     read_pre_image, JournalBatchState, JournalRecord, MasterMark, MasterVerdict, MasterVerdictState,
 };
@@ -245,7 +245,7 @@ struct Recording {
     /// `Ok(true)`: this call appended the verdict. `Ok(false)`: the journal
     /// already held it in the same words. `Err`: it is not recorded, with the
     /// code of what stopped it.
-    verdict: Result<bool, String>,
+    verdict: Result<bool, FailureCode>,
     /// Whether the journal holds Tally's answer for the batch.
     answer_recorded: bool,
 }
@@ -591,7 +591,7 @@ impl Server {
         unrecorded: Option<&MasterDispatchResponse>,
         answer_recorded: &mut bool,
         read: KindReader<B>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, FailureCode> {
         let data_dir = &self.settings.data_dir;
         // An open verdict the journal already held, in the same words, stays
         // recorded when the lock cannot be taken or the journal cannot be read:
@@ -601,10 +601,10 @@ impl Server {
         let locked = (|| {
             #[cfg(test)]
             if super::super::master_ledger::test_fault_fires("verdict_lock_busy") {
-                return Err("import_admission_busy".to_string());
+                return Err(crate::agent::failure_code::ImportFileCode::AdmissionBusy.into());
             }
             let lock = ExclusiveAdmission::acquire(data_dir)?;
-            let journal = read(data_dir).map_err(|error| error.code().to_string())?;
+            let journal = read(data_dir).map_err(|error| error.journal_code())?;
             Ok((lock, journal))
         })();
         let (lock, journal) = match locked {
@@ -614,7 +614,7 @@ impl Server {
         };
         let held = journal
             .state(state.batch.batch_id())
-            .ok_or_else(|| MasterLedgerCode::BatchNotFound.as_str().to_string())?;
+            .ok_or(MasterLedgerCode::BatchNotFound)?;
         *answer_recorded = held.response.is_some();
         if let (Some(response), false) = (unrecorded, *answer_recorded) {
             append(
@@ -622,14 +622,14 @@ impl Server {
                 &lock,
                 JournalRecord::<B>::DispatchResponse(response.clone()),
             )
-            .map_err(|error| error.code().to_string())?;
+            .map_err(|error| error.journal_code())?;
             *answer_recorded = true;
         }
         if held.verdict.as_ref() == Some(&verdict) {
             return Ok(false);
         }
         append(data_dir, &lock, JournalRecord::<B>::Verdict(verdict))
-            .map_err(|error| error.code().to_string())?;
+            .map_err(|error| error.journal_code())?;
         Ok(true)
     }
 }
@@ -691,7 +691,7 @@ fn verification_result(
         "note": settled_note(judgement.state()),
     });
     if let Err(code) = &recorded.verdict {
-        result["verification"]["verdict_record_error"] = json!(code);
+        result["verification"]["verdict_record_error"] = json!(code.as_str());
     }
     if counters.is_none() {
         // A read-back with no recorded answer has no counters of its own, and

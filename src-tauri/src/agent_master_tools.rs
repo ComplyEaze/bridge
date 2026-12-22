@@ -644,7 +644,7 @@ impl Server {
                 &lock,
                 MasterRecord::Batch(batch.clone()),
             )
-            .map_err(|error| error.code().to_string())?;
+            .map_err(|error| error.journal_code())?;
         }
         Ok(ToolOutcome {
             payload: json!({"result":{
@@ -917,7 +917,7 @@ impl Server {
                     &lock,
                     MasterRecord::DispatchResponse(response.clone()),
                 )
-                .map_err(|error| error.code().to_string())
+                .map_err(|error| error.journal_code().into())
             });
             // The book as it stands now, with the intent recorded and, when the
             // append worked, the answer: read back and judged. A journal that
@@ -959,7 +959,7 @@ impl Server {
                     "next_step": fallback_next_step(appended.is_ok()),
                 });
                 if let Err(code) = &appended {
-                    result["verification"]["answer_record_error"] = json!(code);
+                    result["verification"]["answer_record_error"] = json!(code.as_str());
                 }
                 json!({ "result": result })
             });

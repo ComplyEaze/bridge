@@ -133,7 +133,7 @@ impl Server {
         {
             let lock = ExclusiveAdmission::acquire(&self.settings.data_dir)?;
             append(&self.settings.data_dir, &lock, JournalRecord::Batch(batch))
-                .map_err(|error| error.code().to_string())?;
+                .map_err(|error| error.journal_code())?;
         }
         Ok(ToolOutcome {
             payload: json!({"result":{
@@ -432,7 +432,7 @@ impl Server {
         let data_dir = &self.settings.data_dir;
         let appended = ExclusiveAdmission::acquire(data_dir).and_then(|lock| {
             let record = JournalRecord::<StockItemBatch>::DispatchResponse(response.clone());
-            append(data_dir, &lock, record).map_err(|error| error.code().to_string())
+            append(data_dir, &lock, record).map_err(|error| error.journal_code().into())
         });
         let answer = Answer::Posted(outcome.as_ref().map(StockItemImportOutcome::of));
         let unrecorded = appended.is_err().then_some(&response);
@@ -459,7 +459,7 @@ impl Server {
             "next_step": STOCK_NEXT_STEP,
         });
         if let Err(code) = &appended {
-            result["verification"]["answer_record_error"] = json!(code);
+            result["verification"]["answer_record_error"] = json!(code.as_str());
             result["next_step"] = json!(format!("{STOCK_NEXT_STEP}{STOCK_ANSWER_UNRECORDED}"));
         }
         json!({ "result": result })
@@ -582,7 +582,7 @@ fn stock_verification_result(
     state: &JournalBatchState<StockItemBatch>,
     judgement: &StockJudgement,
     read_back: Value,
-    (verdict, answer_recorded): &(Result<bool, String>, bool),
+    (verdict, answer_recorded): &(Result<bool, FailureCode>, bool),
     moment: Option<&str>,
     counters: Option<MasterCounters>,
 ) -> Value {
@@ -622,7 +622,7 @@ fn stock_verification_result(
         "note": note,
     });
     if let Err(code) = verdict {
-        result["verification"]["verdict_record_error"] = json!(code);
+        result["verification"]["verdict_record_error"] = json!(code.as_str());
     }
     json!({ "result": result })
 }

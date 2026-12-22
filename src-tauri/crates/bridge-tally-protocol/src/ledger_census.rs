@@ -194,6 +194,28 @@ impl MasterCensus for Units {
     const SLICE_INVALID: &'static str = "unit_census_slice_invalid";
 }
 
+/// A company's cost categories (#2753).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CostCategories {}
+
+impl CensusCollection for CostCategories {
+    const NOUN: &'static str = "cost category";
+    const CODES: CensusCodes = CensusCodes {
+        plan_invalid: "cost_category_span_plan_invalid",
+        too_many_slices: "cost_category_span_too_many_slices",
+        slice_over_bound: "cost_category_span_slice_over_bound",
+        duplicate_identity: "cost_category_span_duplicate_identity",
+        census_empty: "cost_category_span_census_empty",
+        incomplete: "cost_category_span_incomplete",
+    };
+}
+
+impl MasterCensus for CostCategories {
+    const KIND: NativeMasterKind = NativeMasterKind::CostCategories;
+    const COLLECTION: &'static str = "BridgeCostCategoryCensus";
+    const SLICE_INVALID: &'static str = "cost_category_census_slice_invalid";
+}
+
 pub type LedgerCensusError = CensusError<Ledgers>;
 pub type LedgerCensusSlice = CensusSlice<Ledgers>;
 pub type LedgerCensusPlan = CensusPlan<Ledgers>;

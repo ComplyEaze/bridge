@@ -23,7 +23,7 @@ use bridge_tally_primitives::{company_guid::CompanyGuid, TallyDate};
 use crate::import_envelope::{render_import_envelope, ImportReport};
 use crate::ledger_census::{
     render_ledger_census_slice_request, render_master_census_slice_request, CensusLimits,
-    CensusPlan, Godowns, LedgerCensusPlan, StockGroups, StockItems, Units,
+    CensusPlan, CostCategories, Godowns, LedgerCensusPlan, StockGroups, StockItems, Units,
 };
 use crate::ledger_guid_part::{LedgerGuid, LedgerGuidPart};
 use crate::native_cash_flow::{render_native_cash_flow_request, WholeMonthWindow};
@@ -219,6 +219,10 @@ const TABLE: &[(&str, &str)] = &[
     (
         "render_master_census_slice_request/units/(10,20]",
         "18f80aee5a1e00d31fe2baedd95acc62d3ac8966e7d1ca3270accbd74eef7a0b",
+    ),
+    (
+        "render_master_census_slice_request/cost_categories/(10,20]",
+        "0d9ae6a8dd1b5eb84ba3c09a99f664078430ee408ab7481e44c63ca8eab29597",
     ),
     (
         "render_native_statement_request/BalanceSheet",
@@ -652,6 +656,13 @@ fn built_requests() -> Vec<(String, String)> {
     row(
         "render_master_census_slice_request/units/(10,20]".into(),
         render_master_census_slice_request(&company, &unit_plan.slices()[1]),
+    );
+
+    let cost_category_plan =
+        CensusPlan::<CostCategories>::new(25, CENSUS_LIMITS).expect("a census plan");
+    row(
+        "render_master_census_slice_request/cost_categories/(10,20]".into(),
+        render_master_census_slice_request(&company, &cost_category_plan.slices()[1]),
     );
 
     for kind in every!(NativeStatementKind: BalanceSheet, ProfitAndLoss) {

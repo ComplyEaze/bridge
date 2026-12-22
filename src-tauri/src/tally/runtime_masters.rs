@@ -2,7 +2,9 @@
 use super::stock_summary::count_by_span;
 use super::*;
 use crate::tally::connection::compliance_estimate;
-use bridge_tally_protocol::ledger_census::{Godowns, StockGroups, StockItems, Units};
+use bridge_tally_protocol::ledger_census::{
+    CostCategories, Godowns, StockGroups, StockItems, Units,
+};
 #[cfg(test)]
 use bridge_tally_protocol::native_masters::NativeMastersError;
 use bridge_tally_protocol::native_masters::{
@@ -722,9 +724,12 @@ async fn admit_masters_read(
         NativeMasterKind::Units => {
             count_by_span::<Units>(client, identity, mark, false, evidence).await?
         }
-        NativeMasterKind::VoucherTypes
-        | NativeMasterKind::CostCentres
-        | NativeMasterKind::CostCategories => return Err(over_the_mark.into()),
+        NativeMasterKind::CostCategories => {
+            count_by_span::<CostCategories>(client, identity, mark, false, evidence).await?
+        }
+        NativeMasterKind::VoucherTypes | NativeMasterKind::CostCentres => {
+            return Err(over_the_mark.into())
+        }
     };
     Ok(counted
         .map_err(MastersReadError::CensusRefused)

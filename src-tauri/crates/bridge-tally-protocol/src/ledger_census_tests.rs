@@ -485,3 +485,24 @@ fn the_unit_slice_request_is_the_request_that_was_sent_live() {
         "unit_span_",
     );
 }
+
+#[test]
+fn the_cost_category_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<CostCategories>(
+        [
+            (
+                4_000,
+                4_000,
+                1304,
+                "b42785b0391c0114e14c994256785d3fe2376be5e96645095ad4e2e8aef193d4",
+            ),
+            (
+                99,
+                98,
+                1302,
+                "487c6696b72e077b9958990c9725ba4237be160990bc9b2938f67179906e2b24",
+            ),
+        ],
+        "cost_category_span_",
+    );
+}

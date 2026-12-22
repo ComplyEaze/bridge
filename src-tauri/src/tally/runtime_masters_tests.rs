@@ -15,8 +15,8 @@ use super::trial_balance_tests::{
 };
 use super::*;
 use bridge_tally_protocol::ledger_census::{
-    render_master_census_slice_request, CensusLimits, CensusPlan, Godowns, MasterCensus,
-    StockGroups, StockItems, Units,
+    render_master_census_slice_request, CensusLimits, CensusPlan, CostCategories, Godowns,
+    MasterCensus, StockGroups, StockItems, Units,
 };
 use bridge_tally_protocol::native_masters::{
     masters_worst_row_bytes, parse_native_masters, render_native_masters_request, NativeMasterKind,
@@ -564,7 +564,7 @@ async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
         .into_iter()
         .filter(|kind| !COUNTED_KINDS.contains(kind))
         .collect();
-    assert_eq!(refused_on_the_mark.len(), 2);
+    assert_eq!(refused_on_the_mark.len(), 1);
     for kind in refused_on_the_mark {
         let mark = largest_admitted_mark(kind) + 1;
         let (result, dispatched) =
@@ -594,11 +594,12 @@ async fn a_book_over_the_budget_is_refused_before_the_collection_request() {
 }
 
 /// The kinds counted by their own census past the mark (#2753).
-const COUNTED_KINDS: [NativeMasterKind; 4] = [
+const COUNTED_KINDS: [NativeMasterKind; 5] = [
     NativeMasterKind::StockGroups,
     NativeMasterKind::StockItems,
     NativeMasterKind::Godowns,
     NativeMasterKind::Units,
+    NativeMasterKind::CostCategories,
 ];
 
 /// A census answer captured on BRIDGE STOCK LAB, its company GUID (and so every
@@ -644,6 +645,12 @@ fn counted_kind(kind: NativeMasterKind) -> CountedKind {
             "godown_census_slice_invalid",
         ),
         NativeMasterKind::Units => ("UNIT", 1_168, "unit_span", "unit_census_slice_invalid"),
+        NativeMasterKind::CostCategories => (
+            "COSTCATEGORY",
+            1_264,
+            "cost_category_span",
+            "cost_category_census_slice_invalid",
+        ),
         other => panic!("{other:?} has no census"),
     };
     CountedKind {
@@ -674,6 +681,7 @@ fn captured_census(kind: NativeMasterKind) -> String {
         }
         NativeMasterKind::Godowns => census_of_the_listed(kind),
         NativeMasterKind::Units => census_of_the_listed(kind),
+        NativeMasterKind::CostCategories => census_of_the_listed(kind),
         other => panic!("{other:?} has no census"),
     }
 }
@@ -745,6 +753,7 @@ fn census_requests(kind: NativeMasterKind, mark: u64) -> Vec<String> {
         NativeMasterKind::StockGroups => render_slices::<StockGroups>(company, mark, limits),
         NativeMasterKind::Godowns => render_slices::<Godowns>(company, mark, limits),
         NativeMasterKind::Units => render_slices::<Units>(company, mark, limits),
+        NativeMasterKind::CostCategories => render_slices::<CostCategories>(company, mark, limits),
         other => panic!("{other:?} has no census"),
     }
 }

@@ -2204,6 +2204,31 @@ fn the_guide_and_the_tool_description_say_only_what_the_read_back_checks() {
     }
 }
 
+/// The tools' own Education refusal and the post queue's are one code to the caller: the tool's
+/// is a declared code, the queue's the text of its error, and the two must not part (#1942).
+#[test]
+fn the_tools_and_the_post_queue_refuse_education_in_the_same_words() {
+    let tools = require_licensed_mode(DateBoundaryProfile::EducationRestricted)
+        .expect_err("Education is refused");
+    assert_eq!(tools.code, "master_writes_need_licensed_mode");
+    let queue = ApprovedImportAdmissionError::MasterWritesNeedLicensedMode;
+    assert_eq!(queue.to_string(), tools.code);
+    assert_eq!(refusal_code(&anyhow::Error::new(queue)), tools.code);
+    assert!(require_licensed_mode(DateBoundaryProfile::ModeAgnostic).is_ok());
+}
+
+/// A preview for an endpoint that is not on this computer is refused with its declared code.
+#[test]
+fn a_preview_for_an_endpoint_off_this_computer_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let origin = |address: &str| {
+        server_at(address.parse().unwrap(), directory.path()).master_preview_origin()
+    };
+    assert!(origin("127.0.0.1:9000").is_ok());
+    let refused = origin("192.0.2.1:9000").expect_err("not a loopback endpoint");
+    assert_eq!(refused.code, "host_setting_invalid");
+}
+
 /// The refusal codes and answer fields the guide names for the ledger create
 /// exist in the code that makes them, and the guide names each one.
 #[test]
@@ -4514,7 +4539,7 @@ fn only_an_answer_from_the_kept_view_that_shows_no_send_is_worded_as_of_the_refu
         master_failure_outcome(
             "batch",
             GUID,
-            ToolFailure::from("import_approval_revoked".to_string()),
+            ImportApprovalCode::Revoked.into(),
             empty_evidence(),
             attempted,
         )

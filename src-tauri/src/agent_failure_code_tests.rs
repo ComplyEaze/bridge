@@ -2981,10 +2981,16 @@ fn the_census_reuse_code_is_pinned_once_and_is_the_string_a_caller_sees() {
 }
 
 /// [`MasterPostCode`]'s variants beside their strings, as [`GST_UNCERTAIN`] pins its own.
-const MASTER_POST: &[(MasterPostCode, &str)] = &[(
-    MasterPostCode::CompanyIdentityMismatch,
-    "company_identity_mismatch",
-)];
+const MASTER_POST: &[(MasterPostCode, &str)] = &[
+    (
+        MasterPostCode::CompanyIdentityMismatch,
+        "company_identity_mismatch",
+    ),
+    (
+        MasterPostCode::LicensedModeRequired,
+        "master_writes_need_licensed_mode",
+    ),
+];
 
 /// [`EInvoiceReadbackCode`]'s variants beside their strings, as [`GST_UNCERTAIN`] pins its own.
 const E_INVOICE_READBACK: &[(EInvoiceReadbackCode, &str)] = &[

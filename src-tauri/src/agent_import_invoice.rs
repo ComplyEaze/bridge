@@ -15,9 +15,12 @@
 use super::super::failure_code::FailureCode;
 use super::super::failure_code::InvoiceInputCode;
 use super::super::failure_code::InvoiceItemLineCode;
+use super::super::failure_code::InvoiceJudgeCode;
 use super::super::failure_code::InvoiceMastersCode;
+use super::super::failure_code::InvoiceReadCode;
 use super::super::failure_code::InvoiceReadbackCode;
 use super::super::failure_code::InvoiceRegistrationCode;
+use super::super::failure_code::ReadCode;
 use super::{xml_escape, EntrySide, ImportEntry, ImportVoucher, InvoiceClass, InvoiceReference};
 use crate::tally::approved_import::{
     ApprovedImportAdmissionError, InvoiceAnswers, InvoicePrecheckInput, InvoiceReadPlan,
@@ -1648,21 +1651,17 @@ fn refused(refusal: InvoiceRefusal) -> InvoiceAdmission {
     InvoiceAdmission::Refused(vec![refusal])
 }
 
-fn failed(code: &'static str) -> InvoiceAdmission {
-    failed_with(code.to_string())
+fn failed(code: impl Into<FailureCode>) -> InvoiceAdmission {
+    InvoiceAdmission::Failed(code.into().into())
 }
 
 /// What a verdict is when the answers it needed are already in hand.
 fn admission_of(verdict: Verdict) -> InvoiceAdmission {
     match verdict {
         Verdict::Refused(refusals) => InvoiceAdmission::Refused(refusals),
-        Verdict::Failed(code) => failed_with(code),
-        Verdict::Need(_) => failed("invoice_read_plan_inconsistent"),
+        Verdict::Failed(code) => failed(code),
+        Verdict::Need(_) => failed(InvoiceJudgeCode::PlanInconsistent),
     }
-}
-
-fn failed_with(code: String) -> InvoiceAdmission {
-    InvoiceAdmission::Failed(super::super::ToolFailure::from(code))
 }
 
 impl super::super::Server {
@@ -2754,7 +2753,7 @@ type ReadbackOutcome = (
 /// Tally used as each sales line's HSN/SAC (`sales_line_evidence`), and a GST
 /// status the class lets stand (`gst_status_shown`).
 fn readback_outcome(
-    parsed: Result<wire::Readback, &'static str>,
+    parsed: Result<wire::Readback, InvoiceReadCode>,
     voucher: &ImportVoucher,
     date: &str,
 ) -> ReadbackOutcome {
@@ -2989,15 +2988,15 @@ pub(super) enum Verdict {
     Need(Need),
     Refused(Vec<InvoiceRefusal>),
     /// A read that could not be used, under the code that names it.
-    Failed(String),
+    Failed(FailureCode),
 }
 
 fn refusing(refusal: InvoiceRefusal) -> Verdict {
     Verdict::Refused(vec![refusal])
 }
 
-fn unusable(code: &'static str) -> Verdict {
-    Verdict::Failed(code.to_string())
+fn unusable(code: impl Into<FailureCode>) -> Verdict {
+    Verdict::Failed(code.into())
 }
 
 /// What one Sales invoice's admission is judged on, apart from the answers: the
@@ -3014,7 +3013,7 @@ fn admitted(
     request: super::super::ReadRequest,
 ) -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> {
     crate::tally::agent_read_request::AgentReadRequest::parse(request.into_xml())
-        .map_err(|error| Verdict::Failed(error.to_string()))
+        .map_err(|_| unusable(InvoiceJudgeCode::DispatchForbidden))
 }
 
 /// The size limit on a book, judged on its marks: the marks it admits or a
@@ -3024,8 +3023,7 @@ fn admitted(
 /// (#1331), and the listing's own read refuses a book that gives no master
 /// mark. A voucher mark Tally did not give never admits.
 fn size_gate(marks: &str, company_guid: &str) -> Result<super::PreImportMark, Verdict> {
-    let mark = super::pre_import_mark_of(marks, company_guid)
-        .map_err(|code| Verdict::Failed(code.as_str().to_string()))?;
+    let mark = super::pre_import_mark_of(marks, company_guid).map_err(unusable)?;
     // The duplicate number's month reads walk the book's vouchers (a formula
     // decides the rows, so Tally evaluates every voucher) at the build, at
     // both re-reads (a redeemed approval repeats them) and in the endpoint
@@ -3072,7 +3070,9 @@ fn queued_refusal(verdict: Verdict) -> ApprovedImportAdmissionError {
                 field: NOT_RECORDED,
             },
         },
-        Verdict::Failed(code) => ApprovedImportAdmissionError::InvoiceReadUnusable { code },
+        Verdict::Failed(code) => ApprovedImportAdmissionError::InvoiceReadUnusable {
+            code: code.as_str().to_string(),
+        },
         Verdict::Need(_) => ApprovedImportAdmissionError::AdmissionInconsistent,
     }
 }
@@ -3100,7 +3100,7 @@ impl InvoiceJudge<'_> {
     }
 
     fn year(&self) -> Result<(TallyDate, TallyDate), Verdict> {
-        financial_year_window(&self.as_of()?).ok_or_else(|| unusable("invoice_date_invalid"))
+        financial_year_window(&self.as_of()?).ok_or_else(|| unusable(InvoiceInputCode::DateInvalid))
     }
 
     /// The request that reads what `need` names, fixed from the invoice: the
@@ -3139,7 +3139,7 @@ impl InvoiceJudge<'_> {
                 let months = self.months()?;
                 let month = months
                     .get(index)
-                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                    .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 admitted(super::super::invoice_window_numbers_read(
                     company,
                     self.class()?,
@@ -3148,32 +3148,32 @@ impl InvoiceJudge<'_> {
             }
             Need::NumberControl => match self.number_control_request()? {
                 Some(request) => Ok(request),
-                None => Err(unusable("invoice_number_control_unreadable")),
+                None => Err(unusable(InvoiceJudgeCode::NumberControlUnreadable)),
             },
             Need::OriginalInvoice => match self.original_invoice_request()? {
                 Some(request) => Ok(request),
-                None => Err(unusable("invoice_read_plan_inconsistent")),
+                None => Err(unusable(InvoiceJudgeCode::PlanInconsistent)),
             },
             Need::SupplierBills(index) => {
                 let months = self.supplier_bill_months()?;
                 let month = months
                     .get(index)
-                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                    .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 admitted(super::super::supplier_bill_month_read(company, month))
             }
             Need::SupplierLedgerBills(index) => {
                 let months = self.supplier_bill_months()?;
                 let month = months
                     .get(index)
-                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                    .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 let ledger = self
                     .supplier_ledger()?
-                    .map_err(|_| unusable("invoice_read_plan_inconsistent"))?;
+                    .map_err(|_| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 admitted(super::super::supplier_ledger_month_read(
                     company, &ledger, month,
                 ))
             }
-            Need::Marks | Need::Listing => Err(unusable("invoice_read_plan_inconsistent")),
+            Need::Marks | Need::Listing => Err(unusable(InvoiceJudgeCode::PlanInconsistent)),
         }
     }
 
@@ -3183,7 +3183,7 @@ impl InvoiceJudge<'_> {
         self.voucher
             .voucher_type
             .invoice_class()
-            .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))
+            .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))
     }
 
     /// The invoice's number, parsed once: the month reads compare it after
@@ -3200,7 +3200,7 @@ impl InvoiceJudge<'_> {
     fn months(&self) -> Result<Vec<(TallyDate, TallyDate)>, Verdict> {
         let year = self.year()?;
         wire::calendar_months(&year.0, &year.1)
-            .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))
+            .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))
     }
 
     /// The read of the month of the invoice the journal offers as the
@@ -3213,14 +3213,18 @@ impl InvoiceJudge<'_> {
         let super::ledger::NumberControl::Known { number, date, .. } = self.control else {
             return Ok(None);
         };
-        let unreadable = || unusable("invoice_number_control_unreadable");
+        let unreadable = || unusable(InvoiceJudgeCode::NumberControlUnreadable);
         financial_year_window(date).ok_or_else(unreadable)?;
         InvoiceNumber::parse(number).ok_or_else(unreadable)?;
         if month_holding(&self.months()?, date).is_some() {
             return Ok(None);
         }
-        self.month_read(self.class()?, date, "invoice_number_control_unreadable")
-            .map(Some)
+        self.month_read(
+            self.class()?,
+            date,
+            InvoiceJudgeCode::NumberControlUnreadable,
+        )
+        .map(Some)
     }
 
     /// The read of the calendar month holding `date`, as the number's month
@@ -3230,7 +3234,7 @@ impl InvoiceJudge<'_> {
         &self,
         class: super::InvoiceClass,
         date: &str,
-        unreadable: &'static str,
+        unreadable: impl Into<FailureCode> + Copy,
     ) -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> {
         let window = financial_year_window(date).ok_or_else(|| unusable(unreadable))?;
         let months =
@@ -3283,7 +3287,7 @@ impl InvoiceJudge<'_> {
         self.month_read(
             super::InvoiceClass::Sales,
             original.date.as_str(),
-            "invoice_date_invalid",
+            InvoiceInputCode::DateInvalid,
         )
         .map(Some)
     }
@@ -3317,7 +3321,7 @@ impl InvoiceJudge<'_> {
             return Ok(Vec::new());
         }
         let bill_date = self.incoming_bill()?.invoice_date;
-        let unreadable = || unusable("invoice_read_plan_inconsistent");
+        let unreadable = || unusable(InvoiceJudgeCode::PlanInconsistent);
         let year = financial_year_window(bill_date.as_str()).ok_or_else(unreadable)?;
         wire::calendar_months(&year.0, &year.1)
             .ok_or_else(unreadable)?
@@ -3448,7 +3452,7 @@ impl InvoiceJudge<'_> {
             };
             let number = original.number.as_str();
             match wire::original_invoice_row(body, number, original.date.as_str())
-                .map_err(|code| Verdict::Failed(code.to_string()))?
+                .map_err(|code| Verdict::Failed(code.into()))?
             {
                 wire::OriginalInvoiceRow::Live => {}
                 wire::OriginalInvoiceRow::Absent => {
@@ -3484,7 +3488,7 @@ impl InvoiceJudge<'_> {
             self.identity.company_guid(),
             &self.named(),
         )
-        .map_err(|code| Verdict::Failed(code.to_string()))?;
+        .map_err(|code| Verdict::Failed(code.into()))?;
         // A scoped read is believed only when its rows are exactly the named
         // ledgers, with the catalogue's names and parents.
         scope.prove(&listed).map_err(refusing)?;
@@ -3568,8 +3572,8 @@ impl InvoiceJudge<'_> {
         let Some(types_body) = answers.voucher_types.as_deref() else {
             return Err(Verdict::Need(Need::VoucherTypes));
         };
-        let types = wire::parse_voucher_types(types_body)
-            .map_err(|code| Verdict::Failed(code.to_string()))?;
+        let types =
+            wire::parse_voucher_types(types_body).map_err(|code| Verdict::Failed(code.into()))?;
         let resolved = wire::resolve_voucher_type(&types, &type_name, class.reserved())
             .map_err(|code| refusing(refuse_value(code, &type_name)))?;
 
@@ -3584,7 +3588,7 @@ impl InvoiceJudge<'_> {
         for body in &answers.number {
             if let wire::NumberHolding::Held { with_irn } =
                 wire::number_holding(body, class, number)
-                    .map_err(|code| Verdict::Failed(code.to_string()))?
+                    .map_err(|code| Verdict::Failed(code.into()))?
             {
                 let code = if with_irn {
                     "invoice_number_already_used_with_irn"
@@ -3598,7 +3602,9 @@ impl InvoiceJudge<'_> {
             std::cmp::Ordering::Less => {
                 return Err(Verdict::Need(Need::Number(answers.number.len())));
             }
-            std::cmp::Ordering::Greater => return Err(unusable("invoice_read_plan_inconsistent")),
+            std::cmp::Ordering::Greater => {
+                return Err(unusable(InvoiceJudgeCode::PlanInconsistent))
+            }
             std::cmp::Ordering::Equal => {}
         }
         // 3c. "No voucher carries this number" is believed only beside a
@@ -3623,10 +3629,10 @@ impl InvoiceJudge<'_> {
                     },
                 };
                 if !wire::control_row_found(control_body, class, known, date)
-                    .map_err(|code| Verdict::Failed(code.to_string()))?
+                    .map_err(|code| Verdict::Failed(code.into()))?
                 {
                     let miss = wire::control_miss(control_body, class, guid.as_deref())
-                        .map_err(|code| Verdict::Failed(code.to_string()))?;
+                        .map_err(|code| Verdict::Failed(code.into()))?;
                     return Err(refusing(InvoiceRefusal {
                         code: "invoice_number_control_missing",
                         detail: RefusalDetail::ControlMissing(Box::new(ControlMissing {
@@ -3662,7 +3668,7 @@ impl InvoiceJudge<'_> {
             // dates (a Purchase's bill is in its own year); lists of two
             // lengths are never zipped.
             if bill_months.len() != months.len() {
-                return Err(unusable("invoice_read_plan_inconsistent"));
+                return Err(unusable(InvoiceJudgeCode::PlanInconsistent));
             }
             let number_of = |month: &crate::agent::read_profiles::CalendarMonth| {
                 months
@@ -3691,7 +3697,9 @@ impl InvoiceJudge<'_> {
                     (Ok(SupplierBillSend::Month), SupplierBillAnswer::Month(body)) => {
                         number_of(month)
                             .ok_or("supplier_bills_control_unavailable")
-                            .and_then(|number| wire::class_guids(number, class))
+                            .and_then(|number| {
+                                wire::class_guids(number, class).map_err(InvoiceReadCode::as_str)
+                            })
                             .and_then(|control| {
                                 supplier_bills::copy_in_month(
                                     body,
@@ -3712,7 +3720,9 @@ impl InvoiceJudge<'_> {
                         supplier_ledger_months.push(month.first().as_str().to_string());
                         number_of(month)
                             .ok_or("supplier_bills_control_unavailable")
-                            .and_then(|number| wire::guid_classes(number, class))
+                            .and_then(|number| {
+                                wire::guid_classes(number, class).map_err(InvoiceReadCode::as_str)
+                            })
                             .and_then(|classes| {
                                 supplier_bills::copy_in_supplier_ledger_month(
                                     body,
@@ -3725,7 +3735,7 @@ impl InvoiceJudge<'_> {
                             })
                     }
                     // An answer to a read the rule would not have sent.
-                    _ => return Err(unusable("invoice_read_plan_inconsistent")),
+                    _ => return Err(unusable(InvoiceJudgeCode::PlanInconsistent)),
                 };
                 match judged {
                     Ok(None) => {}
@@ -3761,7 +3771,7 @@ impl InvoiceJudge<'_> {
             }
         }
         if answers.supplier_bills.len() != bill_months.len() {
-            return Err(unusable("invoice_read_plan_inconsistent"));
+            return Err(unusable(InvoiceJudgeCode::PlanInconsistent));
         }
 
         // 4. The company's own GST registration in force on the invoice date
@@ -3843,7 +3853,7 @@ impl InvoiceJudge<'_> {
             return Err(Verdict::Need(Need::CompanyHsn));
         };
         let company = wire::parse_company_hsn(company_body, self.identity.company_guid())
-            .map_err(|code| Verdict::Failed(code.to_string()))?;
+            .map_err(|code| Verdict::Failed(code.into()))?;
         // A tax invoice needs the company's GST on. Off, or not stated, the
         // invoice is refused whatever its lines resolve to.
         match company.gst {
@@ -3861,7 +3871,7 @@ impl InvoiceJudge<'_> {
         let groups = match answers.group_hsn.as_deref() {
             Some(body) => Some(
                 wire::parse_group_hsn(body, self.identity.company_guid())
-                    .map_err(|code| Verdict::Failed(code.to_string()))?,
+                    .map_err(|code| Verdict::Failed(code.into()))?,
             ),
             None => None,
         };
@@ -3933,9 +3943,9 @@ impl super::super::Server {
         let class = voucher
             .voucher_type
             .invoice_class()
-            .ok_or_else(|| failed("invoice_read_plan_inconsistent"))?;
+            .ok_or_else(|| failed(InvoiceJudgeCode::PlanInconsistent))?;
         let year = financial_year_window(voucher.date.as_str())
-            .ok_or_else(|| failed("invoice_date_invalid"))?;
+            .ok_or_else(|| failed(InvoiceInputCode::DateInvalid))?;
 
         // A sent invoice of this company that is not verified posted stops
         // every further invoice until a person releases it (ADR 0004, slice
@@ -3943,7 +3953,7 @@ impl super::super::Server {
         // Tally no request; the post asks again under its lock.
         if let Some(batch_id) = self
             .import_invoice_stop(identity.company_guid())
-            .map_err(|_| failed("invoice_stop_unreadable"))?
+            .map_err(|_| failed(InvoiceJudgeCode::StopUnreadable))?
         {
             return Err(refused(refuse_value("invoice_company_stopped", &batch_id)));
         }
@@ -3954,9 +3964,9 @@ impl super::super::Server {
                 class,
                 (year.0.as_str(), year.1.as_str()),
             )
-            .map_err(|_| failed("invoice_number_control_unreadable"))?;
+            .map_err(|_| failed(InvoiceJudgeCode::NumberControlUnreadable))?;
         let today = bridge_tally_core::TallyDate::parse(super::super::tally_host_today())
-            .map_err(|_| failed("current_date_invalid"))?;
+            .map_err(|_| failed(ReadCode::CurrentDateInvalid))?;
         let judge = InvoiceJudge {
             identity,
             voucher: &*voucher,
@@ -4035,9 +4045,9 @@ impl super::super::Server {
                                 ) => {
                                     let months =
                                         judge.supplier_bill_months().map_err(admission_of)?;
-                                    let month = months
-                                        .get(index)
-                                        .ok_or_else(|| failed("invoice_read_plan_inconsistent"))?;
+                                    let month = months.get(index).ok_or_else(|| {
+                                        failed(InvoiceJudgeCode::PlanInconsistent)
+                                    })?;
                                     let sent = match need {
                                         Need::SupplierLedgerBills(_) => {
                                             SupplierBillSend::SupplierLedger
@@ -4074,7 +4084,7 @@ impl super::super::Server {
                             Need::GroupHsn => &mut answers.group_hsn,
                             Need::Registration => &mut answers.registration,
                             Need::Marks | Need::Listing => {
-                                return Err(failed("invoice_read_plan_inconsistent"));
+                                return Err(failed(InvoiceJudgeCode::PlanInconsistent));
                             }
                         };
                         *slot = Some(xml);
@@ -4088,7 +4098,7 @@ impl super::super::Server {
         }
         match evidence {
             Some(evidence) => Ok((evidence, plan)),
-            None => Err(failed("invoice_read_plan_inconsistent")),
+            None => Err(failed(InvoiceJudgeCode::PlanInconsistent)),
         }
     }
 }

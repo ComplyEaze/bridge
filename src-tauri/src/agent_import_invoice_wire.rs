@@ -22,6 +22,7 @@ use super::super::super::voucher_type_class::ReservedVoucherClass;
 use super::super::verification::folded_number;
 use super::super::InvoiceClass;
 use super::InvoiceNumber;
+use crate::agent::failure_code::InvoiceReadCode;
 use bridge_tally_core::TallyDate;
 use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 use quick_xml::events::Event;
@@ -44,14 +45,14 @@ pub(super) struct Row {
 
 impl Row {
     /// The one value at `path`, `Ok(None)` when absent or empty, an error when repeated.
-    pub(super) fn one(&self, path: &str) -> Result<Option<&str>, &'static str> {
+    pub(super) fn one(&self, path: &str) -> Result<Option<&str>, InvoiceReadCode> {
         let mut found = self.fields.iter().filter(|(key, _)| key == path);
         let first = found.next().map(|(_, value)| value.as_str());
         let occurrences = usize::from(first.is_some())
             + found.count()
             + self.empties.iter().filter(|key| *key == path).count();
         if occurrences > 1 {
-            return Err("invoice_read_field_repeated");
+            return Err(InvoiceReadCode::FieldRepeated);
         }
         Ok(first)
     }
@@ -65,7 +66,7 @@ impl Row {
 
     /// The one element at `path` of a list's row, told apart as absent, empty
     /// or text (cleaned as `clean` does); an error when repeated.
-    pub(super) fn entry_text(&self, path: &str) -> Result<EntryText, &'static str> {
+    pub(super) fn entry_text(&self, path: &str) -> Result<EntryText, InvoiceReadCode> {
         let empty = self.empties.iter().filter(|key| *key == path).count();
         match (self.one(path)?, empty) {
             (None, 0) => Ok(EntryText::Absent),
@@ -74,7 +75,7 @@ impl Row {
                 cleaned if cleaned.is_empty() => EntryText::Empty,
                 cleaned => EntryText::Text(cleaned),
             }),
-            _ => Err("invoice_read_field_repeated"),
+            _ => Err(InvoiceReadCode::FieldRepeated),
         }
     }
 }
@@ -103,7 +104,7 @@ fn entity(name: &str) -> Option<String> {
 /// The rows named `row_tag`, each with the text of its descendants. Tally's
 /// numeric references to control characters (`&#4;`) are not legal XML, so
 /// they are marked first exactly as the other parsers in this crate do.
-pub(super) fn rows(xml: &str, row_tag: &str) -> Result<Vec<Row>, &'static str> {
+pub(super) fn rows(xml: &str, row_tag: &str) -> Result<Vec<Row>, InvoiceReadCode> {
     let xml = bridge_tally_protocol::mark_forbidden_numeric_references(xml);
     let mut reader = quick_xml::Reader::from_str(&xml);
     let mut path: Vec<String> = Vec::new();
@@ -118,7 +119,10 @@ pub(super) fn rows(xml: &str, row_tag: &str) -> Result<Vec<Row>, &'static str> {
     // Whether the element being closed has had no child element: a leaf.
     let mut leaf = false;
     loop {
-        match reader.read_event().map_err(|_| "invoice_read_malformed")? {
+        match reader
+            .read_event()
+            .map_err(|_| InvoiceReadCode::Malformed)?
+        {
             Event::Start(start) => {
                 let name = start.name().as_ref().to_string();
                 text.clear();
@@ -134,11 +138,11 @@ pub(super) fn rows(xml: &str, row_tag: &str) -> Result<Vec<Row>, &'static str> {
                     row_depth = Some(path.len());
                     current = Row::default();
                     for attribute in start.attributes().with_checks(true) {
-                        let attribute = attribute.map_err(|_| "invoice_read_malformed")?;
+                        let attribute = attribute.map_err(|_| InvoiceReadCode::Malformed)?;
                         let key = attribute.key.as_ref().to_string();
                         let value = attribute
                             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                            .map_err(|_| "invoice_read_malformed")?;
+                            .map_err(|_| InvoiceReadCode::Malformed)?;
                         current.attributes.insert(key, value.into_owned());
                     }
                 }
@@ -155,17 +159,17 @@ pub(super) fn rows(xml: &str, row_tag: &str) -> Result<Vec<Row>, &'static str> {
             }
             Event::GeneralRef(reference) => {
                 let name: &str = &reference;
-                text.push_str(&entity(name).ok_or("invoice_read_malformed")?);
+                text.push_str(&entity(name).ok_or(InvoiceReadCode::Malformed)?);
             }
             Event::End(_) => {
                 let Some(name) = path.pop() else {
-                    return Err("invoice_read_malformed");
+                    return Err(InvoiceReadCode::Malformed);
                 };
                 if name == "STATUS"
                     && path.as_slice() == ["ENVELOPE", "HEADER"]
                     && status.replace(text.trim().to_string()).is_some()
                 {
-                    return Err("invoice_read_status_repeated");
+                    return Err(InvoiceReadCode::StatusRepeated);
                 }
                 if let Some(depth) = row_depth {
                     if path.len() == depth && name == row_tag {
@@ -245,17 +249,17 @@ pub(super) fn rows(xml: &str, row_tag: &str) -> Result<Vec<Row>, &'static str> {
         }
     }
     if !path.is_empty() {
-        return Err("invoice_read_malformed");
+        return Err(InvoiceReadCode::Malformed);
     }
     // An empty answer must be Tally's success, never its error text read as
     // "no rows".
     if status.as_deref() != Some("1") {
-        return Err("invoice_read_status_not_success");
+        return Err(InvoiceReadCode::StatusNotSuccess);
     }
     // "No rows" is an answer only from a collection that came back: a success
     // envelope without one is some other shape, never an empty collection.
     if !collection {
-        return Err("invoice_read_collection_absent");
+        return Err(InvoiceReadCode::CollectionAbsent);
     }
     Ok(out)
 }
@@ -289,17 +293,17 @@ pub(in crate::agent) fn render_voucher_types_request(company: &ValidatedCompanyN
     )
 }
 
-pub(super) fn parse_voucher_types(xml: &str) -> Result<Vec<VoucherTypeRow>, &'static str> {
+pub(super) fn parse_voucher_types(xml: &str) -> Result<Vec<VoucherTypeRow>, InvoiceReadCode> {
     let mut types = Vec::new();
     for row in rows(xml, "VOUCHERTYPE")? {
         let name = row
             .attributes
             .get("NAME")
             .cloned()
-            .ok_or("invoice_voucher_type_row_unnamed")?;
+            .ok_or(InvoiceReadCode::VoucherTypeRowUnnamed)?;
         let guid = row
             .one("GUID")?
-            .ok_or("invoice_voucher_type_row_without_guid")?
+            .ok_or(InvoiceReadCode::VoucherTypeRowWithoutGuid)?
             .to_string();
         let parent = row.one("PARENT")?.unwrap_or_default().to_string();
         let reserved_name = row
@@ -320,10 +324,10 @@ pub(super) fn parse_voucher_types(xml: &str) -> Result<Vec<VoucherTypeRow>, &'st
         let guards = match guards.len() {
             0 => vec![None; names.len()],
             n if n == names.len() => guards,
-            _ => return Err("invoice_voucher_type_series_unreadable"),
+            _ => return Err(InvoiceReadCode::VoucherTypeSeriesUnreadable),
         };
         if methods.len() != names.len() {
-            return Err("invoice_voucher_type_series_unreadable");
+            return Err(InvoiceReadCode::VoucherTypeSeriesUnreadable);
         }
         let series = names
             .into_iter()
@@ -542,13 +546,13 @@ fn class_compute(class: InvoiceClass) -> String {
 /// The returned vouchers of the invoice's class. A row whose class element is
 /// missing or is neither Yes nor No is an error: an unknown function omits its
 /// element, so a gap is never a No.
-fn class_rows(xml: &str, class: InvoiceClass) -> Result<Vec<Row>, &'static str> {
+fn class_rows(xml: &str, class: InvoiceClass) -> Result<Vec<Row>, InvoiceReadCode> {
     let mut sales = Vec::new();
     for row in rows(xml, "VOUCHER")? {
         match row.one(class.reserved().tag())? {
             Some("Yes") => sales.push(row),
             Some("No") => {}
-            _ => return Err("invoice_number_class_unread"),
+            _ => return Err(InvoiceReadCode::NumberClassUnread),
         }
     }
     Ok(sales)
@@ -558,7 +562,7 @@ fn class_rows(xml: &str, class: InvoiceClass) -> Result<Vec<Row>, &'static str> 
 /// returned, cancelled ones included: the control of a Purchase's supplier-bill
 /// read of the same month (#628), which must return each of them. A row of
 /// the class with no GUID is an error, never a voucher left out of the control.
-pub(super) fn class_guids(xml: &str, class: InvoiceClass) -> Result<Vec<String>, &'static str> {
+pub(super) fn class_guids(xml: &str, class: InvoiceClass) -> Result<Vec<String>, InvoiceReadCode> {
     class_rows(xml, class)?
         .iter()
         .map(|row| {
@@ -566,7 +570,7 @@ pub(super) fn class_guids(xml: &str, class: InvoiceClass) -> Result<Vec<String>,
                 .map(str::trim)
                 .filter(|guid| !guid.is_empty())
                 .map(str::to_string)
-                .ok_or("invoice_number_row_guid_missing")
+                .ok_or(InvoiceReadCode::NumberRowGuidMissing)
         })
         .collect()
 }
@@ -579,22 +583,22 @@ pub(super) fn class_guids(xml: &str, class: InvoiceClass) -> Result<Vec<String>,
 pub(super) fn guid_classes(
     xml: &str,
     class: InvoiceClass,
-) -> Result<std::collections::BTreeMap<String, bool>, &'static str> {
+) -> Result<std::collections::BTreeMap<String, bool>, InvoiceReadCode> {
     let mut classes = std::collections::BTreeMap::new();
     for row in rows(xml, "VOUCHER")? {
         let of_class = match row.one(class.reserved().tag())? {
             Some("Yes") => true,
             Some("No") => false,
-            _ => return Err("invoice_number_class_unread"),
+            _ => return Err(InvoiceReadCode::NumberClassUnread),
         };
         let guid = row
             .one("GUID")?
             .map(str::trim)
             .filter(|guid| !guid.is_empty())
-            .ok_or("invoice_number_row_guid_missing")?
+            .ok_or(InvoiceReadCode::NumberRowGuidMissing)?
             .to_lowercase();
         if classes.insert(guid, of_class).is_some() {
-            return Err("invoice_number_row_guid_repeated");
+            return Err(InvoiceReadCode::NumberRowGuidRepeated);
         }
     }
     Ok(classes)
@@ -627,7 +631,7 @@ pub(super) fn control_miss(
     xml: &str,
     class: InvoiceClass,
     guid: Option<&str>,
-) -> Result<ControlMiss, &'static str> {
+) -> Result<ControlMiss, InvoiceReadCode> {
     let sales_rows = class_rows(xml, class)?.len();
     let guid = match guid {
         None => None,
@@ -668,7 +672,7 @@ pub(super) fn number_holding(
     xml: &str,
     class: InvoiceClass,
     number: &str,
-) -> Result<NumberHolding, &'static str> {
+) -> Result<NumberHolding, InvoiceReadCode> {
     let wanted = folded_number(number);
     let mut holding = NumberHolding::Unheld;
     for row in class_rows(xml, class)? {
@@ -707,7 +711,7 @@ pub(super) fn number_after_post_difference(
     for xml in months {
         let sales = match class_rows(xml, class) {
             Ok(sales) => sales,
-            Err(unread) => return Some(unread.to_owned()),
+            Err(unread) => return Some(unread.as_str().to_owned()),
         };
         for row in sales {
             match row.one("VOUCHERNUMBER") {
@@ -715,7 +719,7 @@ pub(super) fn number_after_post_difference(
                     holders.push(row);
                 }
                 Ok(_) => {}
-                Err(unread) => return Some(unread.to_owned()),
+                Err(unread) => return Some(unread.as_str().to_owned()),
             }
         }
     }
@@ -727,7 +731,7 @@ pub(super) fn number_after_post_difference(
         match row.one("VOUCHERTYPENAME") {
             Ok(Some(name)) => types.push(name),
             Ok(None) => return code(Code::TypeUnread),
-            Err(unread) => return Some(unread.to_owned()),
+            Err(unread) => return Some(unread.as_str().to_owned()),
         }
     }
     let others: std::collections::BTreeSet<&str> = types
@@ -759,7 +763,7 @@ pub(super) fn control_row_found(
     class: InvoiceClass,
     number: &str,
     date: &str,
-) -> Result<bool, &'static str> {
+) -> Result<bool, InvoiceReadCode> {
     Ok(!rows_carrying(xml, class, number, date)?.is_empty())
 }
 
@@ -771,7 +775,7 @@ fn rows_carrying(
     class: InvoiceClass,
     number: &str,
     date: &str,
-) -> Result<Vec<Row>, &'static str> {
+) -> Result<Vec<Row>, InvoiceReadCode> {
     let mut carrying = Vec::new();
     for row in class_rows(xml, class)? {
         if row.one("VOUCHERNUMBER")? == Some(number) && row.one("DATE")? == Some(date) {
@@ -800,7 +804,7 @@ pub(super) fn original_invoice_row(
     xml: &str,
     number: &str,
     date: &str,
-) -> Result<OriginalInvoiceRow, &'static str> {
+) -> Result<OriginalInvoiceRow, InvoiceReadCode> {
     let mut found = OriginalInvoiceRow::Absent;
     for row in rows_carrying(xml, InvoiceClass::Sales, number, date)? {
         match row.one("ISCANCELLED")? {
@@ -809,7 +813,7 @@ pub(super) fn original_invoice_row(
                 found = OriginalInvoiceRow::Cancelled;
             }
             Some("Yes") => {}
-            _ => return Err("invoice_read_malformed"),
+            _ => return Err(InvoiceReadCode::Malformed),
         }
     }
     Ok(found)
@@ -911,7 +915,7 @@ pub(super) struct ReadItem {
 const ITEM: &str = "INVENTORYALLOCATIONS.LIST/";
 
 impl LegItems {
-    fn read(entry: &Row) -> Result<Self, &'static str> {
+    fn read(entry: &Row) -> Result<Self, InvoiceReadCode> {
         let path = |tag: &str| format!("{ITEM}{tag}");
         // An item is counted by any of the three elements every line carries,
         // present with text or empty. Content with none of them is unmodelled;
@@ -931,7 +935,7 @@ impl LegItems {
             let has_content = entry.fields.iter().any(|(path, _)| path.starts_with(ITEM))
                 || entry.empties.iter().any(|path| path.starts_with(ITEM));
             if has_content {
-                return Err("invoice_read_malformed");
+                return Err(InvoiceReadCode::Malformed);
             }
             return Ok(Self::None);
         }
@@ -995,7 +999,7 @@ pub(super) struct LegHsn {
 impl LegHsn {
     /// The five elements at `prefix` below the entry: the entry's own (`""`),
     /// or its stock item's.
-    fn read(entry: &Row, prefix: &str) -> Result<Self, &'static str> {
+    fn read(entry: &Row, prefix: &str) -> Result<Self, InvoiceReadCode> {
         let at = |tag: &str| entry.entry_text(&format!("{prefix}{tag}"));
         Ok(Self {
             code: at("GSTHSNNAME")?,
@@ -1032,7 +1036,7 @@ pub(super) enum Readback {
     Several,
 }
 
-pub(super) fn parse_invoice_readback(xml: &str) -> Result<Readback, &'static str> {
+pub(super) fn parse_invoice_readback(xml: &str) -> Result<Readback, InvoiceReadCode> {
     let vouchers = rows(xml, "VOUCHER")?;
     let voucher = match vouchers.as_slice() {
         [] => return Ok(Readback::Absent),
@@ -1073,11 +1077,11 @@ pub(super) fn parse_invoice_readback(xml: &str) -> Result<Readback, &'static str
         legs.push(ReadLeg {
             ledger: entry
                 .one("LEDGERNAME")?
-                .ok_or("invoice_readback_leg_unnamed")?
+                .ok_or(InvoiceReadCode::LegUnnamed)?
                 .to_string(),
             amount: entry
                 .one("AMOUNT")?
-                .ok_or("invoice_readback_leg_without_amount")?
+                .ok_or(InvoiceReadCode::LegWithoutAmount)?
                 .to_string(),
             deemed_positive: entry.one("ISDEEMEDPOSITIVE")?.map(str::to_string),
             allocations,
@@ -1090,7 +1094,7 @@ pub(super) fn parse_invoice_readback(xml: &str) -> Result<Readback, &'static str
 
 /// The voucher-level fields of one read-back voucher, by tag: a field that did
 /// not come back, or came back empty, is absent; a repeated one fails the read.
-pub(super) fn readback_fields(voucher: &Row) -> Result<BTreeMap<String, String>, &'static str> {
+pub(super) fn readback_fields(voucher: &Row) -> Result<BTreeMap<String, String>, InvoiceReadCode> {
     let mut fields = BTreeMap::new();
     for key in [
         "DATE",
@@ -1125,7 +1129,7 @@ pub(super) fn readback_fields(voucher: &Row) -> Result<BTreeMap<String, String>,
 
 /// The number of vouchers an answer holds (the status check included).
 #[cfg(test)]
-pub(super) fn count_vouchers(xml: &str) -> Result<usize, &'static str> {
+pub(super) fn count_vouchers(xml: &str) -> Result<usize, InvoiceReadCode> {
     Ok(rows(xml, "VOUCHER")?.len())
 }
 
@@ -1161,7 +1165,7 @@ pub(super) struct CompanyRegistration {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RegistrationOutcome {
     Refused(&'static str),
-    Failed(&'static str),
+    Failed(InvoiceReadCode),
 }
 
 /// The company's GST registration in force on `as_of` (`YYYYMMDD`), from the
@@ -1183,7 +1187,7 @@ pub(super) fn parse_company_registration(
     use RegistrationOutcome::{Failed, Refused};
     let units = rows(xml, "TAXUNIT").map_err(Failed)?;
     if units.is_empty() {
-        return Err(Failed("invoice_company_registration_unread"));
+        return Err(Failed(InvoiceReadCode::CompanyRegistrationUnread));
     }
     let prefix = format!("{}-", company_guid.to_ascii_lowercase());
     let mut found = 0;
@@ -1193,7 +1197,7 @@ pub(super) fn parse_company_registration(
         let guid = unit
             .one("GUID")
             .map_err(Failed)?
-            .ok_or(Failed("invoice_tax_unit_without_guid"))?;
+            .ok_or(Failed(InvoiceReadCode::TaxUnitWithoutGuid))?;
         if !guid.to_ascii_lowercase().starts_with(&prefix) {
             return Err(Refused("invoice_company_registration_unbound"));
         }
@@ -1357,11 +1361,11 @@ impl Node {
     /// The text of the one child named `name`: `Ok(None)` when absent, an
     /// error when repeated. Whitespace and the control characters Tally
     /// writes before some values (`&#4; Any`) are not part of the value.
-    fn text_of(&self, name: &str) -> Result<Option<String>, &'static str> {
+    fn text_of(&self, name: &str) -> Result<Option<String>, InvoiceReadCode> {
         let mut found = self.children.iter().filter(|child| child.name == name);
         let first = found.next().map(|child| clean(&child.text));
         if found.next().is_some() {
-            return Err("invoice_read_field_repeated");
+            return Err(InvoiceReadCode::FieldRepeated);
         }
         Ok(first)
     }
@@ -1370,14 +1374,14 @@ impl Node {
     /// without trimming: the text a catalogue row of the same element carries
     /// (it keeps a `PARENT` verbatim), so the two compare byte for byte.
     /// `None` for an absent element or one holding only whitespace.
-    fn raw_text_of(&self, name: &str) -> Result<Option<String>, &'static str> {
+    fn raw_text_of(&self, name: &str) -> Result<Option<String>, InvoiceReadCode> {
         let mut found = self.children.iter().filter(|child| child.name == name);
         let first = found
             .next()
             .map(|child| child.text.clone())
             .filter(|text| !text.trim().is_empty());
         if found.next().is_some() {
-            return Err("invoice_read_field_repeated");
+            return Err(InvoiceReadCode::FieldRepeated);
         }
         Ok(first)
     }
@@ -1417,16 +1421,16 @@ fn clean(text: &str) -> String {
 
 /// An element with its name and attributes, whether written with a closing
 /// tag or as an empty element.
-fn element(start: &quick_xml::events::BytesStart<'_>) -> Result<Node, &'static str> {
+fn element(start: &quick_xml::events::BytesStart<'_>) -> Result<Node, InvoiceReadCode> {
     let mut node = Node {
         name: start.name().as_ref().to_string(),
         ..Node::default()
     };
     for attribute in start.attributes().with_checks(true) {
-        let attribute = attribute.map_err(|_| "invoice_read_malformed")?;
+        let attribute = attribute.map_err(|_| InvoiceReadCode::Malformed)?;
         let value = attribute
             .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-            .map_err(|_| "invoice_read_malformed")?;
+            .map_err(|_| InvoiceReadCode::Malformed)?;
         node.attributes
             .insert(attribute.key.as_ref().to_string(), value.into_owned());
     }
@@ -1436,42 +1440,45 @@ fn element(start: &quick_xml::events::BytesStart<'_>) -> Result<Node, &'static s
 /// The answer as a tree, under the same envelope rules as `rows`: a success
 /// status, a collection that came back, numeric references to control
 /// characters marked first.
-fn parse_tree(xml: &str) -> Result<Node, &'static str> {
+fn parse_tree(xml: &str) -> Result<Node, InvoiceReadCode> {
     let xml = bridge_tally_protocol::mark_forbidden_numeric_references(xml);
     let mut reader = quick_xml::Reader::from_str(&xml);
     let mut stack: Vec<Node> = vec![Node::default()];
     loop {
-        match reader.read_event().map_err(|_| "invoice_read_malformed")? {
+        match reader
+            .read_event()
+            .map_err(|_| InvoiceReadCode::Malformed)?
+        {
             Event::Start(start) => stack.push(element(&start)?),
             Event::Empty(empty) => {
                 let node = element(&empty)?;
                 stack
                     .last_mut()
-                    .ok_or("invoice_read_malformed")?
+                    .ok_or(InvoiceReadCode::Malformed)?
                     .children
                     .push(node);
             }
             Event::Text(chunk) => {
                 stack
                     .last_mut()
-                    .ok_or("invoice_read_malformed")?
+                    .ok_or(InvoiceReadCode::Malformed)?
                     .text
                     .push_str(&chunk);
             }
             Event::GeneralRef(reference) => {
                 let name: &str = &reference;
-                let text = entity(name).ok_or("invoice_read_malformed")?;
+                let text = entity(name).ok_or(InvoiceReadCode::Malformed)?;
                 stack
                     .last_mut()
-                    .ok_or("invoice_read_malformed")?
+                    .ok_or(InvoiceReadCode::Malformed)?
                     .text
                     .push_str(&text);
             }
             Event::End(_) => {
-                let node = stack.pop().ok_or("invoice_read_malformed")?;
+                let node = stack.pop().ok_or(InvoiceReadCode::Malformed)?;
                 stack
                     .last_mut()
-                    .ok_or("invoice_read_malformed")?
+                    .ok_or(InvoiceReadCode::Malformed)?
                     .children
                     .push(node);
             }
@@ -1479,17 +1486,18 @@ fn parse_tree(xml: &str) -> Result<Node, &'static str> {
             _ => {}
         }
     }
-    let [root] = <[Node; 1]>::try_from(stack).map_err(|_| "invoice_read_malformed")?;
-    let [envelope] = <[Node; 1]>::try_from(root.children).map_err(|_| "invoice_read_malformed")?;
+    let [root] = <[Node; 1]>::try_from(stack).map_err(|_| InvoiceReadCode::Malformed)?;
+    let [envelope] =
+        <[Node; 1]>::try_from(root.children).map_err(|_| InvoiceReadCode::Malformed)?;
     if envelope.name != "ENVELOPE" {
-        return Err("invoice_read_malformed");
+        return Err(InvoiceReadCode::Malformed);
     }
     let status = envelope
         .all("HEADER")
         .next()
         .and_then(|header| header.text_of("STATUS").ok().flatten());
     if status.as_deref() != Some("1") {
-        return Err("invoice_read_status_not_success");
+        return Err(InvoiceReadCode::StatusNotSuccess);
     }
     Ok(envelope)
 }
@@ -1560,7 +1568,7 @@ pub(in crate::agent::agent_import) struct LedgerRateRow {
     /// (a repeated element) is kept here rather than failing the listing, so
     /// it refuses a sales ledger only, never an invoice through its party or
     /// tax ledger.
-    pub(super) hsn: Result<HsnRows, &'static str>,
+    pub(super) hsn: Result<HsnRows, InvoiceReadCode>,
     /// The ledger's type of supply, for the HSN/SAC warnings only.
     pub(super) supply: SupplyType,
 }
@@ -1591,7 +1599,7 @@ pub(super) fn parse_ledger_rates(
     xml: &str,
     company_guid: &str,
     wanted: &[&str],
-) -> Result<BTreeMap<String, LedgerRateRow>, &'static str> {
+) -> Result<BTreeMap<String, LedgerRateRow>, InvoiceReadCode> {
     parse_ledger_rates_and_rows(xml, company_guid, wanted).map(|(rates, _)| rates)
 }
 
@@ -1617,24 +1625,24 @@ pub(super) fn parse_ledger_rates_and_rows(
     xml: &str,
     company_guid: &str,
     wanted: &[&str],
-) -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), &'static str> {
+) -> Result<(BTreeMap<String, LedgerRateRow>, Vec<ListedLedger>), InvoiceReadCode> {
     let envelope = parse_tree(xml)?;
     let body = envelope
         .all("BODY")
         .next()
         .and_then(|body| body.all("DATA").next())
-        .ok_or("invoice_read_collection_absent")?;
+        .ok_or(InvoiceReadCode::CollectionAbsent)?;
     let collection = body
         .all("COLLECTION")
         .next()
-        .ok_or("invoice_read_collection_absent")?;
+        .ok_or(InvoiceReadCode::CollectionAbsent)?;
     // The request names ledgers the catalogue of this check holds, and the
     // compliance listing read before it holds them too, so an answer with none
     // (the lab's answer to a filter naming no ledger of the book is a complete
     // envelope with an empty collection) means the read went wrong or the
     // ledgers went away since: never "no ledger has a rate". It fails closed.
     if collection.all("LEDGER").next().is_none() {
-        return Err("invoice_ledger_rates_listing_empty");
+        return Err(InvoiceReadCode::LedgerRatesListingEmpty);
     }
     let mut out = BTreeMap::new();
     let mut listed = Vec::new();
@@ -1642,12 +1650,12 @@ pub(super) fn parse_ledger_rates_and_rows(
         let bound = ledger.text_of("BRIDGECOMPANYGUID");
         if !bound.is_ok_and(|guid| guid.is_some_and(|guid| guid.eq_ignore_ascii_case(company_guid)))
         {
-            return Err("invoice_ledger_rates_company_mismatch");
+            return Err(InvoiceReadCode::LedgerRatesCompanyMismatch);
         }
         // Every row of the lab's listing was named; one that is not cannot be
         // told apart from a ledger the invoice names, so the read failed.
         let Some(name) = ledger.attributes.get("NAME").cloned() else {
-            return Err("invoice_ledger_rates_row_unnamed");
+            return Err(InvoiceReadCode::LedgerRatesRowUnnamed);
         };
         listed.push(ListedLedger {
             name: name.clone(),
@@ -1690,7 +1698,7 @@ pub(super) fn parse_ledger_rates_and_rows(
                     heads.push(HeadRate {
                         head: detail
                             .text_of("GSTRATEDUTYHEAD")?
-                            .ok_or("invoice_ledger_rates_head_unnamed")?,
+                            .ok_or(InvoiceReadCode::LedgerRatesHeadUnnamed)?,
                         valuation: detail.text_of("GSTRATEVALUATIONTYPE")?,
                         rate: detail.text_of("GSTRATE")?,
                     });
@@ -1728,7 +1736,7 @@ pub(super) fn parse_ledger_rates_and_rows(
             supply: SupplyType::of(ledger),
         };
         if out.insert(name, row).is_some() {
-            return Err("invoice_ledger_rates_name_repeated");
+            return Err(InvoiceReadCode::LedgerRatesNameRepeated);
         }
     }
     Ok((out, listed))

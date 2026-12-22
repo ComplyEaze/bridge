@@ -194,7 +194,7 @@ fn an_answer_that_is_not_the_scopes_is_refused_on_its_rows() {
 fn an_answer_with_no_ledger_is_a_failed_read() {
     assert_eq!(
         wire::parse_ledger_rates_and_rows(&captured(NONE_ANSWER), PILOT_GUID, &FIVE).err(),
-        Some("invoice_ledger_rates_listing_empty")
+        Some(crate::agent::failure_code::InvoiceReadCode::LedgerRatesListingEmpty)
     );
 }
 

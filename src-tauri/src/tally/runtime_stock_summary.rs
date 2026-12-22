@@ -10,7 +10,7 @@ use crate::tally::connection::{
 };
 use bridge_tally_protocol::ledger_census::{
     render_master_census_slice_request, Census, CensusError, CensusLimits, CensusPlan,
-    MasterCensus, StockGroups, StockItems,
+    CensusedMasters, MasterCensus, StockGroups, StockItems,
 };
 use bridge_tally_protocol::native_masters::{
     MASTERS_ASSUMED_NAME_CHARS, MASTERS_RESPONSE_BUDGET_BYTES,
@@ -342,14 +342,9 @@ pub(crate) fn admit_counted_stock(
     })
 }
 
-/// Counts THE COMPANY's rows of one master collection by AlterID span over `(0, mark]` (#1233),
-/// one slice at a time, each read once. Each slice's answer is added to `evidence`. A census that
-/// found no row refuses, unless `none_is_a_count`: a book may hold no stock group, while an empty
-/// item census cannot be told from a company that is closed or absent. The extent read after the
-/// census, or after the whole stock read, is what shows the book did not move meanwhile.
-///
-/// The outer error is a transport failure; the inner one is the code of what the census found and
-/// refused, which each caller puts in its own error. The masters read counts by this too (#2753).
+/// The count of [`census_by_span`] alone. A census that found no row refuses, unless
+/// `none_is_a_count`: a book may hold no stock group, while an empty item census cannot be told
+/// from a company that is closed or absent. The masters read counts by this too (#2753).
 pub(super) async fn count_by_span<C: MasterCensus + Copy>(
     client: &TallyClient,
     identity: &VerifiedCompanyIdentity,
@@ -357,6 +352,27 @@ pub(super) async fn count_by_span<C: MasterCensus + Copy>(
     none_is_a_count: bool,
     evidence: &mut RuntimeReadEvidence,
 ) -> anyhow::Result<Result<u64, &'static str>> {
+    let census = census_by_span::<C>(client, identity, mark, evidence).await?;
+    Ok(match census {
+        Ok(censused) => Ok(censused.count().get()),
+        Err(code) if none_is_a_count && code == C::CODES.census_empty => Ok(0),
+        Err(code) => Err(code),
+    })
+}
+
+/// Counts THE COMPANY's rows of one master collection by AlterID span over `(0, mark]` (#1233),
+/// one slice at a time, each read once, and keeps which rows they were. Each slice's answer is
+/// added to `evidence`. The extent read after the census, or after the whole read it sizes, is
+/// what shows the book did not move meanwhile.
+///
+/// The outer error is a transport failure; the inner one is the code of what the census found and
+/// refused, which each caller puts in its own error.
+pub(super) async fn census_by_span<C: MasterCensus + Copy>(
+    client: &TallyClient,
+    identity: &VerifiedCompanyIdentity,
+    mark: u64,
+    evidence: &mut RuntimeReadEvidence,
+) -> anyhow::Result<Result<CensusedMasters<C>, &'static str>> {
     let plan = match CensusPlan::<C>::new(mark, MASTER_CENSUS_LIMITS) {
         Ok(plan) => plan,
         Err(error) => return Ok(Err(error.safe_code())),
@@ -381,11 +397,7 @@ pub(super) async fn count_by_span<C: MasterCensus + Copy>(
             return Ok(Err(error.safe_code()));
         }
     }
-    Ok(match census.finish() {
-        Ok(count) => Ok(count.get()),
-        Err(CensusError::CensusEmpty) if none_is_a_count => Ok(0),
-        Err(error) => Err(error.safe_code()),
-    })
+    Ok(census.finish_with_guids().map_err(CensusError::safe_code))
 }
 
 /// Counts the stock items, then the stock groups, and admits the read on the counts

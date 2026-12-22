@@ -63,6 +63,7 @@ pub mod outstandings_shared;
 pub mod parent_partition;
 mod standard_ledger_catalog;
 pub mod stock_item_candidate;
+pub mod stock_item_spans;
 mod stock_tax_details;
 mod text_encoding;
 mod tolerant_xml;

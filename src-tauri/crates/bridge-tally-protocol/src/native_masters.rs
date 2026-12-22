@@ -22,6 +22,7 @@ use crate::gst_details::GstDetailsObservation;
 use crate::hsn_details::HsnDetailsObservation;
 use crate::native_ledger_guid_has_company_prefix;
 use crate::native_trial_balance::guid_suffix_is_valid;
+use crate::stock_item_spans::StockItemSpan;
 use crate::stock_tax_details::StockTaxLists;
 use crate::tolerant_xml::sanitize_invalid_numeric_references;
 use crate::xml_read_profiles::ValidatedCompanyName;
@@ -250,9 +251,11 @@ fn render_masters_collection(
     master_type: &str,
     fetch: &str,
     static_variables: &str,
+    span: Option<&StockItemSpan>,
 ) -> String {
+    let (formula, filter) = span.map_or_else(Default::default, StockItemSpan::formula_and_filter);
     format!(
-        r#"<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection}</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE><COLLECTION NAME="{collection}" ISMODIFY="{is_modify}"><TYPE>{master_type}</TYPE><FETCH>{fetch}</FETCH><COMPUTE>BRIDGECOMPANYGUID:$GUID:Company:##SVCurrentCompany</COMPUTE></COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"#,
+        r#"<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection}</ID></HEADER><BODY><DESC>{static_variables}<TDL><TDLMESSAGE>{formula}<COLLECTION NAME="{collection}" ISMODIFY="{is_modify}"><TYPE>{master_type}</TYPE><FETCH>{fetch}</FETCH><COMPUTE>BRIDGECOMPANYGUID:$GUID:Company:##SVCurrentCompany</COMPUTE>{filter}</COLLECTION></TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>"#,
     )
 }
 
@@ -269,6 +272,26 @@ pub fn render_native_masters_request(
         master_type,
         fetch,
         &company.xml_static_variables(MASTERS_EXPORT_FORMAT, ""),
+        None,
+    )
+}
+
+/// The stock-items request restricted to one AlterID span (#2753): the bytes above plus the
+/// census's formula and its filter. Sent by a lab script to one synthetic book on 22 Dec 2026, two
+/// spans of a two-item book; the rows it returned were that book's rows in the whole read, byte
+/// for byte (PARTIAL).
+pub fn render_stock_item_span_request(
+    company: &ValidatedCompanyName,
+    span: &StockItemSpan,
+) -> String {
+    let (collection, is_modify, master_type, fetch) = NativeMasterKind::StockItems.request_shape();
+    render_masters_collection(
+        collection,
+        is_modify,
+        master_type,
+        fetch,
+        &company.xml_static_variables(MASTERS_EXPORT_FORMAT, ""),
+        Some(span),
     )
 }
 
@@ -284,6 +307,7 @@ pub fn render_candidate_stock_items_request(company: &ValidatedCompanyName) -> S
         master_type,
         CANDIDATE_STOCK_ITEMS_FETCH,
         &company.xml_static_variables(MASTERS_EXPORT_FORMAT, ""),
+        None,
     )
 }
 

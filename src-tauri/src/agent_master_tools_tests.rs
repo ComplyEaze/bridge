@@ -2006,6 +2006,18 @@ fn the_codes_and_fields_the_guide_names_exist_in_the_code() {
         assert!(sources.contains(&format!("\"{name}\"")), "code: {name}");
         assert!(guide.contains(name), "guide: {name}");
     }
+    // The enum that declares a reason also holds its text, so the text alone
+    // does not show that the read-back still uses it.
+    for (reason, used) in [
+        (Reason::EndpointDispatchBusy, "Reason::EndpointDispatchBusy"),
+        (Reason::CompanyScopeChanged, "Reason::CompanyScopeChanged"),
+    ] {
+        assert!(
+            include_str!("agent_master_verify.rs").contains(used),
+            "not used: {}",
+            reason.as_str()
+        );
+    }
 }
 
 /// What the verdict texts say they checked is what `judge` checks: one new

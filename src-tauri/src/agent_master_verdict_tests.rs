@@ -2548,48 +2548,48 @@ fn only_tallyprime_7_2_silver_licensed_covers_an_absent_state() {
         ),
         (
             tally(Some("7.1"), Some(LicenseTier::Gold), false),
-            OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredOnThisRelease),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Release),
         ),
         (
             tally(Some("7.1"), Some(LicenseTier::Silver), false),
-            OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredOnThisRelease),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Release),
         ),
         (
             tally(None, Some(LicenseTier::Silver), false),
-            OrderCoverage::NotMeasured(Reason::AbsentTallyReleaseNotKnown),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
         (
             tally(Some("7.2"), None, false),
-            OrderCoverage::NotMeasured(Reason::AbsentTallyReleaseNotKnown),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
         (
             tally(Some("7.2"), None, true),
-            OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredInEducation),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Education),
         ),
         (
             ObservedTally::default(),
-            OrderCoverage::NotMeasured(Reason::AbsentTallyReleaseNotKnown),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
         (
             ObservedTally {
                 product: Some("TallyPrime Edit Log".to_string()),
                 ..tally(Some("7.2"), Some(LicenseTier::Silver), false)
             },
-            OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredOnThisProduct),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Product),
         ),
         (
             ObservedTally {
                 product: Some("tallyprime".to_string()),
                 ..tally(Some("7.2"), Some(LicenseTier::Silver), false)
             },
-            OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredOnThisProduct),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Product),
         ),
         (
             ObservedTally {
                 product: None,
                 ..tally(Some("7.2"), Some(LicenseTier::Silver), false)
             },
-            OrderCoverage::NotMeasured(Reason::AbsentTallyReleaseNotKnown),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
     ] {
         assert_eq!(OrderCoverage::of(&seen), expected, "{seen:?}");
@@ -2600,16 +2600,12 @@ fn only_tallyprime_7_2_silver_licensed_covers_an_absent_state() {
 /// with the reason that names the Tally, and the rest of the read is judged.
 #[test]
 fn neither_absent_state_is_given_on_a_tally_not_covered() {
-    for reason in [
-        Reason::AbsentNotMeasuredOnThisProduct,
-        Reason::AbsentNotMeasuredOnThisRelease,
-        Reason::AbsentTallyReleaseNotKnown,
-        Reason::AbsentNotMeasuredInEducation,
-    ] {
+    for cause in UnmeasuredOrder::ALL {
+        let reason = cause.reason();
         for after in [7, 8] {
             let mut world = World::untouched(suspense());
             world.marks()[0] = mark(TARGET, after);
-            world.read.order_coverage = OrderCoverage::NotMeasured(reason);
+            world.read.order_coverage = OrderCoverage::NotMeasured(*cause);
             let judgement = world.judge();
             assert_eq!(
                 judgement.state,
@@ -2627,7 +2623,7 @@ fn neither_absent_state_is_given_on_a_tally_not_covered() {
 /// back.
 #[test]
 fn an_uncovered_absent_name_names_the_tally_and_the_cause() {
-    let uncovered = Reason::AbsentNotMeasuredOnThisRelease;
+    let uncovered = UnmeasuredOrder::Release.reason();
     let mut new_master = World::untouched(suspense());
     new_master.marks()[0] = mark(TARGET, 9);
     new_master.masters().push(master(
@@ -2642,7 +2638,7 @@ fn an_uncovered_absent_name_names_the_tally_and_the_cause() {
         (new_master, Reason::MasterNewSinceIntent),
         (went_back, Reason::MarkWentBackSinceIntent),
     ] {
-        world.read.order_coverage = OrderCoverage::NotMeasured(uncovered);
+        world.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
         let judgement = world.judge();
         assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
         assert!(
@@ -2664,10 +2660,10 @@ fn an_uncovered_absent_name_names_the_tally_and_the_cause() {
 /// the name in the book the book refuses a new create: it stands on any Tally.
 #[test]
 fn another_companys_moved_mark_needs_the_measured_order_when_the_answer_is_lost() {
-    let uncovered = Reason::AbsentNotMeasuredOnThisRelease;
+    let uncovered = UnmeasuredOrder::Release.reason();
     let mut absent = World::untouched(suspense());
     absent.marks()[1] = mark(other(), 4);
-    absent.read.order_coverage = OrderCoverage::NotMeasured(uncovered);
+    absent.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
     let judgement = absent.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
     assert!(!judgement.state.is_terminal());
@@ -2684,7 +2680,7 @@ fn another_companys_moved_mark_needs_the_measured_order_when_the_answer_is_lost(
 
     let mut in_the_book = World::lost_answer(suspense());
     in_the_book.marks()[1] = mark(other(), 4);
-    in_the_book.read.order_coverage = OrderCoverage::NotMeasured(uncovered);
+    in_the_book.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
     let judgement = in_the_book.judge();
     assert_eq!(
         judgement.state,
@@ -2700,7 +2696,7 @@ fn a_held_located_elsewhere_with_a_changed_company_set_asks_to_load_them_first()
     let mut world = World::untouched(suspense());
     world.marks()[1] = mark(other(), 4);
     world.marks().push(mark(crate::synthetic_guid(0x3333), 1));
-    world.read.order_coverage = OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredOnThisRelease);
+    world.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
     for reason in [Reason::CompanyScopeChanged, Reason::OtherCompanyMarkMoved] {
@@ -2753,7 +2749,7 @@ fn the_captured_company_lists_give_the_coverage_through_the_real_parser() {
     assert_eq!(other_product.release.as_deref(), Some("7.2"));
     assert_eq!(
         OrderCoverage::of(&other_product),
-        OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredOnThisProduct)
+        OrderCoverage::NotMeasured(UnmeasuredOrder::Product)
     );
     assert_eq!(
         OrderCoverage::of(&ObservedTally::agreed(seven_two.clone(), seven_two.clone())),
@@ -2761,7 +2757,7 @@ fn the_captured_company_lists_give_the_coverage_through_the_real_parser() {
     );
     assert_eq!(
         OrderCoverage::of(&seven_one),
-        OrderCoverage::NotMeasured(Reason::AbsentNotMeasuredOnThisRelease)
+        OrderCoverage::NotMeasured(UnmeasuredOrder::Release)
     );
     for (opening, closing) in [
         (seven_two.clone(), seven_one.clone()),
@@ -2773,7 +2769,7 @@ fn the_captured_company_lists_give_the_coverage_through_the_real_parser() {
     ] {
         assert_eq!(
             OrderCoverage::of(&ObservedTally::agreed(opening, closing)),
-            OrderCoverage::NotMeasured(Reason::AbsentTallyReleaseNotKnown)
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown)
         );
     }
 }
@@ -2879,6 +2875,15 @@ fn each_reason_text_is_the_pinned_one() {
     assert_eq!(declared, pinned);
 }
 
+/// Two reasons with one text could not be told apart in the answer or the
+/// journal, and the list above would accept them once it was written to match.
+#[test]
+fn no_two_reasons_share_a_text() {
+    let texts: std::collections::BTreeSet<_> =
+        Reason::ALL.iter().map(|reason| reason.as_str()).collect();
+    assert_eq!(texts.len(), Reason::ALL.len());
+}
+
 /// Each reason the order was not measured for leads to the step that says so,
 /// and no other reason does.
 #[test]
@@ -2897,4 +2902,35 @@ fn only_the_unmeasured_order_reasons_lead_to_the_uncovered_step() {
             "{reason:?}"
         );
     }
+}
+
+/// Which cause puts which reason in the verdict, written out: the tests above
+/// read the pairs from the table itself, so they would follow two exchanged ones.
+#[test]
+fn each_unmeasured_order_cause_gives_its_own_reason() {
+    let pairs: Vec<_> = UnmeasuredOrder::ALL
+        .iter()
+        .map(|cause| (*cause, cause.reason()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (
+                UnmeasuredOrder::Education,
+                Reason::AbsentNotMeasuredInEducation
+            ),
+            (
+                UnmeasuredOrder::Product,
+                Reason::AbsentNotMeasuredOnThisProduct
+            ),
+            (
+                UnmeasuredOrder::Release,
+                Reason::AbsentNotMeasuredOnThisRelease
+            ),
+            (
+                UnmeasuredOrder::ReleaseNotKnown,
+                Reason::AbsentTallyReleaseNotKnown
+            ),
+        ]
+    );
 }

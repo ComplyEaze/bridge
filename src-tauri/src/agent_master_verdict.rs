@@ -207,25 +207,52 @@ pub(super) struct ReadBack {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum OrderCoverage {
     Measured,
-    /// The reason the batch stays open, naming what is not covered.
-    NotMeasured(Reason),
+    /// Why not, which is also the reason the batch stays open.
+    NotMeasured(UnmeasuredOrder),
+}
+
+/// Declares each cause once, with the reason it puts in the verdict, so that
+/// `ALL`, and the next step picked from it, cannot miss one.
+macro_rules! unmeasured_order {
+    ($($cause:ident => $reason:ident,)+) => {
+        /// Why the order was not measured on the Tally a read-back went to.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(super) enum UnmeasuredOrder {
+            $($cause,)+
+        }
+
+        impl UnmeasuredOrder {
+            pub(super) const ALL: &'static [Self] = &[$(Self::$cause,)+];
+
+            pub(super) const fn reason(self) -> Reason {
+                match self {
+                    $(Self::$cause => Reason::$reason,)+
+                }
+            }
+        }
+    };
+}
+
+unmeasured_order! {
+    Education => AbsentNotMeasuredInEducation,
+    Product => AbsentNotMeasuredOnThisProduct,
+    Release => AbsentNotMeasuredOnThisRelease,
+    ReleaseNotKnown => AbsentTallyReleaseNotKnown,
 }
 
 impl OrderCoverage {
     pub(super) fn of(tally: &crate::tally::ObservedTally) -> Self {
         if tally.education {
-            return Self::NotMeasured(Reason::AbsentNotMeasuredInEducation);
+            return Self::NotMeasured(UnmeasuredOrder::Education);
         }
         let product = tally.product.as_deref();
         if product.is_some_and(|product| product != "TallyPrime") {
-            return Self::NotMeasured(Reason::AbsentNotMeasuredOnThisProduct);
+            return Self::NotMeasured(UnmeasuredOrder::Product);
         }
         match (product, tally.release.as_deref(), tally.license_tier) {
             (Some("TallyPrime"), Some("7.2"), Some(_)) => Self::Measured,
-            (Some(_), Some(_), Some(_)) => {
-                Self::NotMeasured(Reason::AbsentNotMeasuredOnThisRelease)
-            }
-            _ => Self::NotMeasured(Reason::AbsentTallyReleaseNotKnown),
+            (Some(_), Some(_), Some(_)) => Self::NotMeasured(UnmeasuredOrder::Release),
+            _ => Self::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         }
     }
 }
@@ -896,7 +923,7 @@ pub(super) fn judge(facts: &Facts<'_>, read: &ReadBack) -> Judgement {
     // other Tally the batch stays open, with the reason naming what is not.
     let uncovered = match read.order_coverage {
         OrderCoverage::Measured => None,
-        OrderCoverage::NotMeasured(reason) => Some(reason),
+        OrderCoverage::NotMeasured(cause) => Some(cause.reason()),
     };
 
     // 2. Something that existed before was written to, by this create: Tally

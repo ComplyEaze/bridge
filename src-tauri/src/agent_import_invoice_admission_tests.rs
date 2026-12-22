@@ -1952,7 +1952,7 @@ fn a_payment_with_invoice_detail_cannot_plan_a_number_read() {
     };
     assert!(matches!(
         judge.request(invoice::Need::Number(0)),
-        Err(invoice::Verdict::Failed(code)) if code == "invoice_read_plan_inconsistent"
+        Err(invoice::Verdict::Failed(code)) if code.as_str() == "invoice_read_plan_inconsistent"
     ));
 }
 
@@ -2555,7 +2555,7 @@ fn a_number_the_literal_cannot_hold_is_refused_before_either_number_read() {
     };
     match judge.request(invoice::Need::NumberControl) {
         Err(invoice::Verdict::Failed(code)) => {
-            assert_eq!(code, "invoice_number_control_unreadable");
+            assert_eq!(code.as_str(), "invoice_number_control_unreadable");
         }
         other => panic!("{other:?}"),
     }

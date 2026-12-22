@@ -1325,6 +1325,87 @@ failure_codes! {
 }
 
 failure_codes! {
+    /// Why an answer to one of an invoice's reads could not be used
+    /// (`agent_import_invoice_wire.rs`, `agent_import_invoice_hsn.rs`).
+    pub(crate) enum InvoiceReadCode {
+        /// The answer is not the XML its reader takes: it does not parse or close, has another shape,
+        /// or lacks a value its reader needs or holds one it does not know.
+        Malformed = "invoice_read_malformed",
+        /// A field that is read once stands more than once in one row.
+        FieldRepeated = "invoice_read_field_repeated",
+        /// The answer states its status more than once, where the reader counts it; the readers of
+        /// the ledger rates, the groups and the company do not count it.
+        StatusRepeated = "invoice_read_status_repeated",
+        /// The answer does not state success, or states its status twice in the one header that the
+        /// readers of the ledger rates, the groups and the company look at.
+        StatusNotSuccess = "invoice_read_status_not_success",
+        /// The answer carries no collection.
+        CollectionAbsent = "invoice_read_collection_absent",
+        /// A voucher type row has no name.
+        VoucherTypeRowUnnamed = "invoice_voucher_type_row_unnamed",
+        /// A voucher type row has no GUID.
+        VoucherTypeRowWithoutGuid = "invoice_voucher_type_row_without_guid",
+        /// A voucher type's numbering series could not be read.
+        VoucherTypeSeriesUnreadable = "invoice_voucher_type_series_unreadable",
+        /// A voucher row does not say whether it belongs to the invoice's class.
+        NumberClassUnread = "invoice_number_class_unread",
+        /// A voucher row of a number read has no GUID.
+        NumberRowGuidMissing = "invoice_number_row_guid_missing",
+        /// Two voucher rows carry one GUID.
+        NumberRowGuidRepeated = "invoice_number_row_guid_repeated",
+        /// A leg read back names no ledger.
+        LegUnnamed = "invoice_readback_leg_unnamed",
+        /// A leg read back has no amount.
+        LegWithoutAmount = "invoice_readback_leg_without_amount",
+        /// The ledger rates listing holds no ledger.
+        LedgerRatesListingEmpty = "invoice_ledger_rates_listing_empty",
+        /// A row of the ledger rates listing does not carry the checked company's GUID.
+        LedgerRatesCompanyMismatch = "invoice_ledger_rates_company_mismatch",
+        /// A row of the ledger rates listing has no name.
+        LedgerRatesRowUnnamed = "invoice_ledger_rates_row_unnamed",
+        /// A rate of a ledger the invoice names has no duty head element; an empty one is read.
+        LedgerRatesHeadUnnamed = "invoice_ledger_rates_head_unnamed",
+        /// Two rows of the ledger rates listing carry the name of one ledger the invoice names.
+        LedgerRatesNameRepeated = "invoice_ledger_rates_name_repeated",
+        /// The groups' HSN/SAC listing holds no group.
+        GroupHsnListingEmpty = "invoice_group_hsn_listing_empty",
+        /// A row of the groups' HSN/SAC listing does not carry the checked company's GUID.
+        GroupHsnCompanyMismatch = "invoice_group_hsn_company_mismatch",
+        /// A row of the groups' HSN/SAC listing has no name.
+        GroupHsnRowUnnamed = "invoice_group_hsn_row_unnamed",
+        /// Two rows of the groups' HSN/SAC listing carry one name.
+        GroupHsnNameRepeated = "invoice_group_hsn_name_repeated",
+        /// The company answer holds no company, or more than one.
+        CompanyObjectAbsent = "invoice_company_object_absent",
+        /// The company answer does not carry the checked company's GUID.
+        CompanyObjectMismatch = "invoice_company_object_mismatch",
+        /// The company's tax unit answer holds no unit, not even the default one.
+        CompanyRegistrationUnread = "invoice_company_registration_unread",
+        /// A tax unit row has no GUID.
+        TaxUnitWithoutGuid = "invoice_tax_unit_without_guid",
+    }
+}
+
+failure_codes! {
+    /// Why an invoice's judge could not go on, apart from an answer it could not use
+    /// (`agent_import_invoice.rs`).
+    pub(crate) enum InvoiceJudgeCode {
+        /// The judge's own plan does not hold: the answers in hand are not the ones it asks for, a
+        /// read it needs cannot be made, its reads ended with no evidence, or the voucher has no
+        /// invoice class or no months to read, which it was built to have.
+        PlanInconsistent = "invoice_read_plan_inconsistent",
+        /// The number control cannot be used: the journal's record of it could not be read or its
+        /// lock not taken, there is none to read, its date lies in no financial year, or its number
+        /// is not one Bridge takes.
+        NumberControlUnreadable = "invoice_number_control_unreadable",
+        /// The journal's record of a stopped invoice could not be read, or its lock not taken.
+        StopUnreadable = "invoice_stop_unreadable",
+        /// A request the judge planned is not an admitted read (`tally::agent_read_request`).
+        DispatchForbidden = "agent_write_dispatch_forbidden",
+    }
+}
+
+failure_codes! {
     /// The refusal of a ledger name that reads as a masked one (`agent_ledger_candidates.rs`).
     pub(crate) enum LedgerNameCode {
         /// The name is not a ledger's exact spelling, and carries the mask mark or, under masking,

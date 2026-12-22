@@ -531,7 +531,7 @@ fn the_control_is_every_purchase_class_guid_of_the_number_read() {
             ]),
             InvoiceClass::Purchase
         ),
-        Err("invoice_number_row_guid_missing")
+        Err(crate::agent::failure_code::InvoiceReadCode::NumberRowGuidMissing)
     );
     // A row of another class needs no GUID: it is no part of the control.
     assert_eq!(
@@ -573,7 +573,7 @@ fn the_control_of_a_captured_number_read_is_its_class_rows_guids() {
     );
     assert_eq!(
         class_guids(xml, InvoiceClass::Purchase),
-        Err("invoice_number_class_unread")
+        Err(crate::agent::failure_code::InvoiceReadCode::NumberClassUnread)
     );
 }
 

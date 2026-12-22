@@ -1325,7 +1325,7 @@ fn the_registration_tally_filed_the_invoice_under_is_read_back() {
     let twice = xml.replace(&gstin, &format!("{gstin}{gstin}"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1336,7 +1336,7 @@ fn an_empty_gstin_before_a_repeated_gstin_fails_the_read() {
     let twice = xml.replace(&gstin, &format!("<CMPGSTIN/>{gstin}"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1347,7 +1347,7 @@ fn an_empty_gstin_after_a_repeated_gstin_fails_the_read() {
     let twice = xml.replace(&gstin, &format!("{gstin}<CMPGSTIN/>"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1358,7 +1358,7 @@ fn an_empty_registration_before_a_repeated_registration_fails_the_read() {
     let twice = xml.replace(unit, &format!("<GSTREGISTRATION TYPE=\"String\"/>{unit}"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1369,7 +1369,7 @@ fn an_empty_registration_after_a_repeated_registration_fails_the_read() {
     let twice = xml.replace(unit, &format!("{unit}<GSTREGISTRATION TYPE=\"String\"/>"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1383,7 +1383,7 @@ fn an_open_and_closed_empty_gstin_before_a_repeated_gstin_fails_the_read() {
     );
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1397,7 +1397,7 @@ fn an_open_and_closed_empty_gstin_after_a_repeated_gstin_fails_the_read() {
     );
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1408,7 +1408,7 @@ fn an_open_and_closed_empty_gstin_without_a_type_before_a_repeated_gstin_fails_t
     let twice = xml.replace(&gstin, &format!("<CMPGSTIN></CMPGSTIN>{gstin}"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1419,7 +1419,7 @@ fn an_open_and_closed_empty_gstin_without_a_type_after_a_repeated_gstin_fails_th
     let twice = xml.replace(&gstin, &format!("{gstin}<CMPGSTIN></CMPGSTIN>"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1433,7 +1433,7 @@ fn an_open_and_closed_empty_registration_before_a_repeated_registration_fails_th
     );
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1447,7 +1447,7 @@ fn an_open_and_closed_empty_registration_after_a_repeated_registration_fails_the
     );
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1459,7 +1459,7 @@ fn an_open_and_closed_empty_registration_without_a_type_before_a_repeated_regist
     let twice = xml.replace(unit, &format!("<GSTREGISTRATION></GSTREGISTRATION>{unit}"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1471,7 +1471,7 @@ fn an_open_and_closed_empty_registration_without_a_type_after_a_repeated_registr
     let twice = xml.replace(unit, &format!("{unit}<GSTREGISTRATION></GSTREGISTRATION>"));
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 
@@ -1487,7 +1487,7 @@ fn two_open_and_closed_empty_fields_fail_the_read() {
         let twice = xml.replace(&populated, &format!("{empty}{empty}"));
         assert_eq!(
             wire::parse_invoice_readback(&twice),
-            Err("invoice_read_field_repeated")
+            Err(InvoiceReadCode::FieldRepeated)
         );
     }
 }
@@ -1667,7 +1667,7 @@ fn an_absent_repeated_or_unreadable_voucher_is_never_a_pass() {
     let no_collection = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA></DATA></ENVELOPE>";
     assert_eq!(
         wire::parse_invoice_readback(no_collection),
-        Err("invoice_read_collection_absent")
+        Err(InvoiceReadCode::CollectionAbsent)
     );
     assert_eq!(
         readback_outcome(wire::parse_invoice_readback(no_collection), &v, "20260310"),
@@ -4292,7 +4292,7 @@ fn a_sales_line_missing_its_code_or_its_source_is_unresolved() {
     );
     assert_eq!(
         wire::parse_invoice_readback(&twice),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
 }
 

@@ -285,7 +285,7 @@ pub(super) fn month_bound(number: Option<&str>) -> MonthBound {
     };
     let vouchers = match super::wire::rows(number, "VOUCHER") {
         Ok(rows) => u64::try_from(rows.len()).unwrap_or(u64::MAX),
-        Err(code) => return MonthBound::Unpredicted(code),
+        Err(code) => return MonthBound::Unpredicted(code.as_str()),
     };
     let bytes =
         vouchers.saturating_mul(crate::agent::read_profiles::SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER);

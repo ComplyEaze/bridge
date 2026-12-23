@@ -13,7 +13,7 @@
 //! the dispatch intent is written. A cancelled call, a refused redemption, or a
 //! redemption that ends before its intent lapses it. An approval that lapses
 //! unredeemed leaves a note saying so, and nothing can post from a note. A No,
-//! a timeout or an unanswered end is kept as its code and returned once to its
+//! a timeout or an unanswered end is kept as its refusal and returned once to its
 //! batch's next call, which does not ask the person again: for as long as an
 //! approval would be kept, at most `MAX_KEPT_REFUSALS` at once, and not across
 //! a withdrawal of the batch or a restart.

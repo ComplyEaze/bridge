@@ -3102,7 +3102,7 @@ fn each_dialog_refusal_is_reported_as_the_text_the_dialog_returned() {
         .map(|(refusal, text)| (DialogRefusal::Post(*refusal), *text))
         .chain(masters.map(|(refusal, text)| (DialogRefusal::Masters(refusal), text)))
         .chain(stock_item.map(|(refusal, text)| (DialogRefusal::StockItem(refusal), text)))
-        // The one refusal made with no answer: the call ended while the dialog was up.
+        // The refusal of a dialog task that ended without an answer.
         .chain([(
             DialogRefusal::ENDED_UNANSWERED,
             "import_approval_unavailable",

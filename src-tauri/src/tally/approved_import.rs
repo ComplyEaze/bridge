@@ -1474,14 +1474,15 @@ pub(crate) enum PostDialogRefusal {
     Unavailable,
     /// The dialog did not answer in time.
     TimedOut,
-    /// The text is over the dialog's byte limit, or its box did not fit the
-    /// screen.
+    /// The text is over the dialog's byte, line or character limit, or its box
+    /// did not fit the screen.
     TooLarge,
     /// There was no voucher date to ask about, so no dialog was asked.
     DateInvalid,
 }
 
-/// Why the review dialog, or a dialog asked as it is, was not acknowledged.
+/// Why the review dialog, or another dialog that uses its refusals, was not
+/// acknowledged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReviewDialogRefusal {
     /// The person declined, or closed the box.
@@ -1491,8 +1492,8 @@ pub(crate) enum ReviewDialogRefusal {
     Unavailable,
     /// The dialog did not answer in time.
     TimedOut,
-    /// The text is over the dialog's byte limit, or its box did not fit the
-    /// screen.
+    /// The text is over the dialog's byte, line or character limit, or its box
+    /// did not fit the screen.
     TooLarge,
 }
 
@@ -1529,7 +1530,7 @@ pub(crate) enum StockItemDialogRefusal {
 }
 
 /// Why a held dialog ([`PendingPostApproval`]) approved nothing: the refusal of
-/// the dialog it asked.
+/// the dialog it asked, or [`Self::ENDED_UNANSWERED`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DialogRefusal {
     Post(PostDialogRefusal),
@@ -2220,7 +2221,7 @@ pub(crate) mod test_seam {
             ),
         ] {
             // The stand-in must have run: a spawn failure is also
-            // `import_approval_unavailable`, and would pass this row without
+            // `Unavailable`, and would pass this row without
             // reaching the clean-exit-without-token arm it is here to pin.
             let path = standin(directory.path(), 0, answer);
             assert_eq!(

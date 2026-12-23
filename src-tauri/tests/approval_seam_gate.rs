@@ -2706,13 +2706,46 @@ fn discard_answer(dialog: &str) -> String {
 
 /// What each dialog refusal is reported as, verbatim, in
 /// `src/agent_failure_code.rs`: the dialogs return a refusal and hold no text
-/// (#1942). The first four are the texts those matches take from enums that
-/// other refusals share.
-const REFUSAL_CODE_PINS: [&str; 15] = [
-    r#"ReviewTooLarge = "import_review_too_large","#,
-    r#"ReviewTooLarge = "ack_review_too_large","#,
-    r#"ReviewTooLarge = "master_review_too_large","#,
-    r#"DateInvalid = "voucher_date_invalid","#,
+/// (#1942). The first is the macro that turns a declared code into its text.
+const REFUSAL_CODE_PINS: [&str; 12] = [
+    r#"macro_rules! failure_codes {
+    (
+        $(#[$meta:meta])*
+        pub(crate) enum $name:ident {
+            $($(#[$variant_meta:meta])* $variant:ident = $code:literal,)+
+        }
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub(crate) enum $name {
+            $($(#[$variant_meta])* $variant,)+
+        }
+
+        impl $name {
+            /// Every variant, for the test that pins each one's string.
+            #[cfg(test)]
+            pub(crate) const ALL: &'static [$name] = &[$($name::$variant,)+];
+
+            pub(crate) const fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $code,)+
+                }
+            }
+        }
+
+        impl From<$name> for FailureCode {
+            fn from(code: $name) -> Self {
+                FailureCode(code.as_str())
+            }
+        }
+
+        impl From<$name> for super::ToolFailure {
+            fn from(code: $name) -> Self {
+                FailureCode::from(code).into()
+            }
+        }
+    };
+}"#,
     r#"    pub(crate) enum PostDialogCode {
         /// The person declined, or closed the box.
         Declined = "import_approval_declined",
@@ -2807,11 +2840,75 @@ const REFUSAL_CODE_PINS: [&str; 15] = [
 }"#,
 ];
 
+/// The texts those matches take from enums that other refusals share, each
+/// with the enum that declares it.
+const SHARED_REFUSAL_TEXTS: [(&str, &str); 4] = [
+    (
+        "ImportPostCode",
+        r#"ReviewTooLarge = "import_review_too_large","#,
+    ),
+    (
+        "ImportAckCode",
+        r#"ReviewTooLarge = "ack_review_too_large","#,
+    ),
+    (
+        "StockItemCreateCode",
+        r#"ReviewTooLarge = "master_review_too_large","#,
+    ),
+    (
+        "VoucherReadCode",
+        r#"DateInvalid = "voucher_date_invalid","#,
+    ),
+];
+
+/// How often each thing the pins hold may be declared at all. A second one,
+/// under a `cfg`, would let the shipped app report a refusal that no test sees;
+/// so would an attribute that takes the pinned one out of the shipped app.
+const REFUSAL_CODE_DECLARATIONS: [(&str, usize); 9] = [
+    ("macro_rules! failure_codes", 1),
+    // Five into a code, three into a tool's answer.
+    ("DialogRefusal> for ", 8),
+    ("enum PostDialogCode ", 1),
+    ("enum ReviewDialogCode ", 1),
+    ("enum MasterDialogCode ", 1),
+    ("enum ImportPostCode ", 1),
+    ("enum ImportAckCode ", 1),
+    ("enum StockItemCreateCode ", 1),
+    ("enum VoucherReadCode ", 1),
+];
+
 fn refusal_code_problems(source: &str) -> Vec<String> {
-    (REFUSAL_CODE_PINS.iter())
-        .filter(|pin| source.matches(**pin).count() != 1)
-        .map(|pin| format!("expected 1 of `{pin}`"))
-        .collect()
+    let mut problems = Vec::new();
+    let pins = REFUSAL_CODE_PINS.iter().map(|pin| (*pin, 1));
+    for (text, expected) in pins.chain(REFUSAL_CODE_DECLARATIONS) {
+        if source.matches(text).count() != expected {
+            problems.push(format!("expected {expected} of `{text}`"));
+        }
+    }
+    for (declaration, _) in REFUSAL_CODE_DECLARATIONS {
+        for (at, _) in source.match_indices(declaration) {
+            // The line that ends the item before, past any comment.
+            let line = source[..at].rfind('\n').unwrap_or(0);
+            let above = (source[..line].lines().rev())
+                .map(str::trim)
+                .find(|line| {
+                    !line.is_empty() && !line.starts_with("//") && *line != "failure_codes! {"
+                })
+                .unwrap_or_default();
+            if above != "}" && !above.ends_with(';') {
+                problems.push(format!("`{above}` is on `{declaration}`"));
+            }
+        }
+    }
+    for (name, text) in SHARED_REFUSAL_TEXTS {
+        let declared = (source.split_once(&format!("enum {name} {{")))
+            .and_then(|(_, rest)| rest.split_once("\n    }"))
+            .map_or("", |(body, _)| body);
+        if declared.matches(text).count() != 1 {
+            problems.push(format!("expected `{text}` in `{name}`"));
+        }
+    }
+    problems
 }
 
 /// A refusal reported as another one tells the model something the person did
@@ -2841,6 +2938,8 @@ fn each_dialog_refusal_is_reported_as_its_own_code() {
         ("ReviewTooLarge = \"master_review_too_large\"", "ReviewTooLarge = \"import_review_too_large\""),
         ("DateInvalid = \"voucher_date_invalid\"", "DateInvalid = \"import_approval_declined\""),
         ("RequestInvalid = \"master_request_invalid\"", "RequestInvalid = \"master_approval_unavailable\""),
+        // The macro gives every code one text.
+        ("FailureCode(code.as_str())", "FailureCode(\"refused\")"),
         // The route to the tool's answer drops which refusal it was.
         ("fn from(refusal: ReviewDialogRefusal) -> Self {\n        FailureCode::from(refusal).into()", "fn from(_: ReviewDialogRefusal) -> Self {\n        FailureCode::from(ReviewDialogRefusal::Unavailable).into()"),
     ] {
@@ -2848,6 +2947,50 @@ fn each_dialog_refusal_is_reported_as_its_own_code() {
         let broken = source.replacen(from, to, 1);
         assert!(!refusal_code_problems(&broken).is_empty(), "{to}");
     }
+    // The pinned text stays, and the shipped app uses another one.
+    for (pinned, from, to) in [
+        (
+            "impl From<PostDialogRefusal> for FailureCode {",
+            "PostDialogCode::Declined",
+            "PostDialogCode::Unavailable",
+        ),
+        (
+            "impl From<ReviewDialogRefusal> for super::ToolFailure {",
+            "FailureCode::from(refusal)",
+            "FailureCode::from(ReviewDialogCode::Unavailable)",
+        ),
+        (
+            "macro_rules! failure_codes {",
+            "FailureCode(code.as_str())",
+            "FailureCode(\"refused\")",
+        ),
+    ] {
+        let start = source.find(pinned).expect(pinned);
+        let length = source[start..].find("\n}\n").expect("its end") + 3;
+        let item = &source[start..start + length];
+        assert!(item.contains(from), "{from}");
+        let broken = format!(
+            "{}#[cfg(not(test))]\n{}\n#[cfg(test)]\n{}",
+            &source[..start],
+            item.replace(from, to),
+            &source[start..]
+        );
+        assert!(!refusal_code_problems(&broken).is_empty(), "{pinned}");
+        // The shipped app's own is in another file, so nothing here repeats.
+        let hidden = format!("{}#[cfg(test)]\n{}", &source[..start], &source[start..]);
+        assert_eq!(refusal_code_problems(&hidden).len(), 1, "{pinned}");
+    }
+    let hidden = source.replacen(
+        "failure_codes! {\n    /// The refusals the ledger dialog and",
+        "#[cfg(test)]\nfailure_codes! {\n    /// The refusals the ledger dialog and",
+        1,
+    );
+    assert_eq!(refusal_code_problems(&hidden).len(), 1, "one enum");
+    // Two enums that share a variant name swap its text.
+    let (post, ack) = ("\"import_review_too_large\"", "\"ack_review_too_large\"");
+    let swapped = (source.replace(post, "\"\"").replace(ack, post)).replace("\"\"", ack);
+    assert_eq!(swapped.matches(post).count(), 1);
+    assert_eq!(refusal_code_problems(&swapped).len(), 2, "both are named");
 }
 
 #[test]

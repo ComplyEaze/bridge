@@ -304,7 +304,7 @@ const LEDGER_PREVIEW: &str = "Create ledger \"Queue Test Suspense\" under Suspen
 async fn confirm_masters_under(
     scripted: &ScriptedApproval,
     name: &str,
-) -> Result<ApprovedImport, String> {
+) -> Result<ApprovedImport, MastersDialogRefusal> {
     SCRIPTED_APPROVAL
         .scope(
             scripted.clone(),
@@ -352,7 +352,7 @@ async fn a_declined_or_unscoped_ledger_create_approves_nothing() {
         confirm_masters_under(&declining, "Queue Test Suspense")
             .await
             .err(),
-        Some("master_approval_declined".to_string())
+        Some(MastersDialogRefusal::Declined)
     );
     assert_eq!(declining.masters(), vec![LEDGER_PREVIEW.to_string()]);
     assert_eq!(
@@ -364,7 +364,7 @@ async fn a_declined_or_unscoped_ledger_create_approves_nothing() {
         )
         .await
         .err(),
-        Some("master_approval_declined".to_string())
+        Some(MastersDialogRefusal::Declined)
     );
 }
 
@@ -440,7 +440,10 @@ async fn a_ledger_create_dialog_can_be_held_on_its_own_task() {
         .ok()
         .expect("answered");
     assert!(!answered.approved);
-    assert_eq!(answer.err(), Some("master_approval_declined".to_string()));
+    assert_eq!(
+        answer.err(),
+        Some(DialogRefusal::Masters(MastersDialogRefusal::Declined))
+    );
 }
 
 // The one-ledger child's own answer.

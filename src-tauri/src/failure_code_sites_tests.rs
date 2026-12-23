@@ -122,7 +122,7 @@ const PINNED: &[(&str, usize)] = &[
     ("src/endpoint_coordination.rs", 0),
     ("src/sync/reconciliation.rs", 27),
     ("src/sync/snapshot.rs", 8),
-    ("src/tally/approved_import.rs", 24),
+    ("src/tally/approved_import.rs", 0),
     ("src/tally/connection.rs", 20),
     ("src/tally/connector.rs", 10),
     ("src/tally/runtime.rs", 4),
@@ -365,7 +365,7 @@ fn an_inline_test_module_of_any_visibility_is_skipped_and_the_code_after_it_is_n
 
 /// The sum of [`STRING_ERRORS_PINNED`], written out so that a change shows which way the total
 /// moved. It may only be lowered.
-const STRING_ERRORS_TOTAL: usize = 170;
+const STRING_ERRORS_TOTAL: usize = 158;
 
 /// `String` errors per production file under `src`, relative to the crate directory, as the module
 /// documentation describes: exact counts, whose total may only fall.
@@ -388,7 +388,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/agent_gst_uncertain.rs", 1),
     ("src/agent_import.rs", 7),
     ("src/agent_import_amend.rs", 0),
-    ("src/agent_import_approval.rs", 3),
+    ("src/agent_import_approval.rs", 0),
     ("src/agent_import_content_review.rs", 0),
     ("src/agent_import_invoice.rs", 6),
     ("src/agent_import_invoice_e_invoice.rs", 2),
@@ -435,7 +435,7 @@ const STRING_ERRORS_PINNED: &[(&str, usize)] = &[
     ("src/desktop_terms.rs", 1),
     ("src/endpoint_coordination.rs", 0),
     ("src/reports/bulk_party_statement.rs", 5),
-    ("src/tally/approved_import.rs", 9),
+    ("src/tally/approved_import.rs", 0),
     ("src/tally/validators.rs", 4),
 ];
 

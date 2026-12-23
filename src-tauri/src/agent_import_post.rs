@@ -9,7 +9,7 @@ use super::approval::{self, ApprovalBinding, Begin, HeldRequest, Joined, Preview
 use super::*;
 use crate::agent::evidence_from_runtime_read;
 use crate::tally::approved_import::{
-    Answered, ApprovedImport, ApprovedImportAdmissionError, BeforeDispatchError,
+    Answered, ApprovedImport, ApprovedImportAdmissionError, BeforeDispatchError, DialogRefusal,
     PendingPostApproval, QueuedAdmission, UnderLockRefusal,
 };
 use bridge_tally_protocol::native_outstandings::{parse_company_currency, BaseCurrencyName};
@@ -119,7 +119,7 @@ pub(in crate::agent) enum Pass {
 pub(super) enum Waited {
     /// Boxed: an approval carries an invoice's read plan (#1337), and the two
     /// other cases are a handle and a unit.
-    Answered(Box<(Result<ApprovedImport, String>, Answered)>),
+    Answered(Box<(Result<ApprovedImport, DialogRefusal>, Answered)>),
     Open(PendingPostApproval),
     /// The call was withdrawn while it waited. The dialog was dropped, which
     /// closes it.

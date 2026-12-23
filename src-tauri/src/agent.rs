@@ -1735,10 +1735,10 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
             "The company's master-alteration mark (`size.master_alter_id`) times an assumed \
              worst-case row of this kind is over ComplyEaze Bridge's response budget \
              (`size.limit_bytes`), so the list was not requested. The mark also counts \
-             masters of every other kind, so a company with fewer masters of this kind may \
-             be refused. With `size.counted_items`, the masters of this kind were counted \
-             instead: `size.estimated_bytes` is that count times the row, and there are more \
-             than one read is admitted for (`size.limit_items`). \
+             masters of every other kind, so where this kind was not counted a company with \
+             fewer masters of it may be refused. With `size.counted_items`, the masters of \
+             this kind were counted instead: `size.estimated_bytes` is that count times the \
+             row, and there are more than one read is admitted for (`size.limit_items`). \
              A larger book refuses; retrying this call refuses again.",
         ),
         // #2753: the census that counts a kind past its mark could not finish.

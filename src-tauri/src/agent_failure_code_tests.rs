@@ -309,6 +309,25 @@ const IMPORT_APPROVAL: &[(ImportApprovalCode, &str)] = &[
     (ImportApprovalCode::Busy, "post_approval_busy"),
 ];
 
+const POST_DIALOG: &[(PostDialogCode, &str)] = &[
+    (PostDialogCode::Declined, "import_approval_declined"),
+    (PostDialogCode::Unavailable, "import_approval_unavailable"),
+    (PostDialogCode::TimedOut, "import_approval_timed_out"),
+];
+
+const REVIEW_DIALOG: &[(ReviewDialogCode, &str)] = &[
+    (ReviewDialogCode::Declined, "ack_review_declined"),
+    (ReviewDialogCode::Unavailable, "ack_review_unavailable"),
+    (ReviewDialogCode::TimedOut, "ack_review_timed_out"),
+];
+
+const MASTER_DIALOG: &[(MasterDialogCode, &str)] = &[
+    (MasterDialogCode::Declined, "master_approval_declined"),
+    (MasterDialogCode::Unavailable, "master_approval_unavailable"),
+    (MasterDialogCode::TimedOut, "master_approval_timed_out"),
+    (MasterDialogCode::RequestInvalid, "master_request_invalid"),
+];
+
 const MASTER_LEDGER: &[(MasterLedgerCode, &str)] = &[
     (
         MasterLedgerCode::KindNotAdmitted,
@@ -2467,6 +2486,9 @@ fn pinned() -> Vec<(FailureCode, &'static str)> {
         of(IMPORT_ACK),
         of(STOP_ACK),
         of(IMPORT_APPROVAL),
+        of(POST_DIALOG),
+        of(REVIEW_DIALOG),
+        of(MASTER_DIALOG),
         of(MASTER_LEDGER),
         of(EGRESS),
         of(INVOICE_INPUT),
@@ -2553,6 +2575,9 @@ fn declared_by_enum() -> Vec<(&'static str, Vec<FailureCode>)> {
         of("ImportAckCode", ImportAckCode::ALL),
         of("StopAckCode", StopAckCode::ALL),
         of("ImportApprovalCode", ImportApprovalCode::ALL),
+        of("PostDialogCode", PostDialogCode::ALL),
+        of("ReviewDialogCode", ReviewDialogCode::ALL),
+        of("MasterDialogCode", MasterDialogCode::ALL),
         of("MasterLedgerCode", MasterLedgerCode::ALL),
         of("EgressCode", EgressCode::ALL),
         of("InvoiceInputCode", InvoiceInputCode::ALL),
@@ -2659,7 +2684,7 @@ fn every_enum_the_macro_declares_is_walked_by_declared() {
     walked.sort();
     assert_eq!(
         found.len(),
-        70,
+        73,
         "the failure_codes! blocks found in the source"
     );
     assert_eq!(found, walked);
@@ -2700,6 +2725,9 @@ fn every_variant_has_one_pinned_string() {
     assert_eq!(variants(IMPORT_ACK), ImportAckCode::ALL);
     assert_eq!(variants(STOP_ACK), StopAckCode::ALL);
     assert_eq!(variants(IMPORT_APPROVAL), ImportApprovalCode::ALL);
+    assert_eq!(variants(POST_DIALOG), PostDialogCode::ALL);
+    assert_eq!(variants(REVIEW_DIALOG), ReviewDialogCode::ALL);
+    assert_eq!(variants(MASTER_DIALOG), MasterDialogCode::ALL);
     assert_eq!(variants(MASTER_LEDGER), MasterLedgerCode::ALL);
     assert_eq!(variants(EGRESS), EgressCode::ALL);
     assert_eq!(variants(INVOICE_INPUT), InvoiceInputCode::ALL);
@@ -2798,6 +2826,9 @@ fn each_declared_code_is_the_string_its_site_wrote() {
     check_pins(IMPORT_ACK, ImportAckCode::as_str);
     check_pins(STOP_ACK, StopAckCode::as_str);
     check_pins(IMPORT_APPROVAL, ImportApprovalCode::as_str);
+    check_pins(POST_DIALOG, PostDialogCode::as_str);
+    check_pins(REVIEW_DIALOG, ReviewDialogCode::as_str);
+    check_pins(MASTER_DIALOG, MasterDialogCode::as_str);
     check_pins(MASTER_LEDGER, MasterLedgerCode::as_str);
     check_pins(EGRESS, EgressCode::as_str);
     check_pins(INVOICE_INPUT, InvoiceInputCode::as_str);
@@ -2878,17 +2909,17 @@ fn every_declared_code_has_the_receipts_code_shape_and_is_unique() {
     // gate's phone-number scan does not read them as one number.
     #[cfg(not(feature = "lab-writes"))]
     let expected: usize = [
-        69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 2, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 19, 15, 4, 17,
-        10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 3, 2, 2, 2, 9, 26, 4, 79, 36, 11,
-        8,
+        69, 4, 2, 1, 1, 4, 25, 7, 3, 20, 2, 7, 4, 5, 3, 3, 4, 21, 5, 27, 21, 2, 26, 8, 11, 19, 15,
+        4, 17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 3, 2, 2, 2, 9, 26, 4, 79,
+        36, 11, 8,
     ]
     .iter()
     .sum();
     #[cfg(feature = "lab-writes")]
     let expected: usize = [
-        72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 2, 7, 4, 5, 21, 5, 27, 21, 2, 26, 8, 11, 21, 19, 15, 4,
-        17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 9, 3, 2, 2, 2, 9, 26, 4, 79,
-        36, 11, 8,
+        72, 4, 2, 1, 1, 4, 25, 7, 3, 20, 2, 7, 4, 5, 3, 3, 4, 21, 5, 27, 21, 2, 26, 8, 11, 21, 19,
+        15, 4, 17, 10, 6, 2, 8, 8, 8, 5, 9, 3, 5, 4, 1, 3, 1, 5, 7, 12, 1, 9, 3, 2, 2, 2, 9, 26, 4,
+        79, 36, 11, 8,
     ]
     .iter()
     .sum();
@@ -3114,4 +3145,69 @@ fn an_argument_refusal_reads_as_its_name_or_its_declared_code() {
         assert_eq!(refusal.code(), text);
         assert_eq!(crate::agent::ToolFailure::from(refusal).code, text);
     }
+}
+
+/// Every refusal an approval dialog can make, beside the text the caller is given for it: the
+/// texts the dialogs returned before they were typed (#1942).
+#[test]
+fn each_dialog_refusal_is_reported_as_the_text_the_dialog_returned() {
+    use MastersDialogRefusal as Masters;
+    use PostDialogRefusal as Post;
+    use ReviewDialogRefusal as Review;
+    use StockItemDialogRefusal as Stock;
+    let post = [
+        (Post::Declined, "import_approval_declined"),
+        (Post::Unavailable, "import_approval_unavailable"),
+        (Post::TimedOut, "import_approval_timed_out"),
+        (Post::TooLarge, "import_review_too_large"),
+        (Post::DateInvalid, "voucher_date_invalid"),
+    ];
+    let review = [
+        (Review::Declined, "ack_review_declined"),
+        (Review::Unavailable, "ack_review_unavailable"),
+        (Review::TimedOut, "ack_review_timed_out"),
+        (Review::TooLarge, "ack_review_too_large"),
+    ];
+    let masters = [
+        (Masters::Declined, "master_approval_declined"),
+        (Masters::Unavailable, "master_approval_unavailable"),
+        (Masters::TimedOut, "master_approval_timed_out"),
+        (Masters::TooLarge, "master_review_too_large"),
+        (Masters::RequestInvalid, "master_request_invalid"),
+    ];
+    let stock_item = [
+        (Stock::Declined, "master_approval_declined"),
+        (Stock::Unavailable, "master_approval_unavailable"),
+        (Stock::TimedOut, "master_approval_timed_out"),
+        (Stock::TooLarge, "master_review_too_large"),
+    ];
+    let any = (post.iter())
+        .map(|(refusal, text)| (DialogRefusal::Post(*refusal), *text))
+        .chain(masters.map(|(refusal, text)| (DialogRefusal::Masters(refusal), text)))
+        .chain(stock_item.map(|(refusal, text)| (DialogRefusal::StockItem(refusal), text)))
+        // The refusal of a dialog task that ended without an answer.
+        .chain([(
+            DialogRefusal::ENDED_UNANSWERED,
+            "import_approval_unavailable",
+        )]);
+    let mut checked = 0;
+    // The whole failure, so a cause or a detail cannot appear with the code.
+    let mut check = |failure: crate::agent::ToolFailure, code: FailureCode, text: &str| {
+        assert_eq!(code.as_str(), text);
+        assert_eq!(
+            format!("{failure:?}"),
+            format!("{:?}", crate::agent::ToolFailure::from(text.to_string()))
+        );
+        checked += 1;
+    };
+    for (refusal, text) in post {
+        check(refusal.into(), refusal.into(), text);
+    }
+    for (refusal, text) in review {
+        check(refusal.into(), refusal.into(), text);
+    }
+    for (refusal, text) in any {
+        check(refusal.into(), refusal.into(), text);
+    }
+    assert_eq!(checked, 5 + 4 + 15);
 }

@@ -2706,10 +2706,13 @@ fn discard_answer(dialog: &str) -> String {
 
 /// What each dialog refusal is reported as, verbatim, in
 /// `src/agent_failure_code.rs`: the dialogs return a refusal and hold no text
-/// (#1942). The four texts of other enums (`import_review_too_large`,
-/// `ack_review_too_large`, `master_review_too_large`, `voucher_date_invalid`)
-/// are held to their literals by that file's own tests.
-const REFUSAL_CODE_PINS: [&str; 11] = [
+/// (#1942). The first four are the texts those matches take from enums that
+/// other refusals share.
+const REFUSAL_CODE_PINS: [&str; 15] = [
+    r#"ReviewTooLarge = "import_review_too_large","#,
+    r#"ReviewTooLarge = "ack_review_too_large","#,
+    r#"ReviewTooLarge = "master_review_too_large","#,
+    r#"DateInvalid = "voucher_date_invalid","#,
     r#"    pub(crate) enum PostDialogCode {
         /// The person declined, or closed the box.
         Declined = "import_approval_declined",
@@ -2833,6 +2836,10 @@ fn each_dialog_refusal_is_reported_as_its_own_code() {
         // A text changed where it is declared.
         ("Declined = \"import_approval_declined\"", "Declined = \"import_approval_refused\""),
         ("Unavailable = \"ack_review_unavailable\"", "Unavailable = \"import_approval_unavailable\""),
+        ("ReviewTooLarge = \"import_review_too_large\"", "ReviewTooLarge = \"ack_review_too_large\""),
+        ("ReviewTooLarge = \"ack_review_too_large\"", "ReviewTooLarge = \"import_review_too_large\""),
+        ("ReviewTooLarge = \"master_review_too_large\"", "ReviewTooLarge = \"import_review_too_large\""),
+        ("DateInvalid = \"voucher_date_invalid\"", "DateInvalid = \"import_approval_declined\""),
         ("RequestInvalid = \"master_request_invalid\"", "RequestInvalid = \"master_approval_unavailable\""),
         // The route to the tool's answer drops which refusal it was.
         ("fn from(refusal: ReviewDialogRefusal) -> Self {\n        FailureCode::from(refusal).into()", "fn from(_: ReviewDialogRefusal) -> Self {\n        FailureCode::from(ReviewDialogRefusal::Unavailable).into()"),

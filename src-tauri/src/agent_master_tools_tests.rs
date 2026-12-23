@@ -22,7 +22,9 @@ use crate::agent::failure_code::AgentSettingCode;
 use crate::agent::{master_writes_effective, MASTER_WRITES_PLACEHOLDER, MASTER_WRITES_SETTING_KEY};
 use crate::agent::{Posting, Redaction, Settings};
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
-use crate::tally::approved_import::{ApprovedImport, DispatchLicense};
+use crate::tally::approved_import::{
+    ApprovedImport, DialogRefusal, DispatchLicense, MastersDialogRefusal,
+};
 use crate::tally::VerifiedCompanyIdentity;
 use bridge_tally_core::master_binding::{absence_key, canonical_master_key};
 use bridge_tally_core::master_name_index::{IndexedMaster, MasterKind};
@@ -2247,9 +2249,6 @@ fn the_codes_and_fields_the_guide_names_exist_in_the_code() {
         "master_writes_need_licensed_mode",
         "group_export_invalid",
         "post_catalogue_unreadable",
-        "master_approval_declined",
-        "master_approval_unavailable",
-        "master_approval_timed_out",
         "verdict_written",
         "verdict_record_error",
         "answer_record_error",
@@ -2259,6 +2258,22 @@ fn the_codes_and_fields_the_guide_names_exist_in_the_code() {
         "company_scope_changed",
     ] {
         assert!(sources.contains(&format!("\"{name}\"")), "code: {name}");
+        assert!(guide.contains(name), "guide: {name}");
+    }
+    // The approval dialog returns a refusal and holds no text, so its codes
+    // are read from what the caller is given.
+    for (refusal, name) in [
+        (MastersDialogRefusal::Declined, "master_approval_declined"),
+        (
+            MastersDialogRefusal::Unavailable,
+            "master_approval_unavailable",
+        ),
+        (MastersDialogRefusal::TimedOut, "master_approval_timed_out"),
+    ] {
+        assert_eq!(
+            ToolFailure::from(DialogRefusal::Masters(refusal)).code,
+            name
+        );
         assert!(guide.contains(name), "guide: {name}");
     }
     // The enum that declares a reason also holds its text, so the text alone

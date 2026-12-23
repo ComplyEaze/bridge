@@ -535,8 +535,9 @@ pub fn render_ledger_census_slice_request(
 /// and stock groups (`STOCK_CAPTURE_PROVENANCE.md`). A read past the mark has run through Bridge
 /// once, for those two, on one real book. For godowns, units, cost categories and cost centres the
 /// bytes were sent by a lab script to one synthetic book on 22 Dec 2026, whose one or two masters of
-/// each kind they returned. The same day Bridge's own `masters` read sent them once, to that book
-/// past the mark: one slice for each of the six kinds, each holding one to three rows.
+/// each kind they returned. The same day Bridge's own `masters` read sent them to that book past the
+/// mark in two runs: one slice for each of the six kinds, each holding one to three rows, then, on a
+/// later build, two slices each for cost centres and stock groups.
 pub fn render_master_census_slice_request<C: MasterCensus>(
     company: &ValidatedCompanyName,
     slice: &CensusSlice<C>,

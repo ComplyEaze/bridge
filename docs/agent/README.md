@@ -682,14 +682,19 @@ only after the list was read, by that difference. Such a list may be larger than
 was admitted for; the transport stops reading at 32 MiB whatever the count, and stopping there
 can leave Tally busy. The counted read is PARTIAL: its tests join,
 cut or repeat captures of different synthetic books until count and list match, and Bridge has
-run it live once (22 December 2026, TallyPrime 7.2 Silver, one synthetic book at a master mark of
-1,300). There each of the six kinds took one counting request, and the answer held the rows of the
-whole list read separately, by GUID: one to three rows of a kind. A mark past 4,000, a count over
-the limit and a count of none have not been tried live. The read in spans is PARTIAL too: Bridge
-has not run it live, and the tests with more items repeat a captured row. A lab script sent its
-request to that book while it held 653 items: spans of 403, 489 and 161 items came back with their
-rows as in the whole list, byte for byte, and a span of none came back empty.
-Only for stock groups are a committed count and a committed list of
+run it live on one synthetic book only, in two runs on 22 December 2026 (TallyPrime 7.2 Silver). At
+a master mark of 1,300 each of the six kinds took one counting request, and the answer held the rows
+of the whole list read separately, by GUID: one to three rows of a kind. In the second run (a build
+that also held later changes) two cost centres were counted in two requests at a mark of 4,167 and
+then listed, 1,161 stock groups were refused there as one more than is admitted, and a count of no
+stock groups was refused; neither refusal asked for the list. A counted list of more than three rows
+read at once has not been tried live. The read in spans is PARTIAL too. In the second run it read
+two lists on the same book, 652 stock items at a mark of 868 and 662 at a mark of 4,167, each with
+the GUIDs of the whole list read separately and none twice. Those items had no GST or HSN details;
+more than 662 items, and a book that changes during such a read, have not been tried live. Before
+that, a lab script sent its request to that book while it held 653 items: spans of 403, 489 and 161
+items came back with their rows as in the whole list, byte for byte, and a span of none came back
+empty. Only for stock groups are a committed count and a committed list of
 the same synthetic book compared (three groups). The counting
 requests for godowns, units, cost centres and cost categories had first been sent by a lab script
 to the same synthetic book; in the tests those four kinds' counts are cut from the captured lists.

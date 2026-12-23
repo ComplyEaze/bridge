@@ -456,7 +456,7 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     ));
     assert!(description.contains("A larger count of any other kind refuses"));
     assert!(description.contains(
-        "The counted read ran live once, on one to three rows; the read in spans has not."
+        "The counted read ran live on one book, on one to three rows, and the read in spans there on 652 and 662 items."
     ));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
@@ -936,12 +936,20 @@ async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
         let response = one.call(args(kind, 0, 500, None)).await;
         let said = result(&response)["limitations"].to_string();
         let live = match kind {
-            "stock_items" => "Bridge ran the counted read live once, on one synthetic book of three stock items, and has not run the read in spans live",
-            _ => "ounted read ran live once, on one synthetic book",
+            "stock_items" => {
+                "the read in spans there, for 652 and 662 items without GST or HSN details"
+            }
+            _ => "ounted read ran live on one synthetic book only",
         };
         for needle in ["counted first, by AlterID span", live] {
             assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
         }
+        let runs = "lists of one to three rows of each kind, one of them at a mark past 4,000, and, for stock groups, the refusals of a count over the budget and of a count of none";
+        assert_eq!(
+            said.contains(runs),
+            counted && kind != "stock_items",
+            "{kind}"
+        );
         assert!(!said.contains("refused when its master mark"), "{kind}");
     }
 }
@@ -1858,7 +1866,7 @@ async fn an_item_without_entries_says_that_its_group_and_the_company_were_not_re
     assert!(!mentions("not the screen's setting"));
     assert!(mentions("a zero-row stock-item answer"));
     assert!(mentions(
-        "Bridge ran the counted read live once, on one synthetic book of three stock items, and has not run the read in spans live"
+        "Bridge ran the counted read live on one synthetic book, for a list of three stock items, and the read in spans there, for 652 and 662 items without GST or HSN details"
     ));
     assert!(!mentions("stock item count"));
     assert!(mentions("past 16,344 UTF-16 units"));

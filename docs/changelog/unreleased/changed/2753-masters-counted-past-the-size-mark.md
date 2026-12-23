@@ -6,5 +6,5 @@
   list with any other number of rows than were counted is refused as `masters_bound_premise_violated`.
   A mark above 400,000, and a book past the size limit that holds none of that kind, are refused as
   `masters_census_refused`. PARTIAL: tested on captured answers, cut, joined or repeated where no
-  capture has the size needed; Bridge ran the counted read live once, on one synthetic
-  book with one to three rows of each kind (part of #2753).
+  capture has the size needed; Bridge ran the counted read live on one synthetic book only, and
+  the lists it returned held one to three rows (part of #2753).

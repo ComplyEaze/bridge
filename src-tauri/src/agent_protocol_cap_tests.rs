@@ -116,7 +116,9 @@ async fn control_final_frame_counts_newline_and_bounds_error_replacements() {
     )
     .await
     .unwrap();
-    for frame in bounded_frames(&output, 256) {
+    let frames = bounded_frames(&output, 256);
+    assert_eq!(frames.len(), 1, "one request, one answer");
+    for frame in frames {
         assert_eq!(frame["id"], id);
         assert_eq!(frame["error"]["code"], -32000);
         assert_eq!(frame["error"]["message"], "agent_response_too_large");

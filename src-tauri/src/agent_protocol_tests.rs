@@ -365,14 +365,31 @@ async fn a_second_initialize_is_refused_and_the_session_goes_on() {
         &[
             initialize("2025-06-18"),
             initialize("2025-06-18"),
-            json!({"jsonrpc":"2.0","id":3,"method":"ping"}),
+            // A ping is answered in any session; the tool list only in one still initialized.
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}),
         ],
     )
     .await;
     assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
     assert!(responses[1].get("result").is_none());
     assert_eq!(responses[1]["error"]["message"], "already_initialized");
-    assert_eq!(responses[2]["result"], json!({}));
+    assert!(responses[2]["result"]["tools"].is_array());
+}
+
+#[tokio::test]
+async fn an_initialize_without_its_protocol_version_is_refused_by_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let responses = session(
+        server(directory.path()),
+        &[json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})],
+    )
+    .await;
+    assert_eq!(responses.len(), 1);
+    assert!(responses[0].get("result").is_none());
+    assert_eq!(
+        responses[0]["error"]["message"],
+        "initialize_protocol_version_required"
+    );
 }
 
 #[tokio::test]

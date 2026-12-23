@@ -60,8 +60,9 @@ fn receipt_error(structured: &Value) -> Option<Value> {
 }
 
 /// A code is one of the three kinds Bridge's own codes are, at most 64 bytes:
-/// a tool code (`vouchers_window_part_failed`), a tool code naming the
-/// argument it refused (`argument_invalid:test`; see [`argument_names`]), or
+/// a tool code (`vouchers_window_part_failed`), a tool code with a name after a
+/// colon, such as the argument it refused (`argument_invalid:test`; see
+/// [`argument_names`] for every name allowed there), or
 /// one of the tax-audit engine's rule codes ([`RULE_CODES`]). Anything else, a
 /// word in capitals or a space included, is not a code.
 fn receipt_code(value: &Value) -> Option<Value> {

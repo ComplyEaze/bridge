@@ -2,7 +2,7 @@
 //! receipt, so it is declared here, in a closed enum per module, and a [`FailureCode`] is made only
 //! from one of them: no string a failure site writes can become one. A site not yet converted still
 //! builds its code from a string (`From<String>` for `ToolFailure`); `failure_code_sites_tests`
-//! counts those per file, and the count may only fall.
+//! counts those per file, and the count may only fall unless the scan is widened.
 
 use crate::tally::approved_import::{
     DialogRefusal, MastersDialogRefusal, PostDialogRefusal, ReviewDialogRefusal,

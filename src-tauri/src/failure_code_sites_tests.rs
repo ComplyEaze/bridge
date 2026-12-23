@@ -4,7 +4,8 @@
 //! (`argument_invalid:kind`), made into a `String` (`.to_string()`,
 //! `.to_owned()`, `.into()`, `String::from(..)`, `ToolFailure::from(..)`), or a code built by
 //! `format!` with a name after its colon. Each file's pin is an upper bound that may only be
-//! lowered; a converted site lowers its file's pin. Test modules (an inline `#[cfg(test)] mod name {`
+//! lowered, unless this scan is widened and counts sites it did not see before; a converted site
+//! lowers its file's pin. Test modules (an inline `#[cfg(test)] mod name {`
 //! through its closing brace, and `*tests.rs`) never count; code after such a module does.
 //!
 //! Not counted yet, so not held by this test: a code kept in a `const NAME: &str` and made into a
@@ -54,8 +55,9 @@ use std::fs;
 use std::path::Path;
 
 /// Sites per production file under `src`, relative to the crate directory: upper bounds, which
-/// may only be lowered. The one in `agent_failure_code.rs` is where `ArgumentRefusal` writes the
-/// argument's name after the code.
+/// may only be lowered. Those in `agent_import_verification.rs` rose from 3 to 6 when the scan began
+/// to count a code with any name after its colon; the file did not change. The one in
+/// `agent_failure_code.rs` is where `ArgumentRefusal` writes the argument's name after the code.
 const PINNED: &[(&str, usize)] = &[
     ("src/agent.rs", 5),
     ("src/agent_audit_run.rs", 0),

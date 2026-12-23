@@ -5126,7 +5126,11 @@ mod through_the_tool {
         )
         .await
         .unwrap();
-        assert!(served.is_err(), "the session ends with the input error");
+        assert_eq!(
+            served.unwrap_err().as_str(),
+            "stdio_read_failed",
+            "the session ends with the input error"
+        );
         let responses: Vec<Value> = String::from_utf8(output)
             .unwrap()
             .lines()

@@ -2436,7 +2436,7 @@ const CONFIRM_STOCK_ITEM_WITH: &str = r#"async fn confirm_stock_item_with(
     }
 }"#;
 
-const DIALOG_ANSWER_PINS: [(&str, usize); 71] = [
+const DIALOG_ANSWER_PINS: [(&str, usize); 72] = [
     ("const POST_LABEL: &str = \"Post voucher\";", 1),
     (
         "pub(crate) const REVIEW_BUTTON: &str = \"I reviewed it\";",
@@ -2629,6 +2629,10 @@ const DIALOG_ANSWER_PINS: [(&str, usize); 71] = [
         "Ok(Err(_)) => Ok((Err(DialogRefusal::ENDED_UNANSWERED), Answered::now(false))),",
         1,
     ),
+    (
+        "None if finished => Some(DialogRefusal::ENDED_UNANSWERED),",
+        1,
+    ),
 ];
 
 /// Every `cfg` in approved_import.rs, by form. The last entry counts the
@@ -2706,8 +2710,16 @@ fn discard_answer(dialog: &str) -> String {
 
 /// What each dialog refusal is reported as, verbatim, in
 /// `src/agent_failure_code.rs`: the dialogs return a refusal and hold no text
-/// (#1942). The first is the macro that turns a declared code into its text.
-const REFUSAL_CODE_PINS: [&str; 12] = [
+/// (#1942). The first is the code itself, and the second the macro that turns
+/// a declared code into its text.
+const REFUSAL_CODE_PINS: [&str; 13] = [
+    r#"pub(crate) struct FailureCode(&'static str);
+
+impl FailureCode {
+    pub(crate) fn as_str(self) -> &'static str {
+        self.0
+    }
+}"#,
     r#"macro_rules! failure_codes {
     (
         $(#[$meta:meta])*
@@ -2877,10 +2889,25 @@ const REFUSAL_CODE_DECLARATIONS: [(&str, usize); 9] = [
     ("enum VoucherReadCode ", 1),
 ];
 
+/// Every `cfg` in agent_failure_code.rs, by form, as `CFG_CENSUS` is for the
+/// dialogs. A code the tests see and the shipped app does not needs one more,
+/// wherever it is put. The last entry counts the bare text.
+const REFUSAL_CODE_CFGS: [(&str, usize); 5] = [
+    // The macro's list of variants, and the module of tests.
+    ("#[cfg(test)]", 2),
+    ("#[cfg(feature = \"lab-writes\")]", 3),
+    ("#[cfg_attr(not(unix), allow(dead_code))]", 3),
+    ("#[cfg_attr(not(test), allow(dead_code))]", 2),
+    ("cfg", 10),
+];
+
 fn refusal_code_problems(source: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let pins = REFUSAL_CODE_PINS.iter().map(|pin| (*pin, 1));
-    for (text, expected) in pins.chain(REFUSAL_CODE_DECLARATIONS) {
+    let counts = pins
+        .chain(REFUSAL_CODE_DECLARATIONS)
+        .chain(REFUSAL_CODE_CFGS);
+    for (text, expected) in counts {
         if source.matches(text).count() != expected {
             problems.push(format!("expected {expected} of `{text}`"));
         }
@@ -2909,6 +2936,11 @@ fn refusal_code_problems(source: &str) -> Vec<String> {
         }
     }
     problems
+}
+
+fn names_an_attribute(source: &str) -> bool {
+    let problems = refusal_code_problems(source);
+    problems.iter().any(|problem| problem.contains("` is on `"))
 }
 
 /// A refusal reported as another one tells the model something the person did
@@ -2978,14 +3010,40 @@ fn each_dialog_refusal_is_reported_as_its_own_code() {
         assert!(!refusal_code_problems(&broken).is_empty(), "{pinned}");
         // The shipped app's own is in another file, so nothing here repeats.
         let hidden = format!("{}#[cfg(test)]\n{}", &source[..start], &source[start..]);
-        assert_eq!(refusal_code_problems(&hidden).len(), 1, "{pinned}");
+        assert!(names_an_attribute(&hidden), "{pinned}");
     }
     let hidden = source.replacen(
         "failure_codes! {\n    /// The refusals the ledger dialog and",
         "#[cfg(test)]\nfailure_codes! {\n    /// The refusals the ledger dialog and",
         1,
     );
-    assert_eq!(refusal_code_problems(&hidden).len(), 1, "one enum");
+    assert!(names_an_attribute(&hidden), "one enum");
+    // A text only the tests see: in the code itself, on the pinned item's own
+    // line, or in a second copy that names the refusal another way.
+    let post = "impl From<PostDialogRefusal> for FailureCode {";
+    for (from, to) in [
+        (
+            "        self.0\n",
+            "        if cfg!(test) { self.0 } else { \"refused\" }\n".to_owned(),
+        ),
+        (post, format!("#[cfg(test)] {post}")),
+        (
+            "macro_rules! failure_codes {",
+            "#[cfg(not(test))]\nmod shipped {}\nmacro_rules! failure_codes {".to_owned(),
+        ),
+    ] {
+        assert_eq!(
+            source.matches(from).count(),
+            1,
+            "the edit starts once: {from}"
+        );
+        let broken = source.replacen(from, &to, 1);
+        let problems = refusal_code_problems(&broken);
+        assert!(
+            problems.contains(&"expected 10 of `cfg`".to_owned()),
+            "{to}"
+        );
+    }
     // Two enums that share a variant name swap its text.
     let (post, ack) = ("\"import_review_too_large\"", "\"ack_review_too_large\"");
     let swapped = (source.replace(post, "\"\"").replace(ack, post)).replace("\"\"", ack);
@@ -3185,6 +3243,11 @@ fn each_dialog_answers_only_on_its_positive_button() {
         source.replacen(
             "Ok(Err(_)) => Ok((Err(DialogRefusal::ENDED_UNANSWERED), Answered::now(false))),",
             "Ok(Err(_)) => Ok((Err(DialogRefusal::Post(PostDialogRefusal::Declined)), Answered::now(false))),",
+            1,
+        ),
+        source.replacen(
+            "None if finished => Some(DialogRefusal::ENDED_UNANSWERED),",
+            "None if finished => Some(DialogRefusal::Post(PostDialogRefusal::Declined)),",
             1,
         ),
         // The ledger dialog approves on anything but its own button,

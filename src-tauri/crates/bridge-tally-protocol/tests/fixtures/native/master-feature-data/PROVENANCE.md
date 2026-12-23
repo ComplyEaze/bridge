@@ -12,7 +12,7 @@ Live captures of six master Collection requests, each with the request that was 
 - **Marks:** the company marks (`ALTMSTID`, `ALTVCHID`, `LASTVOUCHERDATE`) were read before and after these reads and were byte-equal. Those answers, and the wide Company and Ledger answers of the same row, are kept on the lab machine and are not committed.
 - **What the captures show:** each answer is `STATUS` 1 with one `COLLECTION` and no `LINEERROR`. The values are in §12a.36.
 - **Not established:** see the last bullet of §12a.36. Every value rests on one row of one kind.
-- **No parser reads these files.** They are reference evidence only, named with a stated reason in `tests/captured_parse_record.rs`.
+- **One file here is parsed by a test in this crate:** `cost-centres-forpayroll.utf16le.xml`, by `tests/captured_parse_record.rs`. The others are reference evidence only, named with a stated reason in `tests/captured_parse_record.rs`.
 
 | file | bytes | sha256 | content |
 |---|---|---|---|

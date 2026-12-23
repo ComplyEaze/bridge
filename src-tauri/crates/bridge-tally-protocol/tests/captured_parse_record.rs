@@ -4104,11 +4104,11 @@ const CASH_DAY_END: &str = "an answer of the cash day-end lab row on BRIDGE CASH
      (2 Nov 2026, #1761), with no row here: the projection's own tests parse each one and hold \
      its figures; agent/cash-day-end/PROVENANCE.md says what each file is";
 const MASTER_FEATURE_FIELDS: &str = "an answer of the master feature-field reads (15 Dec 2026, \
-     §12a.35) on two synthetic books, which no parser reads: the reference entry rests on its \
-     bytes; native/master-feature-fields/PROVENANCE.md says what each file is";
+     §12a.35) on two synthetic books, which no test here parses: the reference entry rests on \
+     its bytes; native/master-feature-fields/PROVENANCE.md says what each file is";
 const MASTER_FEATURE_DATA: &str = "an answer of the master feature-data reads (16 Dec 2026, \
-     §12a.36) on one synthetic book, which no parser reads: the reference entry rests on its \
-     bytes; native/master-feature-data/PROVENANCE.md says what each file is";
+     §12a.36) on one synthetic book, which no test here parses: the reference entry rests on \
+     its bytes; native/master-feature-data/PROVENANCE.md says what each file is";
 
 /// Response fixtures with no row, each with its reason. Requests are recognised by name and need
 /// no entry.

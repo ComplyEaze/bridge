@@ -187,7 +187,7 @@ pub(super) fn first_pair_differed_json(first: &RuntimeReadEvidence) -> Value {
 }
 
 /// What an answer of a kind that is counted past its mark says of that count (#2753).
-const COUNTED_READ_LIMITATION: &str = "A book whose master mark is too large for one read of this kind has this kind's rows counted first, by AlterID span, up to a mark of 400,000: they are read when the count fits the response budget and refused when it does not, and a count of none is refused. That counted read ran live once, on one synthetic book with one to three rows of each kind; a mark past 4,000 and a count over the budget have not been tried live";
+const COUNTED_READ_LIMITATION: &str = "A book whose master mark is too large for one read of this kind has this kind's rows counted first, by AlterID span, up to a mark of 400,000: they are read when the count fits the response budget and refused when it does not, and a count of none is refused. That counted read ran live on one synthetic book only: lists of one to three rows of each kind, one of them at a mark past 4,000, and, for stock groups, the refusals of a count over the budget and of a count of none";
 
 /// What a `stock_items` answer says about its two lists. The size line names the
 /// master mark above which the items are counted first: the response budget over the

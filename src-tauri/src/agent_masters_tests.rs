@@ -450,7 +450,7 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     assert!(description.contains(
         "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. A larger count refuses"
     ));
-    assert!(description.contains("The counted read ran live once, on one to three rows."));
+    assert!(description.contains("The counted read ran live on one book, on one to three rows."));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
     assert!(description.contains("such as text, a reference or CDATA directly in the list"));
@@ -928,10 +928,7 @@ async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
         let one = OneServer::spawn(plans);
         let response = one.call(args(kind, 0, 500, None)).await;
         let said = result(&response)["limitations"].to_string();
-        for needle in [
-            "counted first, by AlterID span",
-            "ounted read ran live once, on one synthetic book",
-        ] {
+        for needle in ["counted first, by AlterID span", "ounted read ran live on"] {
             assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
         }
         assert!(!said.contains("refused when its master mark"), "{kind}");

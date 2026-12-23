@@ -1284,6 +1284,30 @@ async fn a_transport_failure_stays_a_transport_failure() {
     assert_eq!(dispatched, 8);
 }
 
+/// A counting request that fails on the way is a failed read, not a count Bridge
+/// refused, and neither another slice nor the list is asked for.
+#[tokio::test]
+async fn a_transport_failure_while_counting_stays_a_transport_failure() {
+    for kind in SIZED_KINDS {
+        let mut plans = opening(extent_with_mark(5_000));
+        plans.push(xml(census_rows(kind, 0..1)));
+        plans.push(xml(census_rows(kind, 1..captured_rows(kind))).with_http_status(500));
+        let (result, dispatched) = run(plans, MastersKind::Native(kind)).await;
+
+        let error = result.expect_err("refused");
+        assert!(
+            matches!(
+                cause::<bridge_tally_transport::TallyTransportError>(&error),
+                Some(bridge_tally_transport::TallyTransportError::HttpStatus { status: 500 })
+            ),
+            "{kind:?}: {error:?}"
+        );
+        assert!(cause::<MastersReadError>(&error).is_none(), "{kind:?}");
+        // The mode probe, the identity and the opening extent (7), then the two slices.
+        assert_eq!(dispatched, 7 + 2, "{kind:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_response_with_no_collection_is_the_parsers_typed_refusal() {
     let captured = godowns();

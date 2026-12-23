@@ -1920,6 +1920,40 @@ pub(crate) mod test_seam {
         );
     }
 
+    /// Each dialog's byte limit just before its process, at the limit and one
+    /// over it. With no such executable, a text that is let through is refused
+    /// as unavailable instead.
+    #[tokio::test]
+    async fn each_dialog_starts_a_process_at_its_byte_limit_and_not_over_it() {
+        let absent = std::path::Path::new("/nonexistent/never-started");
+        let limit = "x".repeat(super::MAX_PREVIEW_BYTES);
+        let over = "x".repeat(super::MAX_PREVIEW_BYTES + 1);
+        for (text, post, review, masters) in [
+            (
+                limit,
+                super::PostDialogRefusal::Unavailable,
+                super::ReviewDialogRefusal::Unavailable,
+                super::MastersDialogRefusal::Unavailable,
+            ),
+            (
+                over,
+                super::PostDialogRefusal::TooLarge,
+                super::ReviewDialogRefusal::TooLarge,
+                super::MastersDialogRefusal::TooLarge,
+            ),
+        ] {
+            assert_eq!(super::confirm_with(absent, ONE, &text).await, Err(post));
+            assert_eq!(
+                super::confirm_review_with(absent, super::ReviewKind::Review, ONE, &text).await,
+                Err(review)
+            );
+            assert_eq!(
+                super::confirm_masters_with(absent, ONE, &text).await,
+                Err(masters)
+            );
+        }
+    }
+
     /// The same for the one-ledger dialog, which has its own limit code.
     #[tokio::test]
     async fn the_real_masters_approval_refuses_an_oversized_preview_before_starting_a_process() {

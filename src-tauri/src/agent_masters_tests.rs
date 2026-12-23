@@ -931,6 +931,12 @@ async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
         for needle in ["counted first, by AlterID span", "ounted read ran live on"] {
             assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
         }
+        let runs = "lists of one to three rows of each kind, one of them at a mark past 4,000, and, for stock groups, the refusals of a count over the budget and of a count of none";
+        assert_eq!(
+            said.contains(runs),
+            counted && kind != "stock_items",
+            "{kind}"
+        );
         assert!(!said.contains("refused when its master mark"), "{kind}");
     }
 }
@@ -1847,7 +1853,7 @@ async fn an_item_without_entries_says_that_its_group_and_the_company_were_not_re
     assert!(!mentions("not the screen's setting"));
     assert!(mentions("a zero-row stock-item answer"));
     assert!(mentions(
-        "The counted read ran live once, on one synthetic book of three stock items"
+        "The counted read ran live on one synthetic book, for a list of three stock items"
     ));
     assert!(!mentions("stock item count"));
     assert!(mentions("past 16,344 UTF-16 units"));

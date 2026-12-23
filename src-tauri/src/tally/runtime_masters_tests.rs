@@ -1290,9 +1290,14 @@ async fn a_transport_failure_stays_a_transport_failure() {
 async fn a_transport_failure_while_counting_stays_a_transport_failure() {
     for kind in SIZED_KINDS {
         let mut plans = opening(extent_with_mark(5_000));
-        plans.push(xml(census_rows(kind, 0..1)));
-        plans.push(xml(census_rows(kind, 1..captured_rows(kind))).with_http_status(500));
-        let (result, dispatched) = run(plans, MastersKind::Native(kind)).await;
+        plans.push(xml(census_rows(kind, 0..1)).with_http_status(500));
+        // Left for a read that went on: the second slice, then more.
+        plans.push(xml(census_rows(kind, 1..captured_rows(kind))));
+        plans.extend([status(), status()]);
+        let simulator = SequenceSimulator::spawn(plans).unwrap();
+        let result = TallyRuntime::default()
+            .fetch_masters_with_extent(config(&simulator), &identity(), MastersKind::Native(kind))
+            .await;
 
         let error = result.expect_err("refused");
         assert!(
@@ -1303,8 +1308,8 @@ async fn a_transport_failure_while_counting_stays_a_transport_failure() {
             "{kind:?}: {error:?}"
         );
         assert!(cause::<MastersReadError>(&error).is_none(), "{kind:?}");
-        // The mode probe, the identity and the opening extent (7), then the two slices.
-        assert_eq!(dispatched, 7 + 2, "{kind:?}");
+        // The mode probe, the identity and the opening extent (7), then the first slice.
+        assert_eq!(simulator.received(), 7 + 1, "{kind:?}");
     }
 }
 

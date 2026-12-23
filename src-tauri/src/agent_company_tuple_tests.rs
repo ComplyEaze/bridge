@@ -110,8 +110,17 @@ async fn malformed_observed_company_numbers_never_authorize_scoped_reads() {
 const AFTER_SPLIT: &str = include_str!(
     "../crates/bridge-tally-protocol/tests/fixtures/company_identity_fields_after_split.utf8.xml"
 );
-const SPLIT_GUID: &str = "ec4454ae-5c4c-4bfa-b3b0-68182a749689";
 const LATER_PART: &str = "BRIDGE PROBE B SANDBOX - (from 1-Apr-26)";
+
+/// The GUID both parts carry, read from the row of the later part.
+fn split_guid() -> String {
+    let companies = bridge_tally_protocol::parse_companies_from_collection(AFTER_SPLIT).unwrap();
+    let later = companies
+        .iter()
+        .find(|company| company.name == LATER_PART)
+        .unwrap();
+    later.guid.clone().unwrap()
+}
 
 /// `AFTER_SPLIT` without the row of the part named: the list once the user has closed that part.
 fn split_list_without(name: &str) -> String {
@@ -127,9 +136,10 @@ fn split_list_without(name: &str) -> String {
 #[tokio::test]
 async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
     let companies = bridge_tally_protocol::parse_companies_from_collection(AFTER_SPLIT).unwrap();
+    let split_guid = split_guid();
     let parts = companies
         .iter()
-        .filter(|company| company.guid.as_deref() == Some(SPLIT_GUID))
+        .filter(|company| company.guid.as_deref() == Some(split_guid.as_str()))
         .map(|company| company_json(company, &companies))
         .map(|row| {
             (
@@ -155,11 +165,11 @@ async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
     for (tool, args) in [
         (
             "vouchers",
-            json!({"company_guid":SPLIT_GUID,"from":"20260801","to":"20260801"}),
+            json!({"company_guid":split_guid,"from":"20260801","to":"20260801"}),
         ),
         (
             "validate_masters",
-            json!({"company_guid":SPLIT_GUID,"ledgers":["Cash"]}),
+            json!({"company_guid":split_guid,"ledgers":["Cash"]}),
         ),
     ] {
         let list = ScenarioPlan::new(Fixture::SyntheticXml(AFTER_SPLIT.to_string()))
@@ -208,7 +218,7 @@ async fn closing_either_part_of_a_split_company_admits_the_other() {
             SequenceSimulator::spawn(vec![list.clone(), status.clone(), list, status]).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let (company, _, _) = identity_tests::server(simulator.address(), directory.path())
-            .verified_company(SPLIT_GUID)
+            .verified_company(&split_guid())
             .await
             .unwrap_or_else(|failure| panic!("{left}: {failure:?}"));
         assert_eq!(company.name, left);

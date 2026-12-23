@@ -2620,7 +2620,7 @@ fn every_enum_the_macro_declares_is_walked_by_declared() {
     walked.sort();
     assert_eq!(
         found.len(),
-        68,
+        71,
         "the failure_codes! blocks found in the source"
     );
     assert_eq!(found, walked);

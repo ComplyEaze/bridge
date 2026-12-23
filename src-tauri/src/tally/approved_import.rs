@@ -968,7 +968,7 @@ impl PendingPostApproval {
 
     /// The same for the stock-item dialog: [`ApprovedImport::confirm_stock_item`]
     /// with exactly these arguments, on its own task. A refusal is stamped as
-    /// the ledger dialog's code for the same answer, and a box that does not
+    /// the stock-item dialog's, reported with the ledger dialog's text, and a box that does not
     /// fit is refused with nothing to note: one item has no shorter form.
     pub(crate) fn ask_stock_item(
         prepared: PreparedStockItem,

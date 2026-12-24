@@ -554,6 +554,14 @@ async fn skipping_a_row_a_sent_or_found_batch_holds_is_refused_naming_the_batch(
         assert_eq!(refused["reason"], "skip_row_already_posted");
         assert_eq!(refused["blocking_batch_id"], held);
         assert_eq!(refused["skipped_rows"], json!([booked()]));
+        let company = json!(latest(directory.path(), &held).company);
+        assert!(company["company_number"].is_string(), "{company}");
+        for part in ["company_number", "books_from"] {
+            assert_eq!(refused["blocking_batch_company"][part], company[part]);
+        }
+        // the same company, so the step says nothing of another part
+        let step = refused["next_step"].as_str().unwrap();
+        assert!(step.ends_with("and build again."), "{step}");
         assert!(!skip_file(directory.path()).exists());
         // the same row skipped by a build that writes a batch
         let building = statement_v2(

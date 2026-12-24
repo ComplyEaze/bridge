@@ -114,12 +114,14 @@ pub(super) struct ExclusiveAdmission {
 
 impl ExclusiveAdmission {
     /// Take the admission lock of `data_dir` exclusively, without waiting:
-    /// contention is a refusal, as for a voucher post.
-    pub(super) fn acquire(data_dir: &Path) -> Result<Self, String> {
-        Self::acquire_or_refuse(data_dir).map_err(|refusal| refusal.code().to_string())
+    /// contention is a refusal, as for a voucher post, and with its codes.
+    pub(super) fn acquire(data_dir: &Path) -> Result<Self, FailureCode> {
+        super::admit_exclusively(data_dir)
+            .map(|file| Self { _held: file })
+            .map_err(super::lock_refusal_code)
     }
 
-    /// [`Self::acquire`], refused by name: none of its refusals has written
+    /// [`Self::acquire`], refused as the Tally layer names it: none of its refusals has written
     /// anything, so a post's check under the lock answers it as itself.
     pub(super) fn acquire_or_refuse(data_dir: &Path) -> Result<Self, AdmissionLockRefusal> {
         super::admit_exclusively(data_dir)
@@ -838,7 +840,7 @@ impl MasterVerdict {
         judgement: &super::master_tools::verdict::Judgement,
     ) -> Self {
         let reason = (judgement.state() != MasterVerdictState::PostedVerified)
-            .then(|| judgement.reasons().join(","));
+            .then(|| judgement.reason_texts().join(","));
         Self {
             batch_id: batch.batch_id.clone(),
             batch_sha256: batch.batch_sha256.clone(),

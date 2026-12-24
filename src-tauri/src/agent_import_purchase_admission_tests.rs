@@ -220,7 +220,7 @@ async fn admit_purchase_in(
             .into_iter()
             .map(|refusal| {
                 (
-                    refusal.code,
+                    refusal.code.as_str(),
                     match refusal.detail {
                         invoice::RefusalDetail::Nothing => String::new(),
                         invoice::RefusalDetail::Ledger(name) => name,

@@ -472,7 +472,7 @@ item, so the ledger's `closing` is not necessarily the figure those statements u
 fresh report and holds it in memory; a later page continues from it while the book's extent is
 unchanged (`snapshot`, `snapshot_id`, `listing_snapshot_changed`), as `masters` does, so compare source
 evidence before combining pages from separate calls. A listing over the 64 MiB held for all
-listings together is not held: its `snapshot.id` is null, and each later page, asked for without
+listings together is not held: its `snapshot` has no `id`, and each later page, asked for without
 a `snapshot_id`, reads the source again (`snapshot.reused` false). Native
 Trial Balance uses Tally's TBAL fields, including the Profit & Loss treatment;
 see [protocol semantics](../tally/TALLY_PROTOCOL_REFERENCE.md#56-native-trial-balance-fields).

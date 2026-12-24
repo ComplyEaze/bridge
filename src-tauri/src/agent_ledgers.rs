@@ -579,14 +579,19 @@ impl ListingSnapshot {
         snapshot
     }
 
+    /// Leaves `id` out when nothing is held, so a client has no null to pass
+    /// back as `snapshot_id`, which would be refused.
     pub(super) fn describe(&self, reused: bool) -> Value {
-        json!({
-            "id": self.id,
+        let mut described = json!({
             "master_alter_id": self.extent.master_alter_id_high_water().map(|mark| mark.get()),
             "voucher_alter_id": self.extent.voucher_alter_id_high_water().map(|mark| mark.get()),
             "read_at": self.read_at,
             "reused": reused,
-        })
+        });
+        if let Some(id) = &self.id {
+            described["id"] = json!(id);
+        }
+        described
     }
 }
 

@@ -3890,13 +3890,13 @@ mod through_the_tool {
         let one = OneServer::spawn(plans);
         one.server.listings.lock().unwrap().max_bytes = 1;
         let first = one.call(json!({"company_guid":GUID,"limit":4})).await;
-        assert!(snapshot_of(&first)["id"].is_null(), "{first}");
+        assert_eq!(snapshot_of(&first).get("id"), None, "{first}");
         assert_eq!(snapshot_of(&first)["master_alter_id"], 219);
         assert!(one.server.listings.lock().unwrap().held.is_empty());
         let second = one
             .call(json!({"company_guid":GUID,"offset":4,"limit":4}))
             .await;
-        assert!(snapshot_of(&second)["id"].is_null(), "{second}");
+        assert_eq!(snapshot_of(&second).get("id"), None, "{second}");
         assert_eq!(snapshot_of(&second)["reused"], false);
         assert_eq!(one.requests(), total);
         let whole = whole_listing().await;

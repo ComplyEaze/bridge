@@ -946,22 +946,24 @@ async fn a_count_over_the_limit_refuses_before_the_list() {
     }
 }
 
-/// A census of `slices` slices of 4,000 AlterIDs that counted `items` in each.
-fn censused_stock_items(slices: usize, items: usize) -> (u64, CensusedMasters<StockItems>) {
-    let mark = u64::try_from(slices * 4_000).unwrap();
+/// A census of slices of 4,000 AlterIDs, one for each of `items`, that counted so many in each.
+fn censused_stock_items(items: &[usize]) -> (u64, CensusedMasters<StockItems>) {
+    let mark = u64::try_from(items.len() * 4_000).unwrap();
     let limits = CensusLimits {
         slice_width: 4_000,
         max_slices: 100,
     };
     let mut census = Census::new(CensusPlan::<StockItems>::new(mark, limits).unwrap());
-    for slice in 0..slices {
+    let mut counted = 0;
+    for items in items {
         census
             .accept(
-                (0..items)
-                    .map(|item| format!("{GUID}-{:08x}", slice * items + item + 1))
+                (counted + 1..=counted + items)
+                    .map(|item| format!("{GUID}-{item:08x}"))
                     .collect(),
             )
             .unwrap();
+        counted += items;
     }
     (mark, census.finish_with_guids().unwrap())
 }
@@ -970,29 +972,33 @@ fn censused_stock_items(slices: usize, items: usize) -> (u64, CensusedMasters<St
 /// [`STOCK_ITEM_MAX_SPAN_READS_UNVERIFIED`] refuses before any is read (#2753).
 #[test]
 fn stock_items_over_one_read_are_planned_in_spans() {
-    let plan = |slices, items| {
-        let (mark, censused) = censused_stock_items(slices, items);
+    let plan = |items: &[usize]| {
+        let (mark, censused) = censused_stock_items(items);
         plan_counted_stock_items(mark, censused)
     };
     assert!(matches!(
-        plan(1, 489),
+        plan(&[489]),
         Ok(MastersReadPlan::Whole(MastersAdmission::ByCount {
             rows: 489,
             ..
         }))
     ));
-    let Ok(MastersReadPlan::StockItemSpans(spans)) = plan(1, 490) else {
+    let Ok(MastersReadPlan::StockItemSpans(spans)) = plan(&[490]) else {
         panic!("490 items are read by span");
     };
     let read = spans.confirm(NativeStockItemCount::Reported(490)).unwrap();
     assert_eq!(read.next_span().unwrap().most_rows(), 489);
-    // A slice over 489 items is cut in nine: 11 make 99 reads and 12 make 108.
+    // A slice over 489 items is cut in nine, so 11 make 99 reads. A full slice is one read of its
+    // own: with one the plan is the 100 reads allowed, and with two it is 101.
+    let mut slices = vec![490; 11];
+    slices.push(489);
     assert!(matches!(
-        plan(11, 490),
+        plan(&slices),
         Ok(MastersReadPlan::StockItemSpans(_))
     ));
+    slices.push(489);
     assert!(matches!(
-        plan(12, 490),
+        plan(&slices),
         Err(MastersReadError::CensusRefused(
             "stock_item_span_too_many_reads"
         ))

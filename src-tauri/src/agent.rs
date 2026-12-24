@@ -1774,8 +1774,10 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
             "Tally did not return exactly one open company with this GUID, though its company \
              list held one when this call started, so a company may have been opened or closed \
              since. Ask the user to check that the company is open in Tally and that no other \
-             open company shares its GUID, as one split by year can, then call again once; if it \
-             refuses the same way, stop and tell the user.",
+             open company shares its GUID, as one split by year can. A call that only reads may \
+             then be made again once. For a call that prepares or posts, tell the user and let \
+             them decide before it is made again. If it refuses the same way, stop and tell the \
+             user.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,
         // whatever voucher window is asked for (#485).

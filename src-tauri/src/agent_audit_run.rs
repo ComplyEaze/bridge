@@ -93,7 +93,7 @@ impl Server {
         // the catalog has refused any other as `argument_invalid:test` before
         // this runs; the parse makes that a type rather than an assumption.
         let test = AdmittedTest::parse(required_string(args, "test")?)
-            .ok_or_else(|| "argument_invalid:test".to_string())?;
+            .ok_or(ArgumentRefusal::Invalid("test"))?;
         let roles = AuditRoles {
             cash_groups: group_list(args, "cash_groups")?,
             bank_groups: group_list(args, "bank_groups")?,
@@ -184,8 +184,8 @@ fn run_test(
 
 /// One to twenty group names, each nonblank, without control characters, at
 /// most 128 characters.
-fn group_list(args: &Value, key: &str) -> Result<Vec<String>, String> {
-    let invalid = || format!("argument_invalid:{key}");
+fn group_list(args: &Value, key: &'static str) -> Result<Vec<String>, ArgumentRefusal> {
+    let invalid = || ArgumentRefusal::Invalid(key);
     let items = args
         .get(key)
         .and_then(Value::as_array)

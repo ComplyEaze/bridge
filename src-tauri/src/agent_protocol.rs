@@ -1,4 +1,8 @@
 //! Bounded stdio framing and MCP request lifecycle.
+use super::failure_code::{
+    AgentResponseCode, EgressCode, FailureCode, ImportFileCode, ImportPublicationCode,
+    ProtocolCode, ToolRequestCode,
+};
 use super::*;
 
 /// What a client may show its model about this server as a whole, sent once in
@@ -57,7 +61,7 @@ pub(super) async fn serve_stdio<R, W>(
     server: Server,
     mut reader: R,
     stdout: &mut W,
-) -> Result<(), String>
+) -> Result<(), FailureCode>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -94,7 +98,7 @@ where
             .as_ref()
             .is_some_and(|id| !request_id_fits_response_cap(id, server.settings.max_bytes))
         {
-            write_response(stdout, &json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"request_id_too_large"}}), server.settings.max_bytes).await?;
+            write_response(stdout, &json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":ProtocolCode::RequestIdTooLarge.as_str()}}), server.settings.max_bytes).await?;
             continue;
         }
         if id.is_none() && method == "tools/call" {
@@ -113,12 +117,12 @@ where
         let mut recovery_batch_id = None;
         let mut input_failed = None;
         let result = match method {
-            "initialize" if initialized => Err("already_initialized".to_string()),
+            "initialize" if initialized => Err(ProtocolCode::AlreadyInitialized.into()),
             "initialize" if id.is_none() => continue,
             "initialize" => params
                 .get("protocolVersion")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "initialize_protocol_version_required".to_string())
+                .ok_or(ProtocolCode::InitializeProtocolVersionRequired.into())
                 .and_then(negotiate_protocol)
                 .map(|protocol_version| {
                     initialized = true;
@@ -142,7 +146,7 @@ where
                 Ok(json!({}))
             }
             "ping" => Ok(json!({})),
-            _ if !initialized => Err("initialize_required".to_string()),
+            _ if !initialized => Err(ProtocolCode::InitializeRequired.into()),
             "tools/list" => Ok(json!({"tools": catalog::listed_tool_definitions(server.settings.import_enabled, server.settings.posting.enabled(), server.settings.audit_enabled, server.settings.master_writes_enabled)})),
             "tools/call" => match params.get("name").and_then(Value::as_str) {
                 Some(name) => {
@@ -202,12 +206,12 @@ where
                         company_guid: None,
                         request_trail: None,
                     });
-                    Err("tool_not_found".to_string())
+                    Err(AgentToolCode::ToolNotFound.into())
                 }
                 }
-                None => Err("tool_name_required".to_string()),
+                None => Err(ProtocolCode::ToolNameRequired.into()),
             },
-            _ => Err("method_not_found".to_string()),
+            _ => Err(ProtocolCode::MethodNotFound.into()),
         };
         if let Some(id) = id {
             finish_response(
@@ -242,24 +246,24 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
     server: &Server,
     stdout: &mut W,
     id: Value,
-    result: Result<Value, String>,
+    result: Result<Value, FailureCode>,
     mut egress: Option<EgressContext>,
     recovery_batch_id: Option<String>,
     is_tool: bool,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let mut pending_evidence = egress.as_mut().and_then(|context| context.evidence.take());
-    let outcome: Result<(), String> = async {
+    let outcome: Result<(), FailureCode> = async {
         let mut response = match result {
             Ok(result) => json!({"jsonrpc":"2.0","id":id.clone(),"result":result}),
             Err(code) => {
-                let error_code = if code == "request_cancelled" {
+                let error_code = if code == ToolRequestCode::RequestCancelled.into() {
                     -32800
-                } else if code == "method_not_found" {
+                } else if code == ProtocolCode::MethodNotFound.into() {
                     -32601
                 } else {
                     -32602
                 };
-                json!({"jsonrpc":"2.0","id":id.clone(),"error":{"code":error_code,"message":code}})
+                json!({"jsonrpc":"2.0","id":id.clone(),"error":{"code":error_code,"message":code.as_str()}})
             }
         };
         // A reconciliation result is an intentional, structured tool payload:
@@ -272,7 +276,7 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
             let code = response["result"]["structuredContent"]["result"]["error"]["code"]
                 .as_str()
                 .or_else(|| response["result"]["structuredContent"]["error"]["code"].as_str())
-                .unwrap_or("import_publication_recovery_required");
+                .unwrap_or(ImportPublicationCode::BuildRecoveryRequired.as_str());
             response = recovery_error(id.clone(), recovery_batch_id.as_deref(), code);
         }
         // Tools may reduce an explicitly paged result. Control messages (including
@@ -299,7 +303,7 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
                 recovery_batch_id.as_deref(),
                 recovery_code
                     .as_deref()
-                    .unwrap_or("agent_response_too_large"),
+                    .unwrap_or(AgentResponseCode::TooLarge.as_str()),
             );
         }
         let mut serialized_response = serialize_response(&response, frame_cap)?;
@@ -311,27 +315,26 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
                 Err(error) => {
                     if let Some(evidence) = pending_evidence.as_mut() {
                         evidence.state = "partial";
-                        evidence.reason_code = Some(error.clone());
+                        evidence.reason_code = Some(error.as_str().to_string());
                     }
                     if matches!(
-                        error.as_str(),
-                        "egress_record_rollback_failed" | "egress_log_incomplete"
+                        error,
+                        EgressCode::RecordRollbackFailed | EgressCode::LogIncomplete
                     ) {
-                        terminal_egress_error = Some(error.clone());
+                        terminal_egress_error = Some(error);
                     }
                     if recovery_batch_id.is_some() {
                         response = recovery_error_with_dispatch(
                             id,
                             recovery_batch_id.as_deref(),
-                            &error,
+                            error.as_str(),
                             &response,
                             server.settings.max_bytes,
                         );
                     } else if !attach_build_egress_failure(&mut response) {
-                        return Err(error);
+                        return Err(error.into());
                     }
-                    enforce_jsonrpc_response_byte_cap(&mut response, server.settings.max_bytes)
-                        .map_err(|code| code.as_str().to_string())?;
+                    enforce_jsonrpc_response_byte_cap(&mut response, server.settings.max_bytes)?;
                     serialized_response = serialize_response(&response, server.settings.max_bytes)?;
                 }
             }
@@ -346,11 +349,11 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
         stdout
             .write_all(serialized_response.as_bytes())
             .await
-            .map_err(|_| "stdio_write_failed".to_string())?;
+            .map_err(|_| ProtocolCode::StdioWriteFailed)?;
         stdout
             .flush()
             .await
-            .map_err(|_| "stdio_flush_failed".to_string())?;
+            .map_err(|_| ProtocolCode::StdioFlushFailed)?;
         if let Some(receipt) = prepared_receipt {
             // A missing completion is deliberately ambiguous: output may have been
             // partial, fully written, or consumed before recording failed. Stop on
@@ -358,7 +361,7 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
             server.append_stdio_write_completed(receipt)?;
         }
         match terminal_egress_error {
-            Some(error) => Err(error),
+            Some(error) => Err(error.into()),
             None => Ok(()),
         }
     }
@@ -367,7 +370,7 @@ pub(super) async fn finish_response<W: AsyncWrite + Unpin>(
     // its completed source commitments, but do not leave a complete claim.
     if let Some(mut evidence) = pending_evidence {
         evidence.state = "partial";
-        evidence.reason_code = outcome.as_ref().err().cloned();
+        evidence.reason_code = outcome.as_ref().err().map(|code| code.as_str().to_string());
         server.record_evidence(evidence);
     }
     outcome
@@ -497,7 +500,7 @@ fn request_id_fits_response_cap(id: &Value, max_bytes: usize) -> bool {
     recovery_error(
         id.clone(),
         Some("bridge-00000000-0000-0000-0000-000000000000"),
-        "import_publication_recovery_required",
+        ImportPublicationCode::BuildRecoveryRequired.as_str(),
     )
     .to_string()
     .len()
@@ -521,9 +524,12 @@ impl Framer {
         &mut self,
         reader: &mut R,
         cap: usize,
-    ) -> Result<Option<Frame>, String> {
+    ) -> Result<Option<Frame>, FailureCode> {
         loop {
-            let chunk = reader.fill_buf().await.map_err(|_| "stdio_read_failed")?;
+            let chunk = reader
+                .fill_buf()
+                .await
+                .map_err(|_| ProtocolCode::StdioReadFailed)?;
             if chunk.is_empty() {
                 let incomplete = !self.bytes.is_empty() || self.oversized;
                 self.bytes.clear();
@@ -543,7 +549,7 @@ impl Framer {
                 let oversized = std::mem::take(&mut self.oversized);
                 let bytes = std::mem::take(&mut self.bytes);
                 return Ok(Some(if oversized {
-                    Err((-32600, "request_too_large"))
+                    Err((-32600, ProtocolCode::RequestTooLarge.as_str()))
                 } else {
                     String::from_utf8(bytes).map_err(|_| (-32700, "Parse error"))
                 }));
@@ -581,9 +587,11 @@ fn withdraw_post(server: &Server, request: &PostRequest<'_>) {
     if let (Some(batch_id), Some(tool)) =
         (request.args.get("batch_id").and_then(Value::as_str), tool)
     {
-        server
-            .post_approvals
-            .revoke_of(tool.kind(), batch_id, "request_cancelled");
+        server.post_approvals.revoke_of(
+            tool.kind(),
+            batch_id,
+            ToolRequestCode::RequestCancelled.as_str(),
+        );
     }
 }
 
@@ -647,7 +655,7 @@ pub(in crate::agent) async fn run_post<R, W>(
     framer: &mut Framer,
     pending: &mut std::collections::VecDeque<Frame>,
     stdout: &mut W,
-) -> Result<ToolCallEnd, String>
+) -> Result<ToolCallEnd, FailureCode>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -676,7 +684,7 @@ pub(in crate::agent) async fn run_named_post<R, W>(
     framer: &mut Framer,
     pending: &mut std::collections::VecDeque<Frame>,
     stdout: &mut W,
-) -> Result<ToolCallEnd, String>
+) -> Result<ToolCallEnd, FailureCode>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -722,7 +730,7 @@ async fn await_post<R, W, F>(
     framer: &mut Framer,
     pending: &mut std::collections::VecDeque<Frame>,
     stdout: &mut W,
-) -> Result<ToolCallEnd, String>
+) -> Result<ToolCallEnd, FailureCode>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -752,7 +760,7 @@ where
                         future.as_mut(),
                         request,
                         server,
-                        Some("stdio_client_disconnected".into()),
+                        Some(ProtocolCode::StdioClientDisconnected.into()),
                         phase == PostPhase::Draining,
                     )
                     .await,
@@ -834,7 +842,7 @@ async fn service_frame_in_flight<W: AsyncWrite + Unpin>(
     in_flight: &Value,
     frame: Frame,
     refuse_when_full: bool,
-) -> Result<InFlightFrame, String> {
+) -> Result<InFlightFrame, FailureCode> {
     if let Some(target) = cancellation_target(&frame) {
         if target == *in_flight {
             return Ok(InFlightFrame::CancelsInFlight);
@@ -904,7 +912,7 @@ struct InFlightRead<'a> {
 /// failed while it ran (the session then ends once the response is written).
 struct ReadOutcome {
     response: ToolResponse,
-    input_failed: Option<String>,
+    input_failed: Option<FailureCode>,
 }
 
 async fn await_read<R, W, F>(
@@ -986,7 +994,7 @@ fn post_dispatch_state(server: &Server, tool: &str, args: &Value) -> PostDispatc
     match server.recorded_post_attempt(tool, args) {
         Ok(Some(false)) => PostDispatchState::NotDispatched,
         Ok(_) => PostDispatchState::MayHaveDispatched,
-        Err(ToolFailure { code, .. }) if code == "import_admission_busy" => {
+        Err(ToolFailure { code, .. }) if code == ImportFileCode::AdmissionBusy.as_str() => {
             PostDispatchState::AdmissionBusy
         }
         // Invalid cancellation arguments cannot name this post. The normal
@@ -1014,9 +1022,9 @@ async fn finish_interrupted_post<F>(
     mut future: std::pin::Pin<&mut F>,
     request: PostRequest<'_>,
     server: &Server,
-    interruption: Option<String>,
+    interruption: Option<FailureCode>,
     known_dispatched: bool,
-) -> Result<ToolCallEnd, String>
+) -> Result<ToolCallEnd, FailureCode>
 where
     F: std::future::Future<Output = ToolResponse>,
 {
@@ -1054,7 +1062,7 @@ async fn cancel_queued_request<W: AsyncWrite + Unpin>(
     stdout: &mut W,
     pending: &mut std::collections::VecDeque<Frame>,
     target: &Value,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let position = pending.iter().position(|frame| {
         frame
             .as_ref()
@@ -1112,7 +1120,7 @@ async fn cancel_queued_request<W: AsyncWrite + Unpin>(
         server,
         stdout,
         target.clone(),
-        Err("request_cancelled".into()),
+        Err(ToolRequestCode::RequestCancelled.into()),
         egress,
         None,
         is_tool,
@@ -1124,7 +1132,7 @@ async fn refuse_pending_frame<W: AsyncWrite + Unpin>(
     server: &Server,
     stdout: &mut W,
     frame: Frame,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let request = match frame {
         Ok(frame) => match parse_request(frame) {
             Ok(request) => request,
@@ -1158,9 +1166,9 @@ async fn refuse_pending_frame<W: AsyncWrite + Unpin>(
         return Ok(());
     };
     let response = if request_id_fits_response_cap(&id, server.settings.max_bytes) {
-        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"stdio_pending_requests_exceeded"}})
+        json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":ProtocolCode::StdioPendingRequestsExceeded.as_str()}})
     } else {
-        json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":"request_id_too_large"}})
+        json!({"jsonrpc":"2.0","id":null,"error":{"code":-32600,"message":ProtocolCode::RequestIdTooLarge.as_str()}})
     };
     if request["method"] == "tools/call" {
         let tool = request["params"]["name"].as_str().unwrap_or("unknown");
@@ -1193,18 +1201,19 @@ async fn write_refusal_with_egress<W: AsyncWrite + Unpin>(
     stdout: &mut W,
     context: EgressContext,
     response: Value,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let serialized = serialize_response(&response, server.settings.max_bytes)?;
     let receipt = server.append_framed_egress(context, &response, &serialized)?;
     stdout
         .write_all(serialized.as_bytes())
         .await
-        .map_err(|_| "stdio_write_failed".to_string())?;
+        .map_err(|_| ProtocolCode::StdioWriteFailed)?;
     stdout
         .flush()
         .await
-        .map_err(|_| "stdio_flush_failed".to_string())?;
-    server.append_stdio_write_completed(receipt)
+        .map_err(|_| ProtocolCode::StdioFlushFailed)?;
+    server.append_stdio_write_completed(receipt)?;
+    Ok(())
 }
 
 fn parse_request(line: String) -> Result<Value, (i32, &'static str)> {
@@ -1227,22 +1236,22 @@ async fn write_response<W: AsyncWrite + Unpin>(
     stdout: &mut W,
     response: &Value,
     max_bytes: usize,
-) -> Result<(), String> {
+) -> Result<(), FailureCode> {
     let serialized = serialize_response(response, max_bytes)?;
     stdout
         .write_all(serialized.as_bytes())
         .await
-        .map_err(|_| "stdio_write_failed".to_string())?;
+        .map_err(|_| ProtocolCode::StdioWriteFailed)?;
     stdout
         .flush()
         .await
-        .map_err(|_| "stdio_flush_failed".to_string())
+        .map_err(|_| ProtocolCode::StdioFlushFailed.into())
 }
 
-fn serialize_response(response: &Value, max_bytes: usize) -> Result<String, String> {
+fn serialize_response(response: &Value, max_bytes: usize) -> Result<String, FailureCode> {
     let serialized = format!("{response}\n");
     if serialized.len() > max_bytes {
-        return Err("agent_response_too_large".into());
+        return Err(AgentResponseCode::TooLarge.into());
     }
     Ok(serialized)
 }

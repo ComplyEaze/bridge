@@ -12,14 +12,15 @@
 //!    missing, the read back `Equal`, and no other loaded company's mark moved
 //!    nor the set of loaded companies changed: `posted_verified`, through
 //!    `StockItemReadBackBasis::verify`.
-//! 4. Anything else: `reconciliation_required`, with one static reason for
-//!    each cause found.
+//! 4. Anything else: `reconciliation_required`, with one [`Reason`] for each
+//!    cause found.
 //!
 //! A later call never verifies: only counters are on file, which cannot show
 //! the answer's status or line errors. So a batch whose read-back failed at
 //! post time, or whose answer was lost, stays non-terminal and its name stays
 //! held until row 1381-B adds a rule. The five other terminal states rest on
 //! ledger-only evidence or the unmeasured ALTERID rule, and are never given.
+use super::super::super::master_tools::verdict::reasons;
 use super::super::{is_canonical_guid, MasterMark, MasterVerdictState};
 use super::{BasisRefusal, Journal, StockItemBatch, StockItemReadBackBasis};
 use crate::tally::stock_item_create::StockItemCatalogue;
@@ -27,6 +28,36 @@ use crate::tally::stock_item_verified::{ReadBackVerdict, StockItemImportOutcome}
 use crate::tally::VerifiedCompanyIdentity;
 use std::collections::BTreeMap;
 use std::path::Path;
+
+reasons! {
+    /// Each cause the stock-item judge can give (#2716).
+    Reason,
+    MastersUnconfirmed = "masters_unconfirmed",
+    PreImageUnreadable = "pre_image_unreadable",
+    LaterCallDoesNotVerify = "later_call_does_not_verify",
+    AnswerNotParsed = "answer_not_parsed",
+    TallyReportedFailure = "tally_reported_failure",
+    TallyReportedAltered = "tally_reported_altered",
+    CountersNotClean = "counters_not_clean",
+    CountersNotReported = "counters_not_reported",
+    TargetMarkNotRecorded = "target_mark_not_recorded",
+    TargetMarkUnmoved = "target_mark_unmoved",
+    TargetMarkMovedBack = "target_mark_moved_back",
+    TargetMarkMovedMoreThanOnce = "target_mark_moved_more_than_once",
+    OtherCompanyMarkMoved = "other_company_mark_moved",
+    CompanyScopeChanged = "company_scope_changed",
+    CompanyIdentityChanged = "company_identity_changed",
+    PreImageOfAnotherCompany = "pre_image_of_another_company",
+    BatchRecordNotReadable = "batch_record_not_readable",
+    EarlierItemMissing = "earlier_item_missing",
+    EarlierItemChanged = "earlier_item_changed",
+    ItemDiffers = "item_differs",
+    ItemNotFoundOnce = "item_not_found_once",
+    ItemNotNew = "item_not_new",
+    ReadOfAnotherCompany = "read_of_another_company",
+    ItemGuidNotCanonical = "item_guid_not_canonical",
+    ItemNotVerified = "item_not_verified",
+}
 
 /// Tally's answer to the Create, as the judging call holds it.
 #[derive(Clone, Debug)]
@@ -46,15 +77,15 @@ enum Outcome {
     Open,
 }
 
-/// What the judge decided, with static reasons (none when verified).
+/// What the judge decided, with its reasons (none when verified).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::agent::agent_import) struct StockJudgement {
     outcome: Outcome,
-    reasons: Vec<&'static str>,
+    reasons: Vec<Reason>,
 }
 
 impl StockJudgement {
-    fn open(reasons: Vec<&'static str>) -> Self {
+    fn open(reasons: Vec<Reason>) -> Self {
         let outcome = Outcome::Open;
         Self { outcome, reasons }
     }
@@ -74,8 +105,9 @@ impl StockJudgement {
         }
     }
 
-    pub(in crate::agent::agent_import) fn reasons(&self) -> &[&'static str] {
-        &self.reasons
+    /// The reasons as the answer and the journal write them, in the order found.
+    pub(in crate::agent::agent_import) fn reasons(&self) -> Vec<&'static str> {
+        self.reasons.iter().map(|reason| reason.as_str()).collect()
     }
 }
 
@@ -117,7 +149,7 @@ impl StockReadBack {
         let company = self.company_guid.as_str();
         let unconfirmed = StockJudgement {
             outcome: Outcome::Unconfirmed,
-            reasons: vec!["masters_unconfirmed"],
+            reasons: vec![Reason::MastersUnconfirmed],
         };
         // Rule 1.
         let Some((Some(at_binding), Some(now), catalogue)) = fresh
@@ -131,28 +163,30 @@ impl StockReadBack {
         };
         // Rule 2.
         if let Err(BasisRefusal::PreImage(_)) = self.basis {
-            return StockJudgement::open(vec!["pre_image_unreadable"]);
+            return StockJudgement::open(vec![Reason::PreImageUnreadable]);
         }
         let mut reasons = Vec::new();
         reasons.extend(match answer {
-            Answer::Later => Some("later_call_does_not_verify"),
-            Answer::Posted(None) => Some("answer_not_parsed"),
+            Answer::Later => Some(Reason::LaterCallDoesNotVerify),
+            Answer::Posted(None) => Some(Reason::AnswerNotParsed),
             Answer::Posted(Some(outcome)) => match outcome {
                 StockItemImportOutcome::CountersClean(_) => None,
-                StockItemImportOutcome::ApplicationFailure => Some("tally_reported_failure"),
-                StockItemImportOutcome::AlteredExisting { .. } => Some("tally_reported_altered"),
-                StockItemImportOutcome::NotClean { .. } => Some("counters_not_clean"),
-                StockItemImportOutcome::Unreported => Some("counters_not_reported"),
+                StockItemImportOutcome::ApplicationFailure => Some(Reason::TallyReportedFailure),
+                StockItemImportOutcome::AlteredExisting { .. } => {
+                    Some(Reason::TallyReportedAltered)
+                }
+                StockItemImportOutcome::NotClean { .. } => Some(Reason::CountersNotClean),
+                StockItemImportOutcome::Unreported => Some(Reason::CountersNotReported),
             },
         });
         // M: the company's mark after, less its mark at the aim read.
         let stored = by_company(&self.stored);
         reasons.extend(
             match stored.as_ref().and_then(|stored| stored.get(company)) {
-                None => Some("target_mark_not_recorded"),
-                Some(before) if after == *before => Some("target_mark_unmoved"),
-                Some(before) if after < *before => Some("target_mark_moved_back"),
-                Some(before) if after - before > 1 => Some("target_mark_moved_more_than_once"),
+                None => Some(Reason::TargetMarkNotRecorded),
+                Some(before) if after == *before => Some(Reason::TargetMarkUnmoved),
+                Some(before) if after < *before => Some(Reason::TargetMarkMovedBack),
+                Some(before) if after - before > 1 => Some(Reason::TargetMarkMovedMoreThanOnce),
                 Some(_) => None,
             },
         );
@@ -162,10 +196,10 @@ impl StockReadBack {
                 if (stored.iter()).any(|(guid, mark)| {
                     guid != company && (now[guid] != *mark || at_binding[guid] != *mark)
                 }) {
-                    reasons.push("other_company_mark_moved");
+                    reasons.push(Reason::OtherCompanyMarkMoved);
                 }
             }
-            _ => reasons.push("company_scope_changed"),
+            _ => reasons.push(Reason::CompanyScopeChanged),
         }
         let basis = match &self.basis {
             Ok(basis) => basis,
@@ -180,8 +214,8 @@ impl StockReadBack {
             .collect();
         for (guid, alter_id) in basis.pre_image() {
             let cause = match read.get(guid) {
-                None => "earlier_item_missing",
-                Some(now) if now != alter_id => "earlier_item_changed",
+                None => Reason::EarlierItemMissing,
+                Some(now) if now != alter_id => Reason::EarlierItemChanged,
                 Some(_) => continue,
             };
             if !reasons.contains(&cause) {
@@ -191,10 +225,10 @@ impl StockReadBack {
         // B.
         reasons.extend(match basis.read_back(catalogue) {
             ReadBackVerdict::Equal(_) => None,
-            ReadBackVerdict::Differs { .. } => Some("item_differs"),
-            ReadBackVerdict::NotFoundOnce { .. } => Some("item_not_found_once"),
-            ReadBackVerdict::NotNew => Some("item_not_new"),
-            ReadBackVerdict::OtherCompany => Some("read_of_another_company"),
+            ReadBackVerdict::Differs { .. } => Some(Reason::ItemDiffers),
+            ReadBackVerdict::NotFoundOnce { .. } => Some(Reason::ItemNotFoundOnce),
+            ReadBackVerdict::NotNew => Some(Reason::ItemNotNew),
+            ReadBackVerdict::OtherCompany => Some(Reason::ReadOfAnotherCompany),
         });
         // Rule 3: only with a clean answer in hand and no cause found.
         let (Answer::Posted(Some(outcome)), true) = (answer, reasons.is_empty()) else {
@@ -205,8 +239,8 @@ impl StockReadBack {
                 outcome: Outcome::Verified(item.guid().to_ascii_lowercase()),
                 reasons: Vec::new(),
             },
-            Ok(_) => StockJudgement::open(vec!["item_guid_not_canonical"]),
-            Err(_) => StockJudgement::open(vec!["item_not_verified"]),
+            Ok(_) => StockJudgement::open(vec![Reason::ItemGuidNotCanonical]),
+            Err(_) => StockJudgement::open(vec![Reason::ItemNotVerified]),
         }
     }
 }
@@ -224,19 +258,19 @@ fn by_company(marks: &[MasterMark]) -> Option<BTreeMap<String, u64>> {
 }
 
 /// The reason a basis refusal gives (the pre-image's is rule 2's).
-fn basis_reason(refusal: &BasisRefusal) -> &'static str {
+fn basis_reason(refusal: &BasisRefusal) -> Reason {
     match refusal {
         BasisRefusal::OtherCompanyName
         | BasisRefusal::OtherCompanyGuid
         | BasisRefusal::OtherCompanyNumber
-        | BasisRefusal::OtherBooksFrom => "company_identity_changed",
-        BasisRefusal::BeforeOfOtherCompany => "pre_image_of_another_company",
-        BasisRefusal::PreImage(_) => "pre_image_unreadable",
+        | BasisRefusal::OtherBooksFrom => Reason::CompanyIdentityChanged,
+        BasisRefusal::BeforeOfOtherCompany => Reason::PreImageOfAnotherCompany,
+        BasisRefusal::PreImage(_) => Reason::PreImageUnreadable,
         BasisRefusal::NoBatch
         | BasisRefusal::NoIntent
         | BasisRefusal::NotRebuilt(_)
         | BasisRefusal::NotRendered(_)
         | BasisRefusal::DigestMismatch
-        | BasisRefusal::RequestDigestMismatch => "batch_record_not_readable",
+        | BasisRefusal::RequestDigestMismatch => Reason::BatchRecordNotReadable,
     }
 }

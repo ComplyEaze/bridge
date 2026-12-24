@@ -5,11 +5,11 @@ use super::super::approval::{
 };
 use super::super::master_post::MasterPostRequest;
 use super::*;
-use crate::agent::failure_code::{
-    stock_item_outcome_code, stock_item_read_back_code, ImportApprovalCode,
-};
+use crate::agent::failure_code::ImportApprovalCode;
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
-use crate::tally::approved_import::{Answered, ApprovedImport, PostKind, StockItemDialogRefusal};
+use crate::tally::approved_import::{
+    Answered, ApprovedImport, DialogRefusal, PostKind, StockItemDialogRefusal,
+};
 use crate::tally::ledger_create_item::{
     AdmittedDutyHead, AdmittedLedgerKind, PartySide, VerifiedGstin,
 };
@@ -788,7 +788,7 @@ fn shown_read_back(shown: &StockItemDraft<'_>, fresh: &StockItemCatalogue) -> Re
 }
 
 #[test]
-fn successful_outcome_and_equal_readback_have_no_refusal_code() {
+fn the_captured_create_answer_is_clean_and_its_read_back_equal() {
     let parsed = parse_import_outcome(&stock_decode(STOCK_CREATE_ANSWER))
         .expect("the captured Create answer parses");
     let outcome = StockItemImportOutcome::of(&parsed);
@@ -799,9 +799,6 @@ fn successful_outcome_and_equal_readback_have_no_refusal_code() {
     let after = stock_catalogue(STOCK_COMPANY, &stock_decode(STOCK_AFTER_MARKED));
     let verdict = shown_read_back(&shown, &after);
     assert!(matches!(verdict, ReadBackVerdict::Equal(_)));
-
-    assert_eq!(stock_item_outcome_code(&outcome), None);
-    assert_eq!(stock_item_read_back_code(&verdict), None);
 }
 
 #[tokio::test]
@@ -845,7 +842,9 @@ async fn a_confirmed_stock_item_draft_is_approved_for_the_create_it_was_shown() 
 
 /// The answer of a stock dialog asked in a scripted scope, and when it was
 /// given.
-async fn stock_answer(asked: PendingPostApproval) -> (Result<ApprovedImport, String>, Answered) {
+async fn stock_answer(
+    asked: PendingPostApproval,
+) -> (Result<ApprovedImport, DialogRefusal>, Answered) {
     asked
         .answer_within(std::time::Duration::from_secs(120))
         .await
@@ -888,14 +887,20 @@ async fn a_declined_or_unscoped_stock_item_dialog_makes_no_approval() {
         })
         .await;
     let declined = stock_answer(asked).await.0.err();
-    assert_eq!(declined.as_deref(), Some("master_approval_declined"));
+    assert_eq!(
+        declined,
+        Some(DialogRefusal::StockItem(StockItemDialogRefusal::Declined))
+    );
     assert_eq!(recording.stock_items(), [STOCK_ITEM_PREVIEW]);
 
     let unscoped = stock_answer(shown().ask(stock_marks(), stock_batch()).into_parts().1)
         .await
         .0
         .err();
-    assert_eq!(unscoped.as_deref(), Some("master_approval_declined"));
+    assert_eq!(
+        unscoped,
+        Some(DialogRefusal::StockItem(StockItemDialogRefusal::Declined))
+    );
 }
 
 #[tokio::test]
@@ -1322,25 +1327,5 @@ async fn a_held_stock_item_dialog_is_approved_or_refused_by_its_answer() {
             assert_eq!(kept.code(), "master_approval_declined");
             assert!(matches!(approvals.begin(&batch), Begin::Ask(_)));
         }
-    }
-}
-
-/// Each refusal of the stock-item dialog is stamped as the ledger dialog's
-/// code for the same answer.
-#[test]
-fn each_stock_item_dialog_refusal_has_the_ledger_dialogs_code() {
-    for (refusal, code) in [
-        (StockItemDialogRefusal::Declined, "master_approval_declined"),
-        (
-            StockItemDialogRefusal::Unavailable,
-            "master_approval_unavailable",
-        ),
-        (
-            StockItemDialogRefusal::TimedOut,
-            "master_approval_timed_out",
-        ),
-        (StockItemDialogRefusal::TooLarge, "master_review_too_large"),
-    ] {
-        assert_eq!(refusal.code(), code);
     }
 }

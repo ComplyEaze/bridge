@@ -61,7 +61,7 @@ fn placeholder() -> HsnRow {
     }
 }
 
-fn ledger(rows: Vec<HsnRow>) -> Result<HsnRows, &'static str> {
+fn ledger(rows: Vec<HsnRow>) -> Result<HsnRows, InvoiceReadCode> {
     Ok(Some(rows))
 }
 
@@ -147,7 +147,7 @@ fn the_company_object_answer_carries_the_company_code_and_its_settings() {
             &utf16(COMPANY_OBJECT),
             "00000000-0000-0000-0000-000000000000"
         ),
-        Err("invoice_company_object_mismatch")
+        Err(InvoiceReadCode::CompanyObjectMismatch)
     );
 }
 
@@ -295,7 +295,7 @@ fn a_row_shape_not_measured_is_refused_as_such() {
     );
     assert_eq!(
         resolve_hsn(
-            &Err("invoice_read_field_repeated"),
+            &Err(InvoiceReadCode::FieldRepeated),
             Some(&top_chain()),
             None,
             &firm,
@@ -491,7 +491,7 @@ fn the_group_parser_binds_names_and_refuses_a_listing_it_cannot_trust() {
     assert!(groups.values().all(Option::is_none));
     assert_eq!(
         parse_group_hsn(&answer, "00000000-0000-0000-0000-000000000000"),
-        Err("invoice_group_hsn_company_mismatch")
+        Err(InvoiceReadCode::GroupHsnCompanyMismatch)
     );
     // Edit: the listing with every group removed.
     let first = answer.find("<GROUP NAME=").unwrap();
@@ -499,14 +499,14 @@ fn the_group_parser_binds_names_and_refuses_a_listing_it_cannot_trust() {
     let empty = format!("{}{}", &answer[..first], &answer[last..]);
     assert_eq!(
         parse_group_hsn(&empty, LAB_GUID),
-        Err("invoice_group_hsn_listing_empty")
+        Err(InvoiceReadCode::GroupHsnListingEmpty)
     );
     // Edit: the first group twice.
     let end = first + answer[first..].find("</GROUP>").unwrap() + "</GROUP>".len();
     let twice = format!("{}{}", &answer[..end], &answer[first..]);
     assert_eq!(
         parse_group_hsn(&twice, LAB_GUID),
-        Err("invoice_group_hsn_name_repeated")
+        Err(InvoiceReadCode::GroupHsnNameRepeated)
     );
 }
 
@@ -770,7 +770,7 @@ fn the_company_gst_setting_is_on_only_for_yes_and_off_only_for_no() {
         assert_eq!(read(&answer.replace(element, edit)), Ok(gst), "{edit}");
     }
     let twice = answer.replace(element, &format!("{element}{element}"));
-    assert_eq!(read(&twice), Err("invoice_read_field_repeated"));
+    assert_eq!(read(&twice), Err(InvoiceReadCode::FieldRepeated));
 }
 
 // The tests below hold what the mutation record for this module found no test
@@ -779,8 +779,8 @@ fn the_company_gst_setting_is_on_only_for_yes_and_off_only_for_no() {
 /// Each refusal code is one the response has advice for, and its own advice.
 #[test]
 fn each_refusal_code_has_its_own_advice() {
-    let unresolved = crate::agent::refusal_remediation(UNRESOLVED);
-    let not_measured = crate::agent::refusal_remediation(NOT_MEASURED);
+    let unresolved = crate::agent::refusal_remediation(UNRESOLVED.as_str());
+    let not_measured = crate::agent::refusal_remediation(NOT_MEASURED.as_str());
     assert!(unresolved.is_some() && not_measured.is_some());
     assert_ne!(unresolved, not_measured);
 }
@@ -864,7 +864,7 @@ fn the_company_row_is_read_whole_or_refused() {
     let twice = answer.replace(open, &format!("{open}{date}"));
     assert_eq!(
         parse_company_hsn(&twice, LAB_GUID),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
     // Edit: a classification named in the row.
     let unnamed = "<HSNCLASSIFICATIONNAME TYPE=\"String\"></HSNCLASSIFICATIONNAME>";
@@ -911,7 +911,7 @@ fn the_company_object_is_one_company_bound_by_its_guid() {
     assert!(parse_company_hsn(&answer, &LAB_GUID.to_uppercase()).is_ok());
     assert_eq!(
         parse_company_hsn(&utf16(GROUPS), LAB_GUID),
-        Err("invoice_company_object_absent")
+        Err(InvoiceReadCode::CompanyObjectAbsent)
     );
     // Edit: the company twice.
     let start = answer.find("<COMPANY NAME=").unwrap();
@@ -919,14 +919,14 @@ fn the_company_object_is_one_company_bound_by_its_guid() {
     let twice = format!("{}{}", &answer[..end], &answer[start..]);
     assert_eq!(
         parse_company_hsn(&twice, LAB_GUID),
-        Err("invoice_company_object_absent")
+        Err(InvoiceReadCode::CompanyObjectAbsent)
     );
     // Edit: the GUID removed.
     let guid = format!("<GUID TYPE=\"String\">{LAB_GUID}</GUID>");
     assert_eq!(answer.matches(&guid).count(), 1);
     assert_eq!(
         parse_company_hsn(&answer.replace(&guid, ""), LAB_GUID),
-        Err("invoice_company_object_mismatch")
+        Err(InvoiceReadCode::CompanyObjectMismatch)
     );
 }
 
@@ -945,14 +945,14 @@ fn the_group_parser_reads_each_group_or_refuses_under_its_own_code() {
     let bound = format!("<BRIDGECOMPANYGUID TYPE=\"String\">{LAB_GUID}</BRIDGECOMPANYGUID>");
     assert_eq!(
         parse_group_hsn(&answer.replacen(&bound, "", 1), LAB_GUID),
-        Err("invoice_group_hsn_company_mismatch")
+        Err(InvoiceReadCode::GroupHsnCompanyMismatch)
     );
     // Edit: the first group's name removed.
     let first = "<GROUP NAME=\"Bank Accounts\"";
     assert_eq!(answer.matches(first).count(), 1);
     assert_eq!(
         parse_group_hsn(&answer.replace(first, "<GROUP"), LAB_GUID),
-        Err("invoice_group_hsn_row_unnamed")
+        Err(InvoiceReadCode::GroupHsnRowUnnamed)
     );
     // Edit: the collection renamed.
     let renamed = answer
@@ -960,7 +960,7 @@ fn the_group_parser_reads_each_group_or_refuses_under_its_own_code() {
         .replace("</COLLECTION>", "</LISTING>");
     assert_eq!(
         parse_group_hsn(&renamed, LAB_GUID),
-        Err("invoice_read_collection_absent")
+        Err(InvoiceReadCode::CollectionAbsent)
     );
     // Edit: the sub-group's code twice.
     let listing = utf16(GROUPS_HSN);

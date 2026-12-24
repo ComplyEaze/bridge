@@ -531,7 +531,7 @@ fn the_control_is_every_purchase_class_guid_of_the_number_read() {
             ]),
             InvoiceClass::Purchase
         ),
-        Err("invoice_number_row_guid_missing")
+        Err(crate::agent::failure_code::InvoiceReadCode::NumberRowGuidMissing)
     );
     // A row of another class needs no GUID: it is no part of the control.
     assert_eq!(
@@ -573,7 +573,7 @@ fn the_control_of_a_captured_number_read_is_its_class_rows_guids() {
     );
     assert_eq!(
         class_guids(xml, InvoiceClass::Purchase),
-        Err("invoice_number_class_unread")
+        Err(crate::agent::failure_code::InvoiceReadCode::NumberClassUnread)
     );
 }
 
@@ -676,7 +676,10 @@ fn a_month_too_large_or_too_slow_refuses_as_not_checked_and_another_failure_stay
             ) {
                 InvoiceAdmission::Refused(refusals) => {
                     assert_eq!(refusals.len(), 1, "{code}");
-                    assert_eq!(refusals[0].code, "purchase_supplier_bills_not_checked");
+                    assert_eq!(
+                        refusals[0].code.as_str(),
+                        "purchase_supplier_bills_not_checked"
+                    );
                     assert_eq!(
                         refusals[0].detail,
                         RefusalDetail::Value(format!(

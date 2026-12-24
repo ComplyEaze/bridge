@@ -1,0 +1,15 @@
+src-tauri/src/agent.rs
+src-tauri/src/agent_audit_run.rs
+src-tauri/src/agent_bank_statement.rs
+src-tauri/src/agent_delivery.rs
+src-tauri/src/agent_ledgers.rs
+src-tauri/src/agent_masters.rs
+src-tauri/src/agent_presence.rs
+src-tauri/src/agent_protocol.rs
+src-tauri/src/agent_statement_tie_out.rs
+src-tauri/src/agent_stock_summary.rs
+src-tauri/src/agent_tests.rs
+src-tauri/src/agent_voucher_bank_allocations_tests.rs
+src-tauri/src/agent_voucher_goods_lines_tests.rs
+src-tauri/src/agent_voucher_parse.rs
+reviewer: lamemustafa

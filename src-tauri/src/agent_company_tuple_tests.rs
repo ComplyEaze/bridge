@@ -104,3 +104,125 @@ async fn malformed_observed_company_numbers_never_authorize_scoped_reads() {
         }
     }
 }
+
+/// The company list captured from Tally after a year-end split: both parts of the split company
+/// are listed, under one GUID (reference §9.11b).
+const AFTER_SPLIT: &str = include_str!(
+    "../crates/bridge-tally-protocol/tests/fixtures/company_identity_fields_after_split.utf8.xml"
+);
+const LATER_PART: &str = "BRIDGE PROBE B SANDBOX - (from 1-Apr-26)";
+
+/// The GUID both parts carry, read from the row of the later part.
+fn split_guid() -> String {
+    let companies = bridge_tally_protocol::parse_companies_from_collection(AFTER_SPLIT).unwrap();
+    let later = companies
+        .iter()
+        .find(|company| company.name == LATER_PART)
+        .unwrap();
+    later.guid.clone().unwrap()
+}
+
+/// `AFTER_SPLIT` without the row of the part named: the list once the user has closed that part.
+fn split_list_without(name: &str) -> String {
+    let start = AFTER_SPLIT
+        .find(&format!("<COMPANY NAME=\"{name}\""))
+        .unwrap();
+    let end = start + AFTER_SPLIT[start..].find("</COMPANY>").unwrap() + "</COMPANY>".len();
+    format!("{}{}", &AFTER_SPLIT[..start], &AFTER_SPLIT[end..])
+}
+
+/// A read of a company split by year, with both parts open, says what to do about it (#2768), and
+/// what it tells the reader to look at in `list_companies` is there.
+#[tokio::test]
+async fn a_read_with_both_parts_of_a_split_company_open_names_the_next_step() {
+    let companies = bridge_tally_protocol::parse_companies_from_collection(AFTER_SPLIT).unwrap();
+    let split_guid = split_guid();
+    let parts = companies
+        .iter()
+        .filter(|company| company.guid.as_deref() == Some(split_guid.as_str()))
+        .map(|company| company_json(company, &companies))
+        .map(|row| {
+            (
+                row["identity_state"].as_str().unwrap().to_string(),
+                row["name"].as_str().unwrap().to_string(),
+                row["company_number"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let ambiguous = "ambiguous_duplicate_guid".to_string();
+    assert_eq!(
+        parts,
+        [
+            (
+                ambiguous.clone(),
+                "BRIDGE PROBE B SANDBOX".to_string(),
+                "100005".to_string()
+            ),
+            (ambiguous, LATER_PART.to_string(), "100014".to_string()),
+        ]
+    );
+
+    for (tool, args) in [
+        (
+            "vouchers",
+            json!({"company_guid":split_guid,"from":"20260801","to":"20260801"}),
+        ),
+        (
+            "validate_masters",
+            json!({"company_guid":split_guid,"ledgers":["Cash"]}),
+        ),
+    ] {
+        let list = ScenarioPlan::new(Fixture::SyntheticXml(AFTER_SPLIT.to_string()))
+            .with_encoding(WireEncoding::Utf16Le);
+        let status = ScenarioPlan::new(Fixture::ProductStatus(ProductStatus::TallyPrime));
+        let simulator =
+            SequenceSimulator::spawn(vec![list.clone(), status.clone(), list, status]).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let response = identity_tests::server(simulator.address(), directory.path())
+            .call_tool(tool, args)
+            .await;
+        assert_eq!(response["isError"], true, "{tool}");
+        let error = &response["structuredContent"]["result"]["error"];
+        assert_eq!(error["code"], "company_identity_ambiguous", "{tool}");
+        let step = error["remediation"].as_str().expect("a next step");
+        for part in [
+            "split by year",
+            "ambiguous_duplicate_guid",
+            "company_number",
+            "Ask the user which one they mean, and to close the others with this company_guid in Tally",
+            "the company it was prepared for",
+            "call list_companies again, and repeat the request only if",
+        ] {
+            assert!(step.contains(part), "{tool} {part}: {step}");
+        }
+        assert_eq!(
+            simulator.finish().unwrap().len(),
+            4,
+            "{tool}: only the company admission read is allowed"
+        );
+    }
+}
+
+/// The step works: with either part closed, the same GUID is admitted as the part left open. The
+/// list with one part closed is the capture with that row taken out, not a second capture.
+#[tokio::test]
+async fn closing_either_part_of_a_split_company_admits_the_other() {
+    for (closed, left, books_from) in [
+        ("BRIDGE PROBE B SANDBOX", LATER_PART, "20260401"),
+        (LATER_PART, "BRIDGE PROBE B SANDBOX", "20250401"),
+    ] {
+        let list = ScenarioPlan::new(Fixture::SyntheticXml(split_list_without(closed)))
+            .with_encoding(WireEncoding::Utf16Le);
+        let status = ScenarioPlan::new(Fixture::ProductStatus(ProductStatus::TallyPrime));
+        let simulator =
+            SequenceSimulator::spawn(vec![list.clone(), status.clone(), list, status]).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let (company, _, _) = identity_tests::server(simulator.address(), directory.path())
+            .verified_company(&split_guid())
+            .await
+            .unwrap_or_else(|failure| panic!("{left}: {failure:?}"));
+        assert_eq!(company.name, left);
+        assert_eq!(company.books_from.as_deref(), Some(books_from));
+        simulator.finish().unwrap();
+    }
+}

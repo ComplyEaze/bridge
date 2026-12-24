@@ -1,6 +1,7 @@
 //! Observe real preparation records while injecting stdout failures.
 use super::*;
 use crate::agent::agent_protocol::{finish_response, serve_stdio};
+use crate::agent::failure_code::{FailureCode, ProtocolCode, ToolRequestCode};
 use std::{
     io,
     path::{Path, PathBuf},
@@ -94,9 +95,9 @@ impl AsyncWrite for Writer {
 #[tokio::test]
 async fn delivery_failures_leave_preparation_without_claiming_a_completed_write() {
     for (limit, flush_fails, error) in [
-        (Some(0), false, "stdio_write_failed"),
-        (Some(7), false, "stdio_write_failed"),
-        (None, true, "stdio_flush_failed"),
+        (Some(0), false, ProtocolCode::StdioWriteFailed),
+        (Some(7), false, ProtocolCode::StdioWriteFailed),
+        (None, true, ProtocolCode::StdioFlushFailed),
     ] {
         let directory = tempfile::tempdir().unwrap();
         let server = server(directory.path());
@@ -116,7 +117,7 @@ async fn delivery_failures_leave_preparation_without_claiming_a_completed_write(
                 true
             )
             .await,
-            Err(error.to_string())
+            Err(error.into())
         );
         {
             let history = server.evidence.lock().unwrap();
@@ -194,7 +195,7 @@ async fn delivery_completion_failure_stops_before_another_tool_dispatch() {
             &mut writer
         )
         .await,
-        Err("egress_record_write_failed".into())
+        Err(EgressCode::RecordWriteFailed.into())
     );
     assert_eq!(
         evidence.lock().unwrap().records.len(),
@@ -230,7 +231,7 @@ async fn delivery_preparation_failure_releases_no_tool_response() {
             true
         )
         .await,
-        Err("egress_record_write_failed".into())
+        Err(EgressCode::RecordWriteFailed.into())
     );
     assert!(writer.bytes.is_empty());
 }
@@ -247,8 +248,34 @@ async fn late_receipt(structured: Value) -> Value {
     .await
 }
 
+/// The receipt of a JSON-RPC error whose message is `message`. A failed call is handed to
+/// `finish_response` as a declared code, so other text cannot be passed that way; the receipt's own
+/// reading of a message is asked directly.
+fn receipt_of_message(message: &str) -> Value {
+    let directory = tempfile::tempdir().unwrap();
+    let server = server(directory.path());
+    let response = json!({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":message}});
+    let egress = EgressContext {
+        evidence: None,
+        tool: "vouchers".into(),
+        args_sha256: sha256_hex(b"vouchers"),
+        company_guid: None,
+        request_trail: None,
+    };
+    server
+        .append_framed_egress(egress, &response, &format!("{response}\n"))
+        .unwrap();
+    let path = directory.path().join("agent-egress.jsonl");
+    let line = fs::read_to_string(&path).unwrap();
+    assert!(!line.contains("Private"), "{line}");
+    let events = records(&path);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["record_type"], "response_prepared");
+    events[0].clone()
+}
+
 /// [`late_receipt`] for a whole call result, a JSON-RPC error included.
-async fn late_receipt_for(result: Result<Value, String>) -> Value {
+async fn late_receipt_for(result: Result<Value, FailureCode>) -> Value {
     let directory = tempfile::tempdir().unwrap();
     let server = server(directory.path());
     let path = directory.path().join("agent-egress.jsonl");
@@ -272,7 +299,7 @@ async fn late_receipt_for(result: Result<Value, String>) -> Value {
             true
         )
         .await,
-        Err("stdio_write_failed".to_string())
+        Err(ProtocolCode::StdioWriteFailed.into())
     );
     let line = fs::read_to_string(&path).unwrap();
     assert!(!line.contains("Private"), "{line}");
@@ -385,9 +412,9 @@ async fn a_late_response_keeps_only_its_whitelisted_error_in_the_receipt() {
     );
 
     // A JSON-RPC error keeps its message, which is its code, and only a code.
-    let receipt = late_receipt_for(Err("request_cancelled".to_string())).await;
+    let receipt = late_receipt_for(Err(ToolRequestCode::RequestCancelled.into())).await;
     assert_eq!(receipt["error"], json!({"code": "request_cancelled"}));
-    let receipt = late_receipt_for(Err("Private text".to_string())).await;
+    let receipt = receipt_of_message("Private text");
     assert!(receipt.get("error").is_none(), "{receipt}");
 
     // An error whose code is not a code is not kept at all.
@@ -476,7 +503,7 @@ async fn a_rule_code_or_an_argument_code_is_kept_and_no_other_text_is() {
         "SPECIFIED-missing-figure",
         "argument_invalid:test",
         "argument_invalid:proposals_sha256",
-        "summary_group_unresolved:no_placements",
+        "verification_incomplete:window_not_corroborated",
         "company_guid_required",
     ];
     for code in codes {
@@ -488,7 +515,7 @@ async fn a_rule_code_or_an_argument_code_is_kept_and_no_other_text_is() {
             json!({"code": code, "cause": code}),
             "{code}"
         );
-        let receipt = late_receipt_for(Err(code.to_string())).await;
+        let receipt = receipt_of_message(code);
         assert_eq!(receipt["error"], json!({"code": code}), "{code}");
     }
     let long_rule = format!("C1-{}", "a".repeat(62));
@@ -553,7 +580,7 @@ async fn a_rule_code_or_an_argument_code_is_kept_and_no_other_text_is() {
             json!({"code": "audit_test_refused"}),
             "{text}"
         );
-        let receipt = late_receipt_for(Err(text.to_string())).await;
+        let receipt = receipt_of_message(text);
         assert!(receipt.get("error").is_none(), "{text}: {receipt}");
     }
 }
@@ -614,9 +641,10 @@ fn every_rule_code_the_tax_audit_crate_emits_is_listed() {
     }
 }
 
-/// Every `argument_invalid:<name>` the bridge's sources write, and every name
-/// a refusal could carry after its colon, is kept in a receipt: the closed set
-/// drops only names no refusal writes.
+/// Every `argument_invalid:<name>` the bridge's sources write with the name in
+/// place, as that text or as an `ArgumentRefusal::Invalid("<name>")`, and every
+/// name in the closed set, is kept in a receipt. A name passed in a variable is
+/// not seen here.
 #[test]
 fn every_argument_code_the_sources_write_is_kept_in_the_receipt() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -631,7 +659,11 @@ fn every_argument_code_the_sources_write_is_kept_in_the_receipt() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
-        for tail in text.split("\"argument_invalid:").skip(1) {
+        let typed = text
+            .split("ArgumentRefusal::Invalid(")
+            .skip(1)
+            .filter_map(|tail| tail.trim_start().strip_prefix('"'));
+        for tail in text.split("\"argument_invalid:").skip(1).chain(typed) {
             let name = tail.split('"').next().unwrap();
             if !name.is_empty() && !name.contains('{') {
                 written.insert(name.to_string());
@@ -649,6 +681,97 @@ fn every_argument_code_the_sources_write_is_kept_in_the_receipt() {
         let code = format!("argument_invalid:{name}");
         assert_eq!(receipt_code(&json!(code)), Some(json!(code)), "{code}");
     }
+}
+
+/// bridge#2763: every other code the sources write whole with a name after its
+/// colon is kept as well: `verification_incomplete:window_not_corroborated`,
+/// and the causes the protocol crate's readers name a field in. Every Rust
+/// file under the `src` of the package and of its crates is read, test files
+/// aside. The tax-audit crate is not: its refusals are the codes in capitals,
+/// which have a test of their own, and its texts of this shape are evidence
+/// references. A code put together with `format!` is not seen here; the one
+/// such code outside the argument refusals, `limit_setting_invalid:`, stops the
+/// server before it can write a receipt.
+#[test]
+fn every_whole_code_with_a_name_the_sources_write_is_kept_in_the_receipt() {
+    let is_part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    };
+    let package = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut directories = vec![package.join("src")];
+    for entry in std::fs::read_dir(package.join("crates")).unwrap() {
+        let member = entry.unwrap().path();
+        let sources = member.join("src");
+        if !member.ends_with("bridge-tax-audit") && sources.is_dir() {
+            directories.push(sources);
+        }
+    }
+    let mut written = std::collections::BTreeSet::new();
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(&directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+                continue;
+            }
+            let file = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default();
+            if !file.ends_with(".rs") || file.ends_with("tests.rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for piece in text.split('"') {
+                if let Some((code, name)) = piece.split_once(':') {
+                    if is_part(code) && is_part(name) {
+                        written.insert(piece.to_string());
+                    }
+                }
+            }
+        }
+    }
+    for known in [
+        "verification_incomplete:window_not_corroborated",
+        "masters_row_field_invalid:master_id",
+        "stock_flag_invalid:is_integrated",
+        "company_features_setting_invalid:gst",
+    ] {
+        assert!(written.contains(known), "{known} not found: {written:?}");
+    }
+    for code in &written {
+        assert_eq!(receipt_code(&json!(code)), Some(json!(code)), "{code}");
+    }
+    // A name no source writes any more has no place on the list.
+    for name in NAMES_OUTSIDE_THE_SCHEMAS {
+        let suffix = format!(":{name}");
+        assert!(
+            written.iter().any(|code| code.ends_with(&suffix)),
+            "{name} is written by no source"
+        );
+    }
+}
+
+/// bridge#2763: a cause that names the field a reader could not read reaches
+/// the receipt beside its code, and a name on no list still does not.
+#[test]
+fn a_cause_that_names_a_field_is_kept_beside_its_code() {
+    let error =
+        |cause: &str| json!({"result": {"error": {"code": "masters_read_failed", "cause": cause}}});
+    assert_eq!(
+        receipt_error(&error("masters_row_field_invalid:master_id")),
+        Some(json!({
+            "code": "masters_read_failed",
+            "cause": "masters_row_field_invalid:master_id"
+        }))
+    );
+    assert_eq!(
+        receipt_error(&error("masters_row_field_invalid:synthetic_party")),
+        Some(json!({"code": "masters_read_failed"}))
+    );
 }
 
 mod request_trail_receipts {

@@ -31,7 +31,7 @@
 //! vouchers then pass the same admission as inline vouchers, so nothing here
 //! decides what is admitted.
 
-use super::failure_code::{BankStatementCode, ProposalsCode};
+use super::failure_code::{BankStatementCode, FailureCode, ProposalsCode};
 use super::*;
 use crate::local_files::local_disk_path::LocalDiskPath;
 use bridge_bank_statement::bank::Bank;
@@ -202,10 +202,10 @@ fn local_disk_path(args: &Value, key: &str) -> Result<LocalDiskPath, String> {
     LocalDiskPath::parse(required_string(args, key)?).map_err(|_| format!("argument_invalid:{key}"))
 }
 
-fn window_date(args: &Value, key: &str) -> Result<Option<Date>, String> {
+fn window_date(args: &Value, key: &'static str) -> Result<Option<Date>, ArgumentRefusal> {
     optional_string(args, key)?
         .map(|text| {
-            let date = normalized_date(&text).map_err(|code| code.as_str().to_string())?;
+            let date = normalized_date(&text).map_err(FailureCode::from)?;
             let compact = date.as_str();
             Date::parse_iso(&format!(
                 "{}-{}-{}",
@@ -213,7 +213,7 @@ fn window_date(args: &Value, key: &str) -> Result<Option<Date>, String> {
                 &compact[4..6],
                 &compact[6..]
             ))
-            .ok_or_else(|| format!("argument_invalid:{key}"))
+            .ok_or(ArgumentRefusal::Invalid(key))
         })
         .transpose()
 }
@@ -232,7 +232,7 @@ impl OwnedRequest {
     fn from_args(args: &Value) -> Result<Self, ToolFailure> {
         StatementChoices::validate_lists(args)?;
         let bank = Bank::from_name(required_string(args, "bank")?)
-            .ok_or_else(|| "argument_invalid:bank".to_string())?;
+            .ok_or(ArgumentRefusal::Invalid("bank"))?;
         let total_debits = optional_string(args, "total_debits")?;
         let total_credits = optional_string(args, "total_credits")?;
         let controls = Controls::parse_optional(
@@ -1000,7 +1000,7 @@ pub(super) fn load_proposals(
             id.strip_prefix("statement-")
                 .is_some_and(catalog::is_uuid_v4_lowercase)
         })
-        .ok_or_else(|| "argument_invalid:proposals_id".to_string())?;
+        .ok_or(ArgumentRefusal::Invalid("proposals_id"))?;
     let expected_sha256 = proposals_sha256
         .ok_or_else(|| ToolFailure::from(BankStatementCode::ProposalsSha256Required))?
         .as_str()
@@ -1010,7 +1010,7 @@ pub(super) fn load_proposals(
                     .bytes()
                     .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         })
-        .ok_or_else(|| "argument_invalid:proposals_sha256".to_string())?;
+        .ok_or(ArgumentRefusal::Invalid("proposals_sha256"))?;
     let path = data_dir
         .join(PROPOSALS_DIRECTORY)
         .join(format!("{proposals_id}.json"));
@@ -1333,7 +1333,7 @@ impl CsvRequest {
     fn from_args(args: &Value) -> Result<Self, ToolFailure> {
         StatementChoices::validate_lists(args)?;
         let controls_source = ControlsSource::parse(required_string(args, "controls_source")?)
-            .ok_or_else(|| "argument_invalid:controls_source".to_string())?;
+            .ok_or(ArgumentRefusal::Invalid("controls_source"))?;
         Ok(Self {
             statement_path: local_disk_path(args, "statement_path")?,
             figures: controls_source.figures(args)?,

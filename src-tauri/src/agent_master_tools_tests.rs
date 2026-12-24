@@ -13,14 +13,18 @@ use super::super::master_ledger::{
     read_pre_image, MasterVerdict, MasterVerdictState, VerdictItem, TEST_FAULTS,
 };
 use super::super::master_post::{TEST_LEDGER_INDEX, TEST_LEDGER_INDEX_AFTER_POST};
-use super::verdict::OrderCoverage;
-use super::verify::{judged_next_step, not_read_back_next_step, TEST_ORDER_COVERAGE};
+use super::verdict::{OrderCoverage, Reason};
+use super::verify::{
+    judged_next_step, not_read_back_next_step, PartyReadFailure, TEST_ORDER_COVERAGE,
+};
 use super::*;
 use crate::agent::failure_code::AgentSettingCode;
 use crate::agent::{master_writes_effective, MASTER_WRITES_PLACEHOLDER, MASTER_WRITES_SETTING_KEY};
 use crate::agent::{Posting, Redaction, Settings};
 use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
-use crate::tally::approved_import::{ApprovedImport, DispatchLicense};
+use crate::tally::approved_import::{
+    ApprovedImport, DialogRefusal, DispatchLicense, MastersDialogRefusal,
+};
 use crate::tally::VerifiedCompanyIdentity;
 use bridge_tally_core::master_binding::{absence_key, canonical_master_key};
 use bridge_tally_core::master_name_index::{IndexedMaster, MasterKind};
@@ -790,6 +794,143 @@ async fn every_refusal_of_a_ledger_input_reaches_the_caller_as_its_own_code() {
     assert!(!journal_path(directory.path()).exists());
 }
 
+/// Each refusal is the declared value, not only its text, and is told to the
+/// caller in that text. The published schema refuses an empty and an overlong
+/// name, an empty list and too long a list before these, so the values for
+/// them are held here.
+#[test]
+fn a_refused_ledger_input_is_its_declared_code() {
+    use LedgerInputError::{LedgerInvalid, LedgersInvalid, Refused};
+    let suspense = json!({"name": LEDGER, "kind": "suspense"});
+    let party = |gstin: &str| json!({"name": LEDGER, "kind": "party", "side": "sundry_debtors", "gstin": gstin});
+    let named = |name: &str| json!({"ledger": {"name": name, "kind": "suspense"}});
+    let duty =
+        |head: &str| json!({"ledger": {"name": LEDGER, "kind": "gst_duty", "duty_head": head}});
+    let many = (0..11)
+        .map(|index| json!({"name": format!("Batch Ledger {index:02}"), "kind": "suspense"}))
+        .collect::<Vec<_>>();
+    for (args, refused, text) in [
+        (
+            json!({"ledger": "text"}),
+            LedgerInvalid,
+            "argument_invalid:ledger",
+        ),
+        (
+            json!({"ledger": {"name": 5, "kind": "suspense"}}),
+            LedgerInvalid,
+            "argument_invalid:ledger",
+        ),
+        (
+            json!({"ledger": suspense, "ledgers": [suspense]}),
+            LedgersInvalid,
+            "argument_invalid:ledgers",
+        ),
+        (
+            json!({"ledgers": []}),
+            LedgersInvalid,
+            "argument_invalid:ledgers",
+        ),
+        (
+            json!({}),
+            Refused(MasterLedgerCode::LedgerRequired),
+            "ledger_required",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "bank"}}),
+            Refused(MasterLedgerCode::KindNotAdmitted),
+            "master_kind_not_admitted",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "suspense", "bill_wise": false}}),
+            Refused(MasterLedgerCode::FieldNotForKind),
+            "ledger_field_not_for_kind",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "party"}}),
+            Refused(MasterLedgerCode::PartySideRequired),
+            "party_side_required",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "party", "side": "both"}}),
+            Refused(MasterLedgerCode::PartySideInvalid),
+            "party_side_invalid",
+        ),
+        (
+            json!({"ledger": {"name": LEDGER, "kind": "gst_duty"}}),
+            Refused(MasterLedgerCode::GstDutyHeadRequired),
+            "gst_duty_head_required",
+        ),
+        (
+            duty("Nonsense"),
+            Refused(MasterLedgerCode::GstDutyHeadNotAdmitted),
+            "gst_duty_head_not_admitted",
+        ),
+        (
+            duty("CGST"),
+            Refused(MasterLedgerCode::GstDutyHeadNotAdmitted),
+            "gst_duty_head_not_admitted",
+        ),
+        (
+            named(""),
+            Refused(MasterLedgerCode::NameEmpty),
+            "master_name_empty",
+        ),
+        (
+            named("Caf\u{e9}"),
+            Refused(MasterLedgerCode::NameNotAscii),
+            "master_name_not_ascii",
+        ),
+        (
+            named("a\tb"),
+            Refused(MasterLedgerCode::NameControlCharacter),
+            "master_name_control_character",
+        ),
+        (
+            named(" lead"),
+            Refused(MasterLedgerCode::NameSurroundingWhitespace),
+            "master_name_surrounding_whitespace",
+        ),
+        (
+            named("a  b"),
+            Refused(MasterLedgerCode::NameRepeatedSpaces),
+            "master_name_repeated_spaces",
+        ),
+        (
+            named(&"a".repeat(100_000)),
+            Refused(MasterLedgerCode::NameTooLong),
+            "master_name_too_long",
+        ),
+        (
+            json!({"ledger": party("X")}),
+            Refused(MasterLedgerCode::GstinShapeInvalid),
+            "gstin_shape_invalid",
+        ),
+        (
+            json!({"ledger": party("08ZZZZZ0000Z2ZQ")}),
+            Refused(MasterLedgerCode::GstinCheckCharacterInvalid),
+            "gstin_check_character_invalid",
+        ),
+        (
+            json!({"ledgers": many}),
+            Refused(MasterLedgerCode::BatchTooLarge),
+            "master_batch_too_large",
+        ),
+        (
+            json!({"ledgers": [suspense, {"name": "Other Creditor", "kind": "party", "side": "sundry_creditors"}]}),
+            Refused(MasterLedgerCode::BatchMixedParents),
+            "master_batch_mixed_parents",
+        ),
+        (
+            json!({"ledgers": [suspense, {"name": LEDGER.to_uppercase(), "kind": "suspense"}]}),
+            Refused(MasterLedgerCode::BatchNamesMayBeOneMaster),
+            "master_batch_names_may_be_one_master",
+        ),
+    ] {
+        assert_eq!(parse_ledger_creates(&args).unwrap_err(), refused, "{text}");
+        assert_eq!(ToolFailure::from(refused).code, text);
+    }
+}
+
 #[test]
 fn the_admitted_inputs_parse_to_exactly_their_typed_items() {
     let debtor = parse_ledger_item(&json!({
@@ -1270,6 +1411,41 @@ async fn an_already_dispatched_batch_is_reported_and_never_sent_again() {
     assert!(state_of(directory.path(), &batch.batch_id).intent.is_some());
 }
 
+/// Another company open under the batch's GUID, as the parts of a company split by year are: nobody
+/// is asked, nothing is sent, and the refusal carries the step the reads give for it (#2768).
+#[tokio::test]
+async fn a_post_with_two_companies_under_one_guid_says_which_to_close() {
+    let list = companies();
+    let end = "</COMPANY>";
+    let row = list
+        .split_inclusive(end)
+        .map(|part| &part[part.find("<COMPANY ").unwrap_or(0)..])
+        .find(|part| part.contains(GUID))
+        .unwrap();
+    let other = row.replace(COMPANY, "Synthetic Other Part");
+    assert_ne!(other, row);
+    let both = list.replacen(row, &format!("{row}{other}"), 1);
+    let plans = vec![xml(both.clone()), status(), xml(both), status()];
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (_, args) = saved_batch(&server, LEDGER);
+    let scripted = ScriptedApproval::approving();
+    let refused = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    assert!(!create_was_sent(&sent(simulator), &expected_request()));
+    assert!(scripted.masters().is_empty(), "nobody was asked");
+    assert_eq!(
+        error_code(&refused),
+        "company_identity_ambiguous",
+        "{refused}"
+    );
+    assert_eq!(result(&refused)["attempt_recorded"], false);
+    assert_eq!(
+        result(&refused)["error"]["next_step"],
+        crate::agent::refusal_remediation("company_identity_ambiguous").unwrap()
+    );
+}
+
 /// A batch the journal shows dispatched with no response (the process died
 /// between the POST and its record) is reported for reconciliation, never sent.
 #[tokio::test]
@@ -1340,6 +1516,97 @@ async fn a_sent_batch_whose_company_is_not_loaded_says_to_load_the_same_companie
     assert_eq!(journal_bytes(directory.path()), before);
 }
 
+/// A sent batch whose company is loaded under another name than the batch
+/// recorded is not read back either: the answer names the mismatch, and it
+/// sends and writes nothing.
+#[tokio::test]
+async fn a_sent_batch_whose_company_was_renamed_is_not_read_back() {
+    let renamed = companies().replace(COMPANY, "Synthetic Renamed Lab");
+    assert_ne!(renamed, companies());
+    let simulator = SequenceSimulator::spawn(with_sentinel(vec![
+        xml(renamed.clone()),
+        status(),
+        xml(renamed),
+        status(),
+    ]))
+    .unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let sent_batch = dispatched_batch_in(directory.path(), LEDGER, GUID);
+    let before = journal_bytes(directory.path());
+    let response = posting(
+        &ScriptedApproval::approving(),
+        server.call_tool(
+            "post_ledger_creates",
+            json!({"batch_id": sent_batch.batch_id}),
+        ),
+    )
+    .await;
+    let observed = sent(simulator);
+    assert!(!create_was_sent(&observed, &expected_request()));
+    let answered = result(&response);
+    assert_eq!(answered["state"], "reconciliation_required", "{response}");
+    assert_eq!(
+        answered["verification"],
+        json!({"attempted": false, "error": {"code": "company_identity_mismatch"}})
+    );
+    assert_eq!(answered["next_step"], verify::NEXT_LOAD_SAME_COMPANIES);
+    assert_eq!(journal_bytes(directory.path()), before);
+}
+
+/// A batch not yet sent, whose company is loaded under another name at the call
+/// that redeems the approval: the post is refused after the identity read, the
+/// approval is withdrawn, and nothing is sent or recorded.
+#[tokio::test]
+async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity_read() {
+    let renamed = companies().replace(COMPANY, "Synthetic Renamed Lab");
+    assert_ne!(renamed, companies());
+    let mut plans = before_approval();
+    plans.extend([xml(renamed.clone()), status(), xml(renamed), status()]);
+    let expected_reads = plans.len();
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let scripted = ScriptedApproval::held();
+    let pending = posting(
+        &scripted,
+        server.call_tool("post_ledger_creates", args.clone()),
+    )
+    .await;
+    assert_eq!(
+        result(&pending)["approval"]["state"],
+        "pending",
+        "{pending}"
+    );
+    scripted.answer(true);
+    until_answered(&server, &batch.batch_id).await;
+    assert!(server.post_approvals.holds(&batch.batch_id));
+    let refused = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let observed = sent(simulator);
+    assert_eq!(
+        error_code(&refused),
+        "company_identity_mismatch",
+        "{refused}"
+    );
+    let answered = result(&refused);
+    assert_eq!(answered["attempt_recorded"], false);
+    assert_eq!(answered["dispatch"]["state"], "not_dispatched");
+    assert_eq!(answered["dispatch"]["resent"], false);
+    assert_eq!(scripted.masters().len(), 1, "one dialog, asked once");
+    assert!(
+        !server.post_approvals.holds(&batch.batch_id),
+        "the held approval was withdrawn"
+    );
+    assert_eq!(
+        observed.len(),
+        expected_reads,
+        "the identity read is the last"
+    );
+    assert!(!create_was_sent(&observed, &expected_request()));
+    assert_eq!(record_types(directory.path()), ["master_batch"]);
+}
+
 /// One row of the table of next steps: the step a path gives, the one it should
 /// give, and whether it must tell the person to create nothing by hand meanwhile.
 struct StepRow {
@@ -1384,9 +1651,9 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
             found.then(|| NEW_GUID.to_string()),
             Checks::none(),
             if scope {
-                vec!["company_scope_changed"]
+                vec![Reason::CompanyScopeChanged]
             } else {
-                vec!["counters_unavailable"]
+                vec![Reason::CountersUnavailable]
             },
             absent,
         )
@@ -1446,22 +1713,22 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
         verify::NEXT_UNATTRIBUTED,
         false,
     );
-    let not_measured = |reasons: Vec<&'static str>| {
+    let not_measured = |reasons: Vec<Reason>| {
         let judgement =
             Judgement::for_test(ReconciliationRequired, None, Checks::none(), reasons, true);
         judged(&judgement, r)
     };
     row(
         "name absent, order not measured",
-        not_measured(vec!["absent_not_measured_on_this_release"]),
+        not_measured(vec![Reason::AbsentNotMeasuredOnThisRelease]),
         verify::NEXT_ABSENT_UNCOVERED,
         false,
     );
     row(
         "elsewhere, order not measured",
         not_measured(vec![
-            "other_company_mark_moved",
-            "absent_not_measured_on_this_release",
+            Reason::OtherCompanyMarkMoved,
+            Reason::AbsentNotMeasuredOnThisRelease,
         ]),
         verify::NEXT_ELSEWHERE_UNCOVERED,
         false,
@@ -1500,7 +1767,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
                 ReconciliationRequired,
                 vec![Some(NEW_GUID.to_string()), None],
                 Checks::none(),
-                vec!["counters_unavailable"],
+                vec![Reason::CountersUnavailable],
                 false,
             ),
             r,
@@ -1515,7 +1782,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
                 ReconciliationRequired,
                 vec![Some(NEW_GUID.to_string()), Some(NEW_GUID.to_string())],
                 Checks::none(),
-                vec!["counters_unavailable"],
+                vec![Reason::CountersUnavailable],
                 false,
             ),
             r,
@@ -1530,7 +1797,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
                 ReconciliationRequired,
                 vec![None, Some(NEW_GUID.to_string())],
                 Checks::none(),
-                vec!["ledger_absent_after_post"],
+                vec![Reason::LedgerAbsentAfterPost],
                 false,
             ),
             p,
@@ -1807,8 +2074,7 @@ fn every_next_step_is_the_expected_one_and_none_asks_for_hand_work() {
         ..open_state.clone()
     };
     let report_step = |state: &BatchState, code: Option<&str>| {
-        Server::journal_report(state, empty_evidence(), code.map(str::to_string)).payload["result"]
-            ["next_step"]
+        Server::journal_report(state, empty_evidence(), code).payload["result"]["next_step"]
             .as_str()
             .unwrap_or("")
             .to_string()
@@ -1975,6 +2241,32 @@ fn the_guide_and_the_tool_description_say_only_what_the_read_back_checks() {
     }
 }
 
+/// The tools' own Education refusal and the post queue's are one code to the caller: the tool's
+/// is a declared code, the queue's the text of its error, and the two must not part (#1942).
+#[test]
+fn the_tools_and_the_post_queue_refuse_education_in_the_same_words() {
+    let tools = require_licensed_mode(DateBoundaryProfile::EducationRestricted)
+        .expect_err("Education is refused");
+    assert_eq!(tools.code, "master_writes_need_licensed_mode");
+    let queue = ApprovedImportAdmissionError::MasterWritesNeedLicensedMode;
+    assert_eq!(queue.to_string(), tools.code);
+    assert_eq!(refusal_code(&anyhow::Error::new(queue)), tools.code);
+    assert!(require_licensed_mode(DateBoundaryProfile::ModeAgnostic).is_ok());
+}
+
+/// The check that gives a preview its Tally address refuses one that is not this computer. A
+/// whole preview does not reach it: the company read before it goes to the same address.
+#[test]
+fn the_preview_address_check_refuses_an_endpoint_off_this_computer() {
+    let directory = tempfile::tempdir().unwrap();
+    let origin = |address: &str| {
+        server_at(address.parse().unwrap(), directory.path()).master_preview_origin()
+    };
+    assert!(origin("127.0.0.1:9000").is_ok());
+    let refused = origin("192.0.2.1:9000").expect_err("not a loopback endpoint");
+    assert_eq!(refused.code, "host_setting_invalid");
+}
+
 /// The refusal codes and answer fields the guide names for the ledger create
 /// exist in the code that makes them, and the guide names each one.
 #[test]
@@ -1983,6 +2275,7 @@ fn the_codes_and_fields_the_guide_names_exist_in_the_code() {
     let sources = [
         include_str!("agent_import_post.rs"),
         include_str!("agent_master_tools.rs"),
+        include_str!("agent_master_verdict.rs"),
         include_str!("agent_master_verify.rs"),
         include_str!("tally/approved_import.rs"),
     ]
@@ -1991,9 +2284,6 @@ fn the_codes_and_fields_the_guide_names_exist_in_the_code() {
         "master_writes_need_licensed_mode",
         "group_export_invalid",
         "post_catalogue_unreadable",
-        "master_approval_declined",
-        "master_approval_unavailable",
-        "master_approval_timed_out",
         "verdict_written",
         "verdict_record_error",
         "answer_record_error",
@@ -2004,6 +2294,34 @@ fn the_codes_and_fields_the_guide_names_exist_in_the_code() {
     ] {
         assert!(sources.contains(&format!("\"{name}\"")), "code: {name}");
         assert!(guide.contains(name), "guide: {name}");
+    }
+    // The approval dialog returns a refusal and holds no text, so its codes
+    // are read from what the caller is given.
+    for (refusal, name) in [
+        (MastersDialogRefusal::Declined, "master_approval_declined"),
+        (
+            MastersDialogRefusal::Unavailable,
+            "master_approval_unavailable",
+        ),
+        (MastersDialogRefusal::TimedOut, "master_approval_timed_out"),
+    ] {
+        assert_eq!(
+            ToolFailure::from(DialogRefusal::Masters(refusal)).code,
+            name
+        );
+        assert!(guide.contains(name), "guide: {name}");
+    }
+    // The enum that declares a reason also holds its text, so the text alone
+    // does not show that the read-back still uses it.
+    for (reason, used) in [
+        (Reason::EndpointDispatchBusy, "Reason::EndpointDispatchBusy"),
+        (Reason::CompanyScopeChanged, "Reason::CompanyScopeChanged"),
+    ] {
+        assert!(
+            include_str!("agent_master_verify.rs").contains(used),
+            "not used: {}",
+            reason.as_str()
+        );
     }
 }
 
@@ -2175,9 +2493,9 @@ fn the_hand_key_step_appears_only_for_a_read_that_found_the_name_absent_and_did_
                             found.then(|| NEW_GUID.to_string()),
                             Checks::none(),
                             if scope_changed {
-                                vec!["company_scope_changed"]
+                                vec![Reason::CompanyScopeChanged]
                             } else {
-                                vec!["counters_unavailable"]
+                                vec![Reason::CountersUnavailable]
                             },
                             absent,
                         );
@@ -2209,7 +2527,7 @@ fn the_hand_key_step_appears_only_for_a_read_that_found_the_name_absent_and_did_
                 found.then(|| NEW_GUID.to_string()),
                 Checks::none(),
                 if scope_changed {
-                    vec!["company_scope_changed"]
+                    vec![Reason::CompanyScopeChanged]
                 } else {
                     vec![]
                 },
@@ -2353,6 +2671,116 @@ async fn a_declined_approval_records_nothing_and_sends_nothing() {
         .path()
         .join(format!("master-pre-image-{}.json", batch.batch_id))
         .exists());
+}
+
+/// Posts a saved batch of `LEDGER` while an approval is held under that batch's own binding, but
+/// with the approved and held requests `held_for` gives for the batch id. The two match each other,
+/// so the holder's take admits them; the post's own check of the held request must refuse, with
+/// nothing journalled or sent and nothing left held.
+async fn refused_at_the_take<F>(held_for: impl FnOnce(String) -> F)
+where
+    F: std::future::Future<Output = (ApprovedImport, HeldRequest)>,
+{
+    let simulator = SequenceSimulator::spawn(with_sentinel(before_approval())).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    // The holder writes a lapse note only where this folder exists; a voucher build makes it.
+    std::fs::create_dir(directory.path().join("imports")).unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let before = journal_bytes(directory.path());
+    let identity = identity();
+    let creates: LedgerCreateBatch = item(LEDGER).into();
+    let origin = server.master_preview_origin().unwrap();
+    let preview = master_review_text(&creates, &identity, &origin).unwrap();
+    let binding =
+        ApprovalBinding::masters(&batch.batch_sha256, &origin, &identity, &creates, &preview);
+    let (approved, held) = held_for(batch.batch_id.clone()).await;
+    server
+        .post_approvals
+        .hold_approved(
+            &batch.batch_id,
+            binding,
+            approved,
+            held,
+            crate::tally::approved_import::Answered {
+                approved: true,
+                at: std::time::Instant::now(),
+                at_wall: std::time::SystemTime::now(),
+            },
+        )
+        .unwrap();
+    let scripted = ScriptedApproval::approving();
+    let response = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let observed = sent(simulator);
+    assert_eq!(
+        error_code(&response),
+        "import_approval_binding_changed",
+        "{response}"
+    );
+    assert!(
+        scripted.masters().is_empty(),
+        "the held approval is redeemed, not asked"
+    );
+    assert!(!server.post_approvals.holds(&batch.batch_id));
+    // The holder's take and the post's own check refuse with the same code, so the note tells
+    // them apart: the take would have written `approval_binding_changed`.
+    let note = server.post_approvals.lapse_note(&batch.batch_id).unwrap();
+    assert_eq!(note["reason"], "post_refused_before_intent", "{note}");
+    assert_eq!(observed.len(), before_approval().len(), "no POST");
+    assert_eq!(journal_bytes(directory.path()), before);
+}
+
+#[tokio::test]
+async fn an_approval_held_for_another_ledger_is_refused_at_the_take() {
+    refused_at_the_take(|_| async {
+        let identity = identity();
+        let marks = crate::tally::agent_read_request::AgentReadRequest::parse(
+            crate::agent::read_profiles::render_agent_company_high_water(identity.company_name()),
+        )
+        .unwrap();
+        let other = item("Other Ledger");
+        (
+            ApprovedImport::approved_masters_for_test(other.clone(), &identity, marks),
+            MasterPostRequest::render(other, &identity).into(),
+        )
+    })
+    .await;
+}
+
+/// A stock item is a master too, so the holder's own check of the kind admits it.
+#[tokio::test]
+async fn an_approval_held_for_a_stock_item_is_refused_at_the_ledger_tools_take() {
+    refused_at_the_take(|batch_id| async {
+        let (_, held, approved, _) =
+            super::super::master_review::tests::approved_stock_item_for("Bolt", batch_id).await;
+        (approved, held)
+    })
+    .await;
+}
+
+/// The redeem-only pass never hands on another redeem. One that did would be refused, not run
+/// a third time.
+#[tokio::test]
+async fn a_redeem_pass_that_asks_for_another_redeem_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let server = unit_server(directory.path());
+    let passes = std::cell::Cell::new(0);
+    let refused = server
+        .master_post_passes(|_| {
+            passes.set(passes.get() + 1);
+            async {
+                Ok(Pass::Redeem {
+                    evidence: empty_evidence(),
+                    call_started: std::time::Instant::now(),
+                })
+            }
+        })
+        .await;
+    let Err(refused) = refused else {
+        panic!("a second redeem is refused");
+    };
+    assert_eq!(refused.code, "import_approval_revoked");
+    assert_eq!(passes.get(), 2);
 }
 
 /// The dialog for a batch is asked about the batch's own count, so a box for
@@ -4272,7 +4700,7 @@ fn only_an_answer_from_the_kept_view_that_shows_no_send_is_worded_as_of_the_refu
         master_failure_outcome(
             "batch",
             GUID,
-            ToolFailure::from("import_approval_revoked".to_string()),
+            ImportApprovalCode::Revoked.into(),
             empty_evidence(),
             attempted,
         )
@@ -4542,8 +4970,8 @@ fn an_append_refusal_after_the_sidecar_was_written_leaves_no_sidecar() {
 
 // --- Education, cancellation and routing -----------------------------------
 
-#[tokio::test]
-async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
+/// As [`before_approval`], the ledger read answered by a Tally in Education mode.
+fn before_approval_in_education() -> Vec<ScenarioPlan> {
     let education = companies().replace(
         "<EDUMODE TYPE=\"Logical\">No</EDUMODE>",
         "<EDUMODE TYPE=\"Logical\">Yes</EDUMODE>",
@@ -4562,7 +4990,13 @@ async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
     let mut plans = verified_company();
     plans.extend(bracket("<ENVELOPE/>"));
     plans.extend(paired(groups()));
-    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    plans
+}
+
+#[tokio::test]
+async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
+    let simulator =
+        SequenceSimulator::spawn(with_sentinel(before_approval_in_education())).unwrap();
     let directory = tempfile::tempdir().unwrap();
     let server = server_at(simulator.address(), directory.path());
     let response = TEST_LEDGER_INDEX
@@ -4578,6 +5012,31 @@ async fn an_education_book_is_refused_before_anything_is_saved_or_asked() {
         "{response}"
     );
     assert!(!journal_path(directory.path()).exists());
+}
+
+#[tokio::test]
+async fn a_post_to_an_education_book_is_refused_before_the_person_is_asked() {
+    let simulator =
+        SequenceSimulator::spawn(with_sentinel(before_approval_in_education())).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (_, args) = saved_batch(&server, LEDGER);
+    let before = journal_bytes(directory.path());
+    let scripted = ScriptedApproval::approving();
+    let response = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let observed = sent(simulator);
+    assert_eq!(
+        error_code(&response),
+        "master_writes_need_licensed_mode",
+        "{response}"
+    );
+    assert!(scripted.masters().is_empty(), "nobody is asked");
+    assert_eq!(
+        observed.len(),
+        before_approval_in_education().len(),
+        "no POST"
+    );
+    assert_eq!(journal_bytes(directory.path()), before);
 }
 
 #[test]
@@ -5622,6 +6081,49 @@ async fn a_party_row_that_differs_from_what_was_sent_is_a_doubt_not_a_verified_c
     }
 }
 
+/// A party master that cannot be read back is said in the status of that read,
+/// with its reason, and never settles the batch.
+#[tokio::test]
+async fn a_party_master_that_does_not_parse_is_named_in_the_read_back_status() {
+    let other_company =
+        party_answer("Suspense A/c", "", "0.00").replace(GUID, crate::synthetic_guid(0x2222));
+    let mut plans = through_post(xml(created_one()));
+    plans.extend(read_back(8, 3, Some(other_company)));
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (batch, args) = saved_batch(&server, LEDGER);
+    let response = posting_then(
+        &ScriptedApproval::approving(),
+        book_after(),
+        server.call_tool("post_ledger_creates", args),
+    )
+    .await;
+    sent(simulator);
+    let answered = result(&response);
+    assert_eq!(
+        answered["verification"]["read_back"]["party_read"], "unavailable:unparsed",
+        "{response}"
+    );
+    assert!(!state_of(directory.path(), &batch.batch_id).is_settled());
+}
+
+#[test]
+fn each_party_read_failure_keeps_its_reason() {
+    for (failure, reason) in [
+        (PartyReadFailure::PeriodInvalid, "period_invalid"),
+        (PartyReadFailure::PeriodUnsupported, "period_unsupported"),
+        (PartyReadFailure::ParentUnsupported, "parent_unsupported"),
+        (
+            PartyReadFailure::Read(MasterPostCode::CompanyIdentityMismatch.into()),
+            "company_identity_mismatch",
+        ),
+        (PartyReadFailure::Unparsed, "unparsed"),
+    ] {
+        assert_eq!(failure.reason(), reason);
+    }
+}
+
 #[test]
 fn every_verdict_state_has_its_code_and_only_the_loud_ones_carry_an_alert() {
     use MasterVerdictState::{
@@ -6180,7 +6682,7 @@ fn a_failed_verdict_append_is_an_error_even_when_the_state_held_the_same_words()
     let before = journal_bytes(directory.path());
     let mut answer_recorded = false;
     let recorded = server.append_under_lock(&stale, open, None, &mut answer_recorded, read_journal);
-    assert_eq!(recorded, Err("master_ledger_invalid".to_string()));
+    assert_eq!(recorded, Err(MasterJournalCode::Invalid.into()));
     assert_eq!(journal_bytes(directory.path()), before);
 }
 

@@ -771,7 +771,7 @@ fn a_company_identity_not_found_names_the_next_step() {
 #[test]
 fn ledger_master_fields_reject_unknown_schema_values() {
     assert_eq!(
-        ledger_master_fields("complaince"),
+        ledger_master_fields("complaince").map_err(ArgumentRefusal::code),
         Err("argument_invalid:fields".to_string())
     );
 }
@@ -1362,11 +1362,12 @@ async fn pagination_rejects_present_invalid_values_in_helpers_and_row_tools() {
 #[test]
 fn optional_filters_reject_non_string_values_before_widening_a_read() {
     assert_eq!(
-        optional_string(&json!({"ledger": 42}), "ledger"),
+        optional_string(&json!({"ledger": 42}), "ledger").map_err(ArgumentRefusal::code),
         Err("argument_invalid:ledger".to_string())
     );
     assert_eq!(
-        optional_string(&json!({"voucher_type": []}), "voucher_type"),
+        optional_string(&json!({"voucher_type": []}), "voucher_type")
+            .map_err(ArgumentRefusal::code),
         Err("argument_invalid:voucher_type".to_string())
     );
     assert_eq!(optional_string(&json!({}), "ledger"), Ok(None));

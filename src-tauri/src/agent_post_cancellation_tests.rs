@@ -347,7 +347,10 @@ async fn disconnect_before_intent_withdraws_the_post() {
         &mut Vec::new(),
     ))
     .await;
-    assert_eq!(result.err().as_deref(), Some("stdio_client_disconnected"));
+    assert_eq!(
+        result.err().map(FailureCode::as_str),
+        Some("stdio_client_disconnected")
+    );
 }
 
 #[tokio::test]

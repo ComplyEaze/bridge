@@ -5,12 +5,12 @@ use bridge_tally_protocol::xml_read_profiles::ValidatedCompanyName;
 
 /// How many Sales-class rows a window answer holds, as the control's miss
 /// reports them.
-fn sales_count(xml: &str) -> Result<usize, &'static str> {
+fn sales_count(xml: &str) -> Result<usize, InvoiceReadCode> {
     control_miss(xml, InvoiceClass::Sales, None).map(|miss| miss.sales_rows)
 }
 
 /// Whether a Sales-class holder of `number` carries an IRN.
-fn holder_has_irn(xml: &str, number: &str) -> Result<bool, &'static str> {
+fn holder_has_irn(xml: &str, number: &str) -> Result<bool, InvoiceReadCode> {
     number_holding(xml, InvoiceClass::Sales, number)
         .map(|holding| holding == NumberHolding::Held { with_irn: true })
 }
@@ -74,13 +74,18 @@ fn a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name() {
     );
     assert_eq!(
         resolve("Sales Auto"),
-        Err("invoice_voucher_type_numbering_not_manual")
+        Err(voucher_type_code(
+            "invoice_voucher_type_numbering_not_manual"
+        ))
     );
     assert_eq!(
         resolve("Sales Two"),
-        Err("invoice_voucher_type_several_series")
+        Err(voucher_type_code("invoice_voucher_type_several_series"))
     );
-    assert_eq!(resolve("Decoy"), Err("invoice_voucher_type_wrong_class"));
+    assert_eq!(
+        resolve("Decoy"),
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
+    );
     // A Manual series that lets a number repeat, or that does not say, is refused.
     for (guard, name) in [
         ("<PREVENTDUPLICATES>No</PREVENTDUPLICATES>", "Dup No"),
@@ -90,18 +95,21 @@ fn a_named_type_resolves_by_its_parent_chain_and_its_series_not_by_its_name() {
         let types = parse_voucher_types(&types_xml(&row)).unwrap();
         assert_eq!(
             resolve_voucher_type(&types, name, ReservedVoucherClass::Sales),
-            Err("invoice_voucher_type_duplicates_allowed"),
+            Err(voucher_type_code("invoice_voucher_type_duplicates_allowed")),
             "{name}"
         );
     }
     assert_eq!(
         resolve("Attendance"),
-        Err("invoice_voucher_type_wrong_class")
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
     );
-    assert_eq!(resolve("Sales Acx"), Err("invoice_voucher_type_not_found"));
+    assert_eq!(
+        resolve("Sales Acx"),
+        Err(voucher_type_code("invoice_voucher_type_not_found"))
+    );
     assert_eq!(
         resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Purchase),
-        Err("invoice_voucher_type_wrong_class")
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
     );
 }
 
@@ -111,19 +119,19 @@ fn a_name_two_types_carry_and_a_broken_chain_are_refused() {
     let types = parse_voucher_types(&types_xml(twin)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_name_ambiguous")
+        Err(voucher_type_code("invoice_voucher_type_name_ambiguous"))
     );
     let orphan = "<VOUCHERTYPE NAME=\"Orphan\" RESERVEDNAME=\"\"><GUID>0f-08</GUID><PARENT>Nowhere</PARENT><VOUCHERNUMBERSERIES.LIST><NAME>Default</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE>";
     let types = parse_voucher_types(&types_xml(orphan)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Orphan", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_parent_missing")
+        Err(voucher_type_code("invoice_voucher_type_parent_missing"))
     );
     let cycle = "<VOUCHERTYPE NAME=\"C1\" RESERVEDNAME=\"\"><GUID>c1-09</GUID><PARENT>C2</PARENT><VOUCHERNUMBERSERIES.LIST><NAME>D</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE><VOUCHERTYPE NAME=\"C2\" RESERVEDNAME=\"\"><GUID>c2-0a</GUID><PARENT>C1</PARENT><VOUCHERNUMBERSERIES.LIST><NAME>D</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE>";
     let types = parse_voucher_types(&types_xml(cycle)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "C1", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_chain_cycles")
+        Err(voucher_type_code("invoice_voucher_type_chain_cycles"))
     );
 }
 
@@ -131,17 +139,17 @@ fn a_name_two_types_carry_and_a_broken_chain_are_refused() {
 fn a_malformed_answer_and_an_unreadable_series_are_errors_not_empty_lists() {
     assert_eq!(
         parse_voucher_types("<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA>"),
-        Err("invoice_read_malformed")
+        Err(InvoiceReadCode::Malformed)
     );
     let no_guid = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA><COLLECTION><VOUCHERTYPE NAME=\"X\" RESERVEDNAME=\"\"><PARENT>Sales</PARENT></VOUCHERTYPE></COLLECTION></DATA></ENVELOPE>";
     assert_eq!(
         parse_voucher_types(no_guid),
-        Err("invoice_voucher_type_row_without_guid")
+        Err(InvoiceReadCode::VoucherTypeRowWithoutGuid)
     );
     let half = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA><COLLECTION><VOUCHERTYPE NAME=\"X\" RESERVEDNAME=\"\"><GUID>0a-0b</GUID><PARENT>Sales</PARENT><VOUCHERNUMBERSERIES.LIST><NAME>Default</NAME></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE></COLLECTION></DATA></ENVELOPE>";
     assert_eq!(
         parse_voucher_types(half),
-        Err("invoice_voucher_type_series_unreadable")
+        Err(InvoiceReadCode::VoucherTypeSeriesUnreadable)
     );
 }
 
@@ -161,10 +169,10 @@ fn an_answer_that_is_not_tallys_success_is_never_read_as_no_rows() {
         "<ENVELOPE><HEADER></HEADER><DATA><COLLECTION></COLLECTION></DATA></ENVELOPE>",
         "<ENVELOPE><BODY><DATA><COLLECTION></COLLECTION></DATA></BODY></ENVELOPE>",
     ] {
-        assert_eq!(count_vouchers(bad), Err("invoice_read_status_not_success"), "{bad}");
+        assert_eq!(count_vouchers(bad), Err(InvoiceReadCode::StatusNotSuccess), "{bad}");
     }
     let twice = "<ENVELOPE><HEADER><STATUS>1</STATUS><STATUS>1</STATUS></HEADER><DATA><COLLECTION></COLLECTION></DATA></ENVELOPE>";
-    assert_eq!(count_vouchers(twice), Err("invoice_read_status_repeated"));
+    assert_eq!(count_vouchers(twice), Err(InvoiceReadCode::StatusRepeated));
     let one = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA><COLLECTION><VOUCHER><VOUCHERNUMBER>9</VOUCHERNUMBER></VOUCHER></COLLECTION></DATA></ENVELOPE>";
     assert_eq!(count_vouchers(one), Ok(1));
     // "No rows" needs the collection itself: a success envelope without one is
@@ -173,14 +181,17 @@ fn an_answer_that_is_not_tallys_success_is_never_read_as_no_rows() {
         "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA></DATA></ENVELOPE>",
         "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><VOUCHER/></DATA></BODY></ENVELOPE>",
     ] {
-        assert_eq!(count_vouchers(no_collection), Err("invoice_read_collection_absent"), "{no_collection}");
-        assert_eq!(sales_count(no_collection), Err("invoice_read_collection_absent"));
+        assert_eq!(count_vouchers(no_collection), Err(InvoiceReadCode::CollectionAbsent), "{no_collection}");
+        assert_eq!(sales_count(no_collection), Err(InvoiceReadCode::CollectionAbsent));
     }
     // A row written as an empty element is a row with no fields: it is never
     // "no rows", and the class count refuses it.
     let empty_row = "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA><COLLECTION><VOUCHER/></COLLECTION></DATA></ENVELOPE>";
     assert_eq!(count_vouchers(empty_row), Ok(1));
-    assert_eq!(sales_count(empty_row), Err("invoice_number_class_unread"));
+    assert_eq!(
+        sales_count(empty_row),
+        Err(InvoiceReadCode::NumberClassUnread)
+    );
     // A collection written as an empty element is still a collection.
     let self_closed =
         "<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><DATA><COLLECTION/></DATA></ENVELOPE>";
@@ -193,7 +204,7 @@ fn a_type_whose_guid_cannot_go_into_the_read_back_formula_is_refused_at_the_buil
     let types = parse_voucher_types(&types_xml(odd)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Sales Odd", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_guid_unusable")
+        Err(voucher_type_code("invoice_voucher_type_guid_unusable"))
     );
     // Another type's odd GUID does not stop the named one.
     assert!(resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Sales).is_ok());
@@ -259,7 +270,7 @@ fn a_duplicates_flag_on_some_series_of_a_type_but_not_all_is_unreadable() {
 <VOUCHERNUMBERSERIES.LIST><NAME>B</NAME><NUMBERINGMETHOD>Manual</NUMBERINGMETHOD></VOUCHERNUMBERSERIES.LIST></VOUCHERTYPE>";
     assert_eq!(
         parse_voucher_types(&types_xml(half_guarded)),
-        Err("invoice_voucher_type_series_unreadable")
+        Err(InvoiceReadCode::VoucherTypeSeriesUnreadable)
     );
 }
 
@@ -277,7 +288,7 @@ fn a_chain_through_every_type_to_an_absent_parent_is_a_missing_parent_not_a_cycl
         let types = parse_voucher_types(&collection_xml(&answer)).unwrap();
         assert_eq!(
             resolve_voucher_type(&types, name, ReservedVoucherClass::Sales),
-            Err("invoice_voucher_type_parent_missing"),
+            Err(voucher_type_code("invoice_voucher_type_parent_missing")),
             "{name}"
         );
     }
@@ -289,7 +300,7 @@ fn a_type_with_no_number_series_is_refused_as_having_none() {
     let types = parse_voucher_types(&types_xml(bare)).unwrap();
     assert_eq!(
         resolve_voucher_type(&types, "Sales Bare", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_series_missing")
+        Err(voucher_type_code("invoice_voucher_type_series_missing"))
     );
 }
 
@@ -749,16 +760,16 @@ fn only_a_sales_class_row_with_a_readable_class_counts_as_a_duplicate() {
     // A row whose class did not come back is an error, never a No.
     assert_eq!(
         sales_count(&wrap("<VOUCHER><VOUCHERNUMBER>9</VOUCHERNUMBER></VOUCHER>")),
-        Err("invoice_number_class_unread")
+        Err(InvoiceReadCode::NumberClassUnread)
     );
     assert_eq!(
         sales_count(&wrap(&row("Maybe"))),
-        Err("invoice_number_class_unread")
+        Err(InvoiceReadCode::NumberClassUnread)
     );
     // And an answer that is not Tally's success is never "no rows".
     assert_eq!(
         sales_count("<ENVELOPE><HEADER><STATUS>0</STATUS></HEADER><DATA><COLLECTION></COLLECTION></DATA></ENVELOPE>"),
-        Err("invoice_read_status_not_success")
+        Err(InvoiceReadCode::StatusNotSuccess)
     );
 }
 
@@ -887,7 +898,7 @@ fn any_holder_with_an_irn_decides_and_an_unread_class_is_an_error() {
     );
     assert_eq!(
         number_holding(&wrap(&row("B/1", "Maybe", "")), InvoiceClass::Sales, "A/7"),
-        Err("invoice_number_class_unread")
+        Err(InvoiceReadCode::NumberClassUnread)
     );
 }
 
@@ -913,11 +924,11 @@ fn only_a_sales_holder_with_an_irn_says_the_number_carries_one() {
     );
     assert_eq!(
         holder_has_irn(&wrap(&row("Yes", &format!("{with}{with}"))), "1"),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
     assert_eq!(
         holder_has_irn(&wrap(&row("Maybe", with)), "1"),
-        Err("invoice_number_class_unread")
+        Err(InvoiceReadCode::NumberClassUnread)
     );
 }
 
@@ -988,9 +999,17 @@ fn registration(xml: &str, as_of: &str) -> Result<CompanyRegistration, Registrat
     parse_company_registration(xml, &pilot_lab_guid(), as_of)
 }
 
+/// The voucher-type code whose text is `text`.
+fn voucher_type_code(text: &str) -> InvoiceVoucherTypeCode {
+    *InvoiceVoucherTypeCode::ALL
+        .iter()
+        .find(|code| code.as_str() == text)
+        .unwrap_or_else(|| panic!("no voucher type code reads {text}"))
+}
+
 fn refused_as(xml: &str, as_of: &str) -> &'static str {
     match registration(xml, as_of) {
-        Err(RegistrationOutcome::Refused(code)) => code,
+        Err(RegistrationOutcome::Refused(code)) => code.as_str(),
         other => panic!("not refused: {other:?}"),
     }
 }
@@ -1183,7 +1202,7 @@ fn a_tax_unit_answer_that_cannot_be_read_is_a_failed_read() {
     assert_eq!(
         registration(&none, "20260801"),
         Err(RegistrationOutcome::Failed(
-            "invoice_company_registration_unread"
+            InvoiceReadCode::CompanyRegistrationUnread
         ))
     );
     assert_eq!(
@@ -1192,7 +1211,7 @@ fn a_tax_unit_answer_that_cannot_be_read_is_a_failed_read() {
             "20260801"
         ),
         Err(RegistrationOutcome::Failed(
-            "invoice_read_status_not_success"
+            InvoiceReadCode::StatusNotSuccess
         ))
     );
     assert_eq!(
@@ -1200,7 +1219,9 @@ fn a_tax_unit_answer_that_cannot_be_read_is_a_failed_read() {
             &units_with(&format!("<GUID>{}-000000cd</GUID>", pilot_lab_guid()), ""),
             "20260801"
         ),
-        Err(RegistrationOutcome::Failed("invoice_tax_unit_without_guid"))
+        Err(RegistrationOutcome::Failed(
+            InvoiceReadCode::TaxUnitWithoutGuid
+        ))
     );
     assert_eq!(
         registration(
@@ -1210,7 +1231,7 @@ fn a_tax_unit_answer_that_cannot_be_read_is_a_failed_read() {
             ),
             "20260801"
         ),
-        Err(RegistrationOutcome::Failed("invoice_read_field_repeated"))
+        Err(RegistrationOutcome::Failed(InvoiceReadCode::FieldRepeated))
     );
 }
 
@@ -1259,15 +1280,17 @@ fn the_pilot_labs_voucher_types_resolve_its_manual_type_and_refuse_the_automatic
     );
     assert_eq!(
         resolve_voucher_type(&types, "Sales", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_numbering_not_manual")
+        Err(voucher_type_code(
+            "invoice_voucher_type_numbering_not_manual"
+        ))
     );
     assert_eq!(
         resolve_voucher_type(&types, "BRIDGE Sales", ReservedVoucherClass::Purchase),
-        Err("invoice_voucher_type_wrong_class")
+        Err(voucher_type_code("invoice_voucher_type_wrong_class"))
     );
     assert_eq!(
         resolve_voucher_type(&types, "Sales Acc", ReservedVoucherClass::Sales),
-        Err("invoice_voucher_type_not_found")
+        Err(voucher_type_code("invoice_voucher_type_not_found"))
     );
 }
 
@@ -1372,7 +1395,7 @@ fn a_control_miss_counts_the_sales_rows_and_finds_the_controls_guid() {
             InvoiceClass::Sales,
             Some(&guid)
         ),
-        Err("invoice_number_class_unread")
+        Err(InvoiceReadCode::NumberClassUnread)
     );
 }
 
@@ -1424,7 +1447,7 @@ fn the_control_row_is_the_known_invoice_with_its_date_and_class() {
             "BP/26-27/0001",
             "20260801"
         ),
-        Err("invoice_read_collection_absent")
+        Err(InvoiceReadCode::CollectionAbsent)
     );
 }
 
@@ -1547,7 +1570,7 @@ fn a_notes_original_invoice_reads_live_cancelled_or_absent() {
         );
         assert_eq!(
             row(&unread, "BP/26-27/0010", "20260801"),
-            Err("invoice_read_malformed"),
+            Err(InvoiceReadCode::Malformed),
             "{to}"
         );
         assert_eq!(
@@ -1568,7 +1591,7 @@ fn a_notes_original_invoice_reads_live_cancelled_or_absent() {
             "BP/26-27/0010",
             "20260801"
         ),
-        Err("invoice_number_class_unread")
+        Err(InvoiceReadCode::NumberClassUnread)
     );
 }
 
@@ -1768,7 +1791,7 @@ fn a_rate_listing_that_is_not_this_companys_or_not_whole_is_refused() {
     // Another company's answer.
     assert_eq!(
         parse_ledger_rates(&xml, "00000000-0000-4000-8000-000000000001", &named),
-        Err("invoice_ledger_rates_company_mismatch")
+        Err(InvoiceReadCode::LedgerRatesCompanyMismatch)
     );
     // One row of another company, the last one: every row is bound, not the first.
     let last = xml.rfind(&pilot_lab_guid()).unwrap();
@@ -1779,7 +1802,7 @@ fn a_rate_listing_that_is_not_this_companys_or_not_whole_is_refused() {
     );
     assert_eq!(
         parse_ledger_rates(&foreign, &pilot_lab_guid(), &named),
-        Err("invoice_ledger_rates_company_mismatch")
+        Err(InvoiceReadCode::LedgerRatesCompanyMismatch)
     );
     // A ledger asked for, named twice.
     let first = xml.find("<LEDGER NAME=\"Cash\"").unwrap();
@@ -1787,7 +1810,7 @@ fn a_rate_listing_that_is_not_this_companys_or_not_whole_is_refused() {
     let twice = format!("{}{}{}", &xml[..end], &xml[first..end], &xml[end..]);
     assert_eq!(
         parse_ledger_rates(&twice, &pilot_lab_guid(), &["Cash"]),
-        Err("invoice_ledger_rates_name_repeated")
+        Err(InvoiceReadCode::LedgerRatesNameRepeated)
     );
     // The same duplicate in a ledger the invoice does not name is not read.
     assert!(parse_ledger_rates(&twice, &pilot_lab_guid(), &named).is_ok());
@@ -1798,11 +1821,11 @@ fn a_rate_listing_that_is_not_this_companys_or_not_whole_is_refused() {
             &pilot_lab_guid(),
             &named
         ),
-        Err("invoice_read_status_not_success")
+        Err(InvoiceReadCode::StatusNotSuccess)
     );
     assert_eq!(
         parse_ledger_rates(&xml[..xml.len() / 2], &pilot_lab_guid(), &named),
-        Err("invoice_read_malformed")
+        Err(InvoiceReadCode::Malformed)
     );
     assert_eq!(
         parse_ledger_rates(
@@ -1810,7 +1833,7 @@ fn a_rate_listing_that_is_not_this_companys_or_not_whole_is_refused() {
             &pilot_lab_guid(),
             &named
         ),
-        Err("invoice_read_collection_absent")
+        Err(InvoiceReadCode::CollectionAbsent)
     );
 }
 
@@ -1830,7 +1853,7 @@ fn an_empty_rate_listing_is_its_own_failure_and_a_listing_without_the_ledger_is_
         );
         assert_eq!(
             parse_ledger_rates(&xml, &pilot_lab_guid(), &["L"]),
-            Err("invoice_ledger_rates_listing_empty"),
+            Err(InvoiceReadCode::LedgerRatesListingEmpty),
             "{empty}"
         );
     }
@@ -1847,7 +1870,7 @@ fn a_nameless_ledger_row_fails_the_rate_read_and_the_captured_listing_has_none()
     let nameless = ledger_answer("L", "").replace("<LEDGER NAME=\"L\">", "<LEDGER>");
     assert_eq!(
         parse_ledger_rates(&nameless, &pilot_lab_guid(), &["L"]),
-        Err("invoice_ledger_rates_row_unnamed")
+        Err(InvoiceReadCode::LedgerRatesRowUnnamed)
     );
     let beside = ledger_answer("L", "").replace(
         "</COLLECTION>",
@@ -1858,12 +1881,12 @@ fn a_nameless_ledger_row_fails_the_rate_read_and_the_captured_listing_has_none()
     );
     assert_eq!(
         parse_ledger_rates(&beside, &pilot_lab_guid(), &["L"]),
-        Err("invoice_ledger_rates_row_unnamed")
+        Err(InvoiceReadCode::LedgerRatesRowUnnamed)
     );
     // Another company's nameless row is refused as another company's.
     assert_eq!(
         parse_ledger_rates(&nameless, "00000000-0000-4000-8000-000000000001", &["L"]),
-        Err("invoice_ledger_rates_company_mismatch")
+        Err(InvoiceReadCode::LedgerRatesCompanyMismatch)
     );
     let named = [
         "BRIDGE CGST 2.5%",
@@ -1989,7 +2012,7 @@ fn inline_row_shape(
     extra_state: &str,
     heads: &[&[&str]],
     slabs: &str,
-) -> Result<RowShape, &'static str> {
+) -> Result<RowShape, InvoiceReadCode> {
     let states: String = heads
         .iter()
         .map(|block| {
@@ -2199,7 +2222,7 @@ fn a_row_the_lab_did_not_measure_is_marked_and_an_unrelated_row_cannot_fail_the_
     let wanted = parse_ledger_rates(&answer, &pilot_lab_guid(), &["L"]);
     assert_eq!(
         wanted,
-        Err("invoice_ledger_rates_company_mismatch"),
+        Err(InvoiceReadCode::LedgerRatesCompanyMismatch),
         "a bare <LEDGER/> carries no company"
     );
     let answer = ledger_answer("L", "").replace(
@@ -2211,7 +2234,7 @@ fn a_row_the_lab_did_not_measure_is_marked_and_an_unrelated_row_cannot_fail_the_
     // with no name; an element twice is refused under its own code).
     assert_eq!(
         parse_ledger_rates(&answer, &pilot_lab_guid(), &["Other"]),
-        Err("invoice_ledger_rates_head_unnamed")
+        Err(InvoiceReadCode::LedgerRatesHeadUnnamed)
     );
     let twice = ledger_answer(
         "L",
@@ -2219,7 +2242,7 @@ fn a_row_the_lab_did_not_measure_is_marked_and_an_unrelated_row_cannot_fail_the_
     );
     assert_eq!(
         parse_ledger_rates(&twice, &pilot_lab_guid(), &["L"]),
-        Err("invoice_read_field_repeated")
+        Err(InvoiceReadCode::FieldRepeated)
     );
     let no_name = ledger_answer(
         "L",
@@ -2228,7 +2251,7 @@ fn a_row_the_lab_did_not_measure_is_marked_and_an_unrelated_row_cannot_fail_the_
     );
     assert_eq!(
         parse_ledger_rates(&no_name, &pilot_lab_guid(), &["L"]),
-        Err("invoice_ledger_rates_head_unnamed")
+        Err(InvoiceReadCode::LedgerRatesHeadUnnamed)
     );
 }
 

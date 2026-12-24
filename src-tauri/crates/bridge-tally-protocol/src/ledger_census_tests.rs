@@ -353,7 +353,7 @@ fn a_stock_item_census_tiles_and_counts_as_the_ledger_census_does() {
 #[test]
 fn the_stock_item_slice_request_is_the_ledger_formula_over_stock_items() {
     let plan = CensusPlan::<StockItems>::new(10, LIMITS).unwrap();
-    let request = render_stock_item_census_slice_request(
+    let request = render_master_census_slice_request(
         &ValidatedCompanyName::new("A & B <LAB>").unwrap(),
         &plan.slices()[0],
     );
@@ -380,7 +380,7 @@ fn the_stock_item_slice_request_keeps_its_bytes() {
         },
     )
     .unwrap();
-    let sent = crate::encode_tally_xml_request_utf16le(&render_stock_item_census_slice_request(
+    let sent = crate::encode_tally_xml_request_utf16le(&render_master_census_slice_request(
         &ValidatedCompanyName::new("BRIDGE STOCK LAB").unwrap(),
         &plan.slices()[0],
     ));
@@ -396,11 +396,11 @@ fn the_stock_item_slice_request_keeps_its_bytes() {
 #[test]
 fn the_stock_group_slice_request_is_the_stock_item_shape_over_stock_groups() {
     let plan = CensusPlan::<StockGroups>::new(10, LIMITS).unwrap();
-    let groups = render_stock_group_census_slice_request(
+    let groups = render_master_census_slice_request(
         &ValidatedCompanyName::new("A & B <LAB>").unwrap(),
         &plan.slices()[0],
     );
-    let items = render_stock_item_census_slice_request(
+    let items = render_master_census_slice_request(
         &ValidatedCompanyName::new("A & B <LAB>").unwrap(),
         &CensusPlan::<StockItems>::new(10, LIMITS).unwrap().slices()[0],
     );
@@ -415,4 +415,115 @@ fn the_stock_group_slice_request_is_the_stock_item_shape_over_stock_groups() {
     assert!(codes
         .iter()
         .all(|code| code.starts_with("stock_group_span_")));
+}
+
+/// Holds one kind's census to its captures: the last slice of each plan is, byte for byte, a
+/// request sent to a synthetic lab book on TallyPrime 7.2 Silver on 22 Dec 2026 and answered with
+/// that kind's rows (#2753), and every refusal names that kind.
+fn assert_sent_live<C: MasterCensus + Copy + std::fmt::Debug>(
+    sent_live: [(u64, u64, usize, &str); 2],
+    codes: &str,
+) {
+    for (mark, slice_width, bytes, sha256) in sent_live {
+        let limits = CensusLimits {
+            slice_width,
+            max_slices: 2,
+        };
+        let plan = CensusPlan::<C>::new(mark, limits).unwrap();
+        let sent = crate::encode_tally_xml_request_utf16le(&render_master_census_slice_request(
+            &ValidatedCompanyName::new("BRIDGE FEATURES LAB").unwrap(),
+            plan.slices().last().unwrap(),
+        ));
+        assert_eq!((sent.len(), sha256_hex(&sent).as_str()), (bytes, sha256));
+    }
+    let refusals = every_refusal::<C>().map(CensusError::safe_code);
+    assert_eq!(
+        refusals.iter().collect::<HashSet<_>>().len(),
+        refusals.len()
+    );
+    assert!(refusals.iter().all(|code| code.starts_with(codes)));
+}
+
+#[test]
+fn the_godown_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<Godowns>(
+        [
+            (
+                4_000,
+                4_000,
+                1268,
+                "566aebc752d0b01f9003923622ede219c3edbe23b3155026e81be777d3f69a3c",
+            ),
+            (
+                100,
+                99,
+                1268,
+                "297c9f51aaa18c7ad08565473d609dca90166b13a05eea7879d4d617340ce250",
+            ),
+        ],
+        "godown_span_",
+    );
+}
+
+#[test]
+fn the_unit_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<Units>(
+        [
+            (
+                4_000,
+                4_000,
+                1256,
+                "1ed90c2b6f97921c68c3e8de9ae300943bb04d634525170ae294228f7ac97683",
+            ),
+            (
+                210,
+                209,
+                1258,
+                "c0bf53d214e60736562523d56cab5ef638d637de6c7f5d9c79bae6bcf032c25a",
+            ),
+        ],
+        "unit_span_",
+    );
+}
+
+#[test]
+fn the_cost_category_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<CostCategories>(
+        [
+            (
+                4_000,
+                4_000,
+                1304,
+                "b42785b0391c0114e14c994256785d3fe2376be5e96645095ad4e2e8aef193d4",
+            ),
+            (
+                99,
+                98,
+                1302,
+                "487c6696b72e077b9958990c9725ba4237be160990bc9b2938f67179906e2b24",
+            ),
+        ],
+        "cost_category_span_",
+    );
+}
+
+#[test]
+fn the_cost_centre_slice_request_is_the_request_that_was_sent_live() {
+    assert_sent_live::<CostCentres>(
+        [
+            (
+                4_000,
+                4_000,
+                1292,
+                "39d476f458f044555a1490418a37101997fad728767069310fd323a1b1d04e6e",
+            ),
+            (
+                214,
+                213,
+                1294,
+                "8b7d1681171d8d05a623845eed5656213a8406a18150900f92f6fdb72ccd8740",
+            ),
+        ],
+        "cost_centre_span_",
+    );
 }

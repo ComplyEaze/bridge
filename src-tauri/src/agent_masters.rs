@@ -1,7 +1,7 @@
 //! Thin MCP presentation of the shared masters read.
 use super::trial_balance::page_boundary;
 use super::*;
-use crate::tally::runtime::{MastersKind, MastersRows};
+use crate::tally::runtime::{sized_before_the_read, MastersKind, MastersRows};
 use bridge_tally_protocol::gst_details::GstDetailsObservation;
 use bridge_tally_protocol::native_masters::{
     NativeMasterDetail, NativeMasterKind, NativeMasterRow, NativeNumberingMethod,
@@ -16,7 +16,7 @@ impl Server {
         let guid = required_string(args, "company_guid")?;
         // Before any read: a refused kind costs no Tally request.
         let kind = MastersKind::parse(required_string(args, "kind")?)
-            .ok_or_else(|| "argument_invalid:kind".to_string())?;
+            .ok_or(ArgumentRefusal::Invalid("kind"))?;
         let (company, identity, mut prior) = self.verified_company(guid).await?;
         let offset = arg_usize(args, "offset", 0)?;
         let limit =
@@ -132,7 +132,7 @@ impl Server {
                     "An empty list of cost centres does not say whether the feature is off or no centre is defined; one book with none defined answered an empty list",
                     "An empty list of cost categories is refused, on the expectation that the predefined Primary Cost Category always exists: it was present in the two books whose categories were captured (one with the setting at No, one at Yes), and the categories of a book with none defined were not captured",
                     "This tool does not return how a voucher was allocated to a cost centre: the voucher reads carry it on each ledger entry (`cost_centre_allocations`), so look there",
-                    "Measured on three synthetic books for cost centres and two for cost categories (the first two on one release; the third was captured in a separate sitting, and that sitting's own status read recorded TallyPrime 7.1, licence Silver, Education mode off; the status answer is not committed); centres nested more than one level deep, a centre with an alias beyond its own name and a larger book are not measured, and a larger book is refused when its master mark is too large for the response budget",
+                    "Measured on three synthetic books for cost centres and two for cost categories (the first two on one release; the third was captured in a separate sitting, and that sitting's own status read recorded TallyPrime 7.1, licence Silver, Education mode off; the status answer is not committed); centres nested more than one level deep, a centre with an alias beyond its own name and a larger book are not measured",
                 ]);
             }
             MastersKind::Native(NativeMasterKind::StockItems) => limitations.extend(STOCK_ITEM_LIMITATIONS),
@@ -140,6 +140,12 @@ impl Server {
                 "Groups are read whole from the group snapshot, with no size check before the read",
             ),
             _ => {}
+        }
+        // The stock-item answer says this in its own size line.
+        if matches!(kind, MastersKind::Native(native)
+            if sized_before_the_read(native) && native != NativeMasterKind::StockItems)
+        {
+            limitations.push(COUNTED_READ_LIMITATION);
         }
         let mut result = json!({
             "state": "observed", "basis": "tally_native_masters",
@@ -180,8 +186,11 @@ pub(super) fn first_pair_differed_json(first: &RuntimeReadEvidence) -> Value {
     })
 }
 
+/// What an answer of a kind that is counted past its mark says of that count (#2753).
+const COUNTED_READ_LIMITATION: &str = "A book whose master mark is too large for one read of this kind has this kind's rows counted first, by AlterID span, up to a mark of 400,000: they are read when the count fits the response budget and refused when it does not, and a count of none is refused. That counted read ran live on one synthetic book only: lists of one to three rows of each kind, one of them at a mark past 4,000, and, for stock groups, the refusals of a count over the budget and of a count of none";
+
 /// What a `stock_items` answer says about its two lists. The size line names the
-/// master mark above which the kind is refused: the response budget over the
+/// master mark above which the items are counted first: the response budget over the
 /// kind's worst row (`masters_worst_row_bytes`), asserted equal in the tests.
 const STOCK_ITEM_LIMITATIONS: [&str; 7] = [
     "hsn and gst are the item's own dated lists as Tally sent them: entries sorted by applicable_from, each as sent, one observation per list (entries, unreadable with its defect, or not_observed when the row had no such list). Nothing chooses the code or the rate for a date, adds a rate up or fills in a value Tally did not send",
@@ -190,7 +199,7 @@ const STOCK_ITEM_LIMITATIONS: [&str; 7] = [
     "state_name and valuation_type carry the reserved-character marker U+FFFD `#4;` where Tally sends its own `Any` and `Not Applicable`; a rate is absent, empty, zero or a value, never merged",
     "ineligible_itc is Tally's GSTINELIGIBLEITC as sent: true for Yes, false for No, null when the element was absent, never filled in. On one item it was Yes on the entry whose screen row read `Eligible for Input Tax Credit: No`, and absent on the entry whose screen row read Yes, which fits an ineligibility flag (PARTIAL: one book, two rows, screen against wire). What an absent element means for the tax is not known: do not read null as eligible or as ineligible, and do not read true as eligible. On an entry whose source is `As per Company/Stock Group` (the entry Tally adds itself on a first save; a person can also choose that source) a flag Tally sent is withheld: ineligible_itc is null and ineligible_itc_withheld is `tally_default_entry`, because the Yes seen on such an entry was never compared with the screen (both screen readings are of rows a person edited or keyed, and a row's origin and its flag cannot be told apart on one item); a flag Tally did not send stays null with no marker, and an entry with any other source is sent as it is",
     "A list with a defect (an undated entry, a repeated field, a rate that is not a plain decimal, two different entries on one date, or an entry holding only content that is not modelled, such as text, a reference or CDATA directly in the list) is returned as unreadable with its defect for that item's list only; a Tally ERROR, markup inside a value or a cut-off list refuses the whole read. HSN codes and rates are not names. An HSN description is filled by Tally from its tariff list and a person can edit it, so under mask_parties it is masked like an item name",
-    "Measured on one synthetic book, TallyPrime 7.1 Silver (PARTIAL): a state row other than `Any`, slab rates, another release, a larger book and a zero-row stock-item answer are not measured. Items are read only when the master mark is at most 489 (the response budget over an assumed worst-case item row), so a limit of 489 refuses, by arithmetic, both client books measured (marks of about 100,000 and 300,000; not tried on them); a larger book is refused as masters_too_large. An item row is refused as masters_row_exceeds_bound past 16,344 UTF-16 units (about seven further GST entries of the measured size), whatever its state rows",
+    "Measured on one synthetic book, TallyPrime 7.1 Silver (PARTIAL): a state row other than `Any`, slab rates, another release, a larger book and a zero-row stock-item answer are not measured. At most 489 items are read (the response budget over an assumed worst-case item row): a book whose master mark is at most 489 is read at once, and past that mark, up to a mark of 400,000, the items are counted first, by AlterID span, and read when the count is at most 489; more items are refused as masters_too_large, and a book past that mark that holds no item, or whose mark is past 400,000, as masters_census_refused. The counted read ran live on one synthetic book, for a list of three stock items; it was not tried on either client book measured (marks of about 100,000 and 300,000). An item row is refused as masters_row_exceeds_bound past 16,344 UTF-16 units (about seven further GST entries of the measured size), whatever its state rows",
 ];
 
 /// The `source` Tally gives the HSN and GST entries it adds itself when an

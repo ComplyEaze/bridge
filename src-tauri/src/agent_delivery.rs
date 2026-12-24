@@ -60,8 +60,9 @@ fn receipt_error(structured: &Value) -> Option<Value> {
 }
 
 /// A code is one of the three kinds Bridge's own codes are, at most 64 bytes:
-/// a tool code (`vouchers_window_part_failed`), a tool code naming the
-/// argument it refused (`argument_invalid:test`; see [`argument_names`]), or
+/// a tool code (`vouchers_window_part_failed`), a tool code with a name after a
+/// colon, such as the argument it refused (`argument_invalid:test`; see
+/// [`argument_names`] for every name allowed there), or
 /// one of the tax-audit engine's rule codes ([`RULE_CODES`]). Anything else, a
 /// word in capitals or a space included, is not a code.
 fn receipt_code(value: &Value) -> Option<Value> {
@@ -84,17 +85,44 @@ fn is_code(text: &str) -> bool {
     }
 }
 
+/// The names after a colon that are no tool's argument: the import
+/// verification's `window_not_corroborated`, and the field a reader of the
+/// protocol crate could not read
+/// (`masters_row_field_invalid:master_id`), which is shown as an error's cause.
+/// `every_whole_code_with_a_name_the_sources_write_is_kept_in_the_receipt`
+/// fails for a code whose name is missing here.
+const NAMES_OUTSIDE_THE_SCHEMAS: [&str; 17] = [
+    "affects_stock",
+    "allocate_non_revenue",
+    "allocate_revenue",
+    "alter_id",
+    "batch_wise",
+    "category",
+    "cost_centres",
+    "decimal_places",
+    "gst",
+    "is_active",
+    "is_batchwise_on",
+    "is_integrated",
+    "is_inventory_on",
+    "is_optional",
+    "is_simple_unit",
+    "master_id",
+    "window_not_corroborated",
+];
+
 /// The names a code may carry after its colon: every property, at any depth,
 /// of a registered tool's published schema (the schema `validate_tool_arguments`
-/// refuses an unknown argument by, before any code can name it) and the
-/// summary's `no_placements`. A set, not a shape, because a lower-case party
-/// name or a number written in groups of three has a property name's shape. A
-/// second colon is in no name.
+/// refuses an unknown argument by, before any code can name it), and
+/// [`NAMES_OUTSIDE_THE_SCHEMAS`]. A set, not a shape, because a lower-case
+/// party name or a number written in groups of three has a property name's
+/// shape. A second colon is in no name.
 fn argument_names() -> &'static std::collections::BTreeSet<String> {
     static NAMES: std::sync::OnceLock<std::collections::BTreeSet<String>> =
         std::sync::OnceLock::new();
     NAMES.get_or_init(|| {
-        let mut names = std::collections::BTreeSet::from(["no_placements".to_string()]);
+        let mut names =
+            std::collections::BTreeSet::from(NAMES_OUTSIDE_THE_SCHEMAS.map(str::to_string));
         let tools = super::catalog::registered_tool_definitions(true, true);
         for tool in tools.as_array().into_iter().flatten() {
             property_names(&tool["inputSchema"], &mut names);
@@ -299,7 +327,7 @@ impl Server {
         context: EgressContext,
         response: &Value,
         serialized_response: &str,
-    ) -> Result<PreparedReceipt, String> {
+    ) -> Result<PreparedReceipt, EgressCode> {
         let structured = response
             .get("result")
             .and_then(|result| result.get("structuredContent"));
@@ -338,9 +366,8 @@ impl Server {
             }),
             request_trail: context.request_trail,
         };
-        let line = serde_json::to_string(&receipt)
-            .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
-        append_egress_line(&path, &line).map_err(|code| code.as_str().to_string())?;
+        let line = serde_json::to_string(&receipt).map_err(|_| EgressCode::RecordWriteFailed)?;
+        append_egress_line(&path, &line)?;
         Ok(PreparedReceipt {
             receipt_id: receipt.receipt_id,
             response_sha256: receipt.response_sha256,
@@ -352,7 +379,7 @@ impl Server {
         &self,
         tool: &str,
         args: &Value,
-    ) -> Result<(), String> {
+    ) -> Result<(), EgressCode> {
         let refusal = "tools_call_notification_forbidden";
         let (tool, tool_name_sha256) = receipt_tool_identity(tool);
         let receipt = EgressReceipt {
@@ -376,16 +403,14 @@ impl Server {
             error: None,
             request_trail: None,
         };
-        let line = serde_json::to_string(&receipt)
-            .map_err(|_| EgressCode::RecordWriteFailed.as_str().to_string())?;
+        let line = serde_json::to_string(&receipt).map_err(|_| EgressCode::RecordWriteFailed)?;
         append_egress_line(&self.settings.data_dir.join("agent-egress.jsonl"), &line)
-            .map_err(|code| code.as_str().to_string())
     }
 
     pub(super) fn append_stdio_write_completed(
         &self,
         prepared: PreparedReceipt,
-    ) -> Result<(), String> {
+    ) -> Result<(), EgressCode> {
         let record = json!({
             "record_type": "stdio_write_completed",
             "receipt_id": prepared.receipt_id,
@@ -397,7 +422,6 @@ impl Server {
             &self.settings.data_dir.join("agent-egress.jsonl"),
             &record.to_string(),
         )
-        .map_err(|code| code.as_str().to_string())
     }
 }
 

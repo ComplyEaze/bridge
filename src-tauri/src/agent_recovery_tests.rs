@@ -1,5 +1,7 @@
 use super::*;
-use crate::agent::{agent_protocol::finish_response, Settings, ToolResponse};
+use crate::agent::{
+    agent_protocol::finish_response, failure_code::ProtocolCode, Settings, ToolResponse,
+};
 
 // Reuse the existing build/readback regression's first twenty-six observations, including fresh mode probes.
 // No new Tally behavior is inferred from these simulator fixtures.
@@ -208,7 +210,7 @@ async fn persisted_batch_survives_failed_stdout_without_a_completion_claim() {
             true
         )
         .await,
-        Err("stdio_write_failed".into())
+        Err(ProtocolCode::StdioWriteFailed.into())
     );
     assert_eq!(fs::read(&xml_path).unwrap(), xml);
     assert_eq!(

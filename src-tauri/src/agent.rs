@@ -53,7 +53,7 @@ mod company_features;
 mod currencies;
 #[path = "agent_failure_code.rs"]
 mod failure_code;
-use failure_code::{AgentSettingCode, AgentToolCode};
+use failure_code::{AgentSettingCode, AgentToolCode, ArgumentRefusal, FailureCode};
 #[path = "agent_gst_status.rs"]
 mod gst_status;
 #[path = "agent_gst_uncertain.rs"]
@@ -334,7 +334,7 @@ pub(super) enum BankAllocationsShown {
 
 impl BankAllocationsShown {
     /// From the `bank_allocations` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "bank_allocations")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -370,7 +370,7 @@ pub(super) enum GoodsLinesShown {
 
 impl GoodsLinesShown {
     /// From the `goods_lines` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "goods_lines")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -407,7 +407,7 @@ pub(super) enum GstDetailsShown {
 
 impl GstDetailsShown {
     /// From the `include_gst_details` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "include_gst_details")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -1115,8 +1115,9 @@ struct ReadSize {
     estimated_bytes: u64,
     limit_bytes: u64,
     limit_master_alter_id: u64,
-    /// For a `stock_summary` refused on its censuses' count (#1233): the items counted and the
-    /// most one read is admitted for. `None` for every other refusal, whose `size` is unchanged.
+    /// For a read refused on a census's count, `stock_summary`'s (#1233) or `masters`' (#2753):
+    /// the rows of the kind counted and the most one read is admitted for. `None` for every other
+    /// refusal, whose `size` is unchanged.
     counted_items: Option<(u64, u64)>,
 }
 
@@ -1165,6 +1166,22 @@ fn read_size_refusal(error: &anyhow::Error) -> Option<ReadSize> {
                 limit_bytes: *limit_bytes,
                 limit_master_alter_id: *limit_master_alter_id,
                 counted_items: None,
+            });
+        }
+        if let Some(crate::tally::runtime::MastersReadError::TooManyRows {
+            master_alter_id,
+            counted_rows,
+            estimated_bytes,
+            limit_bytes,
+            limit_rows,
+        }) = cause.downcast_ref::<crate::tally::runtime::MastersReadError>()
+        {
+            return Some(ReadSize {
+                master_alter_id: *master_alter_id,
+                estimated_bytes: *estimated_bytes,
+                limit_bytes: *limit_bytes,
+                limit_master_alter_id: *limit_rows,
+                counted_items: Some((*counted_rows, *limit_rows)),
             });
         }
         if let Some(crate::tally::runtime::StockSummaryReadError::TooLarge {
@@ -1388,8 +1405,10 @@ fn runtime_refusal_cause(error: &anyhow::Error) -> Option<&'static str> {
         {
             return Some(masters.code());
         }
-        if let Some(crate::tally::runtime::MastersReadError::PremiseViolated(reason)) =
-            cause.downcast_ref::<crate::tally::runtime::MastersReadError>()
+        if let Some(
+            crate::tally::runtime::MastersReadError::PremiseViolated(reason)
+            | crate::tally::runtime::MastersReadError::CensusRefused(reason),
+        ) = cause.downcast_ref::<crate::tally::runtime::MastersReadError>()
         {
             return Some(reason);
         }
@@ -1563,6 +1582,21 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              the company the user named is not listed, ask the user to open it in Tally, then call \
              list_companies again before repeating the request.",
         ),
+        // Open companies under one GUID: the parts of a company split by year keep it (reference
+        // §9.11b). A request names a company by its GUID alone, so it cannot say which of them it
+        // means; closing the others is the user's act.
+        "company_identity_ambiguous" => Some(
+            "More than one company open in Tally has this company_guid, so ComplyEaze Bridge could \
+             not tell which one was meant and returned nothing from any of their books. This \
+             happens, for example, when a company was split by year: each part keeps the same \
+             company_guid. Repeating the request while more than one of them is open is refused \
+             again. Call list_companies: it marks them ambiguous_duplicate_guid and gives each \
+             one's name and company_number. Ask the user which one they mean, and to close the \
+             others with this company_guid in Tally. For a batch already prepared, the one to \
+             keep open is the company it was prepared for. Then call list_companies again, and \
+             repeat the request only if the company listed with this company_guid is the one the \
+             user chose; if it is not, ask the user.",
+        ),
         "setting_retired" => Some(
             "BRIDGE_AGENT_ENABLE_BATCH_POST was retired: batch posting now follows the posting \
              setting (BRIDGE_AGENT_ENABLE_WRITES), which covers one voucher or a saved batch of \
@@ -1715,9 +1749,25 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         "masters_too_large" => Some(
             "The company's master-alteration mark (`size.master_alter_id`) times an assumed \
              worst-case row of this kind is over ComplyEaze Bridge's response budget \
-             (`size.limit_bytes`), so no request for masters was sent. The mark also counts \
-             masters of every other kind, so a company with fewer masters of this kind may \
-             be refused. A larger book refuses; retrying this call refuses again.",
+             (`size.limit_bytes`), so the list was not requested. The mark also counts \
+             masters of every other kind, so where this kind was not counted a company with \
+             fewer masters of it may be refused. With `size.counted_items`, the masters of \
+             this kind were counted instead: `size.estimated_bytes` is that count times the \
+             row, and there are more than one read is admitted for (`size.limit_items`). \
+             A larger book refuses; retrying this call refuses again.",
+        ),
+        // #2753: the census that counts a kind past its mark could not finish.
+        "masters_census_refused" => Some(
+            "The company's master-alteration mark is past what one read of this kind is \
+             admitted at, and ComplyEaze Bridge could not count the masters of this kind \
+             instead, so the list was not requested; `error.cause` names why (a census slice \
+             holding more rows than its span, a GUID in two slices, none found, or, as a \
+             cause ending `_census_slice_invalid`, an answer that did not read, that repeats a \
+             GUID or that is another company's). A mark past 400,000 always refuses (a cause \
+             ending `_span_too_many_slices`), so calling again will not help. None found (a \
+             cause ending `_span_census_empty`) refuses every time for a company that holds \
+             none of the kind. Otherwise check \
+             that the company is open in Tally and unchanged, then call again once.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,
         // whatever voucher window is asked for (#485).
@@ -4287,11 +4337,11 @@ pub(crate) async fn desktop_selected_vouchers(
         })
 }
 
-fn ledger_master_fields(fields: &str) -> Result<bool, String> {
+fn ledger_master_fields(fields: &str) -> Result<bool, ArgumentRefusal> {
     match fields {
         "basic" => Ok(false),
         "compliance" => Ok(true),
-        _ => Err("argument_invalid:fields".to_string()),
+        _ => Err(ArgumentRefusal::Invalid("fields")),
     }
 }
 
@@ -4628,35 +4678,31 @@ fn sha256_hex(bytes: &[u8]) -> String {
     output
 }
 
-fn negotiate_protocol(requested: &str) -> Result<&'static str, String> {
+fn negotiate_protocol(requested: &str) -> Result<&'static str, FailureCode> {
     SUPPORTED_PROTOCOL_VERSIONS
         .into_iter()
         .find(|version| *version == requested)
         .or_else(|| SUPPORTED_PROTOCOL_VERSIONS.first().copied())
-        .ok_or_else(|| {
-            AgentToolCode::UnsupportedProtocolVersion
-                .as_str()
-                .to_string()
-        })
+        .ok_or(AgentToolCode::UnsupportedProtocolVersion.into())
 }
 
 fn sha256_json<T: Serialize>(value: &T) -> String {
     sha256_hex(serde_json::to_vec(value).unwrap_or_default().as_slice())
 }
-fn optional_string(args: &Value, key: &str) -> Result<Option<String>, String> {
+fn optional_string(args: &Value, key: &'static str) -> Result<Option<String>, ArgumentRefusal> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
-        Some(_) => Err(format!("argument_invalid:{key}")),
+        Some(_) => Err(ArgumentRefusal::Invalid(key)),
     }
 }
 /// An optional argument that must be a real JSON boolean: a string or a number
 /// is `argument_invalid:<key>`, never read as true or false.
-fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
+fn optional_bool(args: &Value, key: &'static str) -> Result<Option<bool>, ArgumentRefusal> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(format!("argument_invalid:{key}")),
+        Some(_) => Err(ArgumentRefusal::Invalid(key)),
     }
 }
 fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -4809,7 +4855,9 @@ pub async fn run_stdio() -> Result<(), String> {
     let server = Server::for_mcp(Settings::from_env()?);
     let stdin = BufReader::new(tokio::io::stdin());
     let mut stdout = tokio::io::stdout();
-    serve_stdio(server, stdin, &mut stdout).await
+    serve_stdio(server, stdin, &mut stdout)
+        .await
+        .map_err(|code| code.as_str().to_string())
 }
 
 fn attach_build_egress_failure(response: &mut Value) -> bool {

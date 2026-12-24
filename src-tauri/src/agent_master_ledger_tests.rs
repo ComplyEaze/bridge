@@ -1889,13 +1889,15 @@ fn only_acquire_makes_an_exclusive_admission_and_a_shared_lock_blocks_it() {
     // By behaviour: acquiring takes the lock exclusively.
     let directory = tempfile::tempdir().unwrap();
     let first = ExclusiveAdmission::acquire(directory.path()).unwrap();
-    assert!(ExclusiveAdmission::acquire(directory.path()).is_err());
+    let refused = ExclusiveAdmission::acquire(directory.path()).unwrap_err();
+    assert_eq!(refused, ImportFileCode::AdmissionBusy.into());
     drop(first);
     let shared =
         local_file::open_local_file(&directory.path().join("agent-import-admission.lock"), true)
             .unwrap();
     shared.try_lock_shared().unwrap();
-    assert!(ExclusiveAdmission::acquire(directory.path()).is_err());
+    let refused = ExclusiveAdmission::acquire(directory.path()).unwrap_err();
+    assert_eq!(refused, ImportFileCode::AdmissionBusy.into());
     drop(shared);
     assert!(ExclusiveAdmission::acquire(directory.path()).is_ok());
 }

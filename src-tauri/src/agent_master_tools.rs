@@ -33,7 +33,8 @@
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
 use super::super::failure_code::{
-    FailureCode, ImportPostCode, MasterJournalCode, MasterLedgerCode,
+    AgentToolCode, ArgumentRefusal, FailureCode, ImportApprovalCode, ImportPostCode,
+    MasterJournalCode, MasterLedgerCode, MasterPostCode, ToolRequestCode,
 };
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
@@ -130,22 +131,50 @@ const LEDGER_CANCELLED: CancelledTexts = CancelledTexts {
 };
 
 /// The refusal code of a [`MasterNameError`].
-fn master_name_code(error: MasterNameError) -> &'static str {
+fn master_name_code(error: MasterNameError) -> MasterLedgerCode {
     match error {
-        MasterNameError::Empty => "master_name_empty",
-        MasterNameError::NonAscii => "master_name_not_ascii",
-        MasterNameError::ControlCharacter => "master_name_control_character",
-        MasterNameError::SurroundingWhitespace => "master_name_surrounding_whitespace",
-        MasterNameError::RepeatedSpaces => "master_name_repeated_spaces",
-        MasterNameError::TooLong => "master_name_too_long",
+        MasterNameError::Empty => MasterLedgerCode::NameEmpty,
+        MasterNameError::NonAscii => MasterLedgerCode::NameNotAscii,
+        MasterNameError::ControlCharacter => MasterLedgerCode::NameControlCharacter,
+        MasterNameError::SurroundingWhitespace => MasterLedgerCode::NameSurroundingWhitespace,
+        MasterNameError::RepeatedSpaces => MasterLedgerCode::NameRepeatedSpaces,
+        MasterNameError::TooLong => MasterLedgerCode::NameTooLong,
     }
 }
 
 /// The refusal code of a [`GstinError`].
-fn gstin_code(error: GstinError) -> &'static str {
+fn gstin_code(error: GstinError) -> MasterLedgerCode {
     match error {
-        GstinError::Shape => "gstin_shape_invalid",
-        GstinError::CheckCharacter => "gstin_check_character_invalid",
+        GstinError::Shape => MasterLedgerCode::GstinShapeInvalid,
+        GstinError::CheckCharacter => MasterLedgerCode::GstinCheckCharacterInvalid,
+    }
+}
+
+/// Why the caller's ledgers were refused before any read. The two argument
+/// refusals name the argument after a colon, which a declared code cannot
+/// hold, so they are variants here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LedgerInputError {
+    /// The `ledger` object, or one item of `ledgers`, is not of its shape.
+    LedgerInvalid,
+    /// `ledgers` is not a list a request may carry, or came with `ledger`.
+    LedgersInvalid,
+    Refused(MasterLedgerCode),
+}
+
+impl From<MasterLedgerCode> for LedgerInputError {
+    fn from(code: MasterLedgerCode) -> Self {
+        Self::Refused(code)
+    }
+}
+
+impl From<LedgerInputError> for ToolFailure {
+    fn from(error: LedgerInputError) -> Self {
+        match error {
+            LedgerInputError::LedgerInvalid => ArgumentRefusal::Invalid("ledger").into(),
+            LedgerInputError::LedgersInvalid => ArgumentRefusal::Invalid("ledgers").into(),
+            LedgerInputError::Refused(code) => code.into(),
+        }
     }
 }
 
@@ -154,10 +183,10 @@ fn gstin_code(error: GstinError) -> &'static str {
 /// already held the object to its published shape; this is the typed boundary
 /// under it. A field that belongs to another kind of ledger is refused, never
 /// ignored.
-fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
-    let invalid = || "argument_invalid:ledger".to_string();
+fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, LedgerInputError> {
+    let invalid = || LedgerInputError::LedgerInvalid;
     let object = ledger.as_object().ok_or_else(invalid)?;
-    let text = |key: &str| -> Result<Option<&str>, String> {
+    let text = |key: &str| -> Result<Option<&str>, LedgerInputError> {
         match object.get(key) {
             None => Ok(None),
             Some(Value::String(text)) => Ok(Some(text.as_str())),
@@ -173,11 +202,10 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
     let (side, gstin, duty_head) = (text("side")?, text("gstin")?, text("duty_head")?);
     let kind = match kind {
         "party" | "suspense" | "gst_duty" => kind,
-        _ => return Err(MasterLedgerCode::KindNotAdmitted.as_str().into()),
+        _ => return Err(MasterLedgerCode::KindNotAdmitted.into()),
     };
-    let name = MasterName::new(text("name")?.ok_or_else(invalid)?)
-        .map_err(|error| master_name_code(error).to_string())?;
-    let not_for_kind = || MasterLedgerCode::FieldNotForKind.as_str().to_string();
+    let name = MasterName::new(text("name")?.ok_or_else(invalid)?).map_err(master_name_code)?;
+    let not_for_kind = || LedgerInputError::from(MasterLedgerCode::FieldNotForKind);
     let kind = match kind {
         "party" => {
             if duty_head.is_some() {
@@ -186,13 +214,13 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
             let side = match side {
                 Some("sundry_debtors") => PartySide::SundryDebtors,
                 Some("sundry_creditors") => PartySide::SundryCreditors,
-                Some(_) => return Err(MasterLedgerCode::PartySideInvalid.as_str().into()),
-                None => return Err(MasterLedgerCode::PartySideRequired.as_str().into()),
+                Some(_) => return Err(MasterLedgerCode::PartySideInvalid.into()),
+                None => return Err(MasterLedgerCode::PartySideRequired.into()),
             };
             let gstin = gstin
                 .map(VerifiedGstin::new)
                 .transpose()
-                .map_err(|error| gstin_code(error).to_string())?;
+                .map_err(gstin_code)?;
             AdmittedLedgerKind::Party {
                 side,
                 gstin,
@@ -209,54 +237,48 @@ fn parse_ledger_item(ledger: &Value) -> Result<LedgerCreateItem, String> {
             if side.is_some() || gstin.is_some() || bill_wise.is_some() {
                 return Err(not_for_kind());
             }
-            let spelled = duty_head
-                .ok_or_else(|| MasterLedgerCode::GstDutyHeadRequired.as_str().to_string())?;
+            let spelled = duty_head.ok_or(MasterLedgerCode::GstDutyHeadRequired)?;
             let head = GstDutyHead::ALL
                 .into_iter()
                 .find(|head| head.tally_spelling() == spelled)
-                .ok_or_else(|| {
-                    MasterLedgerCode::GstDutyHeadNotAdmitted
-                        .as_str()
-                        .to_string()
-                })?;
+                .ok_or(MasterLedgerCode::GstDutyHeadNotAdmitted)?;
             AdmittedLedgerKind::GstDuty {
-                head: AdmittedDutyHead::new(head).map_err(|_| {
-                    MasterLedgerCode::GstDutyHeadNotAdmitted
-                        .as_str()
-                        .to_string()
-                })?,
+                head: AdmittedDutyHead::new(head)
+                    .map_err(|_| MasterLedgerCode::GstDutyHeadNotAdmitted)?,
             }
         }
     };
     Ok(LedgerCreateItem::new(name, kind))
 }
 
-/// The code a refused batch answers with. `TooMany` cannot come from the tool,
+/// How a refused batch is answered. `TooMany` cannot come from the tool,
 /// whose published schema caps `ledgers` at the same limit; a stored batch
 /// re-read with more ledgers than a request may carry answers the same code
 /// from [`creates_from_batch`].
-fn batch_code(error: LedgerCreateBatchError) -> &'static str {
+fn batch_code(error: LedgerCreateBatchError) -> LedgerInputError {
     match error {
-        LedgerCreateBatchError::Empty => "argument_invalid:ledgers",
-        LedgerCreateBatchError::TooMany => MasterLedgerCode::BatchTooLarge.as_str(),
-        LedgerCreateBatchError::MixedParents => "master_batch_mixed_parents",
-        LedgerCreateBatchError::NamesMayBeOneMaster => "master_batch_names_may_be_one_master",
+        LedgerCreateBatchError::Empty => LedgerInputError::LedgersInvalid,
+        LedgerCreateBatchError::TooMany => MasterLedgerCode::BatchTooLarge.into(),
+        LedgerCreateBatchError::MixedParents => MasterLedgerCode::BatchMixedParents.into(),
+        LedgerCreateBatchError::NamesMayBeOneMaster => {
+            MasterLedgerCode::BatchNamesMayBeOneMaster.into()
+        }
     }
 }
 
 /// The caller's ledgers, `ledger` (one) or `ledgers` (one or more) and never
 /// both, parsed item by item and then admitted as one batch.
-fn parse_ledger_creates(args: &Value) -> Result<LedgerCreateBatch, String> {
+fn parse_ledger_creates(args: &Value) -> Result<LedgerCreateBatch, LedgerInputError> {
     let items = match (args.get("ledger"), args.get("ledgers")) {
         (Some(one), None) => vec![parse_ledger_item(one)?],
         (None, Some(Value::Array(list))) => list
             .iter()
             .map(parse_ledger_item)
             .collect::<Result<Vec<_>, _>>()?,
-        (None, None) => return Err(MasterLedgerCode::LedgerRequired.as_str().into()),
-        _ => return Err("argument_invalid:ledgers".into()),
+        (None, None) => return Err(MasterLedgerCode::LedgerRequired.into()),
+        _ => return Err(LedgerInputError::LedgersInvalid),
     };
-    LedgerCreateBatch::new(items).map_err(|error| batch_code(error).to_string())
+    LedgerCreateBatch::new(items).map_err(batch_code)
 }
 
 /// The record of `item` the journal keeps.
@@ -350,7 +372,7 @@ fn item_from_stored(stored: &StoredLedgerCreate) -> Result<LedgerCreateItem, Mas
 /// Enforces the published `inputSchema` on the nested `ledger` object and the
 /// `ledgers` list, each item of which is held to the `ledger` object's schema,
 /// so their bounds live in one place.
-fn enforce_published_schema(args: &Value) -> Result<(), String> {
+fn enforce_published_schema(args: &Value) -> Result<(), ToolFailure> {
     let definitions = super::super::catalog::registered_tool_definitions(true, true);
     let schema = definitions
         .as_array()
@@ -360,7 +382,7 @@ fn enforce_published_schema(args: &Value) -> Result<(), String> {
                 .find(|tool| tool["name"] == "prepare_ledger_creates")
         })
         .map(|tool| tool["inputSchema"].clone())
-        .ok_or_else(|| "tool_not_found".to_string())?;
+        .ok_or(AgentToolCode::ToolNotFound)?;
     for key in ["ledger", "ledgers"] {
         if let Some(value) = args.get(key) {
             super::super::catalog::validate_against_schema(value, &schema["properties"][key], key)?;
@@ -585,7 +607,7 @@ impl Server {
     /// canonical loopback origin.
     fn master_preview_origin(&self) -> Result<String, ToolFailure> {
         super::super::canonical_loopback_origin(&self.settings.endpoint)
-            .map_err(|_| "host_setting_invalid".to_string().into())
+            .map_err(|_| ToolRequestCode::HostSettingInvalid.into())
     }
 
     /// Prepare ONE ledger for creation. Nothing is written to Tally.
@@ -644,7 +666,7 @@ impl Server {
                 &lock,
                 MasterRecord::Batch(batch.clone()),
             )
-            .map_err(|error| error.code().to_string())?;
+            .map_err(|error| error.journal_code())?;
         }
         Ok(ToolOutcome {
             payload: json!({"result":{
@@ -700,7 +722,7 @@ impl Server {
         });
         match crate::tally::runtime::with_operation_wire_budget_of(budget, redeemed).await? {
             Pass::Done(outcome) => Ok(outcome),
-            Pass::Redeem { .. } => Err("import_approval_revoked".to_string().into()),
+            Pass::Redeem { .. } => Err(ImportApprovalCode::Revoked.into()),
         }
     }
 
@@ -771,7 +793,7 @@ impl Server {
             let (company, identity, identity_evidence) = self.verified_company(&guid).await?;
             accumulated = combine_evidence(accumulated.clone(), identity_evidence);
             if !same_company(&company.name, &identity, &batch.company) {
-                return Err("company_identity_mismatch".to_string().into());
+                return Err(MasterPostCode::CompanyIdentityMismatch.into());
             }
             // Rendered once. Its digest must be the batch's, so a record the
             // journal holds that no longer renders to its own digest is not sent.
@@ -780,7 +802,7 @@ impl Server {
                 return Err(ImportPostCode::BatchChanged.into());
             }
             let origin = super::super::canonical_loopback_origin(&self.settings.endpoint)
-                .map_err(|_| "host_setting_invalid".to_string())?;
+                .map_err(|_| ToolRequestCode::HostSettingInvalid)?;
             // The name against the book as it stands, before the person is
             // asked about it; the queue checks again, twice, after the approval.
             let (ledgers, evidence, profile) = self
@@ -863,10 +885,10 @@ impl Server {
             // The licence the send needs names this batch: bind the approval to it.
             let approved = approved.bound_to_batch(batch_id);
             let HeldRequest::Masters(held) = held else {
-                return Err("import_approval_binding_changed".to_string().into());
+                return Err(ImportApprovalCode::BindingChanged.into());
             };
             if held != request || !approved.sends_exactly(request.xml()) {
-                return Err("import_approval_binding_changed".to_string().into());
+                return Err(ImportApprovalCode::BindingChanged.into());
             }
             let _endpoint_dispatch_lease =
                 dispatch_lease::acquire(&self.settings.endpoint).map_err(lease_refusal)?;
@@ -917,7 +939,7 @@ impl Server {
                     &lock,
                     MasterRecord::DispatchResponse(response.clone()),
                 )
-                .map_err(|error| error.code().to_string())
+                .map_err(|error| error.journal_code().into())
             });
             // The book as it stands now, with the intent recorded and, when the
             // append worked, the answer: read back and judged. A journal that
@@ -959,7 +981,7 @@ impl Server {
                     "next_step": fallback_next_step(appended.is_ok()),
                 });
                 if let Err(code) = &appended {
-                    result["verification"]["answer_record_error"] = json!(code);
+                    result["verification"]["answer_record_error"] = json!(code.as_str());
                 }
                 json!({ "result": result })
             });
@@ -1150,17 +1172,14 @@ impl Server {
             Ok(lease) => lease,
             Err(refusal) => {
                 let code = lease_refusal(refusal).as_str();
-                return match self
-                    .unconfirmed_while_dispatch_is_busy(state, code)
-                    .map_err(|code| code.as_str().to_string())
-                {
+                return match self.unconfirmed_while_dispatch_is_busy(state, code) {
                     Ok(payload) => ToolOutcome {
                         payload,
                         evidence,
                         company_guid: Some(state.batch.company.guid.clone()),
                         truncated: false,
                     },
-                    Err(code) => Self::journal_report(state, evidence, Some(code)),
+                    Err(code) => Self::journal_report(state, evidence, Some(code.as_str())),
                 };
             }
         };
@@ -1168,12 +1187,12 @@ impl Server {
             Ok((company, identity, identity_evidence)) => {
                 evidence = combine_evidence(evidence, identity_evidence);
                 if !same_company(&company.name, &identity, &state.batch.company) {
-                    Err("company_identity_mismatch".to_string())
+                    Err(ToolFailure::from(MasterPostCode::CompanyIdentityMismatch))
                 } else {
                     Ok(identity)
                 }
             }
-            Err(failure) => Err(failure.code),
+            Err(failure) => Err(failure),
         };
         let payload = match verified {
             Ok(identity) => self
@@ -1186,8 +1205,8 @@ impl Server {
                     PostedAnswer::recorded(state),
                 )
                 .await
-                .map_err(|code| code.as_str().to_string()),
-            Err(code) => Err(code),
+                .map_err(ToolFailure::from),
+            Err(failure) => Err(failure),
         };
         match payload {
             Ok(payload) => ToolOutcome {
@@ -1196,7 +1215,7 @@ impl Server {
                 company_guid: Some(state.batch.company.guid.clone()),
                 truncated: false,
             },
-            Err(code) => Self::journal_report(state, evidence, Some(code)),
+            Err(failure) => Self::journal_report(state, evidence, Some(&failure.code)),
         }
     }
 
@@ -1205,7 +1224,7 @@ impl Server {
     fn journal_report(
         state: &BatchState,
         evidence: Evidence,
-        not_read_back: Option<String>,
+        not_read_back: Option<&str>,
     ) -> ToolOutcome {
         let verdict = state.verdict.as_ref();
         let reported = if let Some(verdict) = verdict {
@@ -1242,7 +1261,7 @@ impl Server {
         }
         // A book that was not read back says what stopped it and what to do:
         // the verdict, when there is one, was judged by an earlier call.
-        match (&not_read_back, verdict) {
+        match (not_read_back, verdict) {
             (Some(code), _) => {
                 result["next_step"] = json!(not_read_back_next_step(code));
                 result["verification"] = json!({"attempted": false, "error": {"code": code}});
@@ -1551,6 +1570,8 @@ fn master_next_step(code: &str) -> Option<&'static str> {
         "master_approval_declined" => Some(
             "Nothing was sent: the approval was declined. If the ledger should still be created, call post_ledger_creates with this batch_id again; that call opens a new approval box.",
         ),
+        // #2768: one step for this refusal, whichever tool gives it.
+        "company_identity_ambiguous" => crate::agent::refusal_remediation(code),
         // #2142: the lock was refused before anything was recorded or sent.
         "tally_endpoint_draining" => Some(
             "Nothing was sent: Tally was still busy with an earlier request that did not finish. Call post_ledger_creates with this batch_id again after retry_after_s seconds; this clears by itself within 10 minutes of the earlier request. That call opens a new approval box.",
@@ -1630,7 +1651,7 @@ fn require_licensed_mode(profile: DateBoundaryProfile) -> Result<(), ToolFailure
     match profile {
         DateBoundaryProfile::ModeAgnostic => Ok(()),
         DateBoundaryProfile::EducationRestricted => {
-            Err("master_writes_need_licensed_mode".to_string().into())
+            Err(MasterPostCode::LicensedModeRequired.into())
         }
     }
 }

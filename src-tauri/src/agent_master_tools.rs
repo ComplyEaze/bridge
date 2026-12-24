@@ -33,8 +33,8 @@
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
 use super::super::failure_code::{
-    AgentToolCode, FailureCode, ImportApprovalCode, ImportPostCode, MasterJournalCode,
-    MasterLedgerCode, MasterPostCode, ToolRequestCode,
+    AgentToolCode, ArgumentRefusal, FailureCode, ImportApprovalCode, ImportPostCode,
+    MasterJournalCode, MasterLedgerCode, MasterPostCode, ToolRequestCode,
 };
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
@@ -171,8 +171,8 @@ impl From<MasterLedgerCode> for LedgerInputError {
 impl From<LedgerInputError> for ToolFailure {
     fn from(error: LedgerInputError) -> Self {
         match error {
-            LedgerInputError::LedgerInvalid => "argument_invalid:ledger".to_string().into(),
-            LedgerInputError::LedgersInvalid => "argument_invalid:ledgers".to_string().into(),
+            LedgerInputError::LedgerInvalid => ArgumentRefusal::Invalid("ledger").into(),
+            LedgerInputError::LedgersInvalid => ArgumentRefusal::Invalid("ledgers").into(),
             LedgerInputError::Refused(code) => code.into(),
         }
     }

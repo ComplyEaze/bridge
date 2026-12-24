@@ -505,7 +505,7 @@ fn an_item_guid_over_the_schemas_length_is_not_a_filter() {
     let filter = |guid: String| super::item_filter(&json!({"items": [guid]}));
     assert_eq!(filter("a".repeat(64)), Ok(Some(vec!["a".repeat(64)])));
     assert_eq!(
-        filter("a".repeat(65)),
+        filter("a".repeat(65)).map_err(ArgumentRefusal::code),
         Err("argument_invalid:items".to_string())
     );
     // Characters, as the schema counts them, not bytes.

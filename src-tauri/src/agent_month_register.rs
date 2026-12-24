@@ -11,7 +11,7 @@ fn kind(args: &Value) -> Result<MonthRegisterKind, ToolFailure> {
     match required_string(args, "kind")? {
         "sales" => Ok(MonthRegisterKind::Sales),
         "purchase" => Ok(MonthRegisterKind::Purchase),
-        _ => Err("argument_invalid:kind".to_string().into()),
+        _ => Err(ArgumentRefusal::Invalid("kind").into()),
     }
 }
 

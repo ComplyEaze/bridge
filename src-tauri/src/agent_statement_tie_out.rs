@@ -587,7 +587,7 @@ impl Server {
     pub(super) async fn statement_tie_out(&self, args: &Value) -> Result<ToolOutcome, ToolFailure> {
         let guid = required_string(args, "company_guid")?;
         let stage = serde_json::from_value(args["stage"].clone())
-            .map_err(|_| "argument_invalid:stage".to_string())?;
+            .map_err(|_| ArgumentRefusal::Invalid("stage"))?;
         let document = bank_statement::load_proposals(
             &self.settings.data_dir,
             args.get("proposals_id").ok_or(ProposalsCode::IdRequired)?,

@@ -844,7 +844,7 @@ fn group_scope_defaults_to_immediate_and_rejects_an_unknown_value() {
         Ok(GroupScope::Ancestry)
     );
     assert_eq!(
-        group_scope(&json!({"group_scope": "everything"})),
+        group_scope(&json!({"group_scope": "everything"})).map_err(ArgumentRefusal::code),
         Err("argument_invalid:group_scope".to_string())
     );
 }
@@ -5167,7 +5167,11 @@ mod through_the_tool {
         )
         .await
         .unwrap();
-        assert!(served.is_err(), "the session ends with the input error");
+        assert_eq!(
+            served.unwrap_err().as_str(),
+            "stdio_read_failed",
+            "the session ends with the input error"
+        );
         let responses: Vec<Value> = String::from_utf8(output)
             .unwrap()
             .lines()

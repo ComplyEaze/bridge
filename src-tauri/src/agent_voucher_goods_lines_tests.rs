@@ -617,7 +617,8 @@ fn the_argument_is_a_real_boolean_and_withholds_by_default() {
     );
     for invalid in [json!("true"), json!(1)] {
         assert_eq!(
-            GoodsLinesShown::from_args(&json!({"goods_lines": invalid})),
+            GoodsLinesShown::from_args(&json!({"goods_lines": invalid}))
+                .map_err(ArgumentRefusal::code),
             Err("argument_invalid:goods_lines".to_string())
         );
     }
@@ -935,7 +936,7 @@ fn stock_lines_refuse_what_needs_ledger_entries_and_nothing_else() {
         let mut args = json!({"stock_lines": true});
         args[name] = given;
         assert_eq!(
-            StockLines::from_args(&args),
+            StockLines::from_args(&args).map_err(ArgumentRefusal::code),
             Err(format!("voucher_stock_lines_excludes_{name}"))
         );
     }

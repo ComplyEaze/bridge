@@ -104,15 +104,58 @@ async fn control_final_frame_counts_newline_and_bounds_error_replacements() {
         "JSON fits but its mandatory newline does not"
     );
     let mut output = Vec::new();
-    for result in [Ok(oversized_result), Err("large error".repeat(100_000))] {
-        finish_response(&server, &mut output, id.clone(), result, None, None, false)
-            .await
-            .unwrap();
-    }
-    for frame in bounded_frames(&output, 256) {
+    // An error is a declared code, so only a result can be this large.
+    finish_response(
+        &server,
+        &mut output,
+        id.clone(),
+        Ok(oversized_result),
+        None,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let frames = bounded_frames(&output, 256);
+    assert_eq!(frames.len(), 1, "one request, one answer");
+    for frame in frames {
         assert_eq!(frame["id"], id);
         assert_eq!(frame["error"]["code"], -32000);
         assert_eq!(frame["error"]["message"], "agent_response_too_large");
     }
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_response_may_fill_the_limit_with_its_newline_and_no_more() {
+    let response = json!({"jsonrpc":"2.0","id":1,"result":{}});
+    let line = format!("{response}\n");
+    assert_eq!(serialize_response(&response, line.len()), Ok(line.clone()));
+    assert_eq!(
+        serialize_response(&response, line.len() - 1),
+        Err(AgentResponseCode::TooLarge.into())
+    );
+}
+
+/// The number a refusal goes out with: a cancelled request and an unknown method
+/// have their own, and any other refusal is an invalid parameter.
+#[tokio::test]
+async fn a_refusal_goes_out_with_the_number_of_its_kind() {
+    let directory = tempfile::tempdir().unwrap();
+    let server = server(directory.path());
+    for (code, number) in [
+        (FailureCode::from(ToolRequestCode::RequestCancelled), -32800),
+        (ProtocolCode::MethodNotFound.into(), -32601),
+        (ProtocolCode::AlreadyInitialized.into(), -32602),
+    ] {
+        let mut output = Vec::new();
+        finish_response(&server, &mut output, json!(7), Err(code), None, None, false)
+            .await
+            .unwrap();
+        let response: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(
+            response["error"],
+            json!({"code": number, "message": code.as_str()})
+        );
+    }
 }

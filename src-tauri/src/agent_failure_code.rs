@@ -2,7 +2,7 @@
 //! receipt, so it is declared here, in a closed enum per module, and a [`FailureCode`] is made only
 //! from one of them: no string a failure site writes can become one. A site not yet converted still
 //! builds its code from a string (`From<String>` for `ToolFailure`); `failure_code_sites_tests`
-//! counts those per file, and the count may only fall.
+//! counts those per file, and the count may only fall unless the scan is widened.
 
 use crate::tally::approved_import::{
     DialogRefusal, MastersDialogRefusal, PostDialogRefusal, ReviewDialogRefusal,
@@ -21,6 +21,40 @@ pub(crate) struct FailureCode(&'static str);
 impl FailureCode {
     pub(crate) fn as_str(self) -> &'static str {
         self.0
+    }
+}
+
+/// Why a call's arguments were refused: an argument whose value is not one the tool
+/// takes, or a declared code. It holds a name written in the source or a [`FailureCode`], never a
+/// string made while the server runs, so no value a caller sent can be in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArgumentRefusal {
+    /// `argument_invalid:<name>`, with the argument's name in the tool's schema.
+    Invalid(&'static str),
+    Code(FailureCode),
+}
+
+impl ArgumentRefusal {
+    pub(crate) fn code(self) -> String {
+        match self {
+            Self::Invalid(name) => format!("argument_invalid:{name}"),
+            Self::Code(code) => code.as_str().to_string(),
+        }
+    }
+}
+
+impl From<FailureCode> for ArgumentRefusal {
+    fn from(code: FailureCode) -> Self {
+        Self::Code(code)
+    }
+}
+
+impl From<ArgumentRefusal> for super::ToolFailure {
+    fn from(refusal: ArgumentRefusal) -> Self {
+        match refusal {
+            ArgumentRefusal::Invalid(_) => refusal.code().into(),
+            ArgumentRefusal::Code(code) => code.into(),
+        }
     }
 }
 
@@ -1279,6 +1313,21 @@ failure_codes! {
 }
 
 failure_codes! {
+    /// `vouchers` refusals of an argument that needs the ledger entries a stock-line read does not
+    /// return (#2016), one for each argument.
+    pub(crate) enum StockLinesExcludesCode {
+        Ledger = "voucher_stock_lines_excludes_ledger",
+        Amount = "voucher_stock_lines_excludes_amount",
+        SuspenseTagged = "voucher_stock_lines_excludes_suspense_tagged",
+        SummariseBy = "voucher_stock_lines_excludes_summarise_by",
+        BankAllocations = "voucher_stock_lines_excludes_bank_allocations",
+        GoodsLines = "voucher_stock_lines_excludes_goods_lines",
+        IncludeGstDetails = "voucher_stock_lines_excludes_include_gst_details",
+        IncludeEInvoice = "voucher_stock_lines_excludes_include_e_invoice",
+    }
+}
+
+failure_codes! {
     /// The refusals of `vouchers` itself (`agent_vouchers.rs`), and the reason its window is
     /// partial when it withholds a voucher.
     pub(crate) enum VoucherListingCode {
@@ -1882,6 +1931,37 @@ failure_codes! {
         /// The company's row has no voucher AlterID (`ALTVCHID`): with the master axis observed,
         /// a company that has never held a voucher.
         VoucherCheckpointNotObserved = "voucher_checkpoint_not_observed",
+    }
+}
+
+failure_codes! {
+    /// The errors of the MCP session itself (`agent_protocol.rs`): a request refused before any
+    /// tool runs, or a standard stream that cannot be read or written.
+    pub(crate) enum ProtocolCode {
+        /// `initialize` was sent again after it had succeeded.
+        AlreadyInitialized = "already_initialized",
+        /// `initialize` names no protocol version.
+        InitializeProtocolVersionRequired = "initialize_protocol_version_required",
+        /// A request other than `ping` came before `initialize`.
+        InitializeRequired = "initialize_required",
+        /// `tools/call` names no tool.
+        ToolNameRequired = "tool_name_required",
+        /// The server has no method of the requested name.
+        MethodNotFound = "method_not_found",
+        /// Standard input could not be read.
+        StdioReadFailed = "stdio_read_failed",
+        /// A response could not be written to standard output.
+        StdioWriteFailed = "stdio_write_failed",
+        /// Standard output could not be flushed after a response.
+        StdioFlushFailed = "stdio_flush_failed",
+        /// The client closed standard input while a post was running.
+        StdioClientDisconnected = "stdio_client_disconnected",
+        /// Too many requests were already waiting behind the call in flight.
+        StdioPendingRequestsExceeded = "stdio_pending_requests_exceeded",
+        /// A request frame is over its size limit.
+        RequestTooLarge = "request_too_large",
+        /// A request's id is too long to be repeated in a refusal under the response limit.
+        RequestIdTooLarge = "request_id_too_large",
     }
 }
 

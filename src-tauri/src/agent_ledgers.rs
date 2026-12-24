@@ -6,7 +6,7 @@ use bridge_tally_protocol::group_ancestry::{AncestryChain, AncestryGap, GroupInd
 use bridge_tally_protocol::gst_registration::GstRegistrationHistory;
 use bridge_tally_protocol::PartyLedgerMasterFields;
 
-use super::failure_code::{LedgerMastersCode, ListingSnapshotCode};
+use super::failure_code::{ArgumentRefusal, FailureCode, LedgerMastersCode, ListingSnapshotCode};
 use super::*;
 
 /// The `group` filter's match scope. `Immediate` is the tool's original,
@@ -24,11 +24,11 @@ enum GroupScope {
     Ancestry,
 }
 
-fn group_scope(args: &Value) -> Result<GroupScope, String> {
+fn group_scope(args: &Value) -> Result<GroupScope, ArgumentRefusal> {
     match optional_string(args, "group_scope")?.as_deref() {
         None | Some("immediate") => Ok(GroupScope::Immediate),
         Some("ancestry") => Ok(GroupScope::Ancestry),
-        Some(_) => Err("argument_invalid:group_scope".to_string()),
+        Some(_) => Err(ArgumentRefusal::Invalid("group_scope")),
     }
 }
 
@@ -345,19 +345,17 @@ fn count_cross_check_frame(
 /// `as_of` selects only the GSTIN, so it is refused unless fields=compliance
 /// rather than left to be read as the opening-balance date, which
 /// `opening_balance_as_of` reports on its own.
-fn requested_gstin_as_of(args: &Value) -> Result<Option<String>, String> {
+fn requested_gstin_as_of(args: &Value) -> Result<Option<String>, ArgumentRefusal> {
     let Some(as_of) = optional_string(args, "as_of")? else {
         return Ok(None);
     };
     let fields = optional_string(args, "fields")?.unwrap_or_else(|| "basic".to_string());
     if !ledger_master_fields(&fields)? {
-        return Err(LedgerMastersCode::AsOfRequiresCompliance
-            .as_str()
-            .to_string());
+        return Err(FailureCode::from(LedgerMastersCode::AsOfRequiresCompliance).into());
     }
     normalized_date(&as_of)
         .map(|date| Some(date.as_str().to_string()))
-        .map_err(|code| code.as_str().to_string())
+        .map_err(|code| FailureCode::from(code).into())
 }
 
 /// Whether the caller asked for each ledger's dated GST details
@@ -365,15 +363,13 @@ fn requested_gstin_as_of(args: &Value) -> Result<Option<String>, String> {
 /// fields=compliance, so the flag is refused with any other `fields` rather
 /// than quietly ignored: a caller who asked for rates must not read a result
 /// without them as if none existed.
-fn requested_gst_details(args: &Value) -> Result<bool, String> {
+fn requested_gst_details(args: &Value) -> Result<bool, ArgumentRefusal> {
     let Some(include) = optional_bool(args, "include_gst_details")? else {
         return Ok(false);
     };
     let fields = optional_string(args, "fields")?.unwrap_or_else(|| "basic".to_string());
     if include && !ledger_master_fields(&fields)? {
-        return Err(LedgerMastersCode::GstDetailsRequiresCompliance
-            .as_str()
-            .to_string());
+        return Err(FailureCode::from(LedgerMastersCode::GstDetailsRequiresCompliance).into());
     }
     Ok(include)
 }
@@ -384,20 +380,18 @@ fn requested_gst_details(args: &Value) -> Result<bool, String> {
 /// fields=compliance, so the flag is refused with any other `fields`, and not
 /// together with `include_gst_details`: the request naming both has not been
 /// captured live (bridge#1490).
-fn requested_mailing_details(args: &Value, gst_details: bool) -> Result<bool, String> {
+fn requested_mailing_details(args: &Value, gst_details: bool) -> Result<bool, ArgumentRefusal> {
     let Some(include) = optional_bool(args, "include_mailing_details")? else {
         return Ok(false);
     };
     let fields = optional_string(args, "fields")?.unwrap_or_else(|| "basic".to_string());
     if include && !ledger_master_fields(&fields)? {
-        return Err(LedgerMastersCode::MailingDetailsRequiresCompliance
-            .as_str()
-            .to_string());
+        return Err(FailureCode::from(LedgerMastersCode::MailingDetailsRequiresCompliance).into());
     }
     if include && gst_details {
-        return Err(LedgerMastersCode::MailingDetailsWithGstDetailsNotCaptured
-            .as_str()
-            .to_string());
+        return Err(
+            FailureCode::from(LedgerMastersCode::MailingDetailsWithGstDetailsNotCaptured).into(),
+        );
     }
     Ok(include)
 }

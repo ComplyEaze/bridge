@@ -17,7 +17,9 @@ impl Server {
 /// `limit`) and the name of the snapshot are not part of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct VoucherPageKey {
-    company_guid: String,
+    /// The whole observed identity: the parts of a company split by year share a GUID (reference
+    /// §9.11b), and their marks can agree, so rows held for one must never be found for the other.
+    identity: VerifiedCompanyIdentity,
     from: TallyDate,
     to: TallyDate,
     ledger: Option<String>,
@@ -47,7 +49,7 @@ impl VoucherPageKey {
         search: Option<&VoucherSearch>,
     ) -> Self {
         Self {
-            company_guid: identity.company_guid().to_string(),
+            identity: identity.clone(),
             from: from.clone(),
             to: to.clone(),
             ledger: ledger.map(str::to_string),
@@ -227,10 +229,16 @@ impl VoucherPages {
         self.held.iter().find(|held| held.key == *key).cloned()
     }
 
+    /// Drops every window under this GUID, whichever part of a split company it was read from.
     pub(super) fn drop_company(&mut self, company_guid: &str) {
         self.purge_expired();
-        self.held
-            .retain(|held| !held.key.company_guid.eq_ignore_ascii_case(company_guid));
+        self.held.retain(|held| {
+            !held
+                .key
+                .identity
+                .company_guid()
+                .eq_ignore_ascii_case(company_guid)
+        });
     }
 
     #[cfg(test)]

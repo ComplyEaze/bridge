@@ -524,7 +524,8 @@ const HELD_CENSUS_BYTES_PER_VOUCHER: usize = 128;
 /// has measured Tally's date narrowing to agree between two windows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CensusKey {
-    company_guid: String,
+    /// The whole observed identity, for the reason `VoucherPageKey` holds it.
+    identity: VerifiedCompanyIdentity,
     from: TallyDate,
     to: TallyDate,
     /// The ledger whose vouchers were counted, or `None` for the whole book.
@@ -541,7 +542,7 @@ impl CensusKey {
         limits: WindowReadLimits,
     ) -> Self {
         Self {
-            company_guid: identity.company_guid().to_ascii_lowercase(),
+            identity: identity.clone(),
             from: from.clone(),
             to: to.clone(),
             ledger: match scope {
@@ -689,8 +690,13 @@ impl HeldCensuses {
     /// Drops every census of a company, as a write through this server does
     /// before it returns. The marks move on a write anyway; this is the belt.
     pub(super) fn drop_company(&mut self, company_guid: &str) {
-        self.held
-            .retain(|held| !held.key.company_guid.eq_ignore_ascii_case(company_guid));
+        self.held.retain(|held| {
+            !held
+                .key
+                .identity
+                .company_guid()
+                .eq_ignore_ascii_case(company_guid)
+        });
     }
 
     #[cfg(test)]

@@ -517,7 +517,9 @@ impl HeldGroups {
 /// evicts them.
 pub(super) struct ListingSnapshot {
     id: String,
-    company_guid: String,
+    /// The whole observed identity: `extent` carries no company number, the one thing that can
+    /// tell apart two companies sharing a GUID (reference §9.11b).
+    identity: VerifiedCompanyIdentity,
     kind: ListingKind,
     extent: bridge_tally_protocol::outstandings_shared::CompanyBookExtent,
     /// The rows, rendered but unfiltered, unpaged and unredacted.
@@ -551,7 +553,7 @@ impl ListingSnapshot {
             + groups.as_ref().map_or(0, |groups| groups.bytes);
         Self {
             id: uuid::Uuid::new_v4().to_string(),
-            company_guid: identity.company_guid().to_string(),
+            identity: identity.clone(),
             kind,
             extent,
             rows: Arc::new(rows),
@@ -624,7 +626,7 @@ impl ListingSnapshots {
     /// Holds a first page's read, replacing any earlier one for the same
     /// company and kind, and evicting the oldest until the cap holds.
     fn hold(&mut self, snapshot: Arc<ListingSnapshot>) {
-        self.drop_kind(&snapshot.company_guid, &snapshot.kind);
+        self.drop_kind(snapshot.identity.company_guid(), &snapshot.kind);
         if snapshot.bytes > self.max_bytes {
             return;
         }
@@ -647,16 +649,24 @@ impl ListingSnapshots {
     fn drop_kind(&mut self, company_guid: &str, kind: &ListingKind) {
         self.purge_expired();
         self.held.retain(|held| {
-            !(held.company_guid.eq_ignore_ascii_case(company_guid) && held.kind == *kind)
+            !(held
+                .identity
+                .company_guid()
+                .eq_ignore_ascii_case(company_guid)
+                && held.kind == *kind)
         });
     }
 
     /// The unexpired snapshot for this company and kind, if one is held.
-    fn current(&mut self, company_guid: &str, kind: &ListingKind) -> Option<Arc<ListingSnapshot>> {
+    fn current(
+        &mut self,
+        identity: &VerifiedCompanyIdentity,
+        kind: &ListingKind,
+    ) -> Option<Arc<ListingSnapshot>> {
         self.purge_expired();
         self.held
             .iter()
-            .find(|held| held.company_guid.eq_ignore_ascii_case(company_guid) && held.kind == *kind)
+            .find(|held| held.identity == *identity && held.kind == *kind)
             .cloned()
     }
 
@@ -664,8 +674,12 @@ impl ListingSnapshots {
     /// before it returns.
     pub(super) fn drop_company(&mut self, company_guid: &str) {
         self.purge_expired();
-        self.held
-            .retain(|held| !held.company_guid.eq_ignore_ascii_case(company_guid));
+        self.held.retain(|held| {
+            !held
+                .identity
+                .company_guid()
+                .eq_ignore_ascii_case(company_guid)
+        });
         #[cfg(test)]
         self.dropped.push(company_guid.to_string());
     }
@@ -792,7 +806,7 @@ impl Server {
             .listings
             .lock()
             .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
-            .current(identity.company_guid(), kind);
+            .current(identity, kind);
         match (held, snapshot_id) {
             (Some(held), Some(id)) if held.id == id => {
                 if held.extent != extent {

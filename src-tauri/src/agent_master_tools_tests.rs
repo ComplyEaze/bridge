@@ -1411,6 +1411,41 @@ async fn an_already_dispatched_batch_is_reported_and_never_sent_again() {
     assert!(state_of(directory.path(), &batch.batch_id).intent.is_some());
 }
 
+/// Another company open under the batch's GUID, as the parts of a company split by year are: nobody
+/// is asked, nothing is sent, and the refusal carries the step the reads give for it (#2768).
+#[tokio::test]
+async fn a_post_with_two_companies_under_one_guid_says_which_to_close() {
+    let list = companies();
+    let end = "</COMPANY>";
+    let row = list
+        .split_inclusive(end)
+        .map(|part| &part[part.find("<COMPANY ").unwrap_or(0)..])
+        .find(|part| part.contains(GUID))
+        .unwrap();
+    let other = row.replace(COMPANY, "Synthetic Other Part");
+    assert_ne!(other, row);
+    let both = list.replacen(row, &format!("{row}{other}"), 1);
+    let plans = vec![xml(both.clone()), status(), xml(both), status()];
+    let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let server = server_at(simulator.address(), directory.path());
+    let (_, args) = saved_batch(&server, LEDGER);
+    let scripted = ScriptedApproval::approving();
+    let refused = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    assert!(!create_was_sent(&sent(simulator), &expected_request()));
+    assert!(scripted.masters().is_empty(), "nobody was asked");
+    assert_eq!(
+        error_code(&refused),
+        "company_identity_ambiguous",
+        "{refused}"
+    );
+    assert_eq!(result(&refused)["attempt_recorded"], false);
+    assert_eq!(
+        result(&refused)["error"]["next_step"],
+        crate::agent::refusal_remediation("company_identity_ambiguous").unwrap()
+    );
+}
+
 /// A batch the journal shows dispatched with no response (the process died
 /// between the POST and its record) is reported for reconciliation, never sent.
 #[tokio::test]

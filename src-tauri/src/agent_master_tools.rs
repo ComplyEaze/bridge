@@ -1570,6 +1570,8 @@ fn master_next_step(code: &str) -> Option<&'static str> {
         "master_approval_declined" => Some(
             "Nothing was sent: the approval was declined. If the ledger should still be created, call post_ledger_creates with this batch_id again; that call opens a new approval box.",
         ),
+        // #2768: one step for this refusal, whichever tool gives it.
+        "company_identity_ambiguous" => crate::agent::refusal_remediation(code),
         // #2142: the lock was refused before anything was recorded or sent.
         "tally_endpoint_draining" => Some(
             "Nothing was sent: Tally was still busy with an earlier request that did not finish. Call post_ledger_creates with this batch_id again after retry_after_s seconds; this clears by itself within 10 minutes of the earlier request. That call opens a new approval box.",

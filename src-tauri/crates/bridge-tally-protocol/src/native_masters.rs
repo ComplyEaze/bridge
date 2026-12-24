@@ -74,7 +74,7 @@ impl NativeMasterKind {
     ];
 
     /// The element Tally names each row of this kind by.
-    const fn element(self) -> &'static [u8] {
+    pub(crate) const fn element(self) -> &'static [u8] {
         match self {
             Self::VoucherTypes => b"VOUCHERTYPE",
             Self::Godowns => b"GODOWN",
@@ -137,6 +137,11 @@ impl NativeMasterKind {
                 "NAME, GUID, MASTERID, ALTERID, ALLOCATEREVENUE, ALLOCATENONREVENUE, AFFECTSSTOCK",
             ),
         }
+    }
+
+    /// The master `TYPE` this kind's collection request names.
+    pub(crate) const fn master_type(self) -> &'static str {
+        self.request_shape().2
     }
 
     /// The `MSTDEPTYPE` Tally printed on the `COLLECTION` element of every

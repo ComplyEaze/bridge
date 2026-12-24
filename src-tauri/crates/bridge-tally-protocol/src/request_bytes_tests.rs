@@ -22,9 +22,9 @@ use bridge_tally_primitives::{company_guid::CompanyGuid, TallyDate};
 
 use crate::import_envelope::{render_import_envelope, ImportReport};
 use crate::ledger_census::{
-    render_ledger_census_slice_request, render_stock_group_census_slice_request,
-    render_stock_item_census_slice_request, CensusLimits, CensusPlan, LedgerCensusPlan,
-    StockGroups, StockItems,
+    render_ledger_census_slice_request, render_master_census_slice_request, CensusLimits,
+    CensusPlan, CostCategories, CostCentres, Godowns, LedgerCensusPlan, StockGroups, StockItems,
+    Units,
 };
 use crate::ledger_guid_part::{LedgerGuid, LedgerGuidPart};
 use crate::native_cash_flow::{render_native_cash_flow_request, WholeMonthWindow};
@@ -206,12 +206,28 @@ const TABLE: &[(&str, &str)] = &[
         "5928d6e46ca2cd18abcd70aa6ba9ec073300bb1ee703123ead7f904b26ad035f",
     ),
     (
-        "render_stock_item_census_slice_request/(10,20]",
+        "render_master_census_slice_request/stock_items/(10,20]",
         "a9a167709accd41699a2e3b1ed656aded0886a569f04bc5db75c555035527c2d",
     ),
     (
-        "render_stock_group_census_slice_request/(10,20]",
+        "render_master_census_slice_request/stock_groups/(10,20]",
         "aba0c2d0cda86f11c650e733a025e3103733a0c3e62b2ec142f7932e5c5f80fd",
+    ),
+    (
+        "render_master_census_slice_request/godowns/(10,20]",
+        "9b89a28882476adebcabde3ee109a62bc504a97fcb80cfc2af61705621ae5c63",
+    ),
+    (
+        "render_master_census_slice_request/units/(10,20]",
+        "18f80aee5a1e00d31fe2baedd95acc62d3ac8966e7d1ca3270accbd74eef7a0b",
+    ),
+    (
+        "render_master_census_slice_request/cost_categories/(10,20]",
+        "0d9ae6a8dd1b5eb84ba3c09a99f664078430ee408ab7481e44c63ca8eab29597",
+    ),
+    (
+        "render_master_census_slice_request/cost_centres/(10,20]",
+        "981a92ef496dd6ebcfb69df6dc7ef028b94d4095f2b099824b83ec080bf15d4a",
     ),
     (
         "render_native_statement_request/BalanceSheet",
@@ -626,13 +642,39 @@ fn built_requests() -> Vec<(String, String)> {
     );
     let item_plan = CensusPlan::<StockItems>::new(25, CENSUS_LIMITS).expect("a census plan");
     row(
-        "render_stock_item_census_slice_request/(10,20]".into(),
-        render_stock_item_census_slice_request(&company, &item_plan.slices()[1]),
+        "render_master_census_slice_request/stock_items/(10,20]".into(),
+        render_master_census_slice_request(&company, &item_plan.slices()[1]),
     );
     let group_plan = CensusPlan::<StockGroups>::new(25, CENSUS_LIMITS).expect("a census plan");
     row(
-        "render_stock_group_census_slice_request/(10,20]".into(),
-        render_stock_group_census_slice_request(&company, &group_plan.slices()[1]),
+        "render_master_census_slice_request/stock_groups/(10,20]".into(),
+        render_master_census_slice_request(&company, &group_plan.slices()[1]),
+    );
+
+    let godown_plan = CensusPlan::<Godowns>::new(25, CENSUS_LIMITS).expect("a census plan");
+    row(
+        "render_master_census_slice_request/godowns/(10,20]".into(),
+        render_master_census_slice_request(&company, &godown_plan.slices()[1]),
+    );
+
+    let unit_plan = CensusPlan::<Units>::new(25, CENSUS_LIMITS).expect("a census plan");
+    row(
+        "render_master_census_slice_request/units/(10,20]".into(),
+        render_master_census_slice_request(&company, &unit_plan.slices()[1]),
+    );
+
+    let cost_category_plan =
+        CensusPlan::<CostCategories>::new(25, CENSUS_LIMITS).expect("a census plan");
+    row(
+        "render_master_census_slice_request/cost_categories/(10,20]".into(),
+        render_master_census_slice_request(&company, &cost_category_plan.slices()[1]),
+    );
+
+    let cost_centre_plan =
+        CensusPlan::<CostCentres>::new(25, CENSUS_LIMITS).expect("a census plan");
+    row(
+        "render_master_census_slice_request/cost_centres/(10,20]".into(),
+        render_master_census_slice_request(&company, &cost_centre_plan.slices()[1]),
     );
 
     for kind in every!(NativeStatementKind: BalanceSheet, ProfitAndLoss) {

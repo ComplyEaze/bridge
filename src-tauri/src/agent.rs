@@ -1115,8 +1115,9 @@ struct ReadSize {
     estimated_bytes: u64,
     limit_bytes: u64,
     limit_master_alter_id: u64,
-    /// For a `stock_summary` refused on its censuses' count (#1233): the items counted and the
-    /// most one read is admitted for. `None` for every other refusal, whose `size` is unchanged.
+    /// For a read refused on a census's count, `stock_summary`'s (#1233) or `masters`' (#2753):
+    /// the rows of the kind counted and the most one read is admitted for. `None` for every other
+    /// refusal, whose `size` is unchanged.
     counted_items: Option<(u64, u64)>,
 }
 
@@ -1165,6 +1166,22 @@ fn read_size_refusal(error: &anyhow::Error) -> Option<ReadSize> {
                 limit_bytes: *limit_bytes,
                 limit_master_alter_id: *limit_master_alter_id,
                 counted_items: None,
+            });
+        }
+        if let Some(crate::tally::runtime::MastersReadError::TooManyRows {
+            master_alter_id,
+            counted_rows,
+            estimated_bytes,
+            limit_bytes,
+            limit_rows,
+        }) = cause.downcast_ref::<crate::tally::runtime::MastersReadError>()
+        {
+            return Some(ReadSize {
+                master_alter_id: *master_alter_id,
+                estimated_bytes: *estimated_bytes,
+                limit_bytes: *limit_bytes,
+                limit_master_alter_id: *limit_rows,
+                counted_items: Some((*counted_rows, *limit_rows)),
             });
         }
         if let Some(crate::tally::runtime::StockSummaryReadError::TooLarge {
@@ -1388,8 +1405,10 @@ fn runtime_refusal_cause(error: &anyhow::Error) -> Option<&'static str> {
         {
             return Some(masters.code());
         }
-        if let Some(crate::tally::runtime::MastersReadError::PremiseViolated(reason)) =
-            cause.downcast_ref::<crate::tally::runtime::MastersReadError>()
+        if let Some(
+            crate::tally::runtime::MastersReadError::PremiseViolated(reason)
+            | crate::tally::runtime::MastersReadError::CensusRefused(reason),
+        ) = cause.downcast_ref::<crate::tally::runtime::MastersReadError>()
         {
             return Some(reason);
         }
@@ -1715,9 +1734,25 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         "masters_too_large" => Some(
             "The company's master-alteration mark (`size.master_alter_id`) times an assumed \
              worst-case row of this kind is over ComplyEaze Bridge's response budget \
-             (`size.limit_bytes`), so no request for masters was sent. The mark also counts \
-             masters of every other kind, so a company with fewer masters of this kind may \
-             be refused. A larger book refuses; retrying this call refuses again.",
+             (`size.limit_bytes`), so the list was not requested. The mark also counts \
+             masters of every other kind, so where this kind was not counted a company with \
+             fewer masters of it may be refused. With `size.counted_items`, the masters of \
+             this kind were counted instead: `size.estimated_bytes` is that count times the \
+             row, and there are more than one read is admitted for (`size.limit_items`). \
+             A larger book refuses; retrying this call refuses again.",
+        ),
+        // #2753: the census that counts a kind past its mark could not finish.
+        "masters_census_refused" => Some(
+            "The company's master-alteration mark is past what one read of this kind is \
+             admitted at, and ComplyEaze Bridge could not count the masters of this kind \
+             instead, so the list was not requested; `error.cause` names why (a census slice \
+             holding more rows than its span, a GUID in two slices, none found, or, as a \
+             cause ending `_census_slice_invalid`, an answer that did not read, that repeats a \
+             GUID or that is another company's). A mark past 400,000 always refuses (a cause \
+             ending `_span_too_many_slices`), so calling again will not help. None found (a \
+             cause ending `_span_census_empty`) refuses every time for a company that holds \
+             none of the kind. Otherwise check \
+             that the company is open in Tally and unchanged, then call again once.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,
         // whatever voucher window is asked for (#485).

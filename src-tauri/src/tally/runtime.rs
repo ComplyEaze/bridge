@@ -52,9 +52,9 @@ mod masters;
 #[cfg(test)]
 pub(crate) use masters::StockItemCountMismatch;
 pub(crate) use masters::{
-    target_binding_mark, AdmittedCandidateRead, AdmittedStockGroups, AdmittedStockUnits,
-    CompanyMarksParser, CompanyMasterMark, MastersKind, MastersReadError, MastersRows,
-    StockItemReadKind, StockItemRecheckReads, VoucherNumberingRead,
+    sized_before_the_read, target_binding_mark, AdmittedCandidateRead, AdmittedStockGroups,
+    AdmittedStockUnits, CompanyMarksParser, CompanyMasterMark, MastersKind, MastersReadError,
+    MastersRows, StockItemReadKind, StockItemRecheckReads, VoucherNumberingRead,
 };
 
 #[cfg(test)]

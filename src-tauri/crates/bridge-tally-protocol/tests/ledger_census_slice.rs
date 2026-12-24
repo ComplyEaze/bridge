@@ -3,9 +3,9 @@
 //! an eight-ledger slice. Every refusal is exercised by damaging the capture
 //! in one place, so a refusal that does not fire fails a test that names it.
 
+use bridge_tally_protocol::ledger_census::{StockGroups, StockItems};
 use bridge_tally_protocol::{
-    decode_tally_xml_response_bytes_limited, parse_ledger_census_slice,
-    parse_stock_group_census_slice, parse_stock_item_census_slice,
+    decode_tally_xml_response_bytes_limited, parse_ledger_census_slice, parse_master_census_slice,
     xml_read_profiles::ValidatedCompanyName, ExpectedTallyTextEncoding, StandardLedgerCatalogError,
 };
 
@@ -248,8 +248,8 @@ fn a_malformed_expected_company_guid_is_a_bounds_refusal() {
 #[test]
 fn a_census_slice_holding_rows_of_another_collection_is_refused() {
     for parse in [
-        parse_stock_item_census_slice,
-        parse_stock_group_census_slice,
+        parse_master_census_slice::<StockItems>,
+        parse_master_census_slice::<StockGroups>,
     ] {
         assert_eq!(
             parse(&eight_rows(), COMPANY_GUID, 8),
@@ -266,13 +266,14 @@ fn a_census_slice_holding_rows_of_another_collection_is_refused() {
     // The same rows under the stock-item tag are read by the stock-item parser, so the refusal
     // above is the tag's alone. Captured stock-item answers are read below (#1233).
     assert_eq!(
-        parse_stock_item_census_slice(&retagged, COMPANY_GUID, 8).map(|guids| guids.len()),
+        parse_master_census_slice::<StockItems>(&retagged, COMPANY_GUID, 8)
+            .map(|guids| guids.len()),
         Ok(8)
     );
     // An empty slice has no row to refuse, whichever census asked for it.
     for parse in [
-        parse_stock_item_census_slice,
-        parse_stock_group_census_slice,
+        parse_master_census_slice::<StockItems>,
+        parse_master_census_slice::<StockGroups>,
     ] {
         assert_eq!(parse(&decode(EMPTY_SLICE), COMPANY_GUID, 8), Ok(Vec::new()));
     }
@@ -301,7 +302,7 @@ fn stock_lab_bytes(name: &str) -> Vec<u8> {
 /// each, as many as Tally's own `NUMSTOCKITEMS` read in the same sitting.
 #[test]
 fn a_captured_stock_item_census_counts_the_books_items_once() {
-    use bridge_tally_protocol::ledger_census::{Census, CensusLimits, CensusPlan, StockItems};
+    use bridge_tally_protocol::ledger_census::{Census, CensusLimits, CensusPlan};
     let plan = CensusPlan::<StockItems>::new(
         300,
         CensusLimits {
@@ -315,7 +316,7 @@ fn a_captured_stock_item_census_counts_the_books_items_once() {
     let full = stock_lab("stock_item_census_slice_stock_lab_200_300_live");
     for answer in [&empty, &empty, &full] {
         let slice = census.next_slice().unwrap();
-        let guids = parse_stock_item_census_slice(answer, STOCK_LAB_GUID, slice.width())
+        let guids = parse_master_census_slice::<StockItems>(answer, STOCK_LAB_GUID, slice.width())
             .expect("a captured slice");
         census.accept(guids).unwrap();
     }
@@ -327,7 +328,7 @@ fn a_captured_stock_item_census_counts_the_books_items_once() {
     );
     // A slice narrower than its rows refuses at the parser's bound.
     assert_eq!(
-        parse_stock_item_census_slice(&full, STOCK_LAB_GUID, 54),
+        parse_master_census_slice::<StockItems>(&full, STOCK_LAB_GUID, 54),
         Err(StandardLedgerCatalogError::BoundsViolation)
     );
 }
@@ -337,7 +338,7 @@ fn a_captured_stock_item_census_counts_the_books_items_once() {
 #[test]
 fn a_captured_stock_group_census_slice_returns_the_masters_groups() {
     use bridge_tally_protocol::native_masters::{parse_native_masters, NativeMasterKind};
-    let census = parse_stock_group_census_slice(
+    let census = parse_master_census_slice::<StockGroups>(
         &stock_lab("stock_group_census_slice_stock_lab_0_300_live"),
         STOCK_LAB_GUID,
         300,
@@ -363,8 +364,7 @@ fn a_captured_stock_group_census_slice_returns_the_masters_groups() {
 #[test]
 fn the_captured_census_requests_are_the_builders_bytes() {
     use bridge_tally_protocol::ledger_census::{
-        render_stock_group_census_slice_request, render_stock_item_census_slice_request,
-        CensusLimits, CensusPlan, StockGroups, StockItems,
+        render_master_census_slice_request, CensusLimits, CensusPlan,
     };
     let items = CensusPlan::<StockItems>::new(
         300,
@@ -376,7 +376,7 @@ fn the_captured_census_requests_are_the_builders_bytes() {
     .unwrap();
     assert_eq!(
         bridge_tally_protocol::encode_tally_xml_request_utf16le(
-            &render_stock_item_census_slice_request(
+            &render_master_census_slice_request(
                 &ValidatedCompanyName::new("BRIDGE STOCK LAB").unwrap(),
                 &items.slices()[2],
             )
@@ -393,7 +393,7 @@ fn the_captured_census_requests_are_the_builders_bytes() {
     .unwrap();
     assert_eq!(
         bridge_tally_protocol::encode_tally_xml_request_utf16le(
-            &render_stock_group_census_slice_request(
+            &render_master_census_slice_request(
                 &ValidatedCompanyName::new("BRIDGE STOCK LAB").unwrap(),
                 &groups.slices()[0],
             )

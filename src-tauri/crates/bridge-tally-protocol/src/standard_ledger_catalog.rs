@@ -596,28 +596,15 @@ pub fn parse_ledger_census_slice(
     parse_census_slice(xml, expected_company_guid, max_rows, b"LEDGER")
 }
 
-/// The stock-item GUIDs of one slice of a stock-item census: the response to
-/// [`crate::ledger_census::render_stock_item_census_slice_request`], read by the ledger census's
-/// rules with `STOCKITEM` rows (#1233). Tested on that request's answers as a lab script captured
-/// them (`STOCK_CAPTURE_PROVENANCE.md`); a read past the single-read mark has run through Bridge
-/// once, on one real book.
-pub fn parse_stock_item_census_slice(
+/// The GUIDs of one slice of a master kind's census: the response to
+/// [`crate::ledger_census::render_master_census_slice_request`], read by the ledger census's rules
+/// with that kind's rows (#1233, #2753).
+pub fn parse_master_census_slice<C: crate::ledger_census::MasterCensus>(
     xml: &str,
     expected_company_guid: &str,
     max_rows: u64,
 ) -> Result<Vec<String>, StandardLedgerCatalogError> {
-    parse_census_slice(xml, expected_company_guid, max_rows, b"STOCKITEM")
-}
-
-/// The stock-group GUIDs of one slice of a stock-group census: the response to
-/// [`crate::ledger_census::render_stock_group_census_slice_request`], read by the ledger census's
-/// rules with `STOCKGROUP` rows (#1233). Tested on a captured answer, like the stock-item parser.
-pub fn parse_stock_group_census_slice(
-    xml: &str,
-    expected_company_guid: &str,
-    max_rows: u64,
-) -> Result<Vec<String>, StandardLedgerCatalogError> {
-    parse_census_slice(xml, expected_company_guid, max_rows, b"STOCKGROUP")
+    parse_census_slice(xml, expected_company_guid, max_rows, C::KIND.element())
 }
 
 /// A census slice whose every row is a `row_tag` element; a row of any other tag is a response to

@@ -435,7 +435,7 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     let items =
         MASTERS_RESPONSE_BUDGET_BYTES / masters_worst_row_bytes(NativeMasterKind::StockItems);
     assert_eq!(items, 489);
-    assert!(description.contains(&format!("{items} for stock items")));
+    assert!(description.contains(&format!("{items} stock items (the item row")));
     // The ITC element goes out under the name of its meaning, with what is and
     // is not known; the old claim and the ledger's key are not used for items.
     assert!(description.contains("`ineligible_itc` (Tally's `GSTINELIGIBLEITC` as sent"));
@@ -448,8 +448,9 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     // The kind's reach, its cut-off and what is unmeasured.
     assert!(description.contains("refused past 16,344 UTF-16 units"));
     assert!(description.contains(
-        "a limit of 489 refuses, by arithmetic, both client books measured, not tried on them"
+        "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. A larger count refuses"
     ));
+    assert!(description.contains("The counted read ran live on one book, on one to three rows."));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
     assert!(description.contains("such as text, a reference or CDATA directly in the list"));
@@ -792,29 +793,101 @@ async fn groups_come_from_the_group_snapshot_with_their_own_row_shape() {
     assert_eq!(one.requests(), FIRST_PAGE_REQUESTS);
 }
 
+/// A census answer of `count` rows: the captured list of `kind` with its first
+/// row, `count` times, each cut to its name and its company's GUID and given its
+/// own GUID, the shape a live census answer had (#2753).
+fn census_answer(kind: &str, tag: &str, count: usize) -> ScenarioPlan {
+    let list = capture(kind);
+    let start = list.find(&format!("<{tag} NAME=")).unwrap();
+    let opening = &list[start..=start + list[start..].find('>').unwrap()];
+    let end = list.find("</COLLECTION>").unwrap();
+    let rows: String = (1..=count)
+        .map(|n| {
+            format!(
+                "{opening}<GUID TYPE=\"String\">{GUID}-{n:08x}</GUID>\
+                 <BRIDGECOMPANYGUID TYPE=\"String\">{GUID}</BRIDGECOMPANYGUID></{tag}>"
+            )
+        })
+        .collect();
+    xml(format!("{}{rows}{}", &list[..start], &list[end..]))
+}
+
 #[tokio::test]
 async fn a_book_too_large_for_a_whole_read_is_refused_with_its_size() {
-    let mark = u64::try_from(
+    let largest = u64::try_from(
         MASTERS_RESPONSE_BUDGET_BYTES / masters_worst_row_bytes(NativeMasterKind::Godowns),
     )
-    .unwrap()
-        + 1;
-    let one = OneServer::spawn(through_opening_extent(14, mark));
+    .unwrap();
+    let over = largest + 1;
+    let mut plans = through_opening_extent(14, over);
+    plans.push(census_answer(
+        "godowns",
+        "GODOWN",
+        usize::try_from(over).unwrap(),
+    ));
+    pair(&mut plans, xml(extents(14, over)));
+    let one = OneServer::spawn(plans);
     let refused = one.call(args("godowns", 0, 500, None)).await;
     let refusal = error(&refused);
     assert_eq!(refusal["code"], "masters_too_large");
-    assert_eq!(refusal["size"]["master_alter_id"], mark);
+    assert_eq!(refusal["size"]["master_alter_id"], over);
     assert_eq!(refusal["size"]["limit_bytes"], 16_000_000);
     assert!(refusal["size"]["estimated_bytes"].as_u64().unwrap() > 16_000_000);
-    // The largest mark a godown read is admitted at: one below this refusal.
-    assert_eq!(refusal["size"]["limit_master_alter_id"], mark - 1);
+    // The most godowns one read is admitted for: one below this count.
+    assert_eq!(refusal["size"]["counted_items"], over);
+    assert_eq!(refusal["size"]["limit_items"], largest);
+    assert_eq!(refusal["size"]["limit_master_alter_id"], largest);
     assert!(refusal["remediation"]
         .as_str()
         .unwrap()
         .contains("A larger book refuses"));
-    // Identity, then the runtime read's mode probe, identity and extent: no
-    // collection request.
-    assert_eq!(one.requests(), 4 + 3 + 4);
+    // Identity, the runtime read's mode probe, identity and extent, one census
+    // slice and the closing extent: no list request.
+    assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4);
+}
+
+/// Past its mark each of these kinds is counted, read, and refused under its own
+/// code, never a stock one (#2753).
+#[tokio::test]
+async fn a_book_past_the_mark_is_counted_under_the_code_of_the_kind_asked_for() {
+    // One past the largest limit of the four.
+    let over = 1_265;
+    for (kind, tag, empty) in [
+        ("godowns", "GODOWN", "godown_span_census_empty"),
+        ("units", "UNIT", "unit_span_census_empty"),
+        (
+            "cost_centres",
+            "COSTCENTRE",
+            "cost_centre_span_census_empty",
+        ),
+        (
+            "cost_categories",
+            "COSTCATEGORY",
+            "cost_category_span_census_empty",
+        ),
+    ] {
+        let before_the_census = through_opening_extent(14, over).len();
+        let list = capture(kind);
+        let rows = list.matches(&format!("<{tag} NAME=")).count();
+        assert!(rows > 0, "{kind}");
+        let mut plans = first_page_plans_at(list, 14, over);
+        plans.insert(before_the_census, census_answer(kind, tag, rows));
+        let sent = plans.len();
+        let one = OneServer::spawn(plans);
+        let response = one.call(args(kind, 0, 500, None)).await;
+        assert_eq!(result(&response)["total"], rows, "{kind}");
+        assert_eq!(one.requests(), sent, "{kind}");
+
+        let mut plans = through_opening_extent(14, over);
+        plans.push(census_answer(kind, tag, 0));
+        pair(&mut plans, xml(extents(14, over)));
+        let sent = plans.len();
+        let one = OneServer::spawn(plans);
+        let refused = one.call(args(kind, 0, 500, None)).await;
+        assert_eq!(error(&refused)["code"], "masters_census_refused", "{kind}");
+        assert_eq!(error(&refused)["cause"], empty);
+        assert_eq!(one.requests(), sent, "{kind}");
+    }
 }
 
 #[tokio::test]
@@ -830,6 +903,42 @@ async fn stock_groups_read_end_to_end_with_their_parent() {
     assert_eq!(packaging["alter_id"], 264);
     assert!(packaging.get("active").is_none());
     assert_eq!(one.requests(), FIRST_PAGE_REQUESTS);
+}
+
+/// Every kind that is counted past its mark says so, and says how far the
+/// counted read was run live; the kinds that are never counted do not.
+#[tokio::test]
+async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
+    for (kind, counted) in [
+        ("godowns", true),
+        ("units", true),
+        ("stock_groups", true),
+        ("stock_items", true),
+        ("cost_centres", true),
+        ("cost_categories", true),
+        ("voucher_types", false),
+        ("groups", false),
+    ] {
+        let plans = match kind {
+            "groups" => first_page_plans(groups(), 14),
+            "voucher_types" => captured_voucher_type_plans(14, MARK),
+            "stock_items" => item_plans(capture(kind)),
+            _ => first_page_plans(capture(kind), 14),
+        };
+        let one = OneServer::spawn(plans);
+        let response = one.call(args(kind, 0, 500, None)).await;
+        let said = result(&response)["limitations"].to_string();
+        for needle in ["counted first, by AlterID span", "ounted read ran live on"] {
+            assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
+        }
+        let runs = "lists of one to three rows of each kind, one of them at a mark past 4,000, and, for stock groups, the refusals of a count over the budget and of a count of none";
+        assert_eq!(
+            said.contains(runs),
+            counted && kind != "stock_items",
+            "{kind}"
+        );
+        assert!(!said.contains("refused when its master mark"), "{kind}");
+    }
 }
 
 #[tokio::test]
@@ -1744,7 +1853,7 @@ async fn an_item_without_entries_says_that_its_group_and_the_company_were_not_re
     assert!(!mentions("not the screen's setting"));
     assert!(mentions("a zero-row stock-item answer"));
     assert!(mentions(
-        "so a limit of 489 refuses, by arithmetic, both client books measured"
+        "The counted read ran live on one synthetic book, for a list of three stock items"
     ));
     assert!(!mentions("stock item count"));
     assert!(mentions("past 16,344 UTF-16 units"));
@@ -1920,24 +2029,114 @@ async fn a_tally_error_inside_a_list_refuses_the_read_through_the_tool() {
     assert_eq!(one.requests(), REFUSED_AT_ONCE);
 }
 
+/// Past the mark the items are counted first (#2753): a count that fits is read
+/// whole, and a census that found no item refuses, naming its cause.
 #[tokio::test]
-async fn a_book_over_the_stock_item_mark_is_refused_with_the_mark_it_is_read_at() {
+async fn a_book_over_the_stock_item_mark_is_counted_then_read_or_refused() {
+    let census = |name: &str| {
+        let path = format!(
+            "{}/crates/bridge-tally-protocol/tests/fixtures/{name}.utf16le.xml",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        decode(&std::fs::read(path).unwrap()).replace("1edb9b05-8d35-4c0c-9959-dce655730463", GUID)
+    };
+    // The captured census's first row, `count` times, each under its own GUID.
+    let census_of = |count: usize| {
+        let captured = census("stock_item_census_slice_stock_lab_200_300_live");
+        let rows: Vec<_> = captured.match_indices("<STOCKITEM ").collect();
+        let (first, second) = (rows[0].0, rows[1].0);
+        let end = captured.find("</COLLECTION>").unwrap();
+        let row = &captured[first..second];
+        let suffix = row.find(GUID).unwrap() + GUID.len() + 1;
+        let repeated: String = (1..=count)
+            .map(|n| format!("{}{n:08x}{}", &row[..suffix], &row[suffix + 8..]))
+            .collect();
+        xml(format!(
+            "{}{repeated}{}",
+            &captured[..first],
+            &captured[end..]
+        ))
+    };
     let largest = u64::try_from(
         MASTERS_RESPONSE_BUDGET_BYTES / masters_worst_row_bytes(NativeMasterKind::StockItems),
     )
     .unwrap();
     assert_eq!(largest, 489);
-    let one = OneServer::spawn(through_opening_extent(14, largest + 1));
+    // Identity, the runtime read's mode probe and identity, and the opening extent.
+    let before_the_census = 4 + 3 + 4;
+
+    let mut plans = first_page_plans_at(capture("stock_items"), 14, largest + 1);
+    plans.insert(before_the_census, census_of(12));
+    let one = OneServer::spawn(plans);
+    let response = one.call(args("stock_items", 0, 500, None)).await;
+    assert_eq!(result(&response)["total"], 12);
+    // The census slice, then the list pair, the closing extent, identity and mode.
+    assert_eq!(one.requests(), before_the_census + 1 + 4 + 4 + 3);
+
+    // The stock groups are counted the same way, past their own mark: the
+    // captured census and the captured list both hold three.
+    let mut plans = first_page_plans_at(capture("stock_groups"), 14, 1_161);
+    plans.insert(
+        before_the_census,
+        xml(census("stock_group_census_slice_stock_lab_0_300_live")),
+    );
+    let one = OneServer::spawn(plans);
+    let response = one.call(args("stock_groups", 0, 500, None)).await;
+    assert_eq!(result(&response)["total"], 3);
+    assert_eq!(one.requests(), before_the_census + 1 + 4 + 4 + 3);
+
+    // One item more than a read holds: the count and its limit are said.
+    let mut plans = through_opening_extent(14, 3_000);
+    plans.push(census_of(490));
+    pair(&mut plans, xml(extents(14, 3_000)));
+    let one = OneServer::spawn(plans);
     let refused = one.call(args("stock_items", 0, 500, None)).await;
     let refusal = error(&refused);
     assert_eq!(refusal["code"], "masters_too_large");
-    assert_eq!(refusal["size"]["master_alter_id"], largest + 1);
-    assert_eq!(refusal["size"]["limit_master_alter_id"], largest);
-    assert_eq!(one.requests(), 4 + 3 + 4);
+    assert_eq!(refusal["size"]["master_alter_id"], 3_000);
+    assert_eq!(refusal["size"]["counted_items"], 490);
+    assert_eq!(refusal["size"]["limit_items"], 489);
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), before_the_census + 1 + 4);
+
+    let mut plans = through_opening_extent(14, largest + 1);
+    plans.push(xml(census("stock_item_census_slice_stock_lab_empty_live")));
+    pair(&mut plans, xml(extents(14, largest + 1)));
+    let one = OneServer::spawn(plans);
+    let refused = one.call(args("stock_items", 0, 500, None)).await;
+    let refusal = error(&refused);
+    assert_eq!(refusal["code"], "masters_census_refused");
+    assert_eq!(refusal["cause"], "stock_item_span_census_empty");
+    assert_eq!(
+        refusal["remediation"],
+        crate::agent::refusal_remediation("masters_census_refused").unwrap()
+    );
+    assert!(refusal.get("size").is_none());
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), before_the_census + 1 + 4);
+
     // At the mark itself the kind is read.
     let one = OneServer::spawn(first_page_plans_at(capture("stock_items"), 14, largest));
     let response = one.call(args("stock_items", 0, 500, None)).await;
     assert_eq!(result(&response)["total"], 12);
+}
+
+/// A counted refusal carries the count and the most one read is admitted for.
+#[test]
+fn a_counted_masters_refusal_carries_the_counted_items_in_its_size() {
+    let error = anyhow::Error::new(crate::tally::runtime::MastersReadError::TooManyRows {
+        master_alter_id: 300_000,
+        counted_rows: 490,
+        estimated_bytes: 16_010_000,
+        limit_bytes: 16_000_000,
+        limit_rows: 489,
+    });
+    let size = crate::agent::read_size_refusal(&error).expect("a size refusal");
+    assert_eq!(size.master_alter_id, 300_000);
+    assert_eq!(size.estimated_bytes, 16_010_000);
+    assert_eq!(size.limit_bytes, 16_000_000);
+    assert_eq!(size.limit_master_alter_id, 489);
+    assert_eq!(size.counted_items, Some((490, 489)));
 }
 
 #[tokio::test]

@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 use bridge_tally_primitives::TallyDate;
 use bridge_tally_protocol::audit_company_part::admit_audit_company_part;
+use bridge_tally_protocol::ledger_census::{StockGroups, StockItems};
 use bridge_tally_protocol::native_cash_flow::{parse_native_cash_flow, WholeMonthWindow};
 use bridge_tally_protocol::native_company_features::{parse_company_features, ExpectedCompany};
 use bridge_tally_protocol::native_funds_flow::parse_native_funds_flow;
@@ -58,7 +59,8 @@ use bridge_tally_protocol::{
     company_list_may_be_in_educational_mode, decode_tally_xml_response_bytes_limited,
     export_status, parse_companies_from_collection, parse_company_gateway_capability_observation,
     parse_import_evidence, parse_import_outcome, parse_import_result, parse_ledger_census_slice,
-    parse_ledger_name_index, parse_native_group_source_records_with_evidence,
+    parse_ledger_name_index, parse_master_census_slice,
+    parse_native_group_source_records_with_evidence,
     parse_native_ledger_source_records_keeping_composite_openings,
     parse_native_ledger_source_records_with_evidence,
     parse_native_party_ledger_master_records_with_evidence,
@@ -66,8 +68,7 @@ use bridge_tally_protocol::{
     parse_native_voucher_type_source_records_with_evidence,
     parse_standard_ledger_catalog_v2_with_identities,
     parse_standard_ledger_catalog_with_identities, parse_standard_ledger_identity_observation,
-    parse_stock_group_census_slice, parse_stock_item_census_slice, ExpectedTallyTextEncoding,
-    TallyImportApplicationStatus, TallyImportResult,
+    ExpectedTallyTextEncoding, TallyImportApplicationStatus, TallyImportResult,
 };
 use sha2::{Digest, Sha256};
 
@@ -721,9 +722,9 @@ const ROWS: &[Row] = &[
     Row {
         fixture: "tests/fixtures/stock_item_census_slice_stock_lab_200_300_live.utf16le.xml",
         source: Source::Captured,
-        parser: "parse_stock_item_census_slice(max 100)",
+        parser: "parse_master_census_slice::<StockItems>(max 100)",
         parse: |_, text| {
-            typed(parse_stock_item_census_slice(
+            typed(parse_master_census_slice::<StockItems>(
                 text,
                 "1edb9b05-8d35-4c0c-9959-dce655730463",
                 100,
@@ -733,9 +734,9 @@ const ROWS: &[Row] = &[
     Row {
         fixture: "tests/fixtures/stock_item_census_slice_stock_lab_empty_live.utf16le.xml",
         source: Source::Captured,
-        parser: "parse_stock_item_census_slice(max 100)",
+        parser: "parse_master_census_slice::<StockItems>(max 100)",
         parse: |_, text| {
-            typed(parse_stock_item_census_slice(
+            typed(parse_master_census_slice::<StockItems>(
                 text,
                 "1edb9b05-8d35-4c0c-9959-dce655730463",
                 100,
@@ -745,9 +746,9 @@ const ROWS: &[Row] = &[
     Row {
         fixture: "tests/fixtures/stock_group_census_slice_stock_lab_0_300_live.utf16le.xml",
         source: Source::Captured,
-        parser: "parse_stock_group_census_slice(max 300)",
+        parser: "parse_master_census_slice::<StockGroups>(max 300)",
         parse: |_, text| {
-            typed(parse_stock_group_census_slice(
+            typed(parse_master_census_slice::<StockGroups>(
                 text,
                 "1edb9b05-8d35-4c0c-9959-dce655730463",
                 300,

@@ -67,7 +67,7 @@ fn spans(mark: u64, held: &[u64]) -> Vec<(u64, u64, u64)> {
     };
     let read = StockItemSpanPlan::new(censused(mark, held), limits).unwrap();
     let spans = read.0.spans.iter();
-    spans.map(|s| (s.after, s.through, s.most_rows)).collect()
+    spans.map(|s| (s.after, s.through, s.most_rows())).collect()
 }
 
 #[test]
@@ -311,7 +311,14 @@ fn every_refusal_has_a_code_of_its_own() {
         StockItemSpanError::DuplicateName,
         StockItemSpanError::RowsMissing,
     ]
-    .map(StockItemSpanError::safe_code);
+    .map(|error| {
+        let code = error.safe_code();
+        assert_eq!(
+            error.to_string(),
+            format!("stock item read by span refused ({code})")
+        );
+        code
+    });
     assert_eq!(codes.iter().collect::<HashSet<_>>().len(), codes.len());
     assert!(codes
         .iter()

@@ -689,6 +689,110 @@ async fn a_book_past_the_mark_is_counted_then_read_whole() {
     ));
 }
 
+/// A book may hold no stock group: a group census that found none counts as zero groups, and the
+/// read goes on, where an item census that found none refuses. The report is then admitted at the
+/// 55 counted items' lines and no more: one that just fits them is read, and one just past them
+/// refuses. The empty answer is the item census's, as no capture of an empty group census is
+/// held; the parser reads the two alike, by their rows alone.
+#[tokio::test]
+async fn a_counted_book_with_no_stock_group_is_read_at_its_items_lines_alone() {
+    let estimate = usize::try_from(55 * stock_report_worst_line_bytes()).unwrap();
+    // Two bytes a character on the wire.
+    let room = estimate / 2 - report().encode_utf16().count();
+    for (blanks, fits) in [(room - 1, true), (room + 1, false)] {
+        let blanks = " ".repeat(blanks);
+        let book = Book {
+            report: replaced(&report(), "<ENVELOPE>", &format!("<ENVELOPE>{blanks}")),
+            ..Book::at_mark(875)
+        };
+        let census = stock_lab_census("stock_item_census_slice_stock_lab_200_300_live");
+        let mut plans = counted_book(&book, census);
+        // The answer to the group census, the read after the flags and the item census.
+        plans[AT_FLAGS + 1] = xml(empty_census_slice());
+        if fits {
+            let companies = xml(companies());
+            plans.extend([companies.clone(), status(), companies]);
+        }
+        let (result, observed) = run(plans).await;
+        assert!(was_sent(&observed, &group_census_request(875)));
+        if fits {
+            let gate = result.map(|(read, _)| read.gate);
+            assert!(
+                matches!(gate, Ok(NativeStockGate::ValueTotalMatched { .. })),
+                "{:?}",
+                gate.err()
+            );
+            assert_eq!(observed.len(), WHOLE_READ + 2);
+        } else {
+            let error = result.err().expect("refused");
+            assert!(
+                matches!(
+                    cause::<StockSummaryReadError>(&error),
+                    Some(StockSummaryReadError::PremiseViolated(
+                        "stock_report_over_admitted_bytes"
+                    ))
+                ),
+                "{error:?}"
+            );
+            assert_eq!(observed.len(), AT_CLOSING_EXTENT + 2);
+        }
+    }
+}
+
+/// Only a group census that found none counts as zero. One whose answer is refused refuses the
+/// read before any stock-item or report request: here the captured answer with another company's
+/// rows, and the same answer with its first row sent twice.
+#[tokio::test]
+async fn a_refused_stock_group_census_is_not_counted_as_zero() {
+    let captured = stock_lab_census("stock_group_census_slice_stock_lab_0_300_live");
+    let first = captured.find("<STOCKGROUP ").unwrap();
+    let end = first + captured[first..].find("</STOCKGROUP>").unwrap() + "</STOCKGROUP>".len();
+    let twice = format!(
+        "{}{}{}",
+        &captured[..end],
+        &captured[first..end],
+        &captured[end..]
+    );
+    let another_company = captured.replace(GUID, CAPTURE_GUID);
+    assert_ne!(another_company, captured);
+    for answer in [another_company, twice] {
+        let mut plans = Book::at_mark(875).through_flags();
+        plans.push(xml(stock_lab_census(
+            "stock_item_census_slice_stock_lab_200_300_live",
+        )));
+        plans.push(xml(answer));
+        // The extent read again before the census's refusal is returned.
+        pair(&mut plans, xml(extent_with_mark(875)));
+        let (result, observed) = run(plans).await;
+        let error = result.err().expect("refused");
+        assert!(
+            matches!(
+                cause::<StockSummaryReadError>(&error),
+                Some(StockSummaryReadError::CensusRefused(
+                    "stock_census_slice_invalid"
+                ))
+            ),
+            "{error:?}"
+        );
+        assert_eq!(observed.len(), AT_FLAGS + 2 + 4);
+        assert!(was_sent(&observed, &group_census_request(875)));
+        let [_, items, report] = sent_requests();
+        assert!(!was_sent(&observed, &items));
+        assert!(!was_sent(&observed, &report));
+    }
+}
+
+/// The one stock-group census request a book at `mark` is sent.
+fn group_census_request(mark: u64) -> String {
+    let limits = CensusLimits {
+        slice_width: 4_000,
+        max_slices: 100,
+    };
+    let plan =
+        CensusPlan::<bridge_tally_protocol::ledger_census::StockGroups>::new(mark, limits).unwrap();
+    render_master_census_slice_request(identity().company_name(), &plan.slices()[0])
+}
+
 /// The census with five of its 55 rows, against Tally's own count set to five: the read is
 /// admitted on five items, returns the book's eleven, and refuses on the census's count after
 /// the closing extent.

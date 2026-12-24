@@ -311,6 +311,10 @@
       "path": "src-tauri/crates/bridge-tally-protocol/src/standard_ledger_catalog.rs"
     },
     {
+      "path": "src-tauri/crates/bridge-tally-protocol/src/stock_item_spans.rs",
+      "reason": "Stock items read in spans (#2753): plans the AlterID spans from the census and joins their answers. A defect returns a list with items missing, repeated or from outside the span as a whole one."
+    },
+    {
       "path": "src-tauri/crates/bridge-tally-protocol/src/text_encoding.rs"
     },
     {

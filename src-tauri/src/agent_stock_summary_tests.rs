@@ -468,6 +468,8 @@ fn the_tool_definition_states_the_date_the_size_and_the_limits() {
         "stock_not_enabled",
         "stock_summary_as_of_not_measured",
         "`name` and `parent` are masked under mask_parties",
+        "two open companies sharing the GUID",
+        "company_identity_ambiguous",
         "company_flags_not_one_row",
         "`value_total_matched` can stand beside `partial` true",
     ] {

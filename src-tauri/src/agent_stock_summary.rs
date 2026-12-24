@@ -428,7 +428,7 @@ fn stock_frame(
             "`totals`, `tie_out` and `item_count_cross_check` cover the whole book, whatever `items` filters",
             "Item names, parents and base units come from one source and are not checked against another",
             PERIOD_ENDS_MEASURED,
-            "A company split by year, whose sibling companies share its GUID, is refused (`company_flags_not_one_row`)",
+            "Two open companies that share a GUID, as the years of a split company can, are refused (`company_identity_ambiguous`; `company_flags_not_one_row` if the second is opened during the call)",
             "Small books only: a book whose master-alteration mark is over the admitted size is refused before any item is read",
             "Under mask_parties an item's `name` and `parent` are masked, because stock-item and stock-group names are text a person types, which can carry a customer's or supplier's name; Tally's reserved root as a parent is shown as `&#4; Primary` and is not masked, and `guid` is not masked",
         ],

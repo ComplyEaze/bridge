@@ -22,7 +22,7 @@ use bridge_tally_primitives::{company_guid::CompanyGuid, TallyDate};
 
 use crate::import_envelope::{render_import_envelope, ImportReport};
 use crate::ledger_census::{
-    render_ledger_census_slice_request, render_master_census_slice_request, CensusLimits,
+    render_ledger_census_slice_request, render_master_census_slice_request, Census, CensusLimits,
     CensusPlan, CostCategories, CostCentres, Godowns, LedgerCensusPlan, StockGroups, StockItems,
     Units,
 };
@@ -34,7 +34,8 @@ use crate::native_godown_summary::{
     render_native_godown_summary_request, render_native_stock_summary_exploded_request,
 };
 use crate::native_masters::{
-    render_candidate_stock_items_request, render_native_masters_request, NativeMasterKind,
+    render_candidate_stock_items_request, render_native_masters_request,
+    render_stock_item_span_request, NativeMasterKind,
 };
 use crate::native_month_register::{render_native_month_register_request, MonthRegisterKind};
 use crate::native_negative_ledgers::render_native_negative_ledgers_request;
@@ -61,6 +62,7 @@ use crate::native_statement_reports::{
 use crate::native_stock_query::{render_stock_query_request, MeasuredItemName};
 use crate::native_stock_summary::{
     render_company_inventory_flags_request, render_native_stock_summary_request,
+    NativeStockItemCount,
 };
 use crate::native_trial_balance::{
     render_native_trial_balance_request, render_native_trial_balance_request_with_currency,
@@ -70,6 +72,7 @@ use crate::outstandings_shared::{
     render_company_book_extent_v2, render_company_ledger_count_request, DateBoundaryProfile,
 };
 use crate::parent_partition::{ParentObservation, ParentPart, ParentPartition, PartitionLimits};
+use crate::stock_item_spans::{StockItemSpanLimits, StockItemSpanPlan};
 use crate::xml_read_profiles::{
     ReadOnlyProfile, ReadOnlyProfileId, ValidatedCompanyName, ValidatedDateRange,
 };
@@ -208,6 +211,10 @@ const TABLE: &[(&str, &str)] = &[
     (
         "render_master_census_slice_request/stock_items/(10,20]",
         "a9a167709accd41699a2e3b1ed656aded0886a569f04bc5db75c555035527c2d",
+    ),
+    (
+        "render_stock_item_span_request/(10,20]",
+        "2af0edcd2e11c30ee59c431787a01d7d69da5b60aa3b78a4563cd7d11fb6deae",
     ),
     (
         "render_master_census_slice_request/stock_groups/(10,20]",
@@ -644,6 +651,30 @@ fn built_requests() -> Vec<(String, String)> {
     row(
         "render_master_census_slice_request/stock_items/(10,20]".into(),
         render_master_census_slice_request(&company, &item_plan.slices()[1]),
+    );
+    let mut item_census = Census::new(item_plan);
+    while let Some(slice) = item_census.next_slice() {
+        let guids = if slice.after() == 10 {
+            vec!["item".into()]
+        } else {
+            Vec::new()
+        };
+        item_census.accept(guids).expect("a slice's items");
+    }
+    let span = StockItemSpanPlan::new(
+        item_census.finish_with_guids().expect("one item counted"),
+        StockItemSpanLimits {
+            rows_per_read: 1,
+            max_reads: 1,
+        },
+    )
+    .and_then(|plan| plan.confirm(NativeStockItemCount::Reported(1)))
+    .expect("a span plan")
+    .next_span()
+    .expect("its one span");
+    row(
+        "render_stock_item_span_request/(10,20]".into(),
+        render_stock_item_span_request(&company, &span),
     );
     let group_plan = CensusPlan::<StockGroups>::new(25, CENSUS_LIMITS).expect("a census plan");
     row(

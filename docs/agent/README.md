@@ -624,7 +624,7 @@ unchanged (`snapshot`, `snapshot_id`, `listing_snapshot_changed`), as
 
 Every kind but `voucher_types` and `groups` is read whole only when the master-alteration
 mark (`ALTMSTID`) times an assumed worst-case row for that kind fits 16 MB, or, past that mark,
-when a count of the kind does. The mark counts the masters of every kind, so it says little about
+when a count of the kind does (more stock items than that are read in spans, below). The mark counts the masters of every kind, so it says little about
 one kind. The limit, on the mark and on the count alike, is 1,152 godowns, 1,168 units,
 1,160 stock groups, 489 stock items (their row is allowed for several dated entries: a row is refused past 16,344 UTF-16 units, about seven further GST entries of the measured size, against 4,373 measured, whatever its state rows), 1,037 cost centres and 1,264 cost categories.
 Both stock-heavy client books measured, with marks of about 100,000 and 300,000, are past every
@@ -637,8 +637,8 @@ make.
 Past the limit mark the kind is first counted by AlterID span, in slices of 4,000 AlterIDs (a
 mark of at most 400,000), and a count within the limit admits the same single read. So a book
 with a mark of 100,000 sends 25 counting requests before the read. For stock groups and stock
-items these are the requests `stock_summary` counts with. A larger count is refused before the
-read as `masters_too_large`, with `size` (`master_alter_id`, `estimated_bytes`, `limit_bytes`,
+items these are the requests `stock_summary` counts with. A larger count, of any kind but stock
+items, is refused before the read as `masters_too_large`, with `size` (`master_alter_id`, `estimated_bytes`, `limit_bytes`,
 `counted_items`, and `limit_items`, which `limit_master_alter_id` repeats). Retrying refuses
 again. A count Bridge refuses is reported as `masters_census_refused`, with its own code in
 `error.cause`, which names the kind: a mark past 400,000 (`godown_span_too_many_slices`), a slice
@@ -651,23 +651,57 @@ a closed company answers to these requests is not measured). So a company past t
 holds none of the kind is refused, where one under the mark lists none (for cost categories an
 empty list is refused at any mark).
 
+More than 489 stock items are read in AlterID spans of at most 489 items each, worked out from
+the count, all between the same two checks that the book has not moved. Each span is read twice
+and compared, as every masters read is. The spans come back as one list, and only when their
+items are exactly the items counted: Tally's answer to a span with no item in it names no
+company, so no single answer shows it was complete. For the same reason Tally's own number of
+stock items is read before the spans: when it is not the number counted, or Tally does not give
+it, no item is read and the refusal is `masters_census_refused` with the cause
+`stock_item_span_count_differs` or `stock_item_span_count_unavailable`. A span that returns more
+items than it can hold, an item outside its span, one that was not counted, or a counted item that
+never came refuses the whole read as `masters_bound_premise_violated`, with a cause that starts
+`stock_item_span_`. So does a name or an item that comes back in two spans; twice in one span, the
+answer does not read, and the refusal is `masters_read_failed`. Each span is first held to the
+checks of any sized read: an item above the mark, an AlterID that repeats (as it must when a span
+returns more items than it has AlterIDs), or an answer larger than was allowed for is `masters_bound_premise_violated` with a cause that starts `masters_`. The size
+allowed is one worst-case row for each item the span can hold and nothing for the rest of the
+answer, so a span of one item with a very large row can be refused though it came whole. At most 100 spans
+are read: 48,900 items when every span is full, and far fewer when they are bunched together.
+The count goes 4,000 AlterIDs at a time, and a stretch of those with more than 489 items is cut
+into up to nine spans that share nothing with the stretches beside it, so fewer than 5,000 items
+can already need too many. Items that need more are refused before any is read, as
+`masters_census_refused` with the cause `stock_item_span_too_many_reads`. Tally's own number was
+compared with the items on small synthetic books only, so it is not known that a correct book of
+thousands of items never refuses there. That number is read by GUID, so a company opened during
+the call that shares the GUID refuses as `masters_read_failed` with the cause
+`company_flags_not_one_row`. What Tally answers there once the company has been closed is not
+measured. How long a span takes on a large book is not measured.
+
 A read returning any other number of rows than were counted refuses as
 `masters_bound_premise_violated`. So does a list larger than its count was admitted for. That
 allowance is the count times the worst-case row, with nothing added for the text around the rows,
 so after a count of one or two a row close to the largest size above can be refused though one
 that size passes in a longer list. A refused count, a count over the limit and such a read are
 each reported as `masters_extent_changed` instead when the book moved meanwhile. Tally's own
-item count is not compared, so a count that came out too low is found only after the list was
-read, by that difference. Such a list may be larger than the 16 MB it was admitted for; the transport stops reading at 32 MiB whatever the
-count, and stopping there can leave Tally busy. The counted read is PARTIAL: its tests join,
+item count is not compared for a list read at once, so a count that came out too low is found
+only after the list was read, by that difference. Such a list may be larger than the 16 MB it
+was admitted for; the transport stops reading at 32 MiB whatever the count, and stopping there
+can leave Tally busy. The counted read is PARTIAL: its tests join,
 cut or repeat captures of different synthetic books until count and list match, and Bridge has
-run it live on one synthetic book only, in two runs on 22 December 2026 (TallyPrime 7.2 Silver).
-At a master mark of 1,300 each of the six kinds took one counting request, and the answer held the
-rows of the whole list read separately, by GUID: one to three rows of a kind. In the second run (a
-build that also held later changes) two cost centres were counted in two requests at a mark of
-4,167 and then listed, 1,161 stock groups were refused there as one more than is admitted, and a
-count of no stock groups was refused; neither refusal asked for the list. A whole list of more
-than three rows has not been read live after a count. Only for stock groups are a committed count and a committed list of
+run it live on one synthetic book only, in two runs on 22 December 2026 (TallyPrime 7.2 Silver). At
+a master mark of 1,300 each of the six kinds took one counting request, and the answer held the rows
+of the whole list read separately, by GUID: one to three rows of a kind. In the second run (a build
+that also held later changes) two cost centres were counted in two requests at a mark of 4,167 and
+then listed, 1,161 stock groups were refused there as one more than is admitted, and a count of no
+stock groups was refused; neither refusal asked for the list. A counted list of more than three rows
+read at once has not been tried live. The read in spans is PARTIAL too. In the second run it read
+two lists on the same book, 652 stock items at a mark of 868 and 662 at a mark of 4,167, each with
+the GUIDs of the whole list read separately and none twice. Those items had no GST or HSN details;
+more than 662 items, and a book that changes during such a read, have not been tried live. Before
+that, a lab script sent its request to that book while it held 653 items: spans of 403, 489 and 161
+items came back with their rows as in the whole list, byte for byte, and a span of none came back
+empty. Only for stock groups are a committed count and a committed list of
 the same synthetic book compared (three groups). The counting
 requests for godowns, units, cost centres and cost categories had first been sent by a lab script
 to the same synthetic book; in the tests those four kinds' counts are cut from the captured lists.
@@ -1485,8 +1519,9 @@ report agrees (above). A book in which no
 item has a closing value returns no item today; it waits for a capture of such a
 book.
 
-A company split by year, whose sibling companies share the GUID, is refused: the
-company-flags read requires exactly one Company row for the GUID
+Two open companies that share a GUID, as the years of a split company can, are refused before
+anything is read from either (`company_identity_ambiguous`). If the second is opened during the
+call, the company-flags read finds more than one Company row for the GUID and refuses
 (`company_flags_not_one_row`).
 
 Under `mask_parties`, an item's `name` and `parent` are masked like a party name,

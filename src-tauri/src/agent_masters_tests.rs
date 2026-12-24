@@ -269,10 +269,14 @@ fn captured_voucher_type_plans(vouchers: u64, mark: u64) -> Vec<ScenarioPlan> {
 
 /// A continuation page: identity, then the bracketed, paired extent read.
 fn continuation_plans(vouchers: u64) -> Vec<ScenarioPlan> {
+    continuation_plans_at(vouchers, MARK)
+}
+
+fn continuation_plans_at(vouchers: u64, mark: u64) -> Vec<ScenarioPlan> {
     let companies = xml(companies());
     let mut plans = identity_plans();
     plans.push(companies.clone());
-    pair(&mut plans, xml(extents(vouchers, MARK)));
+    pair(&mut plans, xml(extents(vouchers, mark)));
     plans.push(companies);
     plans
 }
@@ -448,9 +452,12 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
     // The kind's reach, its cut-off and what is unmeasured.
     assert!(description.contains("refused past 16,344 UTF-16 units"));
     assert!(description.contains(
-        "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. A larger count refuses"
+        "Counting sends a request per 4,000 AlterIDs, to a mark of 400,000. More than 489 stock items are read in AlterID spans of at most 489, up to 100 spans"
     ));
-    assert!(description.contains("The counted read ran live on one book, on one to three rows."));
+    assert!(description.contains("A larger count of any other kind refuses"));
+    assert!(description.contains(
+        "The counted read ran live on one book, on one to three rows, and the read in spans there on 652 and 662 items."
+    ));
     assert!(!description.contains("stock item count instead"));
     assert!(description.contains("a zero-row stock-item answer are not measured"));
     assert!(description.contains("such as text, a reference or CDATA directly in the list"));
@@ -797,11 +804,16 @@ async fn groups_come_from_the_group_snapshot_with_their_own_row_shape() {
 /// row, `count` times, each cut to its name and its company's GUID and given its
 /// own GUID, the shape a live census answer had (#2753).
 fn census_answer(kind: &str, tag: &str, count: usize) -> ScenarioPlan {
+    census_of(kind, tag, 1..=count)
+}
+
+/// Tally's answer to a counting request that holds the items numbered `items`.
+fn census_of(kind: &str, tag: &str, items: std::ops::RangeInclusive<usize>) -> ScenarioPlan {
     let list = capture(kind);
     let start = list.find(&format!("<{tag} NAME=")).unwrap();
     let opening = &list[start..=start + list[start..].find('>').unwrap()];
     let end = list.find("</COLLECTION>").unwrap();
-    let rows: String = (1..=count)
+    let rows: String = items
         .map(|n| {
             format!(
                 "{opening}<GUID TYPE=\"String\">{GUID}-{n:08x}</GUID>\
@@ -928,7 +940,13 @@ async fn an_answer_says_whether_its_kind_is_counted_past_the_mark() {
         let one = OneServer::spawn(plans);
         let response = one.call(args(kind, 0, 500, None)).await;
         let said = result(&response)["limitations"].to_string();
-        for needle in ["counted first, by AlterID span", "ounted read ran live on"] {
+        let live = match kind {
+            "stock_items" => {
+                "the read in spans there, for 652 and 662 items without GST or HSN details"
+            }
+            _ => "ounted read ran live on one synthetic book only",
+        };
+        for needle in ["counted first, by AlterID span", live] {
             assert_eq!(said.contains(needle), counted, "{kind}: {needle}");
         }
         let runs = "lists of one to three rows of each kind, one of them at a mark past 4,000, and, for stock groups, the refusals of a count over the budget and of a count of none";
@@ -1853,7 +1871,7 @@ async fn an_item_without_entries_says_that_its_group_and_the_company_were_not_re
     assert!(!mentions("not the screen's setting"));
     assert!(mentions("a zero-row stock-item answer"));
     assert!(mentions(
-        "The counted read ran live on one synthetic book, for a list of three stock items"
+        "Bridge ran the counted read live on one synthetic book, for a list of three stock items, and the read in spans there, for 652 and 662 items without GST or HSN details"
     ));
     assert!(!mentions("stock item count"));
     assert!(mentions("past 16,344 UTF-16 units"));
@@ -2085,20 +2103,6 @@ async fn a_book_over_the_stock_item_mark_is_counted_then_read_or_refused() {
     assert_eq!(result(&response)["total"], 3);
     assert_eq!(one.requests(), before_the_census + 1 + 4 + 4 + 3);
 
-    // One item more than a read holds: the count and its limit are said.
-    let mut plans = through_opening_extent(14, 3_000);
-    plans.push(census_of(490));
-    pair(&mut plans, xml(extents(14, 3_000)));
-    let one = OneServer::spawn(plans);
-    let refused = one.call(args("stock_items", 0, 500, None)).await;
-    let refusal = error(&refused);
-    assert_eq!(refusal["code"], "masters_too_large");
-    assert_eq!(refusal["size"]["master_alter_id"], 3_000);
-    assert_eq!(refusal["size"]["counted_items"], 490);
-    assert_eq!(refusal["size"]["limit_items"], 489);
-    assert!(refused["structuredContent"]["result"]["masters"].is_null());
-    assert_eq!(one.requests(), before_the_census + 1 + 4);
-
     let mut plans = through_opening_extent(14, largest + 1);
     plans.push(xml(census("stock_item_census_slice_stock_lab_empty_live")));
     pair(&mut plans, xml(extents(14, largest + 1)));
@@ -2119,6 +2123,316 @@ async fn a_book_over_the_stock_item_mark_is_counted_then_read_or_refused() {
     let one = OneServer::spawn(first_page_plans_at(capture("stock_items"), 14, largest));
     let response = one.call(args("stock_items", 0, 500, None)).await;
     assert_eq!(result(&response)["total"], 12);
+}
+
+/// An answer of the stock items numbered `rows`: the captured list's first item, each time under
+/// its own name, GUID and AlterID, the GUIDs being those [`census_answer`] counts.
+fn numbered_items(rows: std::ops::RangeInclusive<usize>) -> String {
+    let list = capture("stock_items");
+    let starts: Vec<_> = list.match_indices("<STOCKITEM ").collect();
+    let (start, row) = (starts[0].0, &list[starts[0].0..starts[1].0]);
+    let end = list.find("</COLLECTION>").unwrap();
+    let between = |open: &str, close: &str| {
+        let from = row.find(open).unwrap() + open.len();
+        row[from..from + row[from..].find(close).unwrap()].to_owned()
+    };
+    let name = between("NAME=\"", "\"");
+    let guid = between("<GUID TYPE=\"String\">", "</GUID>");
+    let alter_id = between("<ALTERID TYPE=\"Number\">", "</ALTERID>");
+    let numbered: String = rows
+        .map(|n| {
+            row.replace(&name, &format!("Item {n}"))
+                .replace(&guid, &format!("{GUID}-{n:08x}"))
+                .replace(
+                    &format!(">{alter_id}</ALTERID>"),
+                    &format!("> {n}</ALTERID>"),
+                )
+        })
+        .collect();
+    format!("{}{numbered}{}", &list[..start], &list[end..])
+}
+
+/// Tally's own answer about the company, its item count set to `count`'s text.
+fn company_counting(count: &str) -> String {
+    let flags = decode(include_bytes!(
+        "../crates/bridge-tally-protocol/tests/fixtures/company_inventory_flags_shape_lab_live.utf16le.xml"
+    ))
+    .replace(CAPTURE_GUID, GUID);
+    let captured = "<NUMSTOCKITEMS TYPE=\"Number\"> 11</NUMSTOCKITEMS>";
+    assert!(flags.contains(captured));
+    flags.replace(
+        captured,
+        &format!("<NUMSTOCKITEMS TYPE=\"Number\">{count}</NUMSTOCKITEMS>"),
+    )
+}
+
+/// A book of `mark` whose census counts `items`, as Tally itself does, then one pair for each of
+/// `spans`, then the closing extent.
+fn spanned_plans(mark: u64, items: usize, spans: Vec<String>) -> Vec<ScenarioPlan> {
+    let mut plans = through_opening_extent(14, mark);
+    plans.push(census_answer("stock_items", "STOCKITEM", items));
+    pair(&mut plans, xml(company_counting(&format!(" {items}"))));
+    for span in spans {
+        pair(&mut plans, xml(span));
+    }
+    pair(&mut plans, xml(extents(14, mark)));
+    plans
+}
+
+/// Tally's answer to a census slice with no item in it, standing in for a span with none:
+/// Tally's own answer to such a span was not captured.
+fn empty_items() -> String {
+    decode(include_bytes!(
+        "../crates/bridge-tally-protocol/tests/fixtures/stock_item_census_slice_stock_lab_empty_live.utf16le.xml"
+    ))
+}
+
+/// More items than one read holds are read in AlterID spans inside the one book-extent bracket,
+/// and come back as one list (#2753).
+#[tokio::test]
+async fn more_stock_items_than_one_read_holds_are_read_in_spans_as_one_list() {
+    // One slice counts 490: it is cut by width, and the last span holds no item.
+    let mut plans = spanned_plans(
+        1_200,
+        490,
+        vec![
+            numbered_items(1..=489),
+            numbered_items(490..=490),
+            empty_items(),
+        ],
+    );
+    let companies = xml(companies());
+    plans.extend([companies.clone(), status(), companies]);
+    let read = plans.len();
+    plans.extend(continuation_plans_at(14, 1_200));
+    let total = plans.len();
+    let one = OneServer::spawn(plans);
+    let first = one.call(args("stock_items", 0, 250, None)).await;
+    let page = result(&first);
+    assert_eq!(page["total"], 490);
+    assert_eq!(page["next_offset"], 250);
+    // The slice, the company's own count, three span pairs, the closing extent, identity and mode.
+    assert_eq!(read, 4 + 3 + 4 + 1 + 4 + 3 * 4 + 4 + 3);
+    let id = page["snapshot"]["id"].as_str().unwrap().to_string();
+    // The rest is served from the list the spans were joined into, with no span read again.
+    let second = one.call(args("stock_items", 250, 250, Some(&id))).await;
+    let rest = result(&second);
+    assert_eq!(rest["next_offset"], Value::Null);
+    let names: Vec<_> = [page, rest]
+        .into_iter()
+        .flat_map(|page| page["masters"].as_array().unwrap())
+        .map(|row| row["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        names,
+        (1..=490).map(|n| format!("Item {n}")).collect::<Vec<_>>()
+    );
+    // Each span was asked for by its own bounds, twice, and together they cover the slice.
+    let sent = one.simulator.unwrap().finish().unwrap();
+    assert_eq!(sent.len(), total);
+    let asked: Vec<String> = sent
+        .iter()
+        .map(|request| decode(&request.request_body))
+        .filter(|body| body.contains("<ID>Bridge Master Stock Items</ID>"))
+        .collect();
+    let bounds = [(0, 489), (489, 978), (978, 1_200)];
+    assert_eq!(asked.len(), 2 * bounds.len());
+    for (pair, (after, through)) in asked.chunks(2).zip(bounds) {
+        let filter = format!("$AlterID &gt; {after} AND $AlterID &lt;= {through}</SYSTEM>");
+        assert!(pair.iter().all(|body| body.contains(&filter)), "{filter}");
+    }
+}
+
+/// Spans that do not add up to the items counted refuse the whole read, after the closing
+/// extent, and return no item.
+#[tokio::test]
+async fn spans_that_are_not_the_items_counted_refuse_the_whole_read() {
+    for (spans, cause) in [
+        // The last item is missing from its span.
+        (
+            vec![numbered_items(1..=489), empty_items(), empty_items()],
+            "stock_item_span_rows_missing",
+        ),
+        // Tally did not apply the filter: the second span repeats an item of the first.
+        (
+            vec![numbered_items(1..=489), numbered_items(489..=489)],
+            "stock_item_span_row_outside_span",
+        ),
+        // An item that was not counted.
+        (
+            vec![numbered_items(1..=489), numbered_items(490..=491)],
+            "stock_item_span_row_not_counted",
+        ),
+    ] {
+        let reads = spans.len();
+        let one = OneServer::spawn(spanned_plans(1_200, 490, spans));
+        let refused = one.call(args("stock_items", 0, 500, None)).await;
+        let refusal = error(&refused);
+        assert_eq!(refusal["code"], "masters_bound_premise_violated", "{cause}");
+        assert_eq!(refusal["cause"], cause);
+        assert_eq!(
+            refusal["remediation"],
+            crate::agent::refusal_remediation("masters_bound_premise_violated").unwrap()
+        );
+        assert!(refused["structuredContent"]["result"]["masters"].is_null());
+        assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4 + reads * 4 + 4, "{cause}");
+    }
+}
+
+/// Each span is held to the checks of any sized read before its items are joined: an AlterID that
+/// repeats inside a span, which the join does not look for, and an answer one character over the
+/// size of its one item, which leaves nothing for the rest of the answer.
+#[tokio::test]
+async fn a_span_is_held_to_the_checks_of_any_sized_read() {
+    let repeated = numbered_items(1..=489).replace("> 2</ALTERID>", "> 1</ALTERID>");
+    // Tally answers in UTF-16: two bytes a character.
+    let most_chars = masters_worst_row_bytes(NativeMasterKind::StockItems) / 2;
+    let one_item = numbered_items(4_001..=4_001);
+    let padding = " ".repeat(most_chars + 1 - one_item.chars().count());
+    let over = one_item.replace("</COLLECTION>", &format!("{padding}</COLLECTION>"));
+    assert_eq!(over.chars().count(), most_chars + 1);
+    for (spans, cause) in [
+        (vec![repeated], "masters_alter_id_repeated"),
+        (
+            vec![numbered_items(1..=489), over],
+            "masters_response_over_admitted_bytes",
+        ),
+    ] {
+        let reads = spans.len();
+        // Two slices, of 489 items and of 1: each is a span as large as its own count.
+        let mut plans = through_opening_extent(14, 4_001);
+        plans.push(census_of("stock_items", "STOCKITEM", 1..=489));
+        plans.push(census_of("stock_items", "STOCKITEM", 4_001..=4_001));
+        pair(&mut plans, xml(company_counting(" 490")));
+        for span in spans {
+            pair(&mut plans, xml(span));
+        }
+        pair(&mut plans, xml(extents(14, 4_001)));
+        let one = OneServer::spawn(plans);
+        let refused = one.call(args("stock_items", 0, 500, None)).await;
+        assert_eq!(
+            error(&refused)["code"],
+            "masters_bound_premise_violated",
+            "{cause}"
+        );
+        assert_eq!(error(&refused)["cause"], cause);
+        assert!(refused["structuredContent"]["result"]["masters"].is_null());
+        assert_eq!(one.requests(), 4 + 3 + 4 + 2 + 4 + reads * 4 + 4, "{cause}");
+    }
+}
+
+/// The two answers of a pair must agree, for Tally's own count and for a span alike.
+#[tokio::test]
+async fn a_pair_that_differs_refuses_the_whole_read() {
+    let through_count = |counts: [&str; 2]| {
+        let mut plans = through_opening_extent(14, 1_200);
+        plans.push(census_answer("stock_items", "STOCKITEM", 490));
+        let [first, second] = counts.map(|count| xml(company_counting(count)));
+        plans.extend([first, status(), second, status()]);
+        plans
+    };
+    let mut span = through_count([" 490", " 490"]);
+    span.extend([
+        xml(numbered_items(1..=489)),
+        status(),
+        xml(numbered_items(1..=488)),
+        status(),
+    ]);
+    for plans in [through_count([" 490", " 491"]), span] {
+        let sent = plans.len();
+        let one = OneServer::spawn(plans);
+        let refused = one.call(args("stock_items", 0, 500, None)).await;
+        assert_eq!(error(&refused)["code"], "masters_read_failed");
+        assert_eq!(error(&refused)["cause"], "masters_collection_changed");
+        assert!(refused["structuredContent"]["result"]["masters"].is_null());
+        assert_eq!(one.requests(), sent);
+    }
+}
+
+/// An item that comes back twice in one span is an answer that does not read.
+#[tokio::test]
+async fn an_item_twice_in_one_span_is_an_answer_that_does_not_read() {
+    let list = numbered_items(1..=488);
+    let start = list.find("<STOCKITEM ").unwrap();
+    let end = start + list[start..].find("</STOCKITEM>").unwrap() + "</STOCKITEM>".len();
+    let twice = format!("{}{}{}", &list[..end], &list[start..end], &list[end..]);
+    let mut plans = through_opening_extent(14, 1_200);
+    plans.push(census_answer("stock_items", "STOCKITEM", 490));
+    pair(&mut plans, xml(company_counting(" 490")));
+    pair(&mut plans, xml(twice));
+    let sent = plans.len();
+    let one = OneServer::spawn(plans);
+    let refused = one.call(args("stock_items", 0, 500, None)).await;
+    assert_eq!(error(&refused)["code"], "masters_read_failed");
+    assert_eq!(error(&refused)["cause"], "masters_row_duplicate_guid");
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), sent);
+}
+
+/// A book that moved while its spans were read is reported as moved, whatever the spans held.
+#[tokio::test]
+async fn a_book_that_moved_during_the_spans_is_reported_as_moved() {
+    let mut plans = through_opening_extent(14, 1_200);
+    plans.push(census_answer("stock_items", "STOCKITEM", 490));
+    pair(&mut plans, xml(company_counting(" 490")));
+    pair(&mut plans, xml(numbered_items(1..=489)));
+    pair(&mut plans, xml(numbered_items(490..=491)));
+    pair(&mut plans, xml(extents(14, 1_201)));
+    let one = OneServer::spawn(plans);
+    let refused = one.call(args("stock_items", 0, 500, None)).await;
+    assert_eq!(error(&refused)["code"], "masters_read_failed");
+    assert_eq!(error(&refused)["cause"], "masters_extent_changed");
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4 + 2 * 4 + 4);
+}
+
+/// A census slice that came back empty by mistake counts too few items, and the spans would then
+/// agree with it: Tally's own count is what shows it, before any item is read.
+#[tokio::test]
+async fn a_count_that_is_not_tallys_own_number_of_items_reads_no_span() {
+    for (tally, cause) in [
+        (" 900", "stock_item_span_count_differs"),
+        (" 489", "stock_item_span_count_differs"),
+        ("", "stock_item_span_count_unavailable"),
+    ] {
+        let mut plans = through_opening_extent(14, 1_200);
+        plans.push(census_answer("stock_items", "STOCKITEM", 490));
+        pair(&mut plans, xml(company_counting(tally)));
+        pair(&mut plans, xml(extents(14, 1_200)));
+        let one = OneServer::spawn(plans);
+        let refused = one.call(args("stock_items", 0, 500, None)).await;
+        let refusal = error(&refused);
+        assert_eq!(refusal["code"], "masters_census_refused", "{cause}");
+        assert_eq!(refusal["cause"], cause);
+        assert!(refused["structuredContent"]["result"]["masters"].is_null());
+        assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4 + 4, "{cause}");
+    }
+}
+
+/// Tally's own count is read by GUID. The company list held the GUID once, and a second company
+/// with it is open by the time of the count: refused with the cause and its own next step, before
+/// any item is read. Two that share it from the start are refused as the company is selected.
+#[tokio::test]
+async fn a_second_company_with_the_guid_opened_mid_call_reads_no_span() {
+    let flags = company_counting(" 490");
+    let start = flags.find("<COMPANY NAME=").unwrap();
+    let end = start + flags[start..].find("</COMPANY>").unwrap() + "</COMPANY>".len();
+    let twice = format!("{}{}{}", &flags[..end], &flags[start..end], &flags[end..]);
+    let mut plans = through_opening_extent(14, 1_200);
+    plans.push(census_answer("stock_items", "STOCKITEM", 490));
+    pair(&mut plans, xml(twice));
+    let one = OneServer::spawn(plans);
+    let refused = one.call(args("stock_items", 0, 500, None)).await;
+    let refusal = error(&refused);
+    assert_eq!(refusal["code"], "masters_read_failed");
+    assert_eq!(refusal["cause"], "company_flags_not_one_row");
+    let next_step = crate::agent::refusal_remediation("company_flags_not_one_row").unwrap();
+    assert_eq!(refusal["remediation"], next_step);
+    // A read may be repeated; a call that writes waits for the user.
+    assert!(next_step.contains("A call that only reads may then be made again once."));
+    assert!(next_step.contains("prepares or posts, tell the user and let them decide"));
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4);
 }
 
 /// A counted refusal carries the count and the most one read is admitted for.

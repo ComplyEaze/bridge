@@ -1759,15 +1759,40 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
         // #2753: the census that counts a kind past its mark could not finish.
         "masters_census_refused" => Some(
             "The company's master-alteration mark is past what one read of this kind is \
-             admitted at, and ComplyEaze Bridge could not count the masters of this kind \
-             instead, so the list was not requested; `error.cause` names why (a census slice \
+             admitted at, and counting the masters of this kind instead did not lead to a read \
+             ComplyEaze Bridge makes, so the list was not requested; `error.cause` names why (a census slice \
              holding more rows than its span, a GUID in two slices, none found, or, as a \
              cause ending `_census_slice_invalid`, an answer that did not read, that repeats a \
              GUID or that is another company's). A mark past 400,000 always refuses (a cause \
              ending `_span_too_many_slices`), so calling again will not help. None found (a \
              cause ending `_span_census_empty`) refuses every time for a company that holds \
-             none of the kind. Otherwise check \
-             that the company is open in Tally and unchanged, then call again once.",
+             none of the kind. Stock items that need more than 100 reads always refuse \
+             (`stock_item_span_too_many_reads`), so calling again will not help. A cause of \
+             `stock_item_span_count_differs` or `stock_item_span_count_unavailable` means that \
+             Tally's own number of stock items is not the number counted, or was not given, so \
+             the list could not be shown to be complete. For any cause except the three that \
+             always refuse, check that the company is open in Tally and unchanged, then call \
+             again once; if it refuses the same way, stop and tell the user.",
+        ),
+        // The rows read do not bear out the premise the read was sized or counted on.
+        "masters_bound_premise_violated" => Some(
+            "Tally's answer did not fit what ComplyEaze Bridge had worked out before the read \
+             (the number of masters counted, their AlterIDs or names, or the size of the answer), \
+             so the answer was not used; `error.cause`, where given, names what differed. Check \
+             that the company is open in Tally and unchanged. A call that only reads may be made \
+             again once. For a call that prepares or posts, tell the user and let them decide \
+             before it is made again. If it refuses the same way, stop and tell the user.",
+        ),
+        // A cause of every read of one company's flags. The company list, read first, held this
+        // GUID once: two open companies that share it are refused there, before this read.
+        "company_flags_not_one_row" => Some(
+            "Tally did not return exactly one open company with this GUID, though its company \
+             list held one when this call started, so a company may have been opened or closed \
+             since. Ask the user to check that the company is open in Tally and that no other \
+             open company shares its GUID, as one split by year can. A call that only reads may \
+             then be made again once. For a call that prepares or posts, tell the user and let \
+             them decide before it is made again. If it refuses the same way, stop and tell the \
+             user.",
         ),
         // Causes of `ledger_movement_read_failed`: the ledger catalogue is read whole,
         // whatever voucher window is asked for (#485).

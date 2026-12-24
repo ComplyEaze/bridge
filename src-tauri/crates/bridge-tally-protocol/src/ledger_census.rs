@@ -394,12 +394,31 @@ impl<C> CensusCount<C> {
     }
 }
 
+/// A complete census kept whole: how many rows each slice returned, and every row's GUID in lower
+/// case. A read by span is planned from the first and held to the second.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CensusedMasters<C> {
+    slices: Vec<(CensusSlice<C>, u64)>,
+    guids: HashSet<String>,
+}
+
+impl<C> CensusedMasters<C> {
+    pub fn count(&self) -> CensusCount<C> {
+        CensusCount(self.guids.len() as u64, PhantomData)
+    }
+
+    pub(crate) fn into_parts(self) -> (Vec<(CensusSlice<C>, u64)>, HashSet<String>) {
+        (self.slices, self.guids)
+    }
+}
+
 /// A census in progress: its slices are taken in order and each slice's GUIDs
 /// are accepted before the next is offered.
 #[derive(Debug)]
 pub struct Census<C> {
     plan: CensusPlan<C>,
-    accepted: usize,
+    /// The rows of each slice accepted so far, in the plan's order.
+    accepted: Vec<u64>,
     seen: HashSet<String>,
 }
 
@@ -407,14 +426,14 @@ impl<C: Copy> Census<C> {
     pub fn new(plan: CensusPlan<C>) -> Self {
         Self {
             plan,
-            accepted: 0,
+            accepted: Vec::new(),
             seen: HashSet::new(),
         }
     }
 
     /// The slice to ask for next, or `None` once every slice was accepted.
     pub fn next_slice(&self) -> Option<CensusSlice<C>> {
-        self.plan.slices.get(self.accepted).copied()
+        self.plan.slices.get(self.accepted.len()).copied()
     }
 
     /// Takes the GUIDs one slice returned. A slice holding more rows than its
@@ -434,19 +453,27 @@ impl<C: Copy> Census<C> {
             }
         }
         self.seen.extend(fresh);
-        self.accepted += 1;
+        self.accepted.push(rows);
         Ok(())
     }
 
     /// The count, once every slice was accepted and at least one row was seen.
     pub fn finish(self) -> Result<CensusCount<C>, CensusError<C>> {
-        if self.accepted != self.plan.slices.len() {
+        self.finish_with_guids().map(|censused| censused.count())
+    }
+
+    /// As [`Self::finish`], keeping what each slice returned.
+    pub fn finish_with_guids(self) -> Result<CensusedMasters<C>, CensusError<C>> {
+        if self.accepted.len() != self.plan.slices.len() {
             return Err(CensusError::Incomplete);
         }
         if self.seen.is_empty() {
             return Err(CensusError::CensusEmpty);
         }
-        Ok(CensusCount(self.seen.len() as u64, PhantomData))
+        Ok(CensusedMasters {
+            slices: self.plan.slices.into_iter().zip(self.accepted).collect(),
+            guids: self.seen,
+        })
     }
 }
 

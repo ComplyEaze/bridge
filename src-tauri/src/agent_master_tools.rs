@@ -33,8 +33,8 @@
 //! the create may have been sent; a later call that finds an intent and no
 //! recorded answer cannot know Tally answered, and says so.
 use super::super::failure_code::{
-    AgentToolCode, FailureCode, ImportApprovalCode, ImportPostCode, MasterJournalCode,
-    MasterLedgerCode, MasterPostCode, ToolRequestCode,
+    AgentToolCode, ArgumentRefusal, FailureCode, ImportApprovalCode, ImportPostCode,
+    MasterJournalCode, MasterLedgerCode, MasterPostCode, ToolRequestCode,
 };
 use super::approval::{ApprovalBinding, HeldRequest};
 use super::master_ledger::{
@@ -171,8 +171,8 @@ impl From<MasterLedgerCode> for LedgerInputError {
 impl From<LedgerInputError> for ToolFailure {
     fn from(error: LedgerInputError) -> Self {
         match error {
-            LedgerInputError::LedgerInvalid => "argument_invalid:ledger".to_string().into(),
-            LedgerInputError::LedgersInvalid => "argument_invalid:ledgers".to_string().into(),
+            LedgerInputError::LedgerInvalid => ArgumentRefusal::Invalid("ledger").into(),
+            LedgerInputError::LedgersInvalid => ArgumentRefusal::Invalid("ledgers").into(),
             LedgerInputError::Refused(code) => code.into(),
         }
     }
@@ -1570,6 +1570,8 @@ fn master_next_step(code: &str) -> Option<&'static str> {
         "master_approval_declined" => Some(
             "Nothing was sent: the approval was declined. If the ledger should still be created, call post_ledger_creates with this batch_id again; that call opens a new approval box.",
         ),
+        // #2768: one step for this refusal, whichever tool gives it.
+        "company_identity_ambiguous" => crate::agent::refusal_remediation(code),
         // #2142: the lock was refused before anything was recorded or sent.
         "tally_endpoint_draining" => Some(
             "Nothing was sent: Tally was still busy with an earlier request that did not finish. Call post_ledger_creates with this batch_id again after retry_after_s seconds; this clears by itself within 10 minutes of the earlier request. That call opens a new approval box.",

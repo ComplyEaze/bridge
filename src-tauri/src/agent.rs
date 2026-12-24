@@ -53,7 +53,7 @@ mod company_features;
 mod currencies;
 #[path = "agent_failure_code.rs"]
 mod failure_code;
-use failure_code::{AgentSettingCode, AgentToolCode};
+use failure_code::{AgentSettingCode, AgentToolCode, ArgumentRefusal, FailureCode};
 #[path = "agent_gst_status.rs"]
 mod gst_status;
 #[path = "agent_gst_uncertain.rs"]
@@ -334,7 +334,7 @@ pub(super) enum BankAllocationsShown {
 
 impl BankAllocationsShown {
     /// From the `bank_allocations` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "bank_allocations")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -370,7 +370,7 @@ pub(super) enum GoodsLinesShown {
 
 impl GoodsLinesShown {
     /// From the `goods_lines` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "goods_lines")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -407,7 +407,7 @@ pub(super) enum GstDetailsShown {
 
 impl GstDetailsShown {
     /// From the `include_gst_details` argument: absent or false withholds them.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "include_gst_details")? {
             Some(true) => Self::Shown,
             Some(false) | None => Self::Withheld,
@@ -1581,6 +1581,21 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              closed while the read ran. Call list_companies and use a company_guid it returns; if \
              the company the user named is not listed, ask the user to open it in Tally, then call \
              list_companies again before repeating the request.",
+        ),
+        // Open companies under one GUID: the parts of a company split by year keep it (reference
+        // §9.11b). A request names a company by its GUID alone, so it cannot say which of them it
+        // means; closing the others is the user's act.
+        "company_identity_ambiguous" => Some(
+            "More than one company open in Tally has this company_guid, so ComplyEaze Bridge could \
+             not tell which one was meant and returned nothing from any of their books. This \
+             happens, for example, when a company was split by year: each part keeps the same \
+             company_guid. Repeating the request while more than one of them is open is refused \
+             again. Call list_companies: it marks them ambiguous_duplicate_guid and gives each \
+             one's name and company_number. Ask the user which one they mean, and to close the \
+             others with this company_guid in Tally. For a batch already prepared, the one to \
+             keep open is the company it was prepared for. Then call list_companies again, and \
+             repeat the request only if the company listed with this company_guid is the one the \
+             user chose; if it is not, ask the user.",
         ),
         "setting_retired" => Some(
             "BRIDGE_AGENT_ENABLE_BATCH_POST was retired: batch posting now follows the posting \
@@ -4347,11 +4362,11 @@ pub(crate) async fn desktop_selected_vouchers(
         })
 }
 
-fn ledger_master_fields(fields: &str) -> Result<bool, String> {
+fn ledger_master_fields(fields: &str) -> Result<bool, ArgumentRefusal> {
     match fields {
         "basic" => Ok(false),
         "compliance" => Ok(true),
-        _ => Err("argument_invalid:fields".to_string()),
+        _ => Err(ArgumentRefusal::Invalid("fields")),
     }
 }
 
@@ -4688,35 +4703,31 @@ fn sha256_hex(bytes: &[u8]) -> String {
     output
 }
 
-fn negotiate_protocol(requested: &str) -> Result<&'static str, String> {
+fn negotiate_protocol(requested: &str) -> Result<&'static str, FailureCode> {
     SUPPORTED_PROTOCOL_VERSIONS
         .into_iter()
         .find(|version| *version == requested)
         .or_else(|| SUPPORTED_PROTOCOL_VERSIONS.first().copied())
-        .ok_or_else(|| {
-            AgentToolCode::UnsupportedProtocolVersion
-                .as_str()
-                .to_string()
-        })
+        .ok_or(AgentToolCode::UnsupportedProtocolVersion.into())
 }
 
 fn sha256_json<T: Serialize>(value: &T) -> String {
     sha256_hex(serde_json::to_vec(value).unwrap_or_default().as_slice())
 }
-fn optional_string(args: &Value, key: &str) -> Result<Option<String>, String> {
+fn optional_string(args: &Value, key: &'static str) -> Result<Option<String>, ArgumentRefusal> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::String(value)) => Ok(Some(value.clone())),
-        Some(_) => Err(format!("argument_invalid:{key}")),
+        Some(_) => Err(ArgumentRefusal::Invalid(key)),
     }
 }
 /// An optional argument that must be a real JSON boolean: a string or a number
 /// is `argument_invalid:<key>`, never read as true or false.
-fn optional_bool(args: &Value, key: &str) -> Result<Option<bool>, String> {
+fn optional_bool(args: &Value, key: &'static str) -> Result<Option<bool>, ArgumentRefusal> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(format!("argument_invalid:{key}")),
+        Some(_) => Err(ArgumentRefusal::Invalid(key)),
     }
 }
 fn required_string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -4869,7 +4880,9 @@ pub async fn run_stdio() -> Result<(), String> {
     let server = Server::for_mcp(Settings::from_env()?);
     let stdin = BufReader::new(tokio::io::stdin());
     let mut stdout = tokio::io::stdout();
-    serve_stdio(server, stdin, &mut stdout).await
+    serve_stdio(server, stdin, &mut stdout)
+        .await
+        .map_err(|code| code.as_str().to_string())
 }
 
 fn attach_build_egress_failure(response: &mut Value) -> bool {

@@ -194,8 +194,8 @@ impl Server {
         // The month-end rule is stock_summary's; its refusal is named for this tool.
         let as_of = StockSummaryAsOf::new(as_of)
             .map_err(|_| super::failure_code::StockAsOfCode::BatchNotMeasured)?;
-        let items = item_guids(args, MAX_STOCK_BY_BATCH_ITEMS)?
-            .ok_or_else(|| "argument_invalid:items".to_string())?;
+        let items =
+            item_guids(args, MAX_STOCK_BY_BATCH_ITEMS)?.ok_or(ArgumentRefusal::Invalid("items"))?;
         let (company, identity, prior) = self.verified_company(guid).await?;
         let today = TallyDate::parse(tally_host_today())
             .map_err(|_| super::failure_code::ReadCode::CurrentDateInvalid)?;

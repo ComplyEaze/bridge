@@ -18,4 +18,5 @@ transformation is recorded; the `.utf8` suffix names the stored encoding.
 `company_identity_fields_after_split.utf8.xml` is the post-split read carrying
 the identity fields the composite key uses. §9.11b's `ALTVCHID` collision
 claim rests on a response that is **not** committed; none of these three files
-contains `ALTVCHID`. Used by the split tests in `../simulator_corpus.rs`.
+contains `ALTVCHID`. Used by the split tests in `../simulator_corpus.rs` and by
+the split-company tests in `src-tauri/src/agent_company_tuple_tests.rs`.

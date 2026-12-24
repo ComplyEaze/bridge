@@ -314,16 +314,16 @@ impl Server {
 /// The item GUIDs named by `items`: one to fifty, each nonblank, at most
 /// sixty-four characters and unique ignoring ASCII case. An unknown GUID is not
 /// an error here; the result lists it under `items_not_found`.
-fn item_filter(args: &Value) -> Result<Option<Vec<String>>, String> {
+fn item_filter(args: &Value) -> Result<Option<Vec<String>>, ArgumentRefusal> {
     item_guids(args, MAX_ITEM_FILTER)
 }
 
 /// The item GUIDs named by `items`, under `item_filter`'s rules with at most `max` of them.
-pub(super) fn item_guids(args: &Value, max: usize) -> Result<Option<Vec<String>>, String> {
+pub(super) fn item_guids(args: &Value, max: usize) -> Result<Option<Vec<String>>, ArgumentRefusal> {
     let Some(value) = args.get("items") else {
         return Ok(None);
     };
-    let invalid = || "argument_invalid:items".to_string();
+    let invalid = || ArgumentRefusal::Invalid("items");
     let values = value.as_array().ok_or_else(invalid)?;
     if values.is_empty() || values.len() > max {
         return Err(invalid());

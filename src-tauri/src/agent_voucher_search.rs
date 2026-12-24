@@ -39,7 +39,7 @@ fn search_failure(code: SearchCode) -> ToolFailure {
 }
 
 /// One criterion's text: absent stays absent, a blank or over-long value is refused.
-fn criterion(args: &Value, key: &str) -> Result<Option<String>, ToolFailure> {
+fn criterion(args: &Value, key: &'static str) -> Result<Option<String>, ToolFailure> {
     let Some(value) = optional_string(args, key)? else {
         return Ok(None);
     };

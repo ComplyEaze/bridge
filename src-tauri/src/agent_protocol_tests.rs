@@ -355,6 +355,43 @@ async fn initialize_omits_the_instructions_below_the_guidance_floor() {
     }
 }
 
+/// A session is initialized once: a second `initialize` is refused by name, and
+/// the session goes on.
+#[tokio::test]
+async fn a_second_initialize_is_refused_and_the_session_goes_on() {
+    let directory = tempfile::tempdir().unwrap();
+    let responses = session(
+        server(directory.path()),
+        &[
+            initialize("2025-06-18"),
+            initialize("2025-06-18"),
+            // A ping is answered in any session; the tool list only in one still initialized.
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}),
+        ],
+    )
+    .await;
+    assert_eq!(responses[0]["result"]["protocolVersion"], "2025-06-18");
+    assert!(responses[1].get("result").is_none());
+    assert_eq!(responses[1]["error"]["message"], "already_initialized");
+    assert!(responses[2]["result"]["tools"].is_array());
+}
+
+#[tokio::test]
+async fn an_initialize_without_its_protocol_version_is_refused_by_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let responses = session(
+        server(directory.path()),
+        &[json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})],
+    )
+    .await;
+    assert_eq!(responses.len(), 1);
+    assert!(responses[0].get("result").is_none());
+    assert_eq!(
+        responses[0]["error"]["message"],
+        "initialize_protocol_version_required"
+    );
+}
+
 #[tokio::test]
 async fn negotiates_fallback_and_returns_complete_text_to_legacy_clients() {
     for (requested, expected) in [
@@ -434,10 +471,40 @@ async fn oversized_and_malformed_frames_recover_to_next_request() {
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert_eq!(responses.len(), 3);
-    assert_eq!(responses[0]["error"]["message"], "request_too_large");
+    assert_eq!(
+        responses[0]["error"],
+        json!({"code": -32600, "message": "request_too_large"})
+    );
     assert_eq!(responses[1]["error"]["code"], -32700);
     assert!(responses[1]["id"].is_null());
     assert_eq!(responses[2]["result"], json!({}));
+}
+
+/// A line that is not text, and a last line cut off before its newline, are each
+/// a parse error by JSON-RPC's number.
+#[tokio::test]
+async fn a_line_that_is_not_text_or_is_cut_off_is_a_parse_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut output = Vec::new();
+    serve_stdio(
+        server(directory.path()),
+        BufReader::new(&b"\xff\n{\"jsonrpc\""[..]),
+        &mut output,
+    )
+    .await
+    .unwrap();
+    let errors: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap()["error"].clone())
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            json!({"code": -32700, "message": "Parse error"}),
+            json!({"code": -32700, "message": "Incomplete message"}),
+        ]
+    );
 }
 
 #[tokio::test]
@@ -449,7 +516,10 @@ async fn oversized_request_id_is_refused_before_a_tool_or_receipt() {
         initialize("2025-06-18"),
         json!({"jsonrpc":"2.0","id":"x".repeat(256),"method":"tools/call","params":{"name":"voucher_schema"}}),
     ]).await;
-    assert_eq!(responses[1]["error"]["message"], "request_id_too_large");
+    assert_eq!(
+        responses[1]["error"],
+        json!({"code": -32600, "message": "request_id_too_large"})
+    );
     assert!(format!("{}\n", responses[1]).len() <= 256);
     assert!(!directory.path().join("agent-egress.jsonl").exists());
 }
@@ -704,7 +774,7 @@ async fn incomplete_receipt_log_stops_session_but_preserves_durable_batch_recove
         true,
     )
     .await;
-    assert_eq!(result, Err("egress_log_incomplete".into()));
+    assert_eq!(result, Err(EgressCode::LogIncomplete.into()));
     let response: Value = serde_json::from_slice(&output).unwrap();
     assert_eq!(response["error"]["message"], "egress_log_incomplete");
     assert_eq!(response["error"]["data"]["batch_id"], batch_id);
@@ -723,7 +793,7 @@ async fn incomplete_receipt_log_stops_session_but_preserves_durable_batch_recove
     let mut output = Vec::new();
     assert_eq!(
         serve_stdio(server, BufReader::new(input.as_bytes()), &mut output).await,
-        Err("egress_log_incomplete".into())
+        Err(EgressCode::LogIncomplete.into())
     );
     let responses: Vec<Value> = std::str::from_utf8(&output)
         .unwrap()

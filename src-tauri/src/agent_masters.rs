@@ -16,7 +16,7 @@ impl Server {
         let guid = required_string(args, "company_guid")?;
         // Before any read: a refused kind costs no Tally request.
         let kind = MastersKind::parse(required_string(args, "kind")?)
-            .ok_or_else(|| "argument_invalid:kind".to_string())?;
+            .ok_or(ArgumentRefusal::Invalid("kind"))?;
         let (company, identity, mut prior) = self.verified_company(guid).await?;
         let offset = arg_usize(args, "offset", 0)?;
         let limit =

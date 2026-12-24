@@ -344,7 +344,8 @@ fn the_argument_is_a_real_boolean_and_withholds_by_default() {
     );
     for invalid in [json!("true"), json!(1)] {
         assert_eq!(
-            BankAllocationsShown::from_args(&json!({"bank_allocations": invalid})),
+            BankAllocationsShown::from_args(&json!({"bank_allocations": invalid}))
+                .map_err(ArgumentRefusal::code),
             Err("argument_invalid:bank_allocations".to_string())
         );
     }

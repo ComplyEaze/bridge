@@ -1,5 +1,7 @@
 //! Voucher parse for the local MCP adapter.
-use super::failure_code::{FailureCode, ReadCode, VoucherReadCode};
+use super::failure_code::{
+    ArgumentRefusal, FailureCode, ReadCode, StockLinesExcludesCode, VoucherReadCode,
+};
 use super::*;
 
 #[path = "agent_voucher_bank_allocations.rs"]
@@ -340,7 +342,7 @@ pub(super) enum EInvoiceFields {
 
 impl EInvoiceFields {
     /// From the `include_e_invoice` argument: absent or false does not ask.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         Ok(match optional_bool(args, "include_e_invoice")? {
             Some(true) => Self::Asked,
             Some(false) | None => Self::NotAsked,
@@ -383,16 +385,19 @@ pub(super) enum StockLines {
 }
 
 /// What needs a voucher's ledger entries, which the stock-line request does not return: each
-/// would answer empty or wrong without saying so, so it is refused with this argument.
-const NEEDS_LEDGER_ENTRIES: [&str; 8] = [
-    "ledger",
-    "amount",
-    "suspense_tagged",
-    "summarise_by",
-    "bank_allocations",
-    "goods_lines",
-    "include_gst_details",
-    "include_e_invoice",
+/// would answer empty or wrong without saying so, so it is refused with this argument, by its code.
+const NEEDS_LEDGER_ENTRIES: [(&str, StockLinesExcludesCode); 8] = [
+    ("ledger", StockLinesExcludesCode::Ledger),
+    ("amount", StockLinesExcludesCode::Amount),
+    ("suspense_tagged", StockLinesExcludesCode::SuspenseTagged),
+    ("summarise_by", StockLinesExcludesCode::SummariseBy),
+    ("bank_allocations", StockLinesExcludesCode::BankAllocations),
+    ("goods_lines", StockLinesExcludesCode::GoodsLines),
+    (
+        "include_gst_details",
+        StockLinesExcludesCode::IncludeGstDetails,
+    ),
+    ("include_e_invoice", StockLinesExcludesCode::IncludeEInvoice),
 ];
 
 /// The voucher types whose stock lines were captured on this request (protocol reference §8.2i).
@@ -408,15 +413,15 @@ const CREDIT_NOTE_RESERVED_TYPE: &str = "Credit Note";
 
 impl StockLines {
     /// From the `stock_lines` argument: absent or false does not ask.
-    pub(super) fn from_args(args: &Value) -> Result<Self, String> {
+    pub(super) fn from_args(args: &Value) -> Result<Self, ArgumentRefusal> {
         if optional_bool(args, "stock_lines")? != Some(true) {
             return Ok(Self::NotAsked);
         }
-        match NEEDS_LEDGER_ENTRIES.iter().find(|name| {
-            args.get(**name)
+        match NEEDS_LEDGER_ENTRIES.iter().find(|(name, _)| {
+            args.get(*name)
                 .is_some_and(|value| !value.is_null() && *value != Value::Bool(false))
         }) {
-            Some(name) => Err(format!("voucher_stock_lines_excludes_{name}")),
+            Some((_, code)) => Err(FailureCode::from(*code).into()),
             None => Ok(Self::Asked),
         }
     }

@@ -836,11 +836,16 @@ async fn groups_come_from_the_group_snapshot_with_their_own_row_shape() {
 /// row, `count` times, each cut to its name and its company's GUID and given its
 /// own GUID, the shape a live census answer had (#2753).
 fn census_answer(kind: &str, tag: &str, count: usize) -> ScenarioPlan {
+    census_of(kind, tag, 1..=count)
+}
+
+/// Tally's answer to a counting request that holds the items numbered `items`.
+fn census_of(kind: &str, tag: &str, items: std::ops::RangeInclusive<usize>) -> ScenarioPlan {
     let list = capture(kind);
     let start = list.find(&format!("<{tag} NAME=")).unwrap();
     let opening = &list[start..=start + list[start..].find('>').unwrap()];
     let end = list.find("</COLLECTION>").unwrap();
-    let rows: String = (1..=count)
+    let rows: String = items
         .map(|n| {
             format!(
                 "{opening}<GUID TYPE=\"String\">{GUID}-{n:08x}</GUID>\
@@ -2428,6 +2433,96 @@ async fn spans_that_are_not_the_items_counted_refuse_the_whole_read() {
     }
 }
 
+/// Each span is held to the checks of any sized read before its items are joined: an AlterID that
+/// repeats inside a span, which the join does not look for, and an answer one character over the
+/// size of its one item, which leaves nothing for the rest of the answer.
+#[tokio::test]
+async fn a_span_is_held_to_the_checks_of_any_sized_read() {
+    let repeated = numbered_items(1..=489).replace("> 2</ALTERID>", "> 1</ALTERID>");
+    // Tally answers in UTF-16: two bytes a character.
+    let most_chars = masters_worst_row_bytes(NativeMasterKind::StockItems) / 2;
+    let one_item = numbered_items(4_001..=4_001);
+    let padding = " ".repeat(most_chars + 1 - one_item.chars().count());
+    let over = one_item.replace("</COLLECTION>", &format!("{padding}</COLLECTION>"));
+    assert_eq!(over.chars().count(), most_chars + 1);
+    for (spans, cause) in [
+        (vec![repeated], "masters_alter_id_repeated"),
+        (
+            vec![numbered_items(1..=489), over],
+            "masters_response_over_admitted_bytes",
+        ),
+    ] {
+        let reads = spans.len();
+        // Two slices, of 489 items and of 1: each is a span as large as its own count.
+        let mut plans = through_opening_extent(14, 4_001);
+        plans.push(census_of("stock_items", "STOCKITEM", 1..=489));
+        plans.push(census_of("stock_items", "STOCKITEM", 4_001..=4_001));
+        pair(&mut plans, xml(company_counting(" 490")));
+        for span in spans {
+            pair(&mut plans, xml(span));
+        }
+        pair(&mut plans, xml(extents(14, 4_001)));
+        let one = OneServer::spawn(plans);
+        let refused = one.call(args("stock_items", 0, 500, None)).await;
+        assert_eq!(
+            error(&refused)["code"],
+            "masters_bound_premise_violated",
+            "{cause}"
+        );
+        assert_eq!(error(&refused)["cause"], cause);
+        assert!(refused["structuredContent"]["result"]["masters"].is_null());
+        assert_eq!(one.requests(), 4 + 3 + 4 + 2 + 4 + reads * 4 + 4, "{cause}");
+    }
+}
+
+/// The two answers of a pair must agree, for Tally's own count and for a span alike.
+#[tokio::test]
+async fn a_pair_that_differs_refuses_the_whole_read() {
+    let through_count = |counts: [&str; 2]| {
+        let mut plans = through_opening_extent(14, 1_200);
+        plans.push(census_answer("stock_items", "STOCKITEM", 490));
+        let [first, second] = counts.map(|count| xml(company_counting(count)));
+        plans.extend([first, status(), second, status()]);
+        plans
+    };
+    let mut span = through_count([" 490", " 490"]);
+    span.extend([
+        xml(numbered_items(1..=489)),
+        status(),
+        xml(numbered_items(1..=488)),
+        status(),
+    ]);
+    for plans in [through_count([" 490", " 491"]), span] {
+        let sent = plans.len();
+        let one = OneServer::spawn(plans);
+        let refused = one.call(args("stock_items", 0, 500, None)).await;
+        assert_eq!(error(&refused)["code"], "masters_read_failed");
+        assert_eq!(error(&refused)["cause"], "masters_collection_changed");
+        assert!(refused["structuredContent"]["result"]["masters"].is_null());
+        assert_eq!(one.requests(), sent);
+    }
+}
+
+/// An item that comes back twice in one span is an answer that does not read.
+#[tokio::test]
+async fn an_item_twice_in_one_span_is_an_answer_that_does_not_read() {
+    let list = numbered_items(1..=488);
+    let start = list.find("<STOCKITEM ").unwrap();
+    let end = start + list[start..].find("</STOCKITEM>").unwrap() + "</STOCKITEM>".len();
+    let twice = format!("{}{}{}", &list[..end], &list[start..end], &list[end..]);
+    let mut plans = through_opening_extent(14, 1_200);
+    plans.push(census_answer("stock_items", "STOCKITEM", 490));
+    pair(&mut plans, xml(company_counting(" 490")));
+    pair(&mut plans, xml(twice));
+    let sent = plans.len();
+    let one = OneServer::spawn(plans);
+    let refused = one.call(args("stock_items", 0, 500, None)).await;
+    assert_eq!(error(&refused)["code"], "masters_read_failed");
+    assert_eq!(error(&refused)["cause"], "masters_row_duplicate_guid");
+    assert!(refused["structuredContent"]["result"]["masters"].is_null());
+    assert_eq!(one.requests(), sent);
+}
+
 /// A book that moved while its spans were read is reported as moved, whatever the spans held.
 #[tokio::test]
 async fn a_book_that_moved_during_the_spans_is_reported_as_moved() {
@@ -2485,10 +2580,11 @@ async fn a_second_company_with_the_guid_opened_mid_call_reads_no_span() {
     let refusal = error(&refused);
     assert_eq!(refusal["code"], "masters_read_failed");
     assert_eq!(refusal["cause"], "company_flags_not_one_row");
-    assert_eq!(
-        refusal["remediation"],
-        crate::agent::refusal_remediation("company_flags_not_one_row").unwrap()
-    );
+    let next_step = crate::agent::refusal_remediation("company_flags_not_one_row").unwrap();
+    assert_eq!(refusal["remediation"], next_step);
+    // A read may be repeated; a call that writes waits for the user.
+    assert!(next_step.contains("A call that only reads may then be made again once."));
+    assert!(next_step.contains("prepares or posts, tell the user and let them decide"));
     assert!(refused["structuredContent"]["result"]["masters"].is_null());
     assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4);
 }

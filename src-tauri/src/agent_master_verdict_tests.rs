@@ -1,6 +1,6 @@
 //! The verdict function over constructed inputs: every state, and one test per
 //! check that flips it. Nothing here reads or sends anything.
-use super::super::verify::{judged_next_step, NEXT_LOAD_SAME_COMPANIES};
+use super::super::verify::{judged_next_step, NEXT_ABSENT_UNCOVERED, NEXT_LOAD_SAME_COMPANIES};
 use super::*;
 use crate::tally::ledger_create_item::{AdmittedDutyHead, PartySide, VerifiedGstin};
 use crate::tally::master_name::MasterName;
@@ -232,7 +232,7 @@ fn assert_verified(world: &World, label: &str) {
 
 /// One check flipped: the verdict is `reconciliation_required` with that
 /// check failed and its reason given.
-fn assert_doubt(world: &World, label: &str, failed: impl Fn(&Checks) -> Check, reason: &str) {
+fn assert_doubt(world: &World, label: &str, failed: impl Fn(&Checks) -> Check, reason: Reason) {
     let judgement = world.judge();
     assert_eq!(
         judgement.state,
@@ -287,7 +287,7 @@ fn absent_counters_never_give_posted_verified_whatever_else_holds() {
         );
         assert_eq!(judgement.checks.counters, Check::NotChecked, "{label}");
         assert!(
-            judgement.reasons.contains(&"counters_unavailable"),
+            judgement.reasons.contains(&Reason::CountersUnavailable),
             "{label}: {:?}",
             judgement.reasons
         );
@@ -341,7 +341,7 @@ fn an_absent_or_zero_opening_balance_is_accepted_and_no_other_is() {
             &world,
             opening,
             |checks| checks.opening_balance,
-            "opening_balance_not_zero",
+            Reason::OpeningBalanceNotZero,
         );
     }
 }
@@ -379,7 +379,7 @@ fn the_name_check_fails_for_a_name_stored_in_another_spelling() {
         );
         assert_eq!(judgement.checks.name, Check::Failed, "{stored}");
         assert!(judgement.guid.is_none(), "{stored}");
-        assert!(judgement.reasons.contains(&"name_not_one_ledger_in_book"));
+        assert!(judgement.reasons.contains(&Reason::NameNotOneLedgerInBook));
     }
 }
 
@@ -415,7 +415,7 @@ fn the_name_check_fails_for_a_second_ledger_or_an_alias_or_a_group() {
         assert_eq!(judgement.checks.name, Check::Failed, "{label}");
         assert!(judgement
             .reasons
-            .contains(&"name_collides_with_more_than_one_master"));
+            .contains(&Reason::NameCollidesWithMoreThanOneMaster));
     }
 }
 
@@ -427,7 +427,7 @@ fn the_name_check_fails_when_the_parent_read_row_carries_another_name() {
         &world,
         "row name",
         |checks| checks.name,
-        "name_not_one_ledger_in_book",
+        Reason::NameNotOneLedgerInBook,
     );
 }
 
@@ -448,7 +448,7 @@ fn a_ledger_whose_guid_is_in_the_pre_image_is_into_an_existing_master_never_veri
     assert_eq!(judgement.checks.guid_new, Check::Failed);
     assert!(judgement
         .reasons
-        .contains(&"name_resolves_to_existing_master"));
+        .contains(&Reason::NameResolvesToExistingMaster));
 }
 
 #[test]
@@ -485,7 +485,7 @@ fn a_changed_pre_image_alter_id_alone_is_for_a_person_never_verified() {
         );
         assert!(!judgement.state.is_terminal());
         assert_eq!(judgement.checks.pre_image_unchanged, Check::Failed);
-        assert!(judgement.reasons.contains(&"pre_image_master_changed"));
+        assert!(judgement.reasons.contains(&Reason::PreImageMasterChanged));
     }
 }
 
@@ -498,7 +498,7 @@ fn altered_above_zero_is_into_an_existing_master() {
         judgement.state,
         MasterVerdictState::PostedIntoExistingMaster
     );
-    assert!(judgement.reasons.contains(&"tally_reported_altered"));
+    assert!(judgement.reasons.contains(&Reason::TallyReportedAltered));
 }
 
 #[test]
@@ -508,7 +508,7 @@ fn a_pre_image_master_missing_after_the_post_is_a_doubt_not_a_verified_create() 
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
     assert_eq!(judgement.checks.pre_image_unchanged, Check::Failed);
-    assert!(judgement.reasons.contains(&"pre_image_master_missing"));
+    assert!(judgement.reasons.contains(&Reason::PreImageMasterMissing));
 }
 
 #[test]
@@ -521,7 +521,7 @@ fn the_parent_check_fails_for_another_parent_or_none() {
                 &world,
                 &format!("{label} {parent:?}"),
                 |checks| checks.parent,
-                "parent_differs_from_sent",
+                Reason::ParentDiffersFromSent,
             );
         }
     }
@@ -543,7 +543,7 @@ fn the_tax_fields_check_fails_for_a_duty_ledger_whose_head_or_type_differs() {
             &world,
             &format!("{tax_type:?} {head:?}"),
             |checks| checks.tax_fields,
-            "tax_fields_differ_from_sent",
+            Reason::TaxFieldsDifferFromSent,
         );
     }
 }
@@ -557,7 +557,7 @@ fn the_tax_fields_check_fails_for_a_ledger_that_sent_no_tax_fields_but_reads_bac
             &with_head,
             "duty head",
             |checks| checks.tax_fields,
-            "tax_fields_differ_from_sent",
+            Reason::TaxFieldsDifferFromSent,
         );
         let mut with_type = World::clean(item);
         with_type.rows().tax_type = Some("GST".into());
@@ -565,7 +565,7 @@ fn the_tax_fields_check_fails_for_a_ledger_that_sent_no_tax_fields_but_reads_bac
             &with_type,
             "tax type",
             |checks| checks.tax_fields,
-            "tax_fields_differ_from_sent",
+            Reason::TaxFieldsDifferFromSent,
         );
     }
 }
@@ -578,7 +578,7 @@ fn the_gstin_check_fails_for_another_gstin_or_none_or_one_never_sent() {
         &other,
         "other",
         |checks| checks.party_gstin,
-        "party_gstin_differs_from_sent",
+        Reason::PartyGstinDiffersFromSent,
     );
     let mut none = World::clean(party(true));
     none.rows().party_gstin = None;
@@ -586,7 +586,7 @@ fn the_gstin_check_fails_for_another_gstin_or_none_or_one_never_sent() {
         &none,
         "none",
         |checks| checks.party_gstin,
-        "party_gstin_differs_from_sent",
+        Reason::PartyGstinDiffersFromSent,
     );
     let mut empty = World::clean(party(true));
     empty.rows().party_gstin = Some(String::new());
@@ -594,7 +594,7 @@ fn the_gstin_check_fails_for_another_gstin_or_none_or_one_never_sent() {
         &empty,
         "empty",
         |checks| checks.party_gstin,
-        "party_gstin_differs_from_sent",
+        Reason::PartyGstinDiffersFromSent,
     );
     for item in [suspense(), party(false), duty()] {
         let mut stray = World::clean(item);
@@ -603,7 +603,7 @@ fn the_gstin_check_fails_for_another_gstin_or_none_or_one_never_sent() {
             &stray,
             "stray",
             |checks| checks.party_gstin,
-            "party_gstin_differs_from_sent",
+            Reason::PartyGstinDiffersFromSent,
         );
         let mut empty = World::clean(suspense());
         empty.rows().party_gstin = Some(String::new());
@@ -635,7 +635,7 @@ fn each_counter_outside_one_created_and_nothing_else_fails() {
             &world,
             label,
             |checks| checks.counters,
-            "counters_not_one_created",
+            Reason::CountersNotOneCreated,
         );
     }
 }
@@ -649,10 +649,13 @@ fn straight_after_the_post_the_target_mark_must_step_by_exactly_one() {
             &world,
             &format!("{after}"),
             |checks| checks.target_mark_moved,
-            "target_mark_not_moved",
+            Reason::TargetMarkNotMoved,
         );
         // One reason for the one fact.
-        assert!(!world.judge().reasons.contains(&"target_mark_step_not_one"));
+        assert!(!world
+            .judge()
+            .reasons
+            .contains(&Reason::TargetMarkStepNotOne));
     }
     // A step of two: another master change in the company between the aim
     // read and this read-back. The ledger is as sent, but the doubt stands.
@@ -663,11 +666,11 @@ fn straight_after_the_post_the_target_mark_must_step_by_exactly_one() {
             &world,
             &format!("{after}"),
             |checks| checks.target_mark_step_one,
-            "target_mark_step_not_one",
+            Reason::TargetMarkStepNotOne,
         );
         let judgement = world.judge();
         assert_eq!(judgement.checks.target_mark_moved, Check::Passed);
-        assert_eq!(judgement.reasons, vec!["target_mark_step_not_one"]);
+        assert_eq!(judgement.reasons, vec![Reason::TargetMarkStepNotOne]);
         assert!(!judgement.state.is_terminal());
         assert_eq!(judgement.guid.as_deref(), Some(new_ledger()));
     }
@@ -692,14 +695,17 @@ fn a_later_read_decides_the_step_by_the_ledgers_alter_id() {
         &world,
         "a change before the create",
         |checks| checks.target_mark_step_one,
-        "ledger_altered_since_create",
+        Reason::LedgerAlteredSinceCreate,
     );
-    assert_eq!(world.judge().reasons, vec!["ledger_altered_since_create"]);
+    assert_eq!(
+        world.judge().reasons,
+        vec![Reason::LedgerAlteredSinceCreate]
+    );
     // An ALTERID at or below the intent's mark is not after it at all.
     world.new_ledger_alter_id(7);
     assert_eq!(
         world.judge().reasons,
-        vec!["ledger_alter_id_not_after_intent"]
+        vec![Reason::LedgerAlterIdNotAfterIntent]
     );
 }
 
@@ -721,7 +727,7 @@ fn a_ledger_edited_after_a_clean_create_stays_open_as_altered_since_create() {
         Check::NotChecked
     );
     assert_eq!(judgement.checks.target_mark_step_one, Check::Failed);
-    assert_eq!(judgement.reasons, vec!["ledger_altered_since_create"]);
+    assert_eq!(judgement.reasons, vec![Reason::LedgerAlteredSinceCreate]);
     assert_eq!(judgement.guid.as_deref(), Some(new_ledger()));
 }
 
@@ -735,7 +741,7 @@ fn another_companys_mark_moving_is_located_elsewhere_whatever_else_holds() {
         MasterVerdictState::MasterWriteLocatedElsewhere
     );
     assert_eq!(judgement.checks.other_marks_unmoved, Check::Failed);
-    assert!(judgement.reasons.contains(&"other_company_mark_moved"));
+    assert!(judgement.reasons.contains(&Reason::OtherCompanyMarkMoved));
     // The same when the target did not move at all.
     let mut world = World::clean(suspense());
     world.marks()[0] = mark(TARGET, 7);
@@ -752,12 +758,12 @@ fn a_company_loaded_or_unloaded_across_the_post_is_a_doubt() {
     added.marks().push(mark(crate::synthetic_guid(0x3333), 1));
     let judgement = added.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"company_scope_changed"));
+    assert!(judgement.reasons.contains(&Reason::CompanyScopeChanged));
     let mut removed = World::clean(suspense());
     removed.marks().pop();
     let judgement = removed.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"company_scope_changed"));
+    assert!(judgement.reasons.contains(&Reason::CompanyScopeChanged));
     // Two rows for one company cannot be told apart.
     let mut doubled = World::clean(suspense());
     doubled.marks().push(mark(other(), 3));
@@ -775,17 +781,17 @@ fn the_ledger_missing_from_the_parent_read_or_repeated_in_it_is_a_doubt() {
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
     assert!(judgement
         .reasons
-        .contains(&"ledger_missing_from_parent_read"));
+        .contains(&Reason::LedgerMissingFromParentRead));
     let mut repeated = World::clean(suspense());
     let row = row_for(&suspense());
     repeated.read.party = PartyRead::Rows(vec![row.clone(), row]);
     assert!(repeated
         .judge()
         .reasons
-        .contains(&"ledger_repeated_in_parent_read"));
+        .contains(&Reason::LedgerRepeatedInParentRead));
     let mut not_read = World::clean(suspense());
     not_read.read.party = PartyRead::NotRead;
-    assert!(not_read.judge().reasons.contains(&"party_read_not_made"));
+    assert!(not_read.judge().reasons.contains(&Reason::PartyReadNotMade));
     assert_eq!(
         not_read.judge().state,
         MasterVerdictState::ReconciliationRequired
@@ -796,7 +802,7 @@ fn the_ledger_missing_from_the_parent_read_or_repeated_in_it_is_a_doubt() {
     assert!(other
         .judge()
         .reasons
-        .contains(&"ledger_missing_from_parent_read"));
+        .contains(&Reason::LedgerMissingFromParentRead));
 }
 
 #[test]
@@ -806,7 +812,7 @@ fn a_guid_the_journal_cannot_record_is_never_verified() {
     world.rows().guid = "not a guid!".into();
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"ledger_guid_not_recordable"));
+    assert!(judgement.reasons.contains(&Reason::LedgerGuidNotRecordable));
     assert!(judgement.guid.is_none());
 }
 
@@ -817,7 +823,7 @@ fn an_index_that_cannot_be_built_is_a_doubt() {
     world.masters().push(duplicate);
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"master_index_not_usable"));
+    assert!(judgement.reasons.contains(&Reason::MasterIndexNotUsable));
 }
 
 // --- the checks type itself ------------------------------------------------
@@ -926,7 +932,11 @@ fn a_reconcile_with_no_counters_that_finds_the_first_change_as_sent_is_unattribu
         );
         assert!(judgement.state.is_terminal(), "{label}");
         assert_eq!(judgement.guid.as_deref(), Some(new_ledger()), "{label}");
-        assert_eq!(judgement.reasons, vec!["counters_unavailable"], "{label}");
+        assert_eq!(
+            judgement.reasons,
+            vec![Reason::CountersUnavailable],
+            "{label}"
+        );
         assert_eq!(judgement.checks.counters, Check::NotChecked, "{label}");
         assert_eq!(
             judgement.checks.first_change_after_intent,
@@ -952,7 +962,11 @@ fn right_after_a_post_a_create_with_no_counters_is_never_unattributed() {
             "{label}"
         );
         assert_eq!(judgement.checks.first_change_after_intent, Check::Passed);
-        assert_eq!(judgement.reasons, vec!["counters_unavailable"], "{label}");
+        assert_eq!(
+            judgement.reasons,
+            vec![Reason::CountersUnavailable],
+            "{label}"
+        );
     }
 }
 
@@ -974,7 +988,11 @@ fn an_answer_on_file_without_counters_is_never_unattributed() {
             judgement.checks.first_change_after_intent,
             Check::NotChecked
         );
-        assert_eq!(judgement.reasons, vec!["counters_unavailable"], "{label}");
+        assert_eq!(
+            judgement.reasons,
+            vec![Reason::CountersUnavailable],
+            "{label}"
+        );
     }
 }
 
@@ -1038,7 +1056,10 @@ fn a_ledger_changed_after_the_first_change_stays_open_as_altered_since_create() 
         );
         assert_eq!(
             judgement.reasons,
-            vec!["ledger_altered_since_create", "counters_unavailable"],
+            vec![
+                Reason::LedgerAlteredSinceCreate,
+                Reason::CountersUnavailable
+            ],
             "{label}"
         );
         // The ledger is still named, for the person to compare.
@@ -1060,7 +1081,10 @@ fn an_alter_id_not_after_the_intent_mark_stays_open_with_its_own_reason() {
         assert_eq!(judgement.checks.first_change_after_intent, Check::Failed);
         assert_eq!(
             judgement.reasons,
-            vec!["ledger_alter_id_not_after_intent", "counters_unavailable"],
+            vec![
+                Reason::LedgerAlterIdNotAfterIntent,
+                Reason::CountersUnavailable
+            ],
             "{alter_id}"
         );
     }
@@ -1070,12 +1094,12 @@ fn an_alter_id_not_after_the_intent_mark_stays_open_with_its_own_reason() {
 fn the_first_change_is_exactly_the_mark_plus_one_and_a_last_mark_has_none() {
     assert!(FirstChangeAfterIntent::of(7, 8).is_ok());
     for (mark, alter_id, reason) in [
-        (7, 9, "ledger_altered_since_create"),
-        (7, u64::MAX, "ledger_altered_since_create"),
-        (7, 7, "ledger_alter_id_not_after_intent"),
-        (7, 6, "ledger_alter_id_not_after_intent"),
-        (u64::MAX, u64::MAX, "ledger_alter_id_not_after_intent"),
-        (u64::MAX, 0, "ledger_alter_id_not_after_intent"),
+        (7, 9, Reason::LedgerAlteredSinceCreate),
+        (7, u64::MAX, Reason::LedgerAlteredSinceCreate),
+        (7, 7, Reason::LedgerAlterIdNotAfterIntent),
+        (7, 6, Reason::LedgerAlterIdNotAfterIntent),
+        (u64::MAX, u64::MAX, Reason::LedgerAlterIdNotAfterIntent),
+        (u64::MAX, 0, Reason::LedgerAlterIdNotAfterIntent),
     ] {
         assert_eq!(
             FirstChangeAfterIntent::of(mark, alter_id).err(),
@@ -1326,7 +1350,7 @@ fn right_after_a_post_a_missing_ledger_is_never_confirmed_absent() {
     world.moment = Moment::JustPosted;
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"ledger_absent_after_post"));
+    assert!(judgement.reasons.contains(&Reason::LedgerAbsentAfterPost));
 }
 
 #[test]
@@ -1344,7 +1368,7 @@ fn a_mark_moved_forward_with_no_master_new_settles_as_absent_after_change() {
         );
         assert_eq!(
             judgement.reasons,
-            vec!["not_in_book", "mark_moved_since_intent"],
+            vec![Reason::NotInBook, Reason::MarkMovedSinceIntent],
             "{after}"
         );
         assert!(judgement.guid.is_none());
@@ -1358,10 +1382,10 @@ fn a_mark_moved_forward_with_no_master_new_settles_as_absent_after_change() {
     assert_eq!(
         judgement.reasons,
         vec![
-            "mark_went_back_since_intent",
-            "name_not_one_ledger_in_book",
-            "target_mark_not_moved",
-            "counters_unavailable",
+            Reason::MarkWentBackSinceIntent,
+            Reason::NameNotOneLedgerInBook,
+            Reason::TargetMarkNotMoved,
+            Reason::CountersUnavailable,
         ]
     );
 }
@@ -1387,7 +1411,7 @@ fn a_master_new_since_the_intent_keeps_an_absent_name_open() {
         );
         assert!(judgement.name_absent_in_read_book, "{kind:?}");
         assert!(
-            judgement.reasons.contains(&"master_new_since_intent"),
+            judgement.reasons.contains(&Reason::MasterNewSinceIntent),
             "{kind:?}: {:?}",
             judgement.reasons
         );
@@ -1533,21 +1557,21 @@ fn a_changed_set_of_companies_forbids_confirmed_absent() {
 #[test]
 fn each_unavailable_read_back_is_masters_after_post_unconfirmed() {
     type Unavailable = fn(&mut ReadBack);
-    let cases: [(&str, Unavailable, &str); 3] = [
+    let cases: [(&str, Unavailable, Reason); 3] = [
         (
             "marks",
             |read| read.marks = None,
-            "company_marks_unavailable",
+            Reason::CompanyMarksUnavailable,
         ),
         (
             "index",
             |read| read.masters = None,
-            "master_index_unavailable",
+            Reason::MasterIndexUnavailable,
         ),
         (
             "party",
             |read| read.party = PartyRead::Unavailable,
-            "party_read_unavailable",
+            Reason::PartyReadUnavailable,
         ),
     ];
     for moment in [Moment::JustPosted, Moment::Reconcile] {
@@ -1603,7 +1627,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
         World,
         Change,
         MasterVerdictState,
-        Vec<&'static str>,
+        Vec<Reason>,
         bool,
     );
     let cases: [Case; 14] = [
@@ -1620,7 +1644,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::untouched(suspense()),
             |_| {},
             ConfirmedAbsent,
-            vec!["not_in_book"],
+            vec![Reason::NotInBook],
             true,
         ),
         (
@@ -1629,10 +1653,10 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             |world| world.moment = Moment::JustPosted,
             ReconciliationRequired,
             vec![
-                "name_not_one_ledger_in_book",
-                "target_mark_not_moved",
-                "counters_unavailable",
-                "ledger_absent_after_post",
+                Reason::NameNotOneLedgerInBook,
+                Reason::TargetMarkNotMoved,
+                Reason::CountersUnavailable,
+                Reason::LedgerAbsentAfterPost,
             ],
             true,
         ),
@@ -1641,7 +1665,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::untouched(suspense()),
             |world| world.marks()[0] = mark(TARGET, 8),
             ConfirmedAbsentAfterChange,
-            vec!["not_in_book", "mark_moved_since_intent"],
+            vec![Reason::NotInBook, Reason::MarkMovedSinceIntent],
             true,
         ),
         (
@@ -1649,7 +1673,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::untouched(suspense()),
             |world| world.marks()[1] = mark(other(), 4),
             MasterWriteLocatedElsewhere,
-            vec!["other_company_mark_moved"],
+            vec![Reason::OtherCompanyMarkMoved],
             true,
         ),
         (
@@ -1660,10 +1684,10 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             },
             ReconciliationRequired,
             vec![
-                "company_scope_changed",
-                "name_not_one_ledger_in_book",
-                "target_mark_not_moved",
-                "counters_unavailable",
+                Reason::CompanyScopeChanged,
+                Reason::NameNotOneLedgerInBook,
+                Reason::TargetMarkNotMoved,
+                Reason::CountersUnavailable,
             ],
             true,
         ),
@@ -1672,7 +1696,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::clean(suspense()),
             |world| world.counters = None,
             ReconciliationRequired,
-            vec!["counters_unavailable"],
+            vec![Reason::CountersUnavailable],
             false,
         ),
         (
@@ -1680,7 +1704,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::lost_answer(suspense()),
             |_| {},
             PostedUnattributed,
-            vec!["counters_unavailable"],
+            vec![Reason::CountersUnavailable],
             false,
         ),
         (
@@ -1688,7 +1712,10 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::lost_answer(suspense()),
             |world| world.new_ledger_alter_id(9),
             ReconciliationRequired,
-            vec!["ledger_altered_since_create", "counters_unavailable"],
+            vec![
+                Reason::LedgerAlteredSinceCreate,
+                Reason::CountersUnavailable,
+            ],
             false,
         ),
         (
@@ -1696,7 +1723,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::clean(suspense()),
             |world| world.counters = Some(counters(1, 1, 0, 0)),
             PostedIntoExistingMaster,
-            vec!["tally_reported_altered"],
+            vec![Reason::TallyReportedAltered],
             false,
         ),
         (
@@ -1704,7 +1731,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::clean(suspense()),
             |world| world.masters().retain(|entry| entry.guid != cash()),
             ReconciliationRequired,
-            vec!["pre_image_master_missing"],
+            vec![Reason::PreImageMasterMissing],
             false,
         ),
         (
@@ -1715,7 +1742,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
                 world.masters().push(duplicate);
             },
             ReconciliationRequired,
-            vec!["master_index_not_usable"],
+            vec![Reason::MasterIndexNotUsable],
             false,
         ),
         (
@@ -1723,7 +1750,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::untouched(suspense()),
             |world| world.read.marks = None,
             MastersAfterPostUnconfirmed,
-            vec!["company_marks_unavailable"],
+            vec![Reason::CompanyMarksUnavailable],
             false,
         ),
         (
@@ -1731,7 +1758,7 @@ fn every_verdict_state_and_reason_is_unchanged_and_the_fact_beside_them_is_exact
             World::untouched(suspense()),
             |world| world.read.masters = None,
             MastersAfterPostUnconfirmed,
-            vec!["master_index_unavailable"],
+            vec![Reason::MasterIndexUnavailable],
             false,
         ),
     ];
@@ -1952,10 +1979,10 @@ fn an_open_judgement_is_never_terminal() {
         OpenVerdict::ReconciliationRequired,
         OpenVerdict::MastersAfterPostUnconfirmed,
     ] {
-        let judgement = Judgement::open(verdict, "a_reason");
+        let judgement = Judgement::open(verdict, Reason::Unclassified);
         assert!(!judgement.state.is_terminal(), "{verdict:?}");
         assert_eq!(judgement.guid, None);
-        assert_eq!(judgement.reasons, vec!["a_reason"]);
+        assert_eq!(judgement.reasons, vec![Reason::Unclassified]);
     }
 }
 
@@ -2090,7 +2117,7 @@ fn straight_after_the_post_a_batchs_mark_must_step_by_its_size() {
         assert_eq!(judgement.checks.target_mark_step_one, Check::Failed);
         assert_eq!(
             judgement.reasons,
-            vec!["target_mark_step_not_one"],
+            vec![Reason::TargetMarkStepNotOne],
             "{after}"
         );
     }
@@ -2116,7 +2143,7 @@ fn counters_must_count_one_create_for_each_ledger() {
     world.counters = Some(counters(2, 0, 0, 0));
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"counters_not_one_created"));
+    assert!(judgement.reasons.contains(&Reason::CountersNotOneCreated));
     // An alteration among them is a write into an existing master.
     let mut world = BatchWorld::clean();
     world.counters = Some(counters(2, 1, 0, 0));
@@ -2154,7 +2181,7 @@ fn one_ledger_missing_after_the_post_keeps_the_batch_open() {
     world.counters = Some(counters(2, 0, 0, 0));
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"ledger_absent_after_post"));
+    assert!(judgement.reasons.contains(&Reason::LedgerAbsentAfterPost));
     assert_eq!(judgement.guid_of(2), None);
     assert_eq!(judgement.guid_of(0), Some(batch_guid(0)));
 }
@@ -2167,7 +2194,7 @@ fn a_batch_with_its_answer_lost_is_never_unattributed() {
     world.answer_held = false;
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    assert!(judgement.reasons.contains(&"counters_unavailable"));
+    assert!(judgement.reasons.contains(&Reason::CountersUnavailable));
 }
 
 #[test]
@@ -2203,7 +2230,7 @@ fn lost_batch_with_two_absent() -> BatchWorld {
     world
 }
 
-fn assert_held_open(judgement: &Judgement, step_reason: &str) {
+fn assert_held_open(judgement: &Judgement, step_reason: Reason) {
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
     // Not terminal: the journal's `is_settled` stays false, and the batch
     // keeps blocking every name it holds.
@@ -2211,7 +2238,7 @@ fn assert_held_open(judgement: &Judgement, step_reason: &str) {
     assert!(judgement.reasons.contains(&step_reason), "{judgement:?}");
     assert!(judgement
         .reasons
-        .contains(&"batch_ledger_absent_without_counters"));
+        .contains(&Reason::BatchLedgerAbsentWithoutCounters));
     assert!(judgement.guids.is_empty());
 }
 
@@ -2224,7 +2251,7 @@ fn a_lost_answer_batch_with_absent_names_is_not_settled_by_one_name_on_an_existi
         .retain(|master| master.guid != batch_guid(0));
     world.masters()[0].names.push(BATCH_NAMES[0].into());
     world.target_mark(7);
-    assert_held_open(&world.judge(), "name_resolves_to_existing_master");
+    assert_held_open(&world.judge(), Reason::NameResolvesToExistingMaster);
 }
 
 #[test]
@@ -2232,12 +2259,12 @@ fn a_lost_answer_batch_with_absent_names_is_not_settled_by_another_companys_mark
     let mut world = lost_batch_with_two_absent();
     world.target_mark(8);
     world.read.marks.as_mut().unwrap()[1] = mark(other(), 4);
-    assert_held_open(&world.judge(), "other_company_mark_moved");
+    assert_held_open(&world.judge(), Reason::OtherCompanyMarkMoved);
     // Every name absent: still held, and the step says so.
     world.masters().truncate(2);
     world.target_mark(7);
     let judgement = world.judge();
-    assert_held_open(&judgement, "other_company_mark_moved");
+    assert_held_open(&judgement, Reason::OtherCompanyMarkMoved);
     assert!(judgement.name_absent_in_read_book);
 }
 
@@ -2452,10 +2479,10 @@ fn the_captured_batch_with_one_existing_name_is_a_write_into_that_ledger_naming_
         MasterVerdictState::PostedIntoExistingMaster
     );
     assert_eq!(judgement.guids, vec![None, Some(l0_guid("000000d0")), None]);
-    assert!(judgement.reasons.contains(&"tally_reported_altered"));
+    assert!(judgement.reasons.contains(&Reason::TallyReportedAltered));
     assert!(judgement
         .reasons
-        .contains(&"name_resolves_to_existing_master"));
+        .contains(&Reason::NameResolvesToExistingMaster));
     // Bravo's alteration moved its ALTERID although no field changed.
     assert_eq!(judgement.checks.pre_image_unchanged, Check::Failed);
     // The step was the batch's size: the alteration took a mark value too.
@@ -2521,48 +2548,48 @@ fn only_tallyprime_7_2_silver_licensed_covers_an_absent_state() {
         ),
         (
             tally(Some("7.1"), Some(LicenseTier::Gold), false),
-            OrderCoverage::NotMeasured("absent_not_measured_on_this_release"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Release),
         ),
         (
             tally(Some("7.1"), Some(LicenseTier::Silver), false),
-            OrderCoverage::NotMeasured("absent_not_measured_on_this_release"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Release),
         ),
         (
             tally(None, Some(LicenseTier::Silver), false),
-            OrderCoverage::NotMeasured("absent_tally_release_not_known"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
         (
             tally(Some("7.2"), None, false),
-            OrderCoverage::NotMeasured("absent_tally_release_not_known"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
         (
             tally(Some("7.2"), None, true),
-            OrderCoverage::NotMeasured("absent_not_measured_in_education"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Education),
         ),
         (
             ObservedTally::default(),
-            OrderCoverage::NotMeasured("absent_tally_release_not_known"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
         (
             ObservedTally {
                 product: Some("TallyPrime Edit Log".to_string()),
                 ..tally(Some("7.2"), Some(LicenseTier::Silver), false)
             },
-            OrderCoverage::NotMeasured("absent_not_measured_on_this_product"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Product),
         ),
         (
             ObservedTally {
                 product: Some("tallyprime".to_string()),
                 ..tally(Some("7.2"), Some(LicenseTier::Silver), false)
             },
-            OrderCoverage::NotMeasured("absent_not_measured_on_this_product"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::Product),
         ),
         (
             ObservedTally {
                 product: None,
                 ..tally(Some("7.2"), Some(LicenseTier::Silver), false)
             },
-            OrderCoverage::NotMeasured("absent_tally_release_not_known"),
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown),
         ),
     ] {
         assert_eq!(OrderCoverage::of(&seen), expected, "{seen:?}");
@@ -2573,23 +2600,19 @@ fn only_tallyprime_7_2_silver_licensed_covers_an_absent_state() {
 /// with the reason that names the Tally, and the rest of the read is judged.
 #[test]
 fn neither_absent_state_is_given_on_a_tally_not_covered() {
-    for reason in [
-        "absent_not_measured_on_this_product",
-        "absent_not_measured_on_this_release",
-        "absent_tally_release_not_known",
-        "absent_not_measured_in_education",
-    ] {
+    for cause in UnmeasuredOrder::ALL {
+        let reason = cause.reason();
         for after in [7, 8] {
             let mut world = World::untouched(suspense());
             world.marks()[0] = mark(TARGET, after);
-            world.read.order_coverage = OrderCoverage::NotMeasured(reason);
+            world.read.order_coverage = OrderCoverage::NotMeasured(*cause);
             let judgement = world.judge();
             assert_eq!(
                 judgement.state,
                 MasterVerdictState::ReconciliationRequired,
-                "{reason} {after}"
+                "{reason:?} {after}"
             );
-            assert!(judgement.reasons.contains(&reason), "{reason} {after}");
+            assert!(judgement.reasons.contains(&reason), "{reason:?} {after}");
             assert!(!judgement.state.is_terminal());
         }
     }
@@ -2600,7 +2623,7 @@ fn neither_absent_state_is_given_on_a_tally_not_covered() {
 /// back.
 #[test]
 fn an_uncovered_absent_name_names_the_tally_and_the_cause() {
-    let uncovered = "absent_not_measured_on_this_release";
+    let uncovered = UnmeasuredOrder::Release.reason();
     let mut new_master = World::untouched(suspense());
     new_master.marks()[0] = mark(TARGET, 9);
     new_master.masters().push(master(
@@ -2612,20 +2635,20 @@ fn an_uncovered_absent_name_names_the_tally_and_the_cause() {
     let mut went_back = World::untouched(suspense());
     went_back.marks()[0] = mark(TARGET, 6);
     for (mut world, cause) in [
-        (new_master, "master_new_since_intent"),
-        (went_back, "mark_went_back_since_intent"),
+        (new_master, Reason::MasterNewSinceIntent),
+        (went_back, Reason::MarkWentBackSinceIntent),
     ] {
-        world.read.order_coverage = OrderCoverage::NotMeasured(uncovered);
+        world.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
         let judgement = world.judge();
         assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
         assert!(
             judgement.reasons.contains(&uncovered),
-            "{cause}: {:?}",
+            "{cause:?}: {:?}",
             judgement.reasons
         );
         assert!(
             judgement.reasons.contains(&cause),
-            "{cause}: {:?}",
+            "{cause:?}: {:?}",
             judgement.reasons
         );
     }
@@ -2637,16 +2660,16 @@ fn an_uncovered_absent_name_names_the_tally_and_the_cause() {
 /// the name in the book the book refuses a new create: it stands on any Tally.
 #[test]
 fn another_companys_moved_mark_needs_the_measured_order_when_the_answer_is_lost() {
-    let uncovered = "absent_not_measured_on_this_release";
+    let uncovered = UnmeasuredOrder::Release.reason();
     let mut absent = World::untouched(suspense());
     absent.marks()[1] = mark(other(), 4);
-    absent.read.order_coverage = OrderCoverage::NotMeasured(uncovered);
+    absent.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
     let judgement = absent.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
     assert!(!judgement.state.is_terminal());
     assert_eq!(
         judgement.reasons,
-        vec!["other_company_mark_moved", uncovered]
+        vec![Reason::OtherCompanyMarkMoved, uncovered]
     );
     assert_eq!(judgement.guid, None);
     absent.answer_held = true;
@@ -2657,13 +2680,13 @@ fn another_companys_moved_mark_needs_the_measured_order_when_the_answer_is_lost(
 
     let mut in_the_book = World::lost_answer(suspense());
     in_the_book.marks()[1] = mark(other(), 4);
-    in_the_book.read.order_coverage = OrderCoverage::NotMeasured(uncovered);
+    in_the_book.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
     let judgement = in_the_book.judge();
     assert_eq!(
         judgement.state,
         MasterVerdictState::MasterWriteLocatedElsewhere
     );
-    assert_eq!(judgement.reasons, vec!["other_company_mark_moved"]);
+    assert_eq!(judgement.reasons, vec![Reason::OtherCompanyMarkMoved]);
 }
 
 /// With the set of loaded companies changed as well, loading them comes first:
@@ -2673,11 +2696,11 @@ fn a_held_located_elsewhere_with_a_changed_company_set_asks_to_load_them_first()
     let mut world = World::untouched(suspense());
     world.marks()[1] = mark(other(), 4);
     world.marks().push(mark(crate::synthetic_guid(0x3333), 1));
-    world.read.order_coverage = OrderCoverage::NotMeasured("absent_not_measured_on_this_release");
+    world.read.order_coverage = OrderCoverage::NotMeasured(UnmeasuredOrder::Release);
     let judgement = world.judge();
     assert_eq!(judgement.state, MasterVerdictState::ReconciliationRequired);
-    for reason in ["company_scope_changed", "other_company_mark_moved"] {
-        assert!(judgement.reasons.contains(&reason), "{reason}");
+    for reason in [Reason::CompanyScopeChanged, Reason::OtherCompanyMarkMoved] {
+        assert!(judgement.reasons.contains(&reason), "{reason:?}");
     }
     assert_eq!(
         judged_next_step(&judgement, Moment::Reconcile),
@@ -2726,7 +2749,7 @@ fn the_captured_company_lists_give_the_coverage_through_the_real_parser() {
     assert_eq!(other_product.release.as_deref(), Some("7.2"));
     assert_eq!(
         OrderCoverage::of(&other_product),
-        OrderCoverage::NotMeasured("absent_not_measured_on_this_product")
+        OrderCoverage::NotMeasured(UnmeasuredOrder::Product)
     );
     assert_eq!(
         OrderCoverage::of(&ObservedTally::agreed(seven_two.clone(), seven_two.clone())),
@@ -2734,7 +2757,7 @@ fn the_captured_company_lists_give_the_coverage_through_the_real_parser() {
     );
     assert_eq!(
         OrderCoverage::of(&seven_one),
-        OrderCoverage::NotMeasured("absent_not_measured_on_this_release")
+        OrderCoverage::NotMeasured(UnmeasuredOrder::Release)
     );
     for (opening, closing) in [
         (seven_two.clone(), seven_one.clone()),
@@ -2746,7 +2769,168 @@ fn the_captured_company_lists_give_the_coverage_through_the_real_parser() {
     ] {
         assert_eq!(
             OrderCoverage::of(&ObservedTally::agreed(opening, closing)),
-            OrderCoverage::NotMeasured("absent_tally_release_not_known")
+            OrderCoverage::NotMeasured(UnmeasuredOrder::ReleaseNotKnown)
         );
     }
+}
+
+/// Every reason with its own text, in order: the answer and the journal carry
+/// the texts, so a changed one, or two exchanged, is a changed answer.
+#[test]
+fn each_reason_text_is_the_pinned_one() {
+    let pinned = [
+        (Reason::CompanyMarksUnavailable, "company_marks_unavailable"),
+        (Reason::MasterIndexUnavailable, "master_index_unavailable"),
+        (Reason::PartyReadUnavailable, "party_read_unavailable"),
+        (Reason::CompanyScopeChanged, "company_scope_changed"),
+        (Reason::MasterIndexNotUsable, "master_index_not_usable"),
+        (Reason::PreImageMasterChanged, "pre_image_master_changed"),
+        (Reason::PreImageMasterMissing, "pre_image_master_missing"),
+        (Reason::TallyReportedAltered, "tally_reported_altered"),
+        (
+            Reason::NameResolvesToExistingMaster,
+            "name_resolves_to_existing_master",
+        ),
+        (Reason::OtherCompanyMarkMoved, "other_company_mark_moved"),
+        (
+            Reason::BatchLedgerAbsentWithoutCounters,
+            "batch_ledger_absent_without_counters",
+        ),
+        (Reason::NotInBook, "not_in_book"),
+        (Reason::MarkMovedSinceIntent, "mark_moved_since_intent"),
+        (Reason::MasterNewSinceIntent, "master_new_since_intent"),
+        (
+            Reason::MarkWentBackSinceIntent,
+            "mark_went_back_since_intent",
+        ),
+        (
+            Reason::LedgerMissingFromParentRead,
+            "ledger_missing_from_parent_read",
+        ),
+        (
+            Reason::LedgerRepeatedInParentRead,
+            "ledger_repeated_in_parent_read",
+        ),
+        (Reason::PartyReadNotMade, "party_read_not_made"),
+        (Reason::TargetMarkStepNotOne, "target_mark_step_not_one"),
+        (
+            Reason::LedgerGuidNotRecordable,
+            "ledger_guid_not_recordable",
+        ),
+        (Reason::CountersUnavailable, "counters_unavailable"),
+        (Reason::LedgerAbsentAfterPost, "ledger_absent_after_post"),
+        (
+            Reason::NameCollidesWithMoreThanOneMaster,
+            "name_collides_with_more_than_one_master",
+        ),
+        (Reason::Unclassified, "unclassified"),
+        (
+            Reason::AbsentNotMeasuredInEducation,
+            "absent_not_measured_in_education",
+        ),
+        (
+            Reason::AbsentNotMeasuredOnThisProduct,
+            "absent_not_measured_on_this_product",
+        ),
+        (
+            Reason::AbsentNotMeasuredOnThisRelease,
+            "absent_not_measured_on_this_release",
+        ),
+        (
+            Reason::AbsentTallyReleaseNotKnown,
+            "absent_tally_release_not_known",
+        ),
+        (
+            Reason::LedgerAlteredSinceCreate,
+            "ledger_altered_since_create",
+        ),
+        (
+            Reason::LedgerAlterIdNotAfterIntent,
+            "ledger_alter_id_not_after_intent",
+        ),
+        (
+            Reason::NameNotOneLedgerInBook,
+            "name_not_one_ledger_in_book",
+        ),
+        (Reason::LedgerGuidInPreImage, "ledger_guid_in_pre_image"),
+        (Reason::ParentDiffersFromSent, "parent_differs_from_sent"),
+        (
+            Reason::TaxFieldsDifferFromSent,
+            "tax_fields_differ_from_sent",
+        ),
+        (
+            Reason::PartyGstinDiffersFromSent,
+            "party_gstin_differs_from_sent",
+        ),
+        (Reason::OpeningBalanceNotZero, "opening_balance_not_zero"),
+        (Reason::CountersNotOneCreated, "counters_not_one_created"),
+        (Reason::TargetMarkNotMoved, "target_mark_not_moved"),
+        (Reason::PreImageUnreadable, "pre_image_unreadable"),
+        (Reason::EndpointDispatchBusy, "endpoint_dispatch_busy"),
+    ];
+    let declared: Vec<(Reason, &str)> = Reason::ALL
+        .iter()
+        .map(|reason| (*reason, reason.as_str()))
+        .collect();
+    assert_eq!(declared, pinned);
+}
+
+/// Two reasons with one text could not be told apart in the answer or the
+/// journal, and the list above would accept them once it was written to match.
+#[test]
+fn no_two_reasons_share_a_text() {
+    let texts: std::collections::BTreeSet<_> =
+        Reason::ALL.iter().map(|reason| reason.as_str()).collect();
+    assert_eq!(texts.len(), Reason::ALL.len());
+}
+
+/// Each reason the order was not measured for leads to the step that says so,
+/// and no other reason does.
+#[test]
+fn only_the_unmeasured_order_reasons_lead_to_the_uncovered_step() {
+    for reason in Reason::ALL {
+        let judgement = Judgement::for_test(
+            MasterVerdictState::ReconciliationRequired,
+            None,
+            Checks::none(),
+            vec![*reason],
+            true,
+        );
+        assert_eq!(
+            judged_next_step(&judgement, Moment::Reconcile) == NEXT_ABSENT_UNCOVERED,
+            reason.as_str().starts_with("absent_"),
+            "{reason:?}"
+        );
+    }
+}
+
+/// Which cause puts which reason in the verdict, written out: the tests above
+/// read the pairs from the table itself, so they would follow two exchanged ones.
+#[test]
+fn each_unmeasured_order_cause_gives_its_own_reason() {
+    let pairs: Vec<_> = UnmeasuredOrder::ALL
+        .iter()
+        .map(|cause| (*cause, cause.reason()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (
+                UnmeasuredOrder::Education,
+                Reason::AbsentNotMeasuredInEducation
+            ),
+            (
+                UnmeasuredOrder::Product,
+                Reason::AbsentNotMeasuredOnThisProduct
+            ),
+            (
+                UnmeasuredOrder::Release,
+                Reason::AbsentNotMeasuredOnThisRelease
+            ),
+            (
+                UnmeasuredOrder::ReleaseNotKnown,
+                Reason::AbsentTallyReleaseNotKnown
+            ),
+        ]
+    );
 }

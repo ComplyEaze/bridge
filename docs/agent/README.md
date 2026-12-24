@@ -3114,6 +3114,13 @@ refused as `proposals_legacy` (parse the statement again).
   `skip_row_paired_elsewhere`, `transfer_double_booked`, `withdraw_skip_invalid`,
   `withdraw_skip_paired` and `transfer_view_not_established`, each with a
   `next_step`.
+  `skip_row_already_posted` also carries `blocking_batch_company`, the
+  `company_number` and `books_from` recorded by the batch in
+  `blocking_batch_id`, or null when its record holds none or could not be
+  read. When both companies are recorded and differ, `next_step` says so: they
+  may be the two parts of a company split by year, which share a GUID, and
+  whether the voucher is also in this company's books is not established. The
+  refusal itself is the same.
 - **`withdraw_skips`.** Names skipped rows a build posts anyway, only when the
   person confirms the other account's statement does not carry them. A
   withdrawal is refused while exactly one verified Contra matches the row and

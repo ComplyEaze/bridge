@@ -13,11 +13,17 @@
 //! and the rendering. The reads that fill `LedgerFacts` belong to the build.
 
 use super::super::failure_code::FailureCode;
+use super::super::failure_code::ImportBuildCode;
 use super::super::failure_code::InvoiceInputCode;
 use super::super::failure_code::InvoiceItemLineCode;
+use super::super::failure_code::InvoiceJudgeCode;
 use super::super::failure_code::InvoiceMastersCode;
+use super::super::failure_code::InvoiceReadCode;
 use super::super::failure_code::InvoiceReadbackCode;
+use super::super::failure_code::InvoiceRefusalCode;
 use super::super::failure_code::InvoiceRegistrationCode;
+use super::super::failure_code::PurchaseRefusalCode;
+use super::super::failure_code::ReadCode;
 use super::{xml_escape, EntrySide, ImportEntry, ImportVoucher, InvoiceClass, InvoiceReference};
 use crate::tally::approved_import::{
     ApprovedImportAdmissionError, InvoiceAnswers, InvoicePrecheckInput, InvoiceReadPlan,
@@ -252,7 +258,7 @@ pub(super) struct InvoiceRoles {
 /// concerns, so a caller fixes every defect at once.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct InvoiceRefusal {
-    pub(super) code: &'static str,
+    pub(super) code: FailureCode,
     pub(super) detail: RefusalDetail,
 }
 
@@ -315,34 +321,34 @@ impl InvoiceRefusal {
             RefusalDetail::Value(text) => serde_json::json!(text),
             RefusalDetail::ControlMissing(missing) => serde_json::json!(missing.batch_id),
         };
-        let mut value = serde_json::json!({"code": self.code, "detail": detail});
+        let mut value = serde_json::json!({"code": self.code.as_str(), "detail": detail});
         if let RefusalDetail::ControlMissing(missing) = &self.detail {
             value["control"] = missing.to_json();
         }
-        if let Some(remediation) = super::super::refusal_remediation(self.code) {
+        if let Some(remediation) = super::super::refusal_remediation(self.code.as_str()) {
             value["remediation"] = serde_json::json!(remediation);
         }
         value
     }
 }
 
-fn refuse(code: &'static str) -> InvoiceRefusal {
+fn refuse(code: impl Into<FailureCode>) -> InvoiceRefusal {
     InvoiceRefusal {
-        code,
+        code: code.into(),
         detail: RefusalDetail::Nothing,
     }
 }
 
-fn refuse_ledger(code: &'static str, ledger: &str) -> InvoiceRefusal {
+fn refuse_ledger(code: impl Into<FailureCode>, ledger: &str) -> InvoiceRefusal {
     InvoiceRefusal {
-        code,
+        code: code.into(),
         detail: RefusalDetail::Ledger(ledger.to_string()),
     }
 }
 
-fn refuse_value(code: &'static str, value: impl Into<String>) -> InvoiceRefusal {
+fn refuse_value(code: impl Into<FailureCode>, value: impl Into<String>) -> InvoiceRefusal {
     InvoiceRefusal {
-        code,
+        code: code.into(),
         detail: RefusalDetail::Value(value.into()),
     }
 }
@@ -354,7 +360,7 @@ fn supplier_bills_not_checked(
     reason: &str,
 ) -> InvoiceRefusal {
     refuse_value(
-        "purchase_supplier_bills_not_checked",
+        PurchaseRefusalCode::SupplierBillsNotChecked,
         month_detail(month.first(), month.last(), reason),
     )
 }
@@ -553,10 +559,10 @@ fn voucher_mark_refusal(mark: Option<u64>) -> Option<InvoiceRefusal> {
     match mark {
         Some(vouchers) if vouchers <= INVOICE_MAX_VOUCHER_MARK => None,
         Some(vouchers) => Some(refuse_value(
-            "invoice_book_too_many_vouchers",
+            InvoiceRefusalCode::BookTooManyVouchers,
             format!("voucher mark {vouchers}"),
         )),
-        None => Some(refuse("invoice_book_size_unknown")),
+        None => Some(refuse(InvoiceRefusalCode::BookSizeUnknown)),
     }
 }
 
@@ -614,12 +620,12 @@ fn no_cess(
     head: &wire::HeadRate,
     cess_rate: Option<&str>,
     valued: &str,
-) -> Result<(), &'static str> {
+) -> Result<(), InvoiceRefusalCode> {
     if cess_rate.is_some() && head.rate.is_none() {
-        return Err("invoice_sales_ledger_rate_shape_unmeasured");
+        return Err(InvoiceRefusalCode::SalesLedgerRateShapeUnmeasured);
     }
     if head.rate.as_deref() != cess_rate || head.valuation.as_deref() != Some(valued) {
-        return Err("invoice_cess_rate_not_supported");
+        return Err(InvoiceRefusalCode::CessRateNotSupported);
     }
     Ok(())
 }
@@ -638,11 +644,11 @@ fn no_cess(
 /// State Cess head, and both carry the rate `0`, as text, with the same
 /// valuations. A zero per-unit row without exactly one of each, or with a
 /// cess head that has no rate, was not seen, so it is unmeasured.
-fn sales_rate_milli(row: &wire::LedgerRateRow, as_of: &str) -> Result<i128, &'static str> {
+fn sales_rate_milli(row: &wire::LedgerRateRow, as_of: &str) -> Result<i128, InvoiceRefusalCode> {
     let [gst] = row.gst_rows.as_slice() else {
         return Err(match row.gst_rows.len() {
-            0 => "invoice_sales_ledger_rate_unknown",
-            _ => "invoice_sales_ledger_rate_history_unmeasured",
+            0 => InvoiceRefusalCode::SalesLedgerRateUnknown,
+            _ => InvoiceRefusalCode::SalesLedgerRateHistoryUnmeasured,
         });
     };
     if !gst
@@ -650,27 +656,29 @@ fn sales_rate_milli(row: &wire::LedgerRateRow, as_of: &str) -> Result<i128, &'st
         .as_deref()
         .is_some_and(|from| TallyDate::parse(from).is_ok() && from <= as_of)
     {
-        return Err("invoice_sales_ledger_rate_not_in_force");
+        return Err(InvoiceRefusalCode::SalesLedgerRateNotInForce);
     }
     // The rate each cess head must carry in a row of this shape.
     let cess_rate = match gst.shape {
-        wire::RowShape::Unmeasured => return Err("invoice_sales_ledger_rate_shape_unmeasured"),
+        wire::RowShape::Unmeasured => {
+            return Err(InvoiceRefusalCode::SalesLedgerRateShapeUnmeasured)
+        }
         wire::RowShape::Plain => None,
         wire::RowShape::ZeroPerUnit => Some("0"),
     };
     if gst.taxability.as_deref() != Some("Taxable") {
-        return Err("invoice_sales_ledger_not_taxable");
+        return Err(InvoiceRefusalCode::SalesLedgerNotTaxable);
     }
     if gst.source.as_deref() != Some("Specify Details Here") {
-        return Err("invoice_sales_ledger_rate_not_ledger_specified");
+        return Err(InvoiceRefusalCode::SalesLedgerRateNotLedgerSpecified);
     }
     let [block] = gst.states.as_slice() else {
-        return Err("invoice_sales_ledger_rate_state_wise_unmeasured");
+        return Err(InvoiceRefusalCode::SalesLedgerRateStateWiseUnmeasured);
     };
     if block.state.as_deref() != Some("Any") {
-        return Err("invoice_sales_ledger_rate_state_wise_unmeasured");
+        return Err(InvoiceRefusalCode::SalesLedgerRateStateWiseUnmeasured);
     }
-    let unreadable = "invoice_sales_ledger_rate_heads_unreadable";
+    let unreadable = InvoiceRefusalCode::SalesLedgerRateHeadsUnreadable;
     let mut cgst = None;
     let mut state = None;
     let mut igst = None;
@@ -717,22 +725,22 @@ fn sales_rate_milli(row: &wire::LedgerRateRow, as_of: &str) -> Result<i128, &'st
     // that shape with a cess head absent or repeated was not seen. A plain
     // row is read as before, whichever cess heads it has.
     if cess_rate.is_some() && cess_heads != [1, 1] {
-        return Err("invoice_sales_ledger_rate_shape_unmeasured");
+        return Err(InvoiceRefusalCode::SalesLedgerRateShapeUnmeasured);
     }
     let (Some(cgst), Some(state), Some(igst)) = (cgst, state, igst) else {
         return Err(unreadable);
     };
     if cgst != state {
-        return Err("invoice_sales_ledger_rate_heads_unequal");
+        return Err(InvoiceRefusalCode::SalesLedgerRateHeadsUnequal);
     }
     if cgst.checked_mul(2) != Some(igst) {
-        return Err("invoice_sales_ledger_rate_igst_not_twice_state");
+        return Err(InvoiceRefusalCode::SalesLedgerRateIgstNotTwiceState);
     }
     if !SLAB_IGST_MILLI.contains(&igst) {
-        return Err("invoice_sales_ledger_rate_not_a_slab");
+        return Err(InvoiceRefusalCode::SalesLedgerRateNotASlab);
     }
     if !MEASURED_IGST_MILLI.contains(&igst) {
-        return Err("invoice_sales_ledger_rate_not_measured");
+        return Err(InvoiceRefusalCode::SalesLedgerRateNotMeasured);
     }
     Ok(cgst)
 }
@@ -746,15 +754,15 @@ fn sales_rate_milli(row: &wire::LedgerRateRow, as_of: &str) -> Result<i128, &'st
 /// nothing, was not measured. A zero per-unit row was measured on sales
 /// ledgers only (24 Nov 2026, lab row 2162-RW, two service sales ledgers), so
 /// on a tax ledger it is refused with the rows of unmeasured shape.
-fn tax_ledger_refusal(row: &wire::LedgerRateRow, half_milli: i128) -> Option<&'static str> {
+fn tax_ledger_refusal(row: &wire::LedgerRateRow, half_milli: i128) -> Option<InvoiceRefusalCode> {
     let own = row.rate_of_tax_calculation.as_deref().and_then(rate_milli);
     if own != Some(half_milli) {
-        return Some("invoice_tax_ledger_rate_mismatch");
+        return Some(InvoiceRefusalCode::TaxLedgerRateMismatch);
     }
     if row.rounding_method.as_deref() != Some("Not Applicable")
         || row.rounding_limit.as_deref() != Some("0")
     {
-        return Some("invoice_tax_ledger_rounding_unsupported");
+        return Some(InvoiceRefusalCode::TaxLedgerRoundingUnsupported);
     }
     let rated = |gst: &wire::GstRow| {
         let measured = match gst.shape {
@@ -769,7 +777,7 @@ fn tax_ledger_refusal(row: &wire::LedgerRateRow, half_milli: i128) -> Option<&'s
                 .any(|head| head.rate.is_some())
     };
     if row.gst_rows.iter().any(rated) {
-        return Some("invoice_tax_ledger_gst_rate_unmeasured");
+        return Some(InvoiceRefusalCode::TaxLedgerGstRateUnmeasured);
     }
     None
 }
@@ -782,17 +790,22 @@ fn tax_ledger_refusal(row: &wire::LedgerRateRow, half_milli: i128) -> Option<&'s
 /// than 2.5 percent: the lab measured the rounding of inexact figures only at
 /// 2.5 percent (the other rates were exact), so elsewhere only exact lines are
 /// admitted.
-fn expected_tax_paise(lines: &[i128], half_milli: i128) -> Result<i128, &'static str> {
+fn expected_tax_paise(lines: &[i128], half_milli: i128) -> Result<i128, InvoiceRefusalCode> {
     let mut total = 0_i128;
     for line in lines {
         let scaled = line
             .checked_mul(half_milli)
-            .ok_or("invoice_amount_invalid")?;
+            .ok_or(InvoiceRefusalCode::AmountInvalid)?;
         if scaled % 100_000 != 0 && half_milli != 2_500 {
-            return Err("invoice_tax_rounding_unmeasured");
+            return Err(InvoiceRefusalCode::TaxRoundingUnmeasured);
         }
-        let tax = scaled.checked_add(50_000).ok_or("invoice_amount_invalid")? / 100_000;
-        total = total.checked_add(tax).ok_or("invoice_amount_invalid")?;
+        let tax = scaled
+            .checked_add(50_000)
+            .ok_or(InvoiceRefusalCode::AmountInvalid)?
+            / 100_000;
+        total = total
+            .checked_add(tax)
+            .ok_or(InvoiceRefusalCode::AmountInvalid)?;
     }
     Ok(total)
 }
@@ -1091,42 +1104,42 @@ struct ClassRoles {
     party_group: &'static str,
     /// The reserved group each sales or purchase line's ledger stands under.
     line_group: &'static str,
-    party_code: &'static str,
-    line_code: &'static str,
-    tax_code: &'static str,
+    party_code: FailureCode,
+    line_code: FailureCode,
+    tax_code: FailureCode,
 }
 
-const fn class_roles(class: InvoiceClass) -> ClassRoles {
+fn class_roles(class: InvoiceClass) -> ClassRoles {
     match class {
         InvoiceClass::Sales => ClassRoles {
             party_group: "Sundry Debtors",
             line_group: "Sales Accounts",
-            party_code: "invoice_party_must_be_debit",
-            line_code: "invoice_sales_must_be_credit",
-            tax_code: "invoice_tax_must_be_credit",
+            party_code: InvoiceRefusalCode::PartyMustBeDebit.into(),
+            line_code: InvoiceRefusalCode::SalesMustBeCredit.into(),
+            tax_code: InvoiceRefusalCode::TaxMustBeCredit.into(),
         },
         InvoiceClass::CreditNote => ClassRoles {
             party_group: "Sundry Debtors",
             line_group: "Sales Accounts",
-            party_code: "note_party_must_be_credit",
-            line_code: "note_sales_must_be_debit",
-            tax_code: "note_tax_must_be_debit",
+            party_code: InvoiceRefusalCode::NotePartyMustBeCredit.into(),
+            line_code: InvoiceRefusalCode::NoteSalesMustBeDebit.into(),
+            tax_code: InvoiceRefusalCode::NoteTaxMustBeDebit.into(),
         },
         InvoiceClass::DebitNote => ClassRoles {
             party_group: "Sundry Debtors",
             line_group: "Sales Accounts",
-            party_code: "note_party_must_be_debit",
-            line_code: "note_sales_must_be_credit",
-            tax_code: "note_tax_must_be_credit",
+            party_code: InvoiceRefusalCode::NotePartyMustBeDebit.into(),
+            line_code: InvoiceRefusalCode::NoteSalesMustBeCredit.into(),
+            tax_code: InvoiceRefusalCode::NoteTaxMustBeCredit.into(),
         },
         // Section 9.19: the supplier's leg is a credit, the purchase and the
         // input tax legs debits.
         InvoiceClass::Purchase => ClassRoles {
             party_group: "Sundry Creditors",
             line_group: "Purchase Accounts",
-            party_code: "purchase_party_must_be_credit",
-            line_code: "purchase_line_must_be_debit",
-            tax_code: "purchase_tax_must_be_debit",
+            party_code: PurchaseRefusalCode::PartyMustBeCredit.into(),
+            line_code: PurchaseRefusalCode::LineMustBeDebit.into(),
+            tax_code: PurchaseRefusalCode::TaxMustBeDebit.into(),
         },
     }
 }
@@ -1134,122 +1147,131 @@ const fn class_roles(class: InvoiceClass) -> ClassRoles {
 /// Each Sales code whose name or next step speaks of a customer, a sale or
 /// Sales vouchers, and the code a Purchase is refused with in its place (#628).
 /// A code not listed here means the same for both and is kept.
-pub(super) const PURCHASE_CODES: &[(&str, &str)] = &[
-    ("invoice_party_missing", "purchase_supplier_missing"),
+pub(super) const PURCHASE_CODES: &[(InvoiceRefusalCode, PurchaseRefusalCode)] = &[
     (
-        "invoice_needs_a_sales_ledger",
-        "purchase_needs_a_purchase_ledger",
+        InvoiceRefusalCode::PartyMissing,
+        PurchaseRefusalCode::SupplierMissing,
     ),
     (
-        "invoice_too_many_sales_lines",
-        "purchase_too_many_purchase_lines",
-    ),
-    ("invoice_party_not_regular", "purchase_supplier_not_regular"),
-    (
-        "invoice_party_bill_wise_not_supported",
-        "purchase_supplier_bill_wise_not_supported",
+        InvoiceRefusalCode::NeedsASalesLedger,
+        PurchaseRefusalCode::NeedsAPurchaseLedger,
     ),
     (
-        "invoice_party_bill_wise_unknown",
-        "purchase_supplier_bill_wise_unknown",
+        InvoiceRefusalCode::TooManySalesLines,
+        PurchaseRefusalCode::TooManyPurchaseLines,
     ),
     (
-        "invoice_party_gstin_is_company_own",
-        "purchase_supplier_gstin_is_company_own",
+        InvoiceRefusalCode::PartyNotRegular,
+        PurchaseRefusalCode::SupplierNotRegular,
     ),
     (
-        "invoice_party_registration_not_in_force",
-        "purchase_supplier_registration_not_in_force",
+        InvoiceRefusalCode::PartyBillWiseNotSupported,
+        PurchaseRefusalCode::SupplierBillWiseNotSupported,
     ),
     (
-        "invoice_party_registration_type_not_reported",
-        "purchase_supplier_registration_type_not_reported",
-    ),
-    ("invoice_company_gst_off", "purchase_company_gst_off"),
-    (
-        "invoice_number_already_used",
-        "purchase_number_already_used",
+        InvoiceRefusalCode::PartyBillWiseUnknown,
+        PurchaseRefusalCode::SupplierBillWiseUnknown,
     ),
     (
-        "invoice_number_already_used_with_irn",
-        "purchase_number_already_used_with_irn",
+        InvoiceRefusalCode::PartyGstinIsCompanyOwn,
+        PurchaseRefusalCode::SupplierGstinIsCompanyOwn,
     ),
     (
-        "invoice_number_control_missing",
-        "purchase_number_control_missing",
+        InvoiceRefusalCode::PartyRegistrationNotInForce,
+        PurchaseRefusalCode::SupplierRegistrationNotInForce,
     ),
     (
-        "invoice_sales_ledger_rate_unknown",
-        "purchase_ledger_rate_unknown",
+        InvoiceRefusalCode::PartyRegistrationTypeNotReported,
+        PurchaseRefusalCode::SupplierRegistrationTypeNotReported,
     ),
     (
-        "invoice_sales_ledger_rate_history_unmeasured",
-        "purchase_ledger_rate_history_unmeasured",
+        InvoiceRefusalCode::CompanyGstOff,
+        PurchaseRefusalCode::CompanyGstOff,
     ),
     (
-        "invoice_sales_ledger_rate_not_in_force",
-        "purchase_ledger_rate_not_in_force",
+        InvoiceRefusalCode::NumberAlreadyUsed,
+        PurchaseRefusalCode::NumberAlreadyUsed,
     ),
     (
-        "invoice_sales_ledger_rate_shape_unmeasured",
-        "purchase_ledger_rate_shape_unmeasured",
+        InvoiceRefusalCode::NumberAlreadyUsedWithIrn,
+        PurchaseRefusalCode::NumberAlreadyUsedWithIrn,
     ),
     (
-        "invoice_sales_ledger_not_taxable",
-        "purchase_ledger_not_taxable",
+        InvoiceRefusalCode::NumberControlMissing,
+        PurchaseRefusalCode::NumberControlMissing,
     ),
     (
-        "invoice_sales_ledger_rate_not_ledger_specified",
-        "purchase_ledger_rate_not_ledger_specified",
+        InvoiceRefusalCode::SalesLedgerRateUnknown,
+        PurchaseRefusalCode::LedgerRateUnknown,
     ),
     (
-        "invoice_sales_ledger_rate_state_wise_unmeasured",
-        "purchase_ledger_rate_state_wise_unmeasured",
+        InvoiceRefusalCode::SalesLedgerRateHistoryUnmeasured,
+        PurchaseRefusalCode::LedgerRateHistoryUnmeasured,
     ),
     (
-        "invoice_sales_ledger_rate_heads_unreadable",
-        "purchase_ledger_rate_heads_unreadable",
+        InvoiceRefusalCode::SalesLedgerRateNotInForce,
+        PurchaseRefusalCode::LedgerRateNotInForce,
     ),
     (
-        "invoice_sales_ledger_rate_heads_unequal",
-        "purchase_ledger_rate_heads_unequal",
+        InvoiceRefusalCode::SalesLedgerRateShapeUnmeasured,
+        PurchaseRefusalCode::LedgerRateShapeUnmeasured,
     ),
     (
-        "invoice_sales_ledger_rate_igst_not_twice_state",
-        "purchase_ledger_rate_igst_not_twice_state",
+        InvoiceRefusalCode::SalesLedgerNotTaxable,
+        PurchaseRefusalCode::LedgerNotTaxable,
     ),
     (
-        "invoice_sales_ledger_rate_not_a_slab",
-        "purchase_ledger_rate_not_a_slab",
+        InvoiceRefusalCode::SalesLedgerRateNotLedgerSpecified,
+        PurchaseRefusalCode::LedgerRateNotLedgerSpecified,
     ),
     (
-        "invoice_sales_ledger_rate_not_measured",
-        "purchase_ledger_rate_not_measured",
+        InvoiceRefusalCode::SalesLedgerRateStateWiseUnmeasured,
+        PurchaseRefusalCode::LedgerRateStateWiseUnmeasured,
     ),
     (
-        "invoice_sales_ledgers_rates_differ",
-        "purchase_ledgers_rates_differ",
+        InvoiceRefusalCode::SalesLedgerRateHeadsUnreadable,
+        PurchaseRefusalCode::LedgerRateHeadsUnreadable,
     ),
     (
-        "invoice_sales_ledger_hsn_unresolved",
-        "purchase_ledger_hsn_unresolved",
+        InvoiceRefusalCode::SalesLedgerRateHeadsUnequal,
+        PurchaseRefusalCode::LedgerRateHeadsUnequal,
     ),
     (
-        "invoice_sales_ledger_hsn_source_not_measured",
-        "purchase_ledger_hsn_source_not_measured",
+        InvoiceRefusalCode::SalesLedgerRateIgstNotTwiceState,
+        PurchaseRefusalCode::LedgerRateIgstNotTwiceState,
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateNotASlab,
+        PurchaseRefusalCode::LedgerRateNotASlab,
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerRateNotMeasured,
+        PurchaseRefusalCode::LedgerRateNotMeasured,
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgersRatesDiffer,
+        PurchaseRefusalCode::LedgersRatesDiffer,
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerHsnUnresolved,
+        PurchaseRefusalCode::LedgerHsnUnresolved,
+    ),
+    (
+        InvoiceRefusalCode::SalesLedgerHsnSourceNotMeasured,
+        PurchaseRefusalCode::LedgerHsnSourceNotMeasured,
     ),
 ];
 
 /// The code a refusal of an invoice of `class` carries: a Purchase's own in
 /// place of each Sales code `PURCHASE_CODES` lists, and every other code as it
 /// is. Sales and the notes keep every code.
-pub(super) fn code_for_class(class: InvoiceClass, code: &'static str) -> &'static str {
+pub(super) fn code_for_class(class: InvoiceClass, code: FailureCode) -> FailureCode {
     match class {
         InvoiceClass::Sales | InvoiceClass::CreditNote | InvoiceClass::DebitNote => code,
         InvoiceClass::Purchase => PURCHASE_CODES
             .iter()
-            .find(|(sales, _)| *sales == code)
-            .map_or(code, |(_, purchase)| purchase),
+            .find(|(sales, _)| FailureCode::from(*sales) == code)
+            .map_or(code, |(_, purchase)| (*purchase).into()),
     }
 }
 
@@ -1268,10 +1290,10 @@ fn classify_in_class(
     as_of: &str,
 ) -> Result<InvoiceRoles, Vec<InvoiceRefusal>> {
     let Some(detail) = voucher.invoice.as_ref() else {
-        return Err(vec![refuse("invoice_detail_required")]);
+        return Err(vec![refuse(InvoiceInputCode::DetailRequired)]);
     };
     let Some(class) = voucher.voucher_type.invoice_class() else {
-        return Err(vec![refuse(InvoiceInputCode::DetailOnNonInvoice.as_str())]);
+        return Err(vec![refuse(InvoiceInputCode::DetailOnNonInvoice)]);
     };
     // The party stands on its class's side and every sales or purchase line
     // and tax leg on the other.
@@ -1292,12 +1314,15 @@ fn classify_in_class(
     let mut round_off = None;
     for (index, entry) in voucher.entries.iter().enumerate() {
         let Some(fact) = facts.get(&entry.ledger) else {
-            refusals.push(refuse_ledger("invoice_ledger_not_observed", &entry.ledger));
+            refusals.push(refuse_ledger(
+                InvoiceRefusalCode::LedgerNotObserved,
+                &entry.ledger,
+            ));
             continue;
         };
         if fact.reserved_groups.is_empty() {
             refusals.push(refuse_ledger(
-                "invoice_ledger_group_unresolved",
+                InvoiceRefusalCode::LedgerGroupUnresolved,
                 &entry.ledger,
             ));
             continue;
@@ -1305,7 +1330,7 @@ fn classify_in_class(
         if Some(entry.ledger.as_str()) == round_off_name {
             if !(fact.under("Indirect Expenses") || fact.under("Indirect Incomes")) {
                 refusals.push(refuse_ledger(
-                    "invoice_round_off_ledger_group",
+                    InvoiceRefusalCode::RoundOffLedgerGroup,
                     &entry.ledger,
                 ));
             }
@@ -1323,18 +1348,18 @@ fn classify_in_class(
             // measured on a round-off ledger.
             match fact.rates.as_ref() {
                 None => refusals.push(refuse_ledger(
-                    "invoice_round_off_ledger_gst_unknown",
+                    InvoiceRefusalCode::RoundOffLedgerGstUnknown,
                     &entry.ledger,
                 )),
                 Some(row) => {
                     match row.gst_rows.as_slice() {
                         [] => refusals.push(refuse_ledger(
-                            "invoice_round_off_ledger_gst_row_absent",
+                            InvoiceRefusalCode::RoundOffLedgerGstRowAbsent,
                             &entry.ledger,
                         )),
                         [only] if only.empty => {}
                         _ => refusals.push(refuse_ledger(
-                            "invoice_round_off_ledger_gst_row",
+                            InvoiceRefusalCode::RoundOffLedgerGstRow,
                             &entry.ledger,
                         )),
                     }
@@ -1345,7 +1370,7 @@ fn classify_in_class(
                     ) != (Some("0"), Some("0"), None)
                     {
                         refusals.push(refuse_ledger(
-                            "invoice_round_off_ledger_tax_fields",
+                            InvoiceRefusalCode::RoundOffLedgerTaxFields,
                             &entry.ledger,
                         ));
                     }
@@ -1357,7 +1382,10 @@ fn classify_in_class(
                 refusals.push(refuse_ledger(party_code, &entry.ledger));
             }
             if party.replace(index).is_some() {
-                refusals.push(refuse_ledger("invoice_more_than_one_party", &entry.ledger));
+                refusals.push(refuse_ledger(
+                    InvoiceRefusalCode::MoreThanOneParty,
+                    &entry.ledger,
+                ));
             }
         } else if fact.under(line_group) {
             if entry.side == party_side {
@@ -1371,22 +1399,27 @@ fn classify_in_class(
             match fact.duty_head {
                 DutyHead::Cgst => cgst.push(index),
                 DutyHead::State => state_tax.push(index),
-                DutyHead::Igst => {
-                    refusals.push(refuse_ledger("invoice_igst_not_supported", &entry.ledger))
-                }
-                DutyHead::Cess => {
-                    refusals.push(refuse_ledger("invoice_cess_not_supported", &entry.ledger))
-                }
+                DutyHead::Igst => refusals.push(refuse_ledger(
+                    InvoiceRefusalCode::IgstNotSupported,
+                    &entry.ledger,
+                )),
+                DutyHead::Cess => refusals.push(refuse_ledger(
+                    InvoiceRefusalCode::CessNotSupported,
+                    &entry.ledger,
+                )),
                 DutyHead::Other | DutyHead::NotTax => refusals.push(refuse_ledger(
-                    "invoice_tax_ledger_head_unknown",
+                    InvoiceRefusalCode::TaxLedgerHeadUnknown,
                     &entry.ledger,
                 )),
             }
         } else {
-            refusals.push(refuse_ledger("invoice_ledger_role_unknown", &entry.ledger));
+            refusals.push(refuse_ledger(
+                InvoiceRefusalCode::LedgerRoleUnknown,
+                &entry.ledger,
+            ));
         }
     }
-    let one = |found: &[usize], code: &'static str, refusals: &mut Vec<InvoiceRefusal>| {
+    let one = |found: &[usize], code: InvoiceRefusalCode, refusals: &mut Vec<InvoiceRefusal>| {
         if found.len() == 1 {
             Some(found[0])
         } else {
@@ -1395,26 +1428,29 @@ fn classify_in_class(
         }
     };
     if sales.is_empty() {
-        refusals.push(refuse_value("invoice_needs_a_sales_ledger", "0 found"));
+        refusals.push(refuse_value(
+            InvoiceRefusalCode::NeedsASalesLedger,
+            "0 found",
+        ));
     }
     let cgst_index = one(
         &cgst,
-        "invoice_needs_exactly_one_cgst_ledger",
+        InvoiceRefusalCode::NeedsExactlyOneCgstLedger,
         &mut refusals,
     );
     let state_index = one(
         &state_tax,
-        "invoice_needs_exactly_one_state_tax_ledger",
+        InvoiceRefusalCode::NeedsExactlyOneStateTaxLedger,
         &mut refusals,
     );
     if party.is_none() {
-        refusals.push(refuse("invoice_party_missing"));
+        refusals.push(refuse(InvoiceRefusalCode::PartyMissing));
     }
     // The shape posted is CGST plus state tax, so the supply must be made in
     // the company's own state. A registered customer's GSTIN must agree.
     if detail.place_of_supply != company_state {
         refusals.push(refuse_value(
-            "invoice_place_of_supply_not_company_state",
+            InvoiceRefusalCode::PlaceOfSupplyNotCompanyState,
             &detail.place_of_supply,
         ));
     }
@@ -1423,24 +1459,24 @@ fn classify_in_class(
         if let Some(fact) = facts.get(name) {
             // Each state is refused under its own code. A type Tally did not
             // report is never read as Regular or as unregistered.
-            let type_not_reported = "invoice_party_registration_type_not_reported";
+            let type_not_reported = InvoiceRefusalCode::PartyRegistrationTypeNotReported;
             match (&fact.gstin, fact.registration_type.as_deref()) {
                 (GstinEvidence::Unsettled, _) => {
-                    refusals.push(refuse_ledger("invoice_party_gstin_unsettled", name))
+                    refusals.push(refuse_ledger(InvoiceRefusalCode::PartyGstinUnsettled, name))
                 }
                 (GstinEvidence::NotReported, _) => refusals.push(refuse_ledger(
-                    "invoice_party_registration_not_reported",
+                    InvoiceRefusalCode::PartyRegistrationNotReported,
                     name,
                 )),
                 (GstinEvidence::NoEntryInForce, _) => refusals.push(refuse_ledger(
-                    "invoice_party_registration_not_in_force",
+                    InvoiceRefusalCode::PartyRegistrationNotInForce,
                     name,
                 )),
                 (GstinEvidence::FlatFieldOnly, _) => {
                     refusals.push(refuse_ledger(type_not_reported, name))
                 }
                 (GstinEvidence::InForce(gstin), _) if !gstin_valid(gstin) => {
-                    refusals.push(refuse_ledger("invoice_party_gstin_invalid", name))
+                    refusals.push(refuse_ledger(InvoiceRefusalCode::PartyGstinInvalid, name))
                 }
                 (GstinEvidence::InForce(gstin), kind) => {
                     // A customer's GSTIN must be of the place of supply; a
@@ -1453,12 +1489,13 @@ fn classify_in_class(
                             if gstin_state(gstin) != Some(detail.place_of_supply.as_str()) =>
                         {
                             refusals.push(refuse_ledger(
-                                "invoice_place_of_supply_not_party_state",
+                                InvoiceRefusalCode::PlaceOfSupplyNotPartyState,
                                 name,
                             ));
                         }
                         InvoiceClass::Purchase if gstin_state(gstin) != Some(company_state) => {
-                            refusals.push(refuse_ledger("purchase_supplier_other_state", name));
+                            refusals
+                                .push(refuse_ledger(PurchaseRefusalCode::SupplierOtherState, name));
                         }
                         InvoiceClass::Sales
                         | InvoiceClass::CreditNote
@@ -1468,7 +1505,9 @@ fn classify_in_class(
                     match kind {
                         Some("Regular") => {}
                         None => refusals.push(refuse_ledger(type_not_reported, name)),
-                        Some(_) => refusals.push(refuse_ledger("invoice_party_not_regular", name)),
+                        Some(_) => {
+                            refusals.push(refuse_ledger(InvoiceRefusalCode::PartyNotRegular, name))
+                        }
                     }
                 }
                 // An entry in force that names no GSTIN: an unregistered
@@ -1482,7 +1521,10 @@ fn classify_in_class(
                         | InvoiceClass::CreditNote
                         | InvoiceClass::DebitNote => {}
                         InvoiceClass::Purchase => {
-                            refusals.push(refuse_ledger("purchase_supplier_unregistered", name));
+                            refusals.push(refuse_ledger(
+                                PurchaseRefusalCode::SupplierUnregistered,
+                                name,
+                            ));
                         }
                     }
                 }
@@ -1490,7 +1532,7 @@ fn classify_in_class(
                     refusals.push(refuse_ledger(type_not_reported, name))
                 }
                 (GstinEvidence::NoneInForce, Some(_)) => {
-                    refusals.push(refuse_ledger("invoice_party_gstin_missing", name))
+                    refusals.push(refuse_ledger(InvoiceRefusalCode::PartyGstinMissing, name))
                 }
             }
             // A New Ref is written exactly when the party is bill-wise and never
@@ -1501,10 +1543,14 @@ fn classify_in_class(
             // the build does not read those bills (voucher-writes reference
             // §9.16, "A bill of the same name").
             match fact.bill_wise {
-                None => refusals.push(refuse_ledger("invoice_party_bill_wise_unknown", name)),
-                Some(true) => {
-                    refusals.push(refuse_ledger("invoice_party_bill_wise_not_supported", name))
-                }
+                None => refusals.push(refuse_ledger(
+                    InvoiceRefusalCode::PartyBillWiseUnknown,
+                    name,
+                )),
+                Some(true) => refusals.push(refuse_ledger(
+                    InvoiceRefusalCode::PartyBillWiseNotSupported,
+                    name,
+                )),
                 Some(false) => {}
             }
         }
@@ -1526,13 +1572,13 @@ fn classify_in_class(
     let (Some(party_amount), Some(lines), Some(cgst_amount), Some(state_amount)) =
         (amount(party), lines, amount(cgst), amount(state_tax))
     else {
-        return Err(vec![refuse("invoice_amount_invalid")]);
+        return Err(vec![refuse(InvoiceRefusalCode::AmountInvalid)]);
     };
     let Some(taxable) = lines
         .iter()
         .try_fold(0_i128, |sum, line| sum.checked_add(*line))
     else {
-        return Err(vec![refuse("invoice_amount_invalid")]);
+        return Err(vec![refuse(InvoiceRefusalCode::AmountInvalid)]);
     };
     // The tax Tally's GSTR-1 expects is worked out per sales line from the
     // sales ledger's own rate, never from the tax typed on the invoice (the
@@ -1540,7 +1586,7 @@ fn classify_in_class(
     let mut tax_refusals = Vec::new();
     if sales.len() > MAX_SALES_LINES {
         tax_refusals.push(refuse_value(
-            "invoice_too_many_sales_lines",
+            InvoiceRefusalCode::TooManySalesLines,
             format!("{} sales lines, at most {MAX_SALES_LINES}", sales.len()),
         ));
     }
@@ -1548,7 +1594,10 @@ fn classify_in_class(
     for index in &sales {
         let name = &voucher.entries[*index].ledger;
         match facts.get(name).and_then(|fact| fact.rates.as_ref()) {
-            None => tax_refusals.push(refuse_ledger("invoice_sales_ledger_rate_unknown", name)),
+            None => tax_refusals.push(refuse_ledger(
+                InvoiceRefusalCode::SalesLedgerRateUnknown,
+                name,
+            )),
             Some(row) => match sales_rate_milli(row, as_of) {
                 Ok(milli) => {
                     rates.insert(milli);
@@ -1562,14 +1611,14 @@ fn classify_in_class(
     }
     let mut rates = rates.into_iter();
     let (Some(half_milli), None) = (rates.next(), rates.next()) else {
-        return Err(vec![refuse("invoice_sales_ledgers_rates_differ")]);
+        return Err(vec![refuse(InvoiceRefusalCode::SalesLedgersRatesDiffer)]);
     };
     for index in [cgst, state_tax] {
         let name = &voucher.entries[index].ledger;
         // A tax ledger the rate listing did not return has no known rate,
         // which is not a rate that differs.
         let code = match facts.get(name).and_then(|fact| fact.rates.as_ref()) {
-            None => Some("invoice_tax_ledger_rate_unknown"),
+            None => Some(InvoiceRefusalCode::TaxLedgerRateUnknown),
             Some(row) => tax_ledger_refusal(row, half_milli),
         };
         if let Some(code) = code {
@@ -1583,7 +1632,7 @@ fn classify_in_class(
     for (label, entered) in [("CGST", cgst_amount), ("State tax", state_amount)] {
         if entered != expected {
             tax_refusals.push(refuse_value(
-                "invoice_tax_head_not_expected",
+                InvoiceRefusalCode::TaxHeadNotExpected,
                 format!(
                     "{label} {} expected {}",
                     paise_text(entered),
@@ -1599,13 +1648,13 @@ fn classify_in_class(
         .checked_add(cgst_amount)
         .and_then(|sum| sum.checked_add(state_amount))
     else {
-        return Err(vec![refuse("invoice_amount_invalid")]);
+        return Err(vec![refuse(InvoiceRefusalCode::AmountInvalid)]);
     };
     let round = match round_off {
         None => 0,
         Some(index) => {
             let Some(value) = amount(index) else {
-                return Err(vec![refuse("invoice_amount_invalid")]);
+                return Err(vec![refuse(InvoiceRefusalCode::AmountInvalid)]);
             };
             // A round off on the side opposite the party raises the party's
             // amount, one on its side lowers it: on a Sales invoice a credit
@@ -1618,10 +1667,10 @@ fn classify_in_class(
         }
     };
     if round.abs() >= 100 {
-        return Err(vec![refuse("invoice_round_off_too_large")]);
+        return Err(vec![refuse(InvoiceRefusalCode::RoundOffTooLarge)]);
     }
     if base.checked_add(round) != Some(party_amount) {
-        return Err(vec![refuse("invoice_party_amount_does_not_close")]);
+        return Err(vec![refuse(InvoiceRefusalCode::PartyAmountDoesNotClose)]);
     }
     Ok(InvoiceRoles {
         party,
@@ -1648,21 +1697,33 @@ fn refused(refusal: InvoiceRefusal) -> InvoiceAdmission {
     InvoiceAdmission::Refused(vec![refusal])
 }
 
-fn failed(code: &'static str) -> InvoiceAdmission {
-    failed_with(code.to_string())
+fn failed(code: impl Into<FailureCode>) -> InvoiceAdmission {
+    InvoiceAdmission::Failed(code.into().into())
 }
 
 /// What a verdict is when the answers it needed are already in hand.
 fn admission_of(verdict: Verdict) -> InvoiceAdmission {
     match verdict {
         Verdict::Refused(refusals) => InvoiceAdmission::Refused(refusals),
-        Verdict::Failed(code) => failed_with(code),
-        Verdict::Need(_) => failed("invoice_read_plan_inconsistent"),
+        Verdict::Failed(code) => failed(code),
+        Verdict::Need(_) => failed(InvoiceJudgeCode::PlanInconsistent),
     }
 }
 
-fn failed_with(code: String) -> InvoiceAdmission {
-    InvoiceAdmission::Failed(super::super::ToolFailure::from(code))
+/// What the re-read before a post answers when the invoice is refused again: the first
+/// refusal under its own code.
+fn recheck_refusal(refusals: &[InvoiceRefusal]) -> super::super::ToolFailure {
+    match refusals.first() {
+        // The month and why travel with this code alone (#628).
+        Some(InvoiceRefusal {
+            code,
+            detail: RefusalDetail::Value(detail),
+        }) if *code == PurchaseRefusalCode::SupplierBillsNotChecked.into() => {
+            super::super::ToolFailure::from(*code).with_supplier_bills(detail.clone())
+        }
+        Some(first) => super::super::ToolFailure::from(first.code),
+        None => masters_changed(NOT_RECORDED),
+    }
 }
 
 impl super::super::Server {
@@ -1702,16 +1763,7 @@ impl super::super::Server {
                 // The refusal's own code is the answer: a number now in use is not
                 // "a master changed", and a rebuild would only be refused again.
                 Err(InvoiceAdmission::Refused(refusals)) => {
-                    return Err(match refusals.first() {
-                        // The month and why travel with this code alone (#628).
-                        Some(InvoiceRefusal {
-                            code: code @ "purchase_supplier_bills_not_checked",
-                            detail: RefusalDetail::Value(detail),
-                        }) => super::super::ToolFailure::from(code.to_string())
-                            .with_supplier_bills(detail.clone()),
-                        Some(first) => super::super::ToolFailure::from(first.code.to_string()),
-                        None => masters_changed(NOT_RECORDED),
-                    });
+                    return Err(recheck_refusal(&refusals));
                 }
             };
         let now = fresh
@@ -2754,7 +2806,7 @@ type ReadbackOutcome = (
 /// Tally used as each sales line's HSN/SAC (`sales_line_evidence`), and a GST
 /// status the class lets stand (`gst_status_shown`).
 fn readback_outcome(
-    parsed: Result<wire::Readback, &'static str>,
+    parsed: Result<wire::Readback, InvoiceReadCode>,
     voucher: &ImportVoucher,
     date: &str,
 ) -> ReadbackOutcome {
@@ -2930,7 +2982,7 @@ fn absence_without_control(
     match (voucher_mark, sent_standing) {
         (Some(0), _) => Ok(NumberAbsence::EmptyBook),
         (_, false) => Ok(NumberAbsence::NoStandingInvoice),
-        (_, true) => Err(refuse("invoice_number_control_unavailable")),
+        (_, true) => Err(refuse(InvoiceRefusalCode::NumberControlUnavailable)),
     }
 }
 
@@ -2989,15 +3041,15 @@ pub(super) enum Verdict {
     Need(Need),
     Refused(Vec<InvoiceRefusal>),
     /// A read that could not be used, under the code that names it.
-    Failed(String),
+    Failed(FailureCode),
 }
 
 fn refusing(refusal: InvoiceRefusal) -> Verdict {
     Verdict::Refused(vec![refusal])
 }
 
-fn unusable(code: &'static str) -> Verdict {
-    Verdict::Failed(code.to_string())
+fn unusable(code: impl Into<FailureCode>) -> Verdict {
+    Verdict::Failed(code.into())
 }
 
 /// What one Sales invoice's admission is judged on, apart from the answers: the
@@ -3014,7 +3066,7 @@ fn admitted(
     request: super::super::ReadRequest,
 ) -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> {
     crate::tally::agent_read_request::AgentReadRequest::parse(request.into_xml())
-        .map_err(|error| Verdict::Failed(error.to_string()))
+        .map_err(|_| unusable(InvoiceJudgeCode::DispatchForbidden))
 }
 
 /// The size limit on a book, judged on its marks: the marks it admits or a
@@ -3024,8 +3076,7 @@ fn admitted(
 /// (#1331), and the listing's own read refuses a book that gives no master
 /// mark. A voucher mark Tally did not give never admits.
 fn size_gate(marks: &str, company_guid: &str) -> Result<super::PreImportMark, Verdict> {
-    let mark = super::pre_import_mark_of(marks, company_guid)
-        .map_err(|code| Verdict::Failed(code.as_str().to_string()))?;
+    let mark = super::pre_import_mark_of(marks, company_guid).map_err(unusable)?;
     // The duplicate number's month reads walk the book's vouchers (a formula
     // decides the rows, so Tally evaluates every voucher) at the build, at
     // both re-reads (a redeemed approval repeats them) and in the endpoint
@@ -3060,19 +3111,23 @@ fn queued_refusal(verdict: Verdict) -> ApprovedImportAdmissionError {
         Verdict::Refused(refusals) => match refusals.first() {
             // The month and why travel with this code alone (#628).
             Some(InvoiceRefusal {
-                code: "purchase_supplier_bills_not_checked",
+                code,
                 detail: RefusalDetail::Value(detail),
-            }) => ApprovedImportAdmissionError::SupplierBillsNotChecked {
-                detail: detail.clone(),
-            },
+            }) if *code == PurchaseRefusalCode::SupplierBillsNotChecked.into() => {
+                ApprovedImportAdmissionError::SupplierBillsNotChecked {
+                    detail: detail.clone(),
+                }
+            }
             Some(first) => ApprovedImportAdmissionError::InvoiceRefused {
-                code: first.code.to_string(),
+                code: first.code.as_str().to_string(),
             },
             None => ApprovedImportAdmissionError::InvoiceMastersChanged {
                 field: NOT_RECORDED,
             },
         },
-        Verdict::Failed(code) => ApprovedImportAdmissionError::InvoiceReadUnusable { code },
+        Verdict::Failed(code) => ApprovedImportAdmissionError::InvoiceReadUnusable {
+            code: code.as_str().to_string(),
+        },
         Verdict::Need(_) => ApprovedImportAdmissionError::AdmissionInconsistent,
     }
 }
@@ -3100,7 +3155,7 @@ impl InvoiceJudge<'_> {
     }
 
     fn year(&self) -> Result<(TallyDate, TallyDate), Verdict> {
-        financial_year_window(&self.as_of()?).ok_or_else(|| unusable("invoice_date_invalid"))
+        financial_year_window(&self.as_of()?).ok_or_else(|| unusable(InvoiceInputCode::DateInvalid))
     }
 
     /// The request that reads what `need` names, fixed from the invoice: the
@@ -3139,7 +3194,7 @@ impl InvoiceJudge<'_> {
                 let months = self.months()?;
                 let month = months
                     .get(index)
-                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                    .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 admitted(super::super::invoice_window_numbers_read(
                     company,
                     self.class()?,
@@ -3148,32 +3203,32 @@ impl InvoiceJudge<'_> {
             }
             Need::NumberControl => match self.number_control_request()? {
                 Some(request) => Ok(request),
-                None => Err(unusable("invoice_number_control_unreadable")),
+                None => Err(unusable(InvoiceJudgeCode::NumberControlUnreadable)),
             },
             Need::OriginalInvoice => match self.original_invoice_request()? {
                 Some(request) => Ok(request),
-                None => Err(unusable("invoice_read_plan_inconsistent")),
+                None => Err(unusable(InvoiceJudgeCode::PlanInconsistent)),
             },
             Need::SupplierBills(index) => {
                 let months = self.supplier_bill_months()?;
                 let month = months
                     .get(index)
-                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                    .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 admitted(super::super::supplier_bill_month_read(company, month))
             }
             Need::SupplierLedgerBills(index) => {
                 let months = self.supplier_bill_months()?;
                 let month = months
                     .get(index)
-                    .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))?;
+                    .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 let ledger = self
                     .supplier_ledger()?
-                    .map_err(|_| unusable("invoice_read_plan_inconsistent"))?;
+                    .map_err(|_| unusable(InvoiceJudgeCode::PlanInconsistent))?;
                 admitted(super::super::supplier_ledger_month_read(
                     company, &ledger, month,
                 ))
             }
-            Need::Marks | Need::Listing => Err(unusable("invoice_read_plan_inconsistent")),
+            Need::Marks | Need::Listing => Err(unusable(InvoiceJudgeCode::PlanInconsistent)),
         }
     }
 
@@ -3183,7 +3238,7 @@ impl InvoiceJudge<'_> {
         self.voucher
             .voucher_type
             .invoice_class()
-            .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))
+            .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))
     }
 
     /// The invoice's number, parsed once: the month reads compare it after
@@ -3192,7 +3247,7 @@ impl InvoiceJudge<'_> {
     fn number(&self) -> Result<InvoiceNumber, Verdict> {
         let supplied = self.voucher.voucher_number.as_deref().unwrap_or_default();
         InvoiceNumber::parse(supplied)
-            .ok_or_else(|| refusing(refuse_value("invoice_number_invalid", supplied)))
+            .ok_or_else(|| refusing(refuse_value(InvoiceInputCode::NumberInvalid, supplied)))
     }
 
     /// The calendar months of the invoice's financial year, each as its first
@@ -3200,7 +3255,7 @@ impl InvoiceJudge<'_> {
     fn months(&self) -> Result<Vec<(TallyDate, TallyDate)>, Verdict> {
         let year = self.year()?;
         wire::calendar_months(&year.0, &year.1)
-            .ok_or_else(|| unusable("invoice_read_plan_inconsistent"))
+            .ok_or_else(|| unusable(InvoiceJudgeCode::PlanInconsistent))
     }
 
     /// The read of the month of the invoice the journal offers as the
@@ -3213,14 +3268,18 @@ impl InvoiceJudge<'_> {
         let super::ledger::NumberControl::Known { number, date, .. } = self.control else {
             return Ok(None);
         };
-        let unreadable = || unusable("invoice_number_control_unreadable");
+        let unreadable = || unusable(InvoiceJudgeCode::NumberControlUnreadable);
         financial_year_window(date).ok_or_else(unreadable)?;
         InvoiceNumber::parse(number).ok_or_else(unreadable)?;
         if month_holding(&self.months()?, date).is_some() {
             return Ok(None);
         }
-        self.month_read(self.class()?, date, "invoice_number_control_unreadable")
-            .map(Some)
+        self.month_read(
+            self.class()?,
+            date,
+            InvoiceJudgeCode::NumberControlUnreadable,
+        )
+        .map(Some)
     }
 
     /// The read of the calendar month holding `date`, as the number's month
@@ -3230,7 +3289,7 @@ impl InvoiceJudge<'_> {
         &self,
         class: super::InvoiceClass,
         date: &str,
-        unreadable: &'static str,
+        unreadable: impl Into<FailureCode> + Copy,
     ) -> Result<crate::tally::agent_read_request::AgentReadRequest, Verdict> {
         let window = financial_year_window(date).ok_or_else(|| unusable(unreadable))?;
         let months =
@@ -3253,18 +3312,18 @@ impl InvoiceJudge<'_> {
             .voucher
             .invoice
             .as_ref()
-            .ok_or_else(|| refusing(refuse("invoice_detail_required")))?;
+            .ok_or_else(|| refusing(refuse(InvoiceInputCode::DetailRequired)))?;
         match (self.class()?.reference(), detail.original_invoice.as_ref()) {
             (InvoiceReference::OwnNumber | InvoiceReference::SupplierBill, None) => Ok(None),
             (InvoiceReference::OriginalInvoice, Some(original)) => Ok(Some(original)),
-            (InvoiceReference::OwnNumber, Some(_)) => Err(refusing(refuse(
-                InvoiceInputCode::OriginalNotForSales.as_str(),
-            ))),
+            (InvoiceReference::OwnNumber, Some(_)) => {
+                Err(refusing(refuse(InvoiceInputCode::OriginalNotForSales)))
+            }
             (InvoiceReference::SupplierBill, Some(_)) => Err(refusing(refuse(
-                InvoiceInputCode::PurchaseOriginalInvoiceNotSupported.as_str(),
+                InvoiceInputCode::PurchaseOriginalInvoiceNotSupported,
             ))),
             (InvoiceReference::OriginalInvoice, None) => Err(refusing(refuse(
-                InvoiceInputCode::NoteOriginalInvoiceRequired.as_str(),
+                InvoiceInputCode::NoteOriginalInvoiceRequired,
             ))),
         }
     }
@@ -3283,7 +3342,7 @@ impl InvoiceJudge<'_> {
         self.month_read(
             super::InvoiceClass::Sales,
             original.date.as_str(),
-            "invoice_date_invalid",
+            InvoiceInputCode::DateInvalid,
         )
         .map(Some)
     }
@@ -3297,8 +3356,8 @@ impl InvoiceJudge<'_> {
         &self,
     ) -> Result<Result<bridge_tally_protocol::ledger_scope::LedgerScopeName, &'static str>, Verdict>
     {
-        let party =
-            party_entry(self.voucher).ok_or_else(|| refusing(refuse("invoice_party_missing")))?;
+        let party = party_entry(self.voucher)
+            .ok_or_else(|| refusing(refuse(InvoiceRefusalCode::PartyMissing)))?;
         Ok(
             bridge_tally_protocol::ledger_scope::LedgerScopeName::new(&party.ledger)
                 .map_err(|error| error.code()),
@@ -3317,7 +3376,7 @@ impl InvoiceJudge<'_> {
             return Ok(Vec::new());
         }
         let bill_date = self.incoming_bill()?.invoice_date;
-        let unreadable = || unusable("invoice_read_plan_inconsistent");
+        let unreadable = || unusable(InvoiceJudgeCode::PlanInconsistent);
         let year = financial_year_window(bill_date.as_str()).ok_or_else(unreadable)?;
         wire::calendar_months(&year.0, &year.1)
             .ok_or_else(unreadable)?
@@ -3341,18 +3400,18 @@ impl InvoiceJudge<'_> {
             .voucher
             .invoice
             .as_ref()
-            .ok_or_else(|| refusing(refuse("invoice_detail_required")))?;
+            .ok_or_else(|| refusing(refuse(InvoiceInputCode::DetailRequired)))?;
         let reference = self
             .voucher
             .reference
             .as_deref()
-            .ok_or_else(|| refusing(refuse(InvoiceInputCode::PurchaseBillRequired.as_str())))?;
+            .ok_or_else(|| refusing(refuse(InvoiceInputCode::PurchaseBillRequired)))?;
         let reference = SupplierInvoiceRef::parse(reference)
-            .map_err(|_| refusing(refuse(InvoiceInputCode::PurchaseBillInvalid.as_str())))?;
+            .map_err(|_| refusing(refuse(InvoiceInputCode::PurchaseBillInvalid)))?;
         let invoice_date = detail
             .supplier_bill_date
             .clone()
-            .ok_or_else(|| refusing(refuse(InvoiceInputCode::PurchaseBillDateRequired.as_str())))?;
+            .ok_or_else(|| refusing(refuse(InvoiceInputCode::PurchaseBillDateRequired)))?;
         let value = party_entry(self.voucher).and_then(|entry| {
             bridge_tally_core::ExactDecimal::parse(entry.amount.as_str().to_string()).ok()
         });
@@ -3423,13 +3482,13 @@ impl InvoiceJudge<'_> {
     fn judge_answers(&self, answers: &InvoiceAnswers) -> Result<InvoiceObserved, Verdict> {
         let voucher = self.voucher;
         let Some(detail) = voucher.invoice.as_ref() else {
-            return Err(refusing(refuse("invoice_detail_required")));
+            return Err(refusing(refuse(InvoiceInputCode::DetailRequired)));
         };
         let as_of = self.as_of()?;
         let type_name = detail.voucher_type_name.clone();
         let party_name = party_entry(voucher)
             .map(|entry| entry.ledger.clone())
-            .ok_or_else(|| refusing(refuse("invoice_party_missing")))?;
+            .ok_or_else(|| refusing(refuse(InvoiceRefusalCode::PartyMissing)))?;
         let scope = self.scope()?;
 
         // 0. Refuse a book whose vouchers are too many for the number read.
@@ -3448,18 +3507,18 @@ impl InvoiceJudge<'_> {
             };
             let number = original.number.as_str();
             match wire::original_invoice_row(body, number, original.date.as_str())
-                .map_err(|code| Verdict::Failed(code.to_string()))?
+                .map_err(|code| Verdict::Failed(code.into()))?
             {
                 wire::OriginalInvoiceRow::Live => {}
                 wire::OriginalInvoiceRow::Absent => {
                     return Err(refusing(refuse_value(
-                        "note_original_invoice_not_in_book",
+                        InvoiceRefusalCode::NoteOriginalInvoiceNotInBook,
                         number,
                     )));
                 }
                 wire::OriginalInvoiceRow::Cancelled => {
                     return Err(refusing(refuse_value(
-                        "note_original_invoice_cancelled",
+                        InvoiceRefusalCode::NoteOriginalInvoiceCancelled,
                         number,
                     )));
                 }
@@ -3484,7 +3543,7 @@ impl InvoiceJudge<'_> {
             self.identity.company_guid(),
             &self.named(),
         )
-        .map_err(|code| Verdict::Failed(code.to_string()))?;
+        .map_err(|code| Verdict::Failed(code.into()))?;
         // A scoped read is believed only when its rows are exactly the named
         // ledgers, with the catalogue's names and parents.
         scope.prove(&listed).map_err(refusing)?;
@@ -3535,7 +3594,7 @@ impl InvoiceJudge<'_> {
         // approval gate judges.
         let bill_wise = party_bill_wise_in(self.catalogue, &party_name).ok_or_else(|| {
             refusing(refuse_ledger(
-                "invoice_party_bill_wise_unknown",
+                InvoiceRefusalCode::PartyBillWiseUnknown,
                 &party_name,
             ))
         })?;
@@ -3557,7 +3616,7 @@ impl InvoiceJudge<'_> {
                     .is_some_and(|fact| matches!(fact.gstin, GstinEvidence::InForce(_)))
                 {
                     return Err(refusing(refuse_ledger(
-                        "note_registered_customer_not_supported",
+                        InvoiceRefusalCode::NoteRegisteredCustomerNotSupported,
                         &party_name,
                     )));
                 }
@@ -3568,8 +3627,8 @@ impl InvoiceJudge<'_> {
         let Some(types_body) = answers.voucher_types.as_deref() else {
             return Err(Verdict::Need(Need::VoucherTypes));
         };
-        let types = wire::parse_voucher_types(types_body)
-            .map_err(|code| Verdict::Failed(code.to_string()))?;
+        let types =
+            wire::parse_voucher_types(types_body).map_err(|code| Verdict::Failed(code.into()))?;
         let resolved = wire::resolve_voucher_type(&types, &type_name, class.reserved())
             .map_err(|code| refusing(refuse_value(code, &type_name)))?;
 
@@ -3584,12 +3643,12 @@ impl InvoiceJudge<'_> {
         for body in &answers.number {
             if let wire::NumberHolding::Held { with_irn } =
                 wire::number_holding(body, class, number)
-                    .map_err(|code| Verdict::Failed(code.to_string()))?
+                    .map_err(|code| Verdict::Failed(code.into()))?
             {
                 let code = if with_irn {
-                    "invoice_number_already_used_with_irn"
+                    InvoiceRefusalCode::NumberAlreadyUsedWithIrn
                 } else {
-                    "invoice_number_already_used"
+                    InvoiceRefusalCode::NumberAlreadyUsed
                 };
                 return Err(refusing(refuse_value(code, number)));
             }
@@ -3598,7 +3657,9 @@ impl InvoiceJudge<'_> {
             std::cmp::Ordering::Less => {
                 return Err(Verdict::Need(Need::Number(answers.number.len())));
             }
-            std::cmp::Ordering::Greater => return Err(unusable("invoice_read_plan_inconsistent")),
+            std::cmp::Ordering::Greater => {
+                return Err(unusable(InvoiceJudgeCode::PlanInconsistent))
+            }
             std::cmp::Ordering::Equal => {}
         }
         // 3c. "No voucher carries this number" is believed only beside a
@@ -3623,12 +3684,12 @@ impl InvoiceJudge<'_> {
                     },
                 };
                 if !wire::control_row_found(control_body, class, known, date)
-                    .map_err(|code| Verdict::Failed(code.to_string()))?
+                    .map_err(|code| Verdict::Failed(code.into()))?
                 {
                     let miss = wire::control_miss(control_body, class, guid.as_deref())
-                        .map_err(|code| Verdict::Failed(code.to_string()))?;
+                        .map_err(|code| Verdict::Failed(code.into()))?;
                     return Err(refusing(InvoiceRefusal {
-                        code: "invoice_number_control_missing",
+                        code: InvoiceRefusalCode::NumberControlMissing.into(),
                         detail: RefusalDetail::ControlMissing(Box::new(ControlMissing {
                             batch_id: batch_id.clone(),
                             number: known.clone(),
@@ -3662,7 +3723,7 @@ impl InvoiceJudge<'_> {
             // dates (a Purchase's bill is in its own year); lists of two
             // lengths are never zipped.
             if bill_months.len() != months.len() {
-                return Err(unusable("invoice_read_plan_inconsistent"));
+                return Err(unusable(InvoiceJudgeCode::PlanInconsistent));
             }
             let number_of = |month: &crate::agent::read_profiles::CalendarMonth| {
                 months
@@ -3691,7 +3752,9 @@ impl InvoiceJudge<'_> {
                     (Ok(SupplierBillSend::Month), SupplierBillAnswer::Month(body)) => {
                         number_of(month)
                             .ok_or("supplier_bills_control_unavailable")
-                            .and_then(|number| wire::class_guids(number, class))
+                            .and_then(|number| {
+                                wire::class_guids(number, class).map_err(InvoiceReadCode::as_str)
+                            })
                             .and_then(|control| {
                                 supplier_bills::copy_in_month(
                                     body,
@@ -3712,7 +3775,9 @@ impl InvoiceJudge<'_> {
                         supplier_ledger_months.push(month.first().as_str().to_string());
                         number_of(month)
                             .ok_or("supplier_bills_control_unavailable")
-                            .and_then(|number| wire::guid_classes(number, class))
+                            .and_then(|number| {
+                                wire::guid_classes(number, class).map_err(InvoiceReadCode::as_str)
+                            })
                             .and_then(|classes| {
                                 supplier_bills::copy_in_supplier_ledger_month(
                                     body,
@@ -3725,19 +3790,19 @@ impl InvoiceJudge<'_> {
                             })
                     }
                     // An answer to a read the rule would not have sent.
-                    _ => return Err(unusable("invoice_read_plan_inconsistent")),
+                    _ => return Err(unusable(InvoiceJudgeCode::PlanInconsistent)),
                 };
                 match judged {
                     Ok(None) => {}
                     Ok(Some(supplier_bills::BookedCopy::Booked(holder))) => {
                         return Err(refusing(refuse_value(
-                            "purchase_supplier_bill_already_booked",
+                            PurchaseRefusalCode::SupplierBillAlreadyBooked,
                             holder.named(),
                         )));
                     }
                     Ok(Some(supplier_bills::BookedCopy::PossiblyBooked(holder))) => {
                         return Err(refusing(refuse_value(
-                            "purchase_supplier_bill_possibly_booked",
+                            PurchaseRefusalCode::SupplierBillPossiblyBooked,
                             holder.named(),
                         )));
                     }
@@ -3761,7 +3826,7 @@ impl InvoiceJudge<'_> {
             }
         }
         if answers.supplier_bills.len() != bill_months.len() {
-            return Err(unusable("invoice_read_plan_inconsistent"));
+            return Err(unusable(InvoiceJudgeCode::PlanInconsistent));
         }
 
         // 4. The company's own GST registration in force on the invoice date
@@ -3788,7 +3853,7 @@ impl InvoiceJudge<'_> {
         if matches!(&facts[party].gstin, GstinEvidence::InForce(gstin) if *gstin == registration.gstin)
         {
             return Err(refusing(refuse_ledger(
-                "invoice_party_gstin_is_company_own",
+                InvoiceRefusalCode::PartyGstinIsCompanyOwn,
                 party,
             )));
         }
@@ -3843,14 +3908,16 @@ impl InvoiceJudge<'_> {
             return Err(Verdict::Need(Need::CompanyHsn));
         };
         let company = wire::parse_company_hsn(company_body, self.identity.company_guid())
-            .map_err(|code| Verdict::Failed(code.to_string()))?;
+            .map_err(|code| Verdict::Failed(code.into()))?;
         // A tax invoice needs the company's GST on. Off, or not stated, the
         // invoice is refused whatever its lines resolve to.
         match company.gst {
             wire::CompanyGst::On => {}
-            wire::CompanyGst::Off => return Err(refusing(refuse("invoice_company_gst_off"))),
+            wire::CompanyGst::Off => {
+                return Err(refusing(refuse(InvoiceRefusalCode::CompanyGstOff)))
+            }
             wire::CompanyGst::Unstated => {
-                return Err(refusing(refuse("invoice_company_gst_unstated")))
+                return Err(refusing(refuse(InvoiceRefusalCode::CompanyGstUnstated)))
             }
         }
         // The build reads the groups only when a sales ledger's own row defers
@@ -3861,7 +3928,7 @@ impl InvoiceJudge<'_> {
         let groups = match answers.group_hsn.as_deref() {
             Some(body) => Some(
                 wire::parse_group_hsn(body, self.identity.company_guid())
-                    .map_err(|code| Verdict::Failed(code.to_string()))?,
+                    .map_err(|code| Verdict::Failed(code.into()))?,
             ),
             None => None,
         };
@@ -3927,15 +3994,15 @@ impl super::super::Server {
         catalogue: &bridge_tally_protocol::StandardLedgerCatalogV2,
     ) -> Result<(super::super::Evidence, InvoiceReadPlan), InvoiceAdmission> {
         if voucher.invoice.is_none() {
-            return Err(refused(refuse("invoice_detail_required")));
+            return Err(refused(refuse(InvoiceInputCode::DetailRequired)));
         }
         // Only an invoice is admitted here; its class picks the number's control.
         let class = voucher
             .voucher_type
             .invoice_class()
-            .ok_or_else(|| failed("invoice_read_plan_inconsistent"))?;
+            .ok_or_else(|| failed(InvoiceJudgeCode::PlanInconsistent))?;
         let year = financial_year_window(voucher.date.as_str())
-            .ok_or_else(|| failed("invoice_date_invalid"))?;
+            .ok_or_else(|| failed(InvoiceInputCode::DateInvalid))?;
 
         // A sent invoice of this company that is not verified posted stops
         // every further invoice until a person releases it (ADR 0004, slice
@@ -3943,9 +4010,12 @@ impl super::super::Server {
         // Tally no request; the post asks again under its lock.
         if let Some(batch_id) = self
             .import_invoice_stop(identity.company_guid())
-            .map_err(|_| failed("invoice_stop_unreadable"))?
+            .map_err(|_| failed(InvoiceJudgeCode::StopUnreadable))?
         {
-            return Err(refused(refuse_value("invoice_company_stopped", &batch_id)));
+            return Err(refused(refuse_value(
+                ImportBuildCode::InvoiceCompanyStopped,
+                &batch_id,
+            )));
         }
         // The journal's offer of a control for the number read, as it stands now.
         let control = self
@@ -3954,9 +4024,9 @@ impl super::super::Server {
                 class,
                 (year.0.as_str(), year.1.as_str()),
             )
-            .map_err(|_| failed("invoice_number_control_unreadable"))?;
+            .map_err(|_| failed(InvoiceJudgeCode::NumberControlUnreadable))?;
         let today = bridge_tally_core::TallyDate::parse(super::super::tally_host_today())
-            .map_err(|_| failed("current_date_invalid"))?;
+            .map_err(|_| failed(ReadCode::CurrentDateInvalid))?;
         let judge = InvoiceJudge {
             identity,
             voucher: &*voucher,
@@ -4035,9 +4105,9 @@ impl super::super::Server {
                                 ) => {
                                     let months =
                                         judge.supplier_bill_months().map_err(admission_of)?;
-                                    let month = months
-                                        .get(index)
-                                        .ok_or_else(|| failed("invoice_read_plan_inconsistent"))?;
+                                    let month = months.get(index).ok_or_else(|| {
+                                        failed(InvoiceJudgeCode::PlanInconsistent)
+                                    })?;
                                     let sent = match need {
                                         Need::SupplierLedgerBills(_) => {
                                             SupplierBillSend::SupplierLedger
@@ -4074,7 +4144,7 @@ impl super::super::Server {
                             Need::GroupHsn => &mut answers.group_hsn,
                             Need::Registration => &mut answers.registration,
                             Need::Marks | Need::Listing => {
-                                return Err(failed("invoice_read_plan_inconsistent"));
+                                return Err(failed(InvoiceJudgeCode::PlanInconsistent));
                             }
                         };
                         *slot = Some(xml);
@@ -4088,7 +4158,7 @@ impl super::super::Server {
         }
         match evidence {
             Some(evidence) => Ok((evidence, plan)),
-            None => Err(failed("invoice_read_plan_inconsistent")),
+            None => Err(failed(InvoiceJudgeCode::PlanInconsistent)),
         }
     }
 }

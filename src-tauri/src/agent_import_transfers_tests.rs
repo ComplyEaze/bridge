@@ -1063,6 +1063,7 @@ fn every_sentence_to_follow() -> Vec<String> {
     texts.extend(
         [
             SKIP_ROW_ALREADY_POSTED_NEXT_STEP,
+            OTHER_PART_STEP,
             SKIP_ROW_PAIRED_ELSEWHERE_NEXT_STEP,
             WITHDRAW_SKIP_INVALID_NEXT_STEP,
             TRANSFER_DOUBLE_BOOKED_NEXT_STEP,
@@ -1837,6 +1838,7 @@ struct FxBatch {
     statement: Option<StatementFacts>,
     withdrawn: Vec<String>,
     status: &'static str,
+    part: Option<(&'static str, &'static str)>,
 }
 
 fn fx_batch(id: u32) -> FxBatch {
@@ -1847,6 +1849,7 @@ fn fx_batch(id: u32) -> FxBatch {
         statement: None,
         withdrawn: Vec::new(),
         status: "built",
+        part: None,
     }
 }
 
@@ -1871,6 +1874,11 @@ impl FxBatch {
         self.status = "posted_verified";
         self
     }
+    /// The company number and book start the batch records.
+    fn part(mut self, number: &'static str, books_from: &'static str) -> Self {
+        self.part = Some((number, books_from));
+        self
+    }
     fn line(&self) -> ImportLedgerLine {
         let txn_ids: Vec<String> = self
             .vouchers
@@ -1889,6 +1897,12 @@ impl FxBatch {
         }))
         .unwrap();
         line.amends_batch_id = self.amends.map(fx_batch_id);
+        line.company = self.part.map(|(number, books_from)| ImportCompanyTuple {
+            name: "Synthetic Co".into(),
+            guid: fx_company().to_string(),
+            company_number: number.into(),
+            books_from: TallyDate::parse(books_from).unwrap(),
+        });
         line.endpoint_origin = Some(FX_ENDPOINT.to_string());
         line.binding = LedgerBinding::bound(Some(vec![
             BoundLedger {
@@ -2037,6 +2051,96 @@ fn a_batch_carrying_only_a_statement_that_skips_a_posted_row_is_refused_at_send(
     assert_eq!(reason, "skip_row_already_posted");
     assert_eq!(detail["blocking_batch_id"], fx_batch_id(1));
     assert_eq!(detail["skipped_rows"], json!([fx_row(1)]));
+}
+
+/// The refusal of a batch that skips a row an earlier batch posted, at send and
+/// at build, when the two batches record these companies.
+fn fx_skip_refusals(posted: FxBatch, skipping: FxBatch) -> [(Value, String); 2] {
+    let directory = tempfile::tempdir().unwrap();
+    let posted = posted
+        .voucher(fx_voucher(
+            &fx_row(1),
+            "Payment",
+            "20260901",
+            "Expense",
+            FX_NAME_ONE,
+        ))
+        .found();
+    let skipping = skipping.facts(fx_facts(FX_BANK_ONE).skip(&fx_row(1), FX_BANK_TWO));
+    let server = fx_server(directory.path(), &[&posted, &skipping]);
+    let line = skipping.line();
+    let (reason, detail, step) = fx_refusal_at_send(&server, &line);
+    assert_eq!(reason, "skip_row_already_posted");
+    let at_build = TransferRefusal {
+        reason,
+        detail: detail.clone(),
+        next_step: SKIP_ROW_ALREADY_POSTED_NEXT_STEP.into(),
+    };
+    let company = bridge_tally_protocol::TallyCompany {
+        name: "Synthetic Co".into(),
+        guid: Some(fx_company().to_string()),
+        company_number: line.company.as_ref().map(|c| c.company_number.clone()),
+        books_from: line
+            .company
+            .as_ref()
+            .map(|c| c.books_from.as_str().to_string()),
+    };
+    let outcome = at_build.outcome(&company, &local_evidence("call"), "company-guid");
+    let result = &outcome.payload["result"];
+    let built = result["next_step"].as_str().unwrap().to_string();
+    [(detail, step), (result.clone(), built)]
+}
+
+/// The two parts of a company split by year share a GUID, so the batch that
+/// refuses a skip can be the other part's. Both answers then say so.
+#[test]
+fn a_skip_refused_by_a_batch_of_the_other_part_of_a_split_company_says_so() {
+    const LATER: (&str, &str) = ("100014", "20260401");
+    let same_part = || {
+        fx_skip_refusals(
+            fx_batch(1).part(LATER.0, LATER.1),
+            fx_batch(2).part(LATER.0, LATER.1),
+        )
+    };
+    for (number, books_from) in [
+        ("100005", "20250401"),
+        ("100005", LATER.1),
+        (LATER.0, "20250401"),
+    ] {
+        let refusals = fx_skip_refusals(
+            fx_batch(1).part(number, books_from),
+            fx_batch(2).part(LATER.0, LATER.1),
+        );
+        for ((detail, step), (_, plain)) in refusals.into_iter().zip(same_part()) {
+            assert_eq!(detail["blocking_batch_id"], fx_batch_id(1));
+            assert_eq!(
+                detail["blocking_batch_company"],
+                json!({"company_number": number, "books_from": books_from})
+            );
+            let said = format!("That batch was built for company number {number}, books from {books_from}; this one is for company number 100014, books from 20260401. {OTHER_PART_STEP}");
+            // the whole step it had, and then the note
+            assert_eq!(step, format!("{plain} {said}"));
+        }
+    }
+}
+
+/// With the same company, or one that a batch did not record, the step is the
+/// one it was, and an unrecorded company reads as null.
+#[test]
+fn a_skip_refused_by_a_batch_of_the_same_or_an_unrecorded_company_adds_nothing() {
+    let part = |id| fx_batch(id).part("100005", "20250401");
+    let recorded = json!({"company_number": "100005", "books_from": "20250401"});
+    for (posted, skipping, company) in [
+        (part(1), part(2), recorded.clone()),
+        (fx_batch(1), part(2), Value::Null),
+        (part(1), fx_batch(2), recorded),
+    ] {
+        let [(sent, at_send), (built, at_build)] = fx_skip_refusals(posted, skipping);
+        assert_eq!(sent.get("blocking_batch_company"), Some(&company));
+        assert_eq!(built.get("blocking_batch_company"), Some(&company));
+        assert!(at_send.ends_with(SEND_ENDING), "{at_send}");
+        assert_eq!(at_build, SKIP_ROW_ALREADY_POSTED_NEXT_STEP);
+    }
 }
 
 /// An amendment cannot skip a row its own lineage built.

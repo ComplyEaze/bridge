@@ -4,6 +4,10 @@
 //! builds its code from a string (`From<String>` for `ToolFailure`); `failure_code_sites_tests`
 //! counts those per file, and the count may only fall.
 
+use crate::tally::approved_import::{
+    DialogRefusal, MastersDialogRefusal, PostDialogRefusal, ReviewDialogRefusal,
+    StockItemDialogRefusal,
+};
 use crate::tally::stock_item_create::{
     CreateRenderRefusal, DraftRefusal, ItemNameNotAbsent, NotGoodsSibling, SiblingRefusal,
     StockItemCatalogueError,
@@ -415,10 +419,16 @@ failure_codes! {
 }
 
 failure_codes! {
-    /// The stock-item post's refusal, before anything is sent, of a batch whose stored company is
-    /// not the company verified now (#1381): the string the ledger post writes for the same refusal.
+    /// The refusals the ledger and stock item tools share about the book a batch is for.
     pub(crate) enum MasterPostCode {
+        /// The batch's stored company is not the company verified now: refused by a post before
+        /// anything is sent (#1381) and by either batch's read-back.
         CompanyIdentityMismatch = "company_identity_mismatch",
+        /// The Tally that answered is in Education mode, in which no master write has been
+        /// measured: refused by a preview, and by a post before anything is sent. A post that has
+        /// no approval yet is refused before the person is asked. The post queue's own check
+        /// refuses with the same text from `ApprovedImportAdmissionError`.
+        LicensedModeRequired = "master_writes_need_licensed_mode",
     }
 }
 
@@ -576,9 +586,128 @@ failure_codes! {
 }
 
 failure_codes! {
+    /// The post dialog's own refusals. Its other two are codes the voucher read and the post
+    /// declare: `voucher_date_invalid` and `import_review_too_large`.
+    pub(crate) enum PostDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "import_approval_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "import_approval_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "import_approval_timed_out",
+    }
+}
+
+failure_codes! {
+    /// The review dialog's own refusals. Its other one is the review's `ack_review_too_large`.
+    pub(crate) enum ReviewDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "ack_review_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "ack_review_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "ack_review_timed_out",
+    }
+}
+
+failure_codes! {
+    /// The refusals the ledger dialog and the stock-item dialog share, and the ledger dialog's for
+    /// a request it could not build. Their other one is `master_review_too_large`.
+    pub(crate) enum MasterDialogCode {
+        /// The person declined, or closed the box.
+        Declined = "master_approval_declined",
+        /// No dialog could be asked, or it ended without an answer.
+        Unavailable = "master_approval_unavailable",
+        /// The dialog did not answer in time.
+        TimedOut = "master_approval_timed_out",
+        /// The create request could not be built, so no dialog was asked.
+        RequestInvalid = "master_request_invalid",
+    }
+}
+
+// The code each dialog refusal is reported as. The dialogs are below this layer, so they name a
+// refusal and nothing else; its text is held here alone. `tests/approval_seam_gate.rs` pins these
+// matches with the dialogs that make the refusals.
+impl From<PostDialogRefusal> for FailureCode {
+    fn from(refusal: PostDialogRefusal) -> Self {
+        match refusal {
+            PostDialogRefusal::Declined => PostDialogCode::Declined.into(),
+            PostDialogRefusal::Unavailable => PostDialogCode::Unavailable.into(),
+            PostDialogRefusal::TimedOut => PostDialogCode::TimedOut.into(),
+            PostDialogRefusal::TooLarge => ImportPostCode::ReviewTooLarge.into(),
+            PostDialogRefusal::DateInvalid => VoucherReadCode::DateInvalid.into(),
+        }
+    }
+}
+
+impl From<ReviewDialogRefusal> for FailureCode {
+    fn from(refusal: ReviewDialogRefusal) -> Self {
+        match refusal {
+            ReviewDialogRefusal::Declined => ReviewDialogCode::Declined.into(),
+            ReviewDialogRefusal::Unavailable => ReviewDialogCode::Unavailable.into(),
+            ReviewDialogRefusal::TimedOut => ReviewDialogCode::TimedOut.into(),
+            ReviewDialogRefusal::TooLarge => ImportAckCode::ReviewTooLarge.into(),
+        }
+    }
+}
+
+impl From<MastersDialogRefusal> for FailureCode {
+    fn from(refusal: MastersDialogRefusal) -> Self {
+        match refusal {
+            MastersDialogRefusal::Declined => MasterDialogCode::Declined.into(),
+            MastersDialogRefusal::Unavailable => MasterDialogCode::Unavailable.into(),
+            MastersDialogRefusal::TimedOut => MasterDialogCode::TimedOut.into(),
+            MastersDialogRefusal::TooLarge => StockItemCreateCode::ReviewTooLarge.into(),
+            MastersDialogRefusal::RequestInvalid => MasterDialogCode::RequestInvalid.into(),
+        }
+    }
+}
+
+impl From<StockItemDialogRefusal> for FailureCode {
+    fn from(refusal: StockItemDialogRefusal) -> Self {
+        match refusal {
+            StockItemDialogRefusal::Declined => MasterDialogCode::Declined.into(),
+            StockItemDialogRefusal::Unavailable => MasterDialogCode::Unavailable.into(),
+            StockItemDialogRefusal::TimedOut => MasterDialogCode::TimedOut.into(),
+            StockItemDialogRefusal::TooLarge => StockItemCreateCode::ReviewTooLarge.into(),
+        }
+    }
+}
+
+impl From<DialogRefusal> for FailureCode {
+    fn from(refusal: DialogRefusal) -> Self {
+        match refusal {
+            DialogRefusal::Post(refusal) => refusal.into(),
+            DialogRefusal::Masters(refusal) => refusal.into(),
+            DialogRefusal::StockItem(refusal) => refusal.into(),
+        }
+    }
+}
+
+impl From<DialogRefusal> for super::ToolFailure {
+    fn from(refusal: DialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}
+
+impl From<PostDialogRefusal> for super::ToolFailure {
+    fn from(refusal: PostDialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}
+
+impl From<ReviewDialogRefusal> for super::ToolFailure {
+    fn from(refusal: ReviewDialogRefusal) -> Self {
+        FailureCode::from(refusal).into()
+    }
+}
+
+failure_codes! {
     /// The refusals of the ledger-create master tool and its read-back (`agent_master_tools.rs`,
-    /// `agent_master_verify.rs`): an item the caller sent that is not an admitted ledger, and a
-    /// stored batch that is missing, no longer parses, or has no recorded intent.
+    /// `agent_master_verify.rs`): an item the caller sent that is not an admitted ledger, items that
+    /// are not one batch, and a stored batch that is missing, no longer parses, or has no recorded
+    /// intent. The name codes also refuse the names given to the stock item tool
+    /// (`agent_master_stock_tools.rs`).
     pub(crate) enum MasterLedgerCode {
         /// The item's `kind` is not `party`, `suspense` or `gst_duty`.
         KindNotAdmitted = "master_kind_not_admitted",
@@ -592,6 +721,26 @@ failure_codes! {
         GstDutyHeadRequired = "gst_duty_head_required",
         /// A GST duty item's `duty_head` is not one Bridge admits.
         GstDutyHeadNotAdmitted = "gst_duty_head_not_admitted",
+        /// The name is empty.
+        NameEmpty = "master_name_empty",
+        /// The name has a character outside ASCII.
+        NameNotAscii = "master_name_not_ascii",
+        /// The name has a control character.
+        NameControlCharacter = "master_name_control_character",
+        /// The name starts or ends with a space.
+        NameSurroundingWhitespace = "master_name_surrounding_whitespace",
+        /// The name has two spaces together.
+        NameRepeatedSpaces = "master_name_repeated_spaces",
+        /// The name is longer than Bridge admits.
+        NameTooLong = "master_name_too_long",
+        /// A party item's `gstin` does not have the shape of a GSTIN.
+        GstinShapeInvalid = "gstin_shape_invalid",
+        /// A party item's `gstin` fails its check character.
+        GstinCheckCharacterInvalid = "gstin_check_character_invalid",
+        /// The items of one call belong under more than one parent group.
+        BatchMixedParents = "master_batch_mixed_parents",
+        /// Two items of one call have names Tally may take as one master.
+        BatchNamesMayBeOneMaster = "master_batch_names_may_be_one_master",
         /// The call has neither `ledger` nor `ledgers`.
         LedgerRequired = "ledger_required",
         /// A stored batch's ledgers no longer parse as an admitted batch.
@@ -960,7 +1109,7 @@ failure_codes! {
     /// invoice that `post_import` would refuse.
     pub(crate) enum ImportBuildCode {
         /// The batch holds an invoice, and its company is stopped by an earlier invoice's post, as
-        /// read again under the admission lock.
+        /// read before the invoice's own reads or again under the admission lock.
         InvoiceCompanyStopped = "invoice_company_stopped",
         /// The ledger catalogue read again before the file is written differs from the first read.
         CatalogueChanged = "import_catalogue_changed",
@@ -1299,6 +1448,392 @@ failure_codes! {
         /// A sales line read back does not name both an HSN/SAC and the kind of master it came
         /// from.
         LineHsnUnresolved = "invoice_line_hsn_unresolved",
+    }
+}
+
+failure_codes! {
+    /// Why an answer to one of an invoice's reads could not be used
+    /// (`agent_import_invoice_wire.rs`, `agent_import_invoice_hsn.rs`).
+    pub(crate) enum InvoiceReadCode {
+        /// The answer is not the XML its reader takes: it does not parse or close, has another shape,
+        /// or lacks a value its reader needs or holds one it does not know.
+        Malformed = "invoice_read_malformed",
+        /// A field that is read once stands more than once in one row.
+        FieldRepeated = "invoice_read_field_repeated",
+        /// The answer states its status more than once, where the reader counts it; the readers of
+        /// the ledger rates, the groups and the company do not count it.
+        StatusRepeated = "invoice_read_status_repeated",
+        /// The answer does not state success, or states its status twice in the one header that the
+        /// readers of the ledger rates, the groups and the company look at.
+        StatusNotSuccess = "invoice_read_status_not_success",
+        /// The answer carries no collection.
+        CollectionAbsent = "invoice_read_collection_absent",
+        /// A voucher type row has no name.
+        VoucherTypeRowUnnamed = "invoice_voucher_type_row_unnamed",
+        /// A voucher type row has no GUID.
+        VoucherTypeRowWithoutGuid = "invoice_voucher_type_row_without_guid",
+        /// A voucher type's numbering series could not be read.
+        VoucherTypeSeriesUnreadable = "invoice_voucher_type_series_unreadable",
+        /// A voucher row does not say whether it belongs to the invoice's class.
+        NumberClassUnread = "invoice_number_class_unread",
+        /// A voucher row of a number read has no GUID.
+        NumberRowGuidMissing = "invoice_number_row_guid_missing",
+        /// Two voucher rows carry one GUID.
+        NumberRowGuidRepeated = "invoice_number_row_guid_repeated",
+        /// A leg read back names no ledger.
+        LegUnnamed = "invoice_readback_leg_unnamed",
+        /// A leg read back has no amount.
+        LegWithoutAmount = "invoice_readback_leg_without_amount",
+        /// The ledger rates listing holds no ledger.
+        LedgerRatesListingEmpty = "invoice_ledger_rates_listing_empty",
+        /// A row of the ledger rates listing does not carry the checked company's GUID.
+        LedgerRatesCompanyMismatch = "invoice_ledger_rates_company_mismatch",
+        /// A row of the ledger rates listing has no name.
+        LedgerRatesRowUnnamed = "invoice_ledger_rates_row_unnamed",
+        /// A rate of a ledger the invoice names has no duty head element; an empty one is read.
+        LedgerRatesHeadUnnamed = "invoice_ledger_rates_head_unnamed",
+        /// Two rows of the ledger rates listing carry the name of one ledger the invoice names.
+        LedgerRatesNameRepeated = "invoice_ledger_rates_name_repeated",
+        /// The groups' HSN/SAC listing holds no group.
+        GroupHsnListingEmpty = "invoice_group_hsn_listing_empty",
+        /// A row of the groups' HSN/SAC listing does not carry the checked company's GUID.
+        GroupHsnCompanyMismatch = "invoice_group_hsn_company_mismatch",
+        /// A row of the groups' HSN/SAC listing has no name.
+        GroupHsnRowUnnamed = "invoice_group_hsn_row_unnamed",
+        /// Two rows of the groups' HSN/SAC listing carry one name.
+        GroupHsnNameRepeated = "invoice_group_hsn_name_repeated",
+        /// The company answer holds no company, or more than one.
+        CompanyObjectAbsent = "invoice_company_object_absent",
+        /// The company answer does not carry the checked company's GUID.
+        CompanyObjectMismatch = "invoice_company_object_mismatch",
+        /// The company's tax unit answer holds no unit, not even the default one.
+        CompanyRegistrationUnread = "invoice_company_registration_unread",
+        /// A tax unit row has no GUID.
+        TaxUnitWithoutGuid = "invoice_tax_unit_without_guid",
+    }
+}
+
+failure_codes! {
+    /// Why an invoice's judge could not go on, apart from an answer it could not use
+    /// (`agent_import_invoice.rs`).
+    pub(crate) enum InvoiceJudgeCode {
+        /// The judge's own plan does not hold: the answers in hand are not the ones it asks for, a
+        /// read it needs cannot be made, its reads ended with no evidence, or the voucher has no
+        /// invoice class or no months to read, which it was built to have.
+        PlanInconsistent = "invoice_read_plan_inconsistent",
+        /// The number control cannot be used: the journal's record of it could not be read or its
+        /// lock not taken, there is none to read, its date lies in no financial year, or its number
+        /// is not one Bridge takes.
+        NumberControlUnreadable = "invoice_number_control_unreadable",
+        /// The journal's record of a stopped invoice could not be read, or its lock not taken.
+        StopUnreadable = "invoice_stop_unreadable",
+        /// A request the judge planned is not an admitted read (`tally::agent_read_request`).
+        DispatchForbidden = "agent_write_dispatch_forbidden",
+    }
+}
+
+failure_codes! {
+    /// Why an invoice or a note is refused, and the codes a purchase shares with them
+    /// (`agent_import_invoice.rs` and its scope and HSN parts).
+    pub(crate) enum InvoiceRefusalCode {
+        /// The book's voucher mark is over the most the invoice reads take; the detail is the mark.
+        BookTooManyVouchers = "invoice_book_too_many_vouchers",
+        /// Tally gave no voucher mark, so the size of the book is not known.
+        BookSizeUnknown = "invoice_book_size_unknown",
+        /// The rate listing returned no GST row for a sales ledger, or did not return the ledger.
+        SalesLedgerRateUnknown = "invoice_sales_ledger_rate_unknown",
+        /// A sales ledger has more than one GST row.
+        SalesLedgerRateHistoryUnmeasured = "invoice_sales_ledger_rate_history_unmeasured",
+        /// A sales ledger's GST row has no valid date on or before the invoice's.
+        SalesLedgerRateNotInForce = "invoice_sales_ledger_rate_not_in_force",
+        /// A sales ledger's GST row holds elements, or cess heads, in a shape the lab did not read.
+        SalesLedgerRateShapeUnmeasured = "invoice_sales_ledger_rate_shape_unmeasured",
+        /// A sales ledger's taxability is not "Taxable".
+        SalesLedgerNotTaxable = "invoice_sales_ledger_not_taxable",
+        /// A sales ledger's rate does not come from the ledger itself ("Specify Details Here").
+        SalesLedgerRateNotLedgerSpecified = "invoice_sales_ledger_rate_not_ledger_specified",
+        /// A sales ledger's rates are not one block for all states.
+        SalesLedgerRateStateWiseUnmeasured = "invoice_sales_ledger_rate_state_wise_unmeasured",
+        /// A CGST, state tax or IGST head is repeated, missing, not valued on value or unreadable,
+        /// or a head is none Bridge knows.
+        SalesLedgerRateHeadsUnreadable = "invoice_sales_ledger_rate_heads_unreadable",
+        /// A sales ledger's CGST and state tax rates differ.
+        SalesLedgerRateHeadsUnequal = "invoice_sales_ledger_rate_heads_unequal",
+        /// A sales ledger's IGST rate is not twice its state tax rate.
+        SalesLedgerRateIgstNotTwiceState = "invoice_sales_ledger_rate_igst_not_twice_state",
+        /// A sales ledger's IGST rate is not a GST slab.
+        SalesLedgerRateNotASlab = "invoice_sales_ledger_rate_not_a_slab",
+        /// A sales ledger's rate is a slab the lab did not measure.
+        SalesLedgerRateNotMeasured = "invoice_sales_ledger_rate_not_measured",
+        /// A sales ledger has a cess head with a rate or a valuation other than the measured one.
+        CessRateNotSupported = "invoice_cess_rate_not_supported",
+        /// The invoice's sales ledgers do not all give one rate.
+        SalesLedgersRatesDiffer = "invoice_sales_ledgers_rates_differ",
+        /// No HSN or SAC stands on a sales ledger or its groups, and the company holds only the
+        /// empty placeholder.
+        SalesLedgerHsnUnresolved = "invoice_sales_ledger_hsn_unresolved",
+        /// The HSN or SAC cannot be settled: a row, source, date, group chain, length or company
+        /// setting is unreadable, missing or not a measured one.
+        SalesLedgerHsnSourceNotMeasured = "invoice_sales_ledger_hsn_source_not_measured",
+        /// A tax ledger's own rate is not the one the sales ledgers give.
+        TaxLedgerRateMismatch = "invoice_tax_ledger_rate_mismatch",
+        /// A tax ledger's rounding method or limit is not the measured one, or was not returned.
+        TaxLedgerRoundingUnsupported = "invoice_tax_ledger_rounding_unsupported",
+        /// A tax ledger's GST rows carry a rate, or a shape the lab did not read.
+        TaxLedgerGstRateUnmeasured = "invoice_tax_ledger_gst_rate_unmeasured",
+        /// A tax ledger's duty head is none of CGST, state tax, IGST and cess.
+        TaxLedgerHeadUnknown = "invoice_tax_ledger_head_unknown",
+        /// The rate listing did not return a tax ledger.
+        TaxLedgerRateUnknown = "invoice_tax_ledger_rate_unknown",
+        /// A tax entered is not the tax worked out; the detail names the head and both figures.
+        TaxHeadNotExpected = "invoice_tax_head_not_expected",
+        /// A line's tax is not a whole paisa, at a rate whose rounding the lab did not measure.
+        TaxRoundingUnmeasured = "invoice_tax_rounding_unmeasured",
+        /// An amount cannot be read as paise, or a sum of amounts does not fit.
+        AmountInvalid = "invoice_amount_invalid",
+        /// A sales invoice's customer leg is a credit.
+        PartyMustBeDebit = "invoice_party_must_be_debit",
+        /// A sales invoice's sales leg is a debit.
+        SalesMustBeCredit = "invoice_sales_must_be_credit",
+        /// A sales invoice's tax leg is a debit.
+        TaxMustBeCredit = "invoice_tax_must_be_credit",
+        /// A credit note's customer leg is a debit.
+        NotePartyMustBeCredit = "note_party_must_be_credit",
+        /// A credit note's sales leg is a credit.
+        NoteSalesMustBeDebit = "note_sales_must_be_debit",
+        /// A credit note's tax leg is a credit.
+        NoteTaxMustBeDebit = "note_tax_must_be_debit",
+        /// A debit note's customer leg is a credit.
+        NotePartyMustBeDebit = "note_party_must_be_debit",
+        /// A debit note's sales leg is a debit.
+        NoteSalesMustBeCredit = "note_sales_must_be_credit",
+        /// A debit note's tax leg is a debit.
+        NoteTaxMustBeCredit = "note_tax_must_be_credit",
+        /// A ledger the invoice names is missing from what was read, or stands there more than
+        /// once.
+        LedgerNotObserved = "invoice_ledger_not_observed",
+        /// A ledger's groups could not be followed to the top, or none stands above it.
+        LedgerGroupUnresolved = "invoice_ledger_group_unresolved",
+        /// A ledger stands under none of the groups an invoice's legs have.
+        LedgerRoleUnknown = "invoice_ledger_role_unknown",
+        /// More than one leg is a party's.
+        MoreThanOneParty = "invoice_more_than_one_party",
+        /// No leg is a party's, or no leg but the round-off is on the party's side.
+        PartyMissing = "invoice_party_missing",
+        /// No leg is a sales ledger's.
+        NeedsASalesLedger = "invoice_needs_a_sales_ledger",
+        /// There is no CGST leg, or more than one.
+        NeedsExactlyOneCgstLedger = "invoice_needs_exactly_one_cgst_ledger",
+        /// There is no state tax leg, or more than one.
+        NeedsExactlyOneStateTaxLedger = "invoice_needs_exactly_one_state_tax_ledger",
+        /// The invoice has more sales lines than Bridge takes.
+        TooManySalesLines = "invoice_too_many_sales_lines",
+        /// A leg is an IGST ledger's.
+        IgstNotSupported = "invoice_igst_not_supported",
+        /// A leg is a cess ledger's.
+        CessNotSupported = "invoice_cess_not_supported",
+        /// The place of supply is not the company's own state.
+        PlaceOfSupplyNotCompanyState = "invoice_place_of_supply_not_company_state",
+        /// The round-off ledger stands under neither Indirect Expenses nor Indirect Incomes.
+        RoundOffLedgerGroup = "invoice_round_off_ledger_group",
+        /// The rate listing did not return the round-off ledger.
+        RoundOffLedgerGstUnknown = "invoice_round_off_ledger_gst_unknown",
+        /// The round-off ledger has no GST row.
+        RoundOffLedgerGstRowAbsent = "invoice_round_off_ledger_gst_row_absent",
+        /// The round-off ledger has a GST row that is not empty, or several rows.
+        RoundOffLedgerGstRow = "invoice_round_off_ledger_gst_row",
+        /// The round-off ledger's own rate, rounding limit or method is not the measured one.
+        RoundOffLedgerTaxFields = "invoice_round_off_ledger_tax_fields",
+        /// The round-off is one rupee or more.
+        RoundOffTooLarge = "invoice_round_off_too_large",
+        /// The party's amount is not the sum of the other legs.
+        PartyAmountDoesNotClose = "invoice_party_amount_does_not_close",
+        /// The party has a GSTIN in force, and its reported GST registration type is not Regular.
+        PartyNotRegular = "invoice_party_not_regular",
+        /// The sources of the party's GSTIN disagree, or do not settle it.
+        PartyGstinUnsettled = "invoice_party_gstin_unsettled",
+        /// Tally did not report the party's GST registration.
+        PartyRegistrationNotReported = "invoice_party_registration_not_reported",
+        /// No entry of the party's GST registration is in force on the invoice's date.
+        PartyRegistrationNotInForce = "invoice_party_registration_not_in_force",
+        /// Tally did not report the party's GST registration type.
+        PartyRegistrationTypeNotReported = "invoice_party_registration_type_not_reported",
+        /// The party's GSTIN is not a valid one.
+        PartyGstinInvalid = "invoice_party_gstin_invalid",
+        /// The party's entry in force names no GSTIN, and its reported type is not an unregistered
+        /// one.
+        PartyGstinMissing = "invoice_party_gstin_missing",
+        /// The party's GSTIN is the company's own.
+        PartyGstinIsCompanyOwn = "invoice_party_gstin_is_company_own",
+        /// The party's GSTIN is of another state than the place of supply.
+        PlaceOfSupplyNotPartyState = "invoice_place_of_supply_not_party_state",
+        /// Whether the party's ledger keeps bill-wise details is not known.
+        PartyBillWiseUnknown = "invoice_party_bill_wise_unknown",
+        /// The party's bill-wise setting is not one this invoice can be posted with.
+        PartyBillWiseNotSupported = "invoice_party_bill_wise_not_supported",
+        /// GST is off in the company.
+        CompanyGstOff = "invoice_company_gst_off",
+        /// Tally did not state whether GST is on in the company.
+        CompanyGstUnstated = "invoice_company_gst_unstated",
+        /// The invoice's number is already used in the year's vouchers.
+        NumberAlreadyUsed = "invoice_number_already_used",
+        /// The invoice's number is already used by a voucher that has an IRN.
+        NumberAlreadyUsedWithIrn = "invoice_number_already_used_with_irn",
+        /// The invoice verified as posted that the number control looks for is not in the answer.
+        NumberControlMissing = "invoice_number_control_missing",
+        /// An invoice of this class (a sale, a credit note, a debit note or a purchase) stands as
+        /// sent, none of the class is verified as posted, and the book is not known to be empty.
+        NumberControlUnavailable = "invoice_number_control_unavailable",
+        /// A ledger's GUID holds a character the read's filter cannot name.
+        LedgerGuidUnnameable = "invoice_ledger_guid_unnameable",
+        /// A ledger has no parent, or one the ledger catalogue could not carry.
+        LedgerParentUnnameable = "invoice_ledger_parent_unnameable",
+        /// The read of the invoice's ledgers cannot be planned; the detail is the planner's reason.
+        LedgerScopeUnplannable = "invoice_ledger_scope_unplannable",
+        /// The rate answer's rows are not the ledgers the read asked for.
+        LedgerRatesRowsDiffer = "invoice_ledger_rates_rows_differ",
+        /// The compliance listing's rows are not the ledgers the read asked for.
+        LedgerListingRowsDiffer = "invoice_ledger_listing_rows_differ",
+        /// The invoice a note names as its original is not in the book.
+        NoteOriginalInvoiceNotInBook = "note_original_invoice_not_in_book",
+        /// The invoice a note names as its original is cancelled.
+        NoteOriginalInvoiceCancelled = "note_original_invoice_cancelled",
+        /// A note's customer has a GSTIN in force.
+        NoteRegisteredCustomerNotSupported = "note_registered_customer_not_supported",
+    }
+}
+
+failure_codes! {
+    /// Why a purchase is refused, where the reason or its next step is not a sale's
+    /// (`agent_import_invoice.rs`): `PURCHASE_CODES` there pairs each `InvoiceRefusalCode` a purchase
+    /// words differently with its code here.
+    pub(crate) enum PurchaseRefusalCode {
+        /// A purchase's supplier leg is a debit.
+        PartyMustBeCredit = "purchase_party_must_be_credit",
+        /// A purchase's purchase leg is a credit.
+        LineMustBeDebit = "purchase_line_must_be_debit",
+        /// A purchase's input tax leg is a credit.
+        TaxMustBeDebit = "purchase_tax_must_be_debit",
+        /// The supplier's GSTIN is of another state.
+        SupplierOtherState = "purchase_supplier_other_state",
+        /// The supplier is not registered for GST.
+        SupplierUnregistered = "purchase_supplier_unregistered",
+        /// The supplier's bill is already booked; the detail names the voucher that holds it.
+        SupplierBillAlreadyBooked = "purchase_supplier_bill_already_booked",
+        /// The supplier's bill may already be booked; the detail names the voucher that may hold
+        /// it.
+        SupplierBillPossiblyBooked = "purchase_supplier_bill_possibly_booked",
+        /// A month's supplier bills could not be checked; the detail gives the month and the
+        /// reason.
+        SupplierBillsNotChecked = "purchase_supplier_bills_not_checked",
+        /// `InvoiceRefusalCode::PartyMissing`, for a purchase.
+        SupplierMissing = "purchase_supplier_missing",
+        /// `InvoiceRefusalCode::NeedsASalesLedger`, for a purchase.
+        NeedsAPurchaseLedger = "purchase_needs_a_purchase_ledger",
+        /// `InvoiceRefusalCode::TooManySalesLines`, for a purchase.
+        TooManyPurchaseLines = "purchase_too_many_purchase_lines",
+        /// `InvoiceRefusalCode::PartyNotRegular`, for a purchase.
+        SupplierNotRegular = "purchase_supplier_not_regular",
+        /// `InvoiceRefusalCode::PartyBillWiseNotSupported`, for a purchase.
+        SupplierBillWiseNotSupported = "purchase_supplier_bill_wise_not_supported",
+        /// `InvoiceRefusalCode::PartyBillWiseUnknown`, for a purchase.
+        SupplierBillWiseUnknown = "purchase_supplier_bill_wise_unknown",
+        /// `InvoiceRefusalCode::PartyGstinIsCompanyOwn`, for a purchase.
+        SupplierGstinIsCompanyOwn = "purchase_supplier_gstin_is_company_own",
+        /// `InvoiceRefusalCode::PartyRegistrationNotInForce`, for a purchase.
+        SupplierRegistrationNotInForce = "purchase_supplier_registration_not_in_force",
+        /// `InvoiceRefusalCode::PartyRegistrationTypeNotReported`, for a purchase.
+        SupplierRegistrationTypeNotReported = "purchase_supplier_registration_type_not_reported",
+        /// `InvoiceRefusalCode::CompanyGstOff`, for a purchase.
+        CompanyGstOff = "purchase_company_gst_off",
+        /// `InvoiceRefusalCode::NumberAlreadyUsed`, for a purchase.
+        NumberAlreadyUsed = "purchase_number_already_used",
+        /// `InvoiceRefusalCode::NumberAlreadyUsedWithIrn`, for a purchase.
+        NumberAlreadyUsedWithIrn = "purchase_number_already_used_with_irn",
+        /// `InvoiceRefusalCode::NumberControlMissing`, for a purchase.
+        NumberControlMissing = "purchase_number_control_missing",
+        /// `InvoiceRefusalCode::SalesLedgerRateUnknown`, for a purchase.
+        LedgerRateUnknown = "purchase_ledger_rate_unknown",
+        /// `InvoiceRefusalCode::SalesLedgerRateHistoryUnmeasured`, for a purchase.
+        LedgerRateHistoryUnmeasured = "purchase_ledger_rate_history_unmeasured",
+        /// `InvoiceRefusalCode::SalesLedgerRateNotInForce`, for a purchase.
+        LedgerRateNotInForce = "purchase_ledger_rate_not_in_force",
+        /// `InvoiceRefusalCode::SalesLedgerRateShapeUnmeasured`, for a purchase.
+        LedgerRateShapeUnmeasured = "purchase_ledger_rate_shape_unmeasured",
+        /// `InvoiceRefusalCode::SalesLedgerNotTaxable`, for a purchase.
+        LedgerNotTaxable = "purchase_ledger_not_taxable",
+        /// `InvoiceRefusalCode::SalesLedgerRateNotLedgerSpecified`, for a purchase.
+        LedgerRateNotLedgerSpecified = "purchase_ledger_rate_not_ledger_specified",
+        /// `InvoiceRefusalCode::SalesLedgerRateStateWiseUnmeasured`, for a purchase.
+        LedgerRateStateWiseUnmeasured = "purchase_ledger_rate_state_wise_unmeasured",
+        /// `InvoiceRefusalCode::SalesLedgerRateHeadsUnreadable`, for a purchase.
+        LedgerRateHeadsUnreadable = "purchase_ledger_rate_heads_unreadable",
+        /// `InvoiceRefusalCode::SalesLedgerRateHeadsUnequal`, for a purchase.
+        LedgerRateHeadsUnequal = "purchase_ledger_rate_heads_unequal",
+        /// `InvoiceRefusalCode::SalesLedgerRateIgstNotTwiceState`, for a purchase.
+        LedgerRateIgstNotTwiceState = "purchase_ledger_rate_igst_not_twice_state",
+        /// `InvoiceRefusalCode::SalesLedgerRateNotASlab`, for a purchase.
+        LedgerRateNotASlab = "purchase_ledger_rate_not_a_slab",
+        /// `InvoiceRefusalCode::SalesLedgerRateNotMeasured`, for a purchase.
+        LedgerRateNotMeasured = "purchase_ledger_rate_not_measured",
+        /// `InvoiceRefusalCode::SalesLedgersRatesDiffer`, for a purchase.
+        LedgersRatesDiffer = "purchase_ledgers_rates_differ",
+        /// `InvoiceRefusalCode::SalesLedgerHsnUnresolved`, for a purchase.
+        LedgerHsnUnresolved = "purchase_ledger_hsn_unresolved",
+        /// `InvoiceRefusalCode::SalesLedgerHsnSourceNotMeasured`, for a purchase.
+        LedgerHsnSourceNotMeasured = "purchase_ledger_hsn_source_not_measured",
+    }
+}
+
+failure_codes! {
+    /// Why the invoice's voucher type cannot be used (`agent_import_invoice_wire.rs`).
+    pub(crate) enum InvoiceVoucherTypeCode {
+        /// The company has no voucher type of that name.
+        NotFound = "invoice_voucher_type_not_found",
+        /// More than one voucher type has that name.
+        NameAmbiguous = "invoice_voucher_type_name_ambiguous",
+        /// The type's parents lead back to one already met.
+        ChainCycles = "invoice_voucher_type_chain_cycles",
+        /// A parent of the type is not among the company's voucher types.
+        ParentMissing = "invoice_voucher_type_parent_missing",
+        /// More than one voucher type has the parent's name.
+        ParentAmbiguous = "invoice_voucher_type_parent_ambiguous",
+        /// The type is not of the invoice's class.
+        WrongClass = "invoice_voucher_type_wrong_class",
+        /// The type's GUID is not one Bridge can use.
+        GuidUnusable = "invoice_voucher_type_guid_unusable",
+        /// The type's manual series is not set to prevent duplicate numbers.
+        DuplicatesAllowed = "invoice_voucher_type_duplicates_allowed",
+        /// The type has no numbering series.
+        SeriesMissing = "invoice_voucher_type_series_missing",
+        /// The type's series does not number manually.
+        NumberingNotManual = "invoice_voucher_type_numbering_not_manual",
+        /// The type has more than one numbering series.
+        SeveralSeries = "invoice_voucher_type_several_series",
+    }
+}
+
+failure_codes! {
+    /// Why the company's own GST registration does not settle an invoice
+    /// (`agent_import_invoice_wire.rs`).
+    pub(crate) enum InvoiceCompanyRegistrationCode {
+        /// A tax unit's GUID is not the company's.
+        Unbound = "invoice_company_registration_unbound",
+        /// A tax unit's GST details disagree, repeat a date, hold a GSTIN that is not valid, or
+        /// record an earlier GSTIN.
+        Inconsistent = "invoice_company_registration_inconsistent",
+        /// A dated row lacks its date, state, type or active flag, or holds an invalid one.
+        Incomplete = "invoice_company_registration_incomplete",
+        /// The company has no GST registration.
+        Absent = "invoice_company_registration_absent",
+        /// The company's GST registration is not active.
+        Inactive = "invoice_company_registration_inactive",
+        /// The company's GST registration starts after the invoice's date.
+        NotYetInForce = "invoice_company_registration_not_yet_in_force",
+        /// More than one GST registration of the company is in force.
+        Ambiguous = "invoice_company_registration_ambiguous",
+        /// The company's GST registration type is not Regular.
+        NotRegular = "invoice_company_registration_not_regular",
     }
 }
 

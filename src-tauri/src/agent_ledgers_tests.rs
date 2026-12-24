@@ -3854,22 +3854,16 @@ mod through_the_tool {
     }
 
     /// A snapshot that is no longer held refuses a continuation that names
-    /// it: after the TTL, after a write through this server drops it, and
-    /// when it was larger than the byte cap.
+    /// it: after the TTL, and after a write through this server drops it.
     #[tokio::test]
     async fn a_snapshot_no_longer_held_refuses_a_continuation_that_names_it() {
-        for case in ["expired", "written", "over_cap"] {
+        for case in ["expired", "written"] {
             let mut plans = basic_plans();
             plans.extend(continuation_plans(extent_with_master_mark(219)));
             let total = plans.len();
             let one = OneServer::spawn(plans);
-            {
-                let mut listings = one.server.listings.lock().unwrap();
-                match case {
-                    "expired" => listings.ttl = std::time::Duration::ZERO,
-                    "over_cap" => listings.max_bytes = 1,
-                    _ => {}
-                }
+            if case == "expired" {
+                one.server.listings.lock().unwrap().ttl = std::time::Duration::ZERO;
             }
             let id = snapshot_id(&one.call(json!({"company_guid":GUID,"limit":4})).await);
             if case == "written" {
@@ -3883,6 +3877,31 @@ mod through_the_tool {
             assert_eq!(error["cause"], "snapshot_not_held", "{case}");
             assert_eq!(one.requests(), total, "{case}");
         }
+    }
+
+    /// A listing over the byte cap is never held, so its first page names no
+    /// snapshot, and its later pages read the listing afresh and say so.
+    #[tokio::test]
+    async fn a_listing_over_the_cap_names_no_snapshot_and_reads_each_page_afresh() {
+        let mut plans = basic_plans();
+        plans.extend(continuation_plans(extent_with_master_mark(219)));
+        plans.extend(basic_plans().into_iter().skip(identity_plans().len()));
+        let total = plans.len();
+        let one = OneServer::spawn(plans);
+        one.server.listings.lock().unwrap().max_bytes = 1;
+        let first = one.call(json!({"company_guid":GUID,"limit":4})).await;
+        assert!(snapshot_of(&first)["id"].is_null(), "{first}");
+        assert_eq!(snapshot_of(&first)["master_alter_id"], 219);
+        assert!(one.server.listings.lock().unwrap().held.is_empty());
+        let second = one
+            .call(json!({"company_guid":GUID,"offset":4,"limit":4}))
+            .await;
+        assert!(snapshot_of(&second)["id"].is_null(), "{second}");
+        assert_eq!(snapshot_of(&second)["reused"], false);
+        assert_eq!(one.requests(), total);
+        let whole = whole_listing().await;
+        assert_eq!(items(&first).as_slice(), &whole[..4]);
+        assert_eq!(items(&second).as_slice(), &whole[4..8]);
     }
 
     /// A page served from a snapshot records only the requests it sent: the

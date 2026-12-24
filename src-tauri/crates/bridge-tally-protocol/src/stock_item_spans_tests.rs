@@ -301,26 +301,48 @@ fn the_span_request_is_the_one_sent_live() {
 #[test]
 fn every_refusal_has_a_code_of_its_own() {
     let codes = [
-        StockItemSpanError::LimitsInvalid,
-        StockItemSpanError::TooManyReads,
-        StockItemSpanError::CountUnavailable,
-        StockItemSpanError::CountDiffers,
-        StockItemSpanError::RowsOverSpan,
-        StockItemSpanError::RowOutsideSpan,
-        StockItemSpanError::RowNotCounted,
-        StockItemSpanError::DuplicateName,
-        StockItemSpanError::RowsMissing,
-    ]
-    .map(|error| {
-        let code = error.safe_code();
+        (
+            StockItemSpanError::LimitsInvalid,
+            "stock_item_span_limits_invalid",
+        ),
+        (
+            StockItemSpanError::TooManyReads,
+            "stock_item_span_too_many_reads",
+        ),
+        (
+            StockItemSpanError::CountUnavailable,
+            "stock_item_span_count_unavailable",
+        ),
+        (
+            StockItemSpanError::CountDiffers,
+            "stock_item_span_count_differs",
+        ),
+        (
+            StockItemSpanError::RowsOverSpan,
+            "stock_item_span_rows_over_span",
+        ),
+        (
+            StockItemSpanError::RowOutsideSpan,
+            "stock_item_span_row_outside_span",
+        ),
+        (
+            StockItemSpanError::RowNotCounted,
+            "stock_item_span_row_not_counted",
+        ),
+        (
+            StockItemSpanError::DuplicateName,
+            "stock_item_span_duplicate_name",
+        ),
+        (
+            StockItemSpanError::RowsMissing,
+            "stock_item_span_rows_missing",
+        ),
+    ];
+    for (error, code) in codes {
+        assert_eq!(error.safe_code(), code);
         assert_eq!(
             error.to_string(),
             format!("stock item read by span refused ({code})")
         );
-        code
-    });
-    assert_eq!(codes.iter().collect::<HashSet<_>>().len(), codes.len());
-    assert!(codes
-        .iter()
-        .all(|code| code.starts_with("stock_item_span_")));
+    }
 }

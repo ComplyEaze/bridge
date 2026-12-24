@@ -439,16 +439,6 @@ fn masters(kind: NativeMasterKind, text: &str, guid: &str) -> String {
     typed(parse_native_masters(kind, text, guid))
 }
 
-/// Masters of a book whose company GUID is not a registered synthetic value: the GUID is
-/// read from the capture's first row and replaced, so the record does not print it.
-fn masters_scrubbed(kind: NativeMasterKind, text: &str) -> String {
-    let (_, row_guid) = text
-        .split_once("<GUID TYPE=\"String\">")
-        .expect("the capture has a row GUID");
-    let scrubbed = text.replace(&row_guid[..36], PARITY_GUID);
-    masters(kind, &scrubbed, PARITY_GUID)
-}
-
 const ROWS: &[Row] = &[
     // src/native_outstandings/party_bills_tests.rs (#2377): one synthetic book's answers.
     Row {
@@ -3586,13 +3576,8 @@ const ROWS: &[Row] = &[
         parser: "parse_native_masters(CostCentres, PARITY LAB)",
         parse: |_, text| masters(NativeMasterKind::CostCentres, text, PARITY_GUID),
     },
-    // The same request with FORPAYROLL (#2760), on a book with payroll and on one without.
-    Row {
-        fixture: "tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml",
-        source: Source::Captured,
-        parser: "parse_native_masters(CostCentres, FEATURES LAB scrubbed)",
-        parse: |_, text| masters_scrubbed(NativeMasterKind::CostCentres, text),
-    },
+    // The same request with FORPAYROLL (#2760), on a book without payroll. The book with payroll is
+    // in `NOT_RECORDED`.
     Row {
         fixture: "tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml",
         source: Source::Captured,
@@ -4109,6 +4094,9 @@ const MASTER_FEATURE_FIELDS: &str = "an answer of the master feature-field reads
 const MASTER_FEATURE_DATA: &str = "an answer of the master feature-data reads (16 Dec 2026, \
      §12a.36) on one synthetic book, which no test here parses: the reference entry rests on \
      its bytes; native/master-feature-data/PROVENANCE.md says what each file is";
+const PAYROLL_CENTRES: &str = "the FORPAYROLL answer of a book with payroll (16 Dec 2026, \
+     §12a.36, #2760), with no row here: native_masters_tests.rs parses it and holds both of its \
+     rows and their marks; native/master-feature-data/PROVENANCE.md says what each file is";
 
 /// Response fixtures with no row, each with its reason. Requests are recognised by name and need
 /// no entry.
@@ -5599,6 +5587,10 @@ const NOT_RECORDED: &[(&str, &str)] = &[
     (
         "tests/fixtures/native/master-feature-fields/stock-items-multicomponentlist.utf16le.xml",
         MASTER_FEATURE_FIELDS,
+    ),
+    (
+        "tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml",
+        PAYROLL_CENTRES,
     ),
     (
         "tests/fixtures/native/master-feature-data/cost-centres-every-field.utf16le.xml",

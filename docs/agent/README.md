@@ -661,8 +661,8 @@ items than it can hold, an item outside its span, one that was not counted, or a
 never came refuses the whole read as `masters_bound_premise_violated`, with a cause that starts
 `stock_item_span_`. So does a name or an item that comes back in two spans; twice in one span, the
 answer does not read, and the refusal is `masters_read_failed`. Each span is first held to the
-checks of any sized read: an item above the mark, an AlterID that repeats, or an answer larger than
-was allowed for is `masters_bound_premise_violated` with a cause that starts `masters_`. The size
+checks of any sized read: an item above the mark, an AlterID that repeats (as it must when a span
+returns more items than it has AlterIDs), or an answer larger than was allowed for is `masters_bound_premise_violated` with a cause that starts `masters_`. The size
 allowed is one worst-case row for each item the span can hold and nothing for the rest of the
 answer, so a span of one item with a very large row can be refused though it came whole. At most 100 spans
 are read: 48,900 items when every span is full, and far fewer when they are bunched together.

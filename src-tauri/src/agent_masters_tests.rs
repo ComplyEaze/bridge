@@ -2280,13 +2280,17 @@ async fn spans_that_are_not_the_items_counted_refuse_the_whole_read() {
 }
 
 /// Each span is held to the checks of any sized read before its items are joined: an AlterID that
-/// repeats inside a span, which the join does not look for, and an answer over its size.
+/// repeats inside a span, which the join does not look for, and an answer one character over the
+/// size of its one item, which leaves nothing for the rest of the answer.
 #[tokio::test]
 async fn a_span_is_held_to_the_checks_of_any_sized_read() {
     let repeated = numbered_items(1..=489).replace("> 2</ALTERID>", "> 1</ALTERID>");
-    let padding = " ".repeat(masters_worst_row_bytes(NativeMasterKind::StockItems));
-    let over =
-        numbered_items(4_001..=4_001).replace("</COLLECTION>", &format!("{padding}</COLLECTION>"));
+    // Tally answers in UTF-16: two bytes a character.
+    let most_chars = masters_worst_row_bytes(NativeMasterKind::StockItems) / 2;
+    let one_item = numbered_items(4_001..=4_001);
+    let padding = " ".repeat(most_chars + 1 - one_item.chars().count());
+    let over = one_item.replace("</COLLECTION>", &format!("{padding}</COLLECTION>"));
+    assert_eq!(over.chars().count(), most_chars + 1);
     for (spans, cause) in [
         (vec![repeated], "masters_alter_id_repeated"),
         (
@@ -2422,10 +2426,11 @@ async fn a_second_company_with_the_guid_opened_mid_call_reads_no_span() {
     let refusal = error(&refused);
     assert_eq!(refusal["code"], "masters_read_failed");
     assert_eq!(refusal["cause"], "company_flags_not_one_row");
-    assert_eq!(
-        refusal["remediation"],
-        crate::agent::refusal_remediation("company_flags_not_one_row").unwrap()
-    );
+    let next_step = crate::agent::refusal_remediation("company_flags_not_one_row").unwrap();
+    assert_eq!(refusal["remediation"], next_step);
+    // A read may be repeated; a call that writes waits for the user.
+    assert!(next_step.contains("A call that only reads may then be made again once."));
+    assert!(next_step.contains("prepares or posts, tell the user and let them decide"));
     assert!(refused["structuredContent"]["result"]["masters"].is_null());
     assert_eq!(one.requests(), 4 + 3 + 4 + 1 + 4);
 }

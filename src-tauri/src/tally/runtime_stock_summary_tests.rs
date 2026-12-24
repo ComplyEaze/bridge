@@ -689,6 +689,29 @@ async fn a_book_past_the_mark_is_counted_then_read_whole() {
     ));
 }
 
+/// A book may hold no stock group: a group census that found none counts as zero groups, and the
+/// read goes on, where an item census that found none refuses.
+#[tokio::test]
+async fn a_counted_book_with_no_stock_group_is_read_whole() {
+    let mut plans = counted(
+        875,
+        stock_lab_census("stock_item_census_slice_stock_lab_200_300_live"),
+        flags(),
+    );
+    // The answer to the group census, the read after the flags and the item census.
+    plans[AT_FLAGS + 1] = xml(empty_census_slice());
+    let companies = xml(companies());
+    plans.extend([companies.clone(), status(), companies]);
+    let (result, observed) = run(plans).await;
+    let gate = result.map(|(read, _)| read.gate);
+    assert!(
+        matches!(gate, Ok(NativeStockGate::ValueTotalMatched { .. })),
+        "{:?}",
+        gate.err()
+    );
+    assert_eq!(observed.len(), WHOLE_READ + 2);
+}
+
 /// The census with five of its 55 rows, against Tally's own count set to five: the read is
 /// admitted on five items, returns the book's eleven, and refuses on the census's count after
 /// the closing extent.

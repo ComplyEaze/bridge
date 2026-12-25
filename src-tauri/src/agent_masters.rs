@@ -4,7 +4,7 @@ use super::*;
 use crate::tally::runtime::{sized_before_the_read, MastersKind, MastersRows};
 use bridge_tally_protocol::gst_details::GstDetailsObservation;
 use bridge_tally_protocol::native_masters::{
-    NativeMasterDetail, NativeMasterKind, NativeMasterRow, NativeNumberingMethod,
+    CostCentrePayroll, NativeMasterDetail, NativeMasterKind, NativeMasterRow, NativeNumberingMethod,
 };
 use bridge_tally_protocol::native_voucher_type_numbering::{
     DuplicateSetting, NumberingSubMethod, SeriesNumberingMethod, VoucherTypeNumbering,
@@ -141,6 +141,9 @@ impl Server {
             ),
             _ => {}
         }
+        if kind == MastersKind::Native(NativeMasterKind::CostCentres) {
+            limitations.push(PAYROLL_LIMITATION);
+        }
         // The stock-item answer says this in its own size line.
         if matches!(kind, MastersKind::Native(native)
             if sized_before_the_read(native) && native != NativeMasterKind::StockItems)
@@ -185,6 +188,10 @@ pub(super) fn first_pair_differed_json(first: &RuntimeReadEvidence) -> Value {
         "note": "The voucher-types read was repeated once: its first pair disagreed and the second pair agreed. These are the first pair's combined digests over its two reads, and bytes is the sum of both. Tally leaves an element out of the first read after a company is loaded (protocol reference 12a.25).",
     })
 }
+
+/// What a `cost_centres` answer says about `for_payroll` (#2760, protocol reference
+/// §12a.35 and §12a.36).
+const PAYROLL_LIMITATION: &str = "for_payroll is Tally's own payroll mark on a cost centre. `yes` was seen on one employee and on its group. ComplyEaze Bridge does not say which a row is, and whether Tally marks anything else `yes` is not measured. Expect employee names in this answer; mask_parties masks them as it masks every cost centre's name. `not_stated` means Tally sent no mark on that row, which is not a `no`. PARTIAL: the mark was measured on two synthetic books on TallyPrime 7.2, by a lab script and then by this tool, each value matched by GUID, and every row there carried it; the three books of the evidence line above were read without asking for it";
 
 /// What an answer of a kind that is counted past its mark says of that count (#2753).
 const COUNTED_READ_LIMITATION: &str = "A book whose master mark is too large for one read of this kind has this kind's rows counted first, by AlterID span, up to a mark of 400,000: they are read when the count fits the response budget and refused when it does not, and a count of none is refused. That counted read ran live on one synthetic book only: lists of one to three rows of each kind, one of them at a mark past 4,000, and, for stock groups, the refusals of a count over the budget and of a count of none";
@@ -370,8 +377,14 @@ fn native_row(row: &NativeMasterRow, mark_party_text: bool) -> Value {
             json["gst"] = stock_item_gst_json(gst);
             json["inherited_from_group_or_company"] = json!("not_read");
         }
-        NativeMasterDetail::CostCentre { category } => {
+        NativeMasterDetail::CostCentre { category, payroll } => {
             json["category"] = json!(category);
+            // Text on every row, so that a mark Tally did not send is never read as "no".
+            json["for_payroll"] = json!(match payroll {
+                CostCentrePayroll::Payroll => "yes",
+                CostCentrePayroll::NotPayroll => "no",
+                CostCentrePayroll::NotStated => "not_stated",
+            });
             if mark_party_text {
                 mark_party_field(&mut json, "category");
             }

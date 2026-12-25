@@ -91,7 +91,7 @@ fn is_code(text: &str) -> bool {
 /// (`masters_row_field_invalid:master_id`), which is shown as an error's cause.
 /// `every_whole_code_with_a_name_the_sources_write_is_kept_in_the_receipt`
 /// fails for a code whose name is missing here.
-const NAMES_OUTSIDE_THE_SCHEMAS: [&str; 17] = [
+const NAMES_OUTSIDE_THE_SCHEMAS: [&str; 18] = [
     "affects_stock",
     "allocate_non_revenue",
     "allocate_revenue",
@@ -100,6 +100,7 @@ const NAMES_OUTSIDE_THE_SCHEMAS: [&str; 17] = [
     "category",
     "cost_centres",
     "decimal_places",
+    "for_payroll",
     "gst",
     "is_active",
     "is_batchwise_on",

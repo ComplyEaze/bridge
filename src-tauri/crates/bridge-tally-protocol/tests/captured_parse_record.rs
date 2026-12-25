@@ -296,6 +296,8 @@ const FOREXGROUP_GUID: &str = "1bb48be5-baba-45b2-90d8-7593244915a9";
 const SHAPE_GUID: &str = "3a6bd6e1-b835-4bff-89dd-8a6af138c346";
 /// The parity lab book's company GUID, as scrubbed in its captures (`native_masters_tests.rs`).
 const PARITY_GUID: &str = "7c0de000-0000-4000-8000-0000000000a1";
+/// `BRIDGE COST KEY LAB`, as in its captures.
+const COST_KEY_GUID: &str = "ddf3a557-704c-4f61-ae8d-46a3380062a1";
 const WR2_GUID: &str = "61c6de69-1748-461c-ad3f-162cb949df9f";
 const ALIAS_LAB_GUID: &str = "021bda0c-b1b1-44c8-8279-5212ce87c9c7";
 const AARAV_GUID: &str = "bb8ad19e-6aef-4239-a917-87fec0c6215e";
@@ -3574,6 +3576,14 @@ const ROWS: &[Row] = &[
         parser: "parse_native_masters(CostCentres, PARITY LAB)",
         parse: |_, text| masters(NativeMasterKind::CostCentres, text, PARITY_GUID),
     },
+    // The same request with FORPAYROLL (#2760), on a book without payroll. The book with payroll is
+    // in `NOT_RECORDED`.
+    Row {
+        fixture: "tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml",
+        source: Source::Captured,
+        parser: "parse_native_masters(CostCentres, COST KEY LAB)",
+        parse: |_, text| masters(NativeMasterKind::CostCentres, text, COST_KEY_GUID),
+    },
     Row {
         fixture: "tests/fixtures/masters_cost_categories_parity_flag_yes_live.utf16le.xml",
         source: Source::Captured,
@@ -4084,6 +4094,9 @@ const MASTER_FEATURE_FIELDS: &str = "an answer of the master feature-field reads
 const MASTER_FEATURE_DATA: &str = "an answer of the master feature-data reads (16 Dec 2026, \
      §12a.36) on one synthetic book, which no test here parses: the reference entry rests on \
      its bytes; native/master-feature-data/PROVENANCE.md says what each file is";
+const PAYROLL_CENTRES: &str = "the FORPAYROLL answer of a book with payroll (16 Dec 2026, \
+     §12a.36, #2760), with no row here: native_masters_tests.rs parses it and holds both of its \
+     rows and their marks; native/master-feature-data/PROVENANCE.md says what each file is";
 
 /// Response fixtures with no row, each with its reason. Requests are recognised by name and need
 /// no entry.
@@ -5564,10 +5577,6 @@ const NOT_RECORDED: &[(&str, &str)] = &[
         EINVOICE_NUMBER_READ,
     ),
     (
-        "tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml",
-        MASTER_FEATURE_FIELDS,
-    ),
-    (
         "tests/fixtures/native/master-feature-fields/ledgers-payroll-fields.utf16le.xml",
         MASTER_FEATURE_FIELDS,
     ),
@@ -5581,7 +5590,7 @@ const NOT_RECORDED: &[(&str, &str)] = &[
     ),
     (
         "tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml",
-        MASTER_FEATURE_DATA,
+        PAYROLL_CENTRES,
     ),
     (
         "tests/fixtures/native/master-feature-data/cost-centres-every-field.utf16le.xml",

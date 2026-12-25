@@ -53,6 +53,15 @@ fn response(kind: NativeMasterKind) -> String {
     })
 }
 
+/// The company each committed request names: the cost-centre request with
+/// `FORPAYROLL` was measured on two other books than the rest.
+fn request_company(kind: NativeMasterKind) -> &'static str {
+    match kind {
+        NativeMasterKind::CostCentres => FEATURES_LAB,
+        _ => LAB,
+    }
+}
+
 fn request_fixture(kind: NativeMasterKind) -> String {
     utf16le(match kind {
         NativeMasterKind::VoucherTypes => {
@@ -70,9 +79,7 @@ fn request_fixture(kind: NativeMasterKind) -> String {
         NativeMasterKind::StockItems => {
             &include_bytes!("../tests/fixtures/masters_stock_items_request.utf16le.xml")[..]
         }
-        NativeMasterKind::CostCentres => {
-            &include_bytes!("../tests/fixtures/masters_cost_centres_request.utf16le.xml")[..]
-        }
+        NativeMasterKind::CostCentres => FEATURES_REQUEST,
         NativeMasterKind::CostCategories => {
             &include_bytes!("../tests/fixtures/masters_cost_categories_request.utf16le.xml")[..]
         }
@@ -152,7 +159,10 @@ fn bound_element(company: &str) -> String {
 fn every_request_is_byte_equal_to_its_committed_fixture() {
     for kind in NativeMasterKind::ALL {
         assert_eq!(
-            render_native_masters_request(kind, &ValidatedCompanyName::new(LAB).unwrap()),
+            render_native_masters_request(
+                kind,
+                &ValidatedCompanyName::new(request_company(kind)).unwrap()
+            ),
             request_fixture(kind),
             "{kind:?}"
         );
@@ -1419,13 +1429,13 @@ fn every_fixture_row_fits_the_worst_row_bytes_of_its_kind() {
 #[test]
 fn the_worst_row_bytes_follow_the_documented_arithmetic() {
     // 2 * (fixed + 6 * 128 * (slots + 4)), worked by hand: fixed 1,200, 800,
-    // 700, 750, 800, 950 and slots 5, 4, 4, 4, 5, 3.
+    // 700, 750, 850, 950 and slots 5, 4, 4, 4, 5, 3.
     for (kind, bytes) in [
         (NativeMasterKind::VoucherTypes, 16_224),
         (NativeMasterKind::Godowns, 13_888),
         (NativeMasterKind::Units, 13_688),
         (NativeMasterKind::StockGroups, 13_788),
-        (NativeMasterKind::CostCentres, 15_424),
+        (NativeMasterKind::CostCentres, 15_524),
         (NativeMasterKind::CostCategories, 12_652),
     ] {
         assert_eq!(masters_worst_row_bytes(kind), bytes, "{kind:?}");
@@ -1463,7 +1473,8 @@ fn the_cost_centre_capture_reads_both_centres_with_their_category_and_root_paren
     assert_eq!(
         rows[0].detail,
         NativeMasterDetail::CostCentre {
-            category: "Business Line".to_string()
+            category: "Business Line".to_string(),
+            payroll: CostCentrePayroll::NotStated,
         }
     );
     assert!(is_tally_reserved_root(rows[0].parent.as_deref().unwrap()));
@@ -1752,7 +1763,8 @@ fn a_book_with_the_setting_at_yes_reads_its_three_centres_one_under_another() {
         assert_eq!(
             row.detail,
             NativeMasterDetail::CostCentre {
-                category: "Primary Cost Category".to_string()
+                category: "Primary Cost Category".to_string(),
+                payroll: CostCentrePayroll::NotStated,
             }
         );
     }
@@ -1796,4 +1808,184 @@ fn the_flag_yes_cost_centre_answer_is_company_bound() {
         parse_native_masters(NativeMasterKind::CostCentres, &centres, COMPANY),
         Err(NativeMastersError::RowGuidForeign)
     );
+}
+
+// ---- cost centres with their payroll mark (captured 15 and 16 Dec 2026, §12a.35 and §12a.36) ----
+
+/// A book with one employee group and one employee: both rows read `Yes`.
+const FEATURES_LAB: &str = "BRIDGE FEATURES LAB";
+const FEATURES_REQUEST: &[u8] = include_bytes!(
+    "../tests/fixtures/native/master-feature-data/cost-centres-forpayroll.request.utf16le.xml"
+);
+/// A book with four cost centres and no payroll: every row reads `No`.
+const COST_KEY_LAB: &str = "BRIDGE COST KEY LAB";
+const COST_KEY_REQUEST: &[u8] = include_bytes!(
+    "../tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.request.utf16le.xml"
+);
+
+fn features_centres() -> String {
+    utf16le(include_bytes!(
+        "../tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml"
+    ))
+}
+
+fn cost_key_centres() -> String {
+    utf16le(include_bytes!(
+        "../tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml"
+    ))
+}
+
+/// The company GUID Tally computed onto the capture's first row, so that no
+/// second copy of it is written here.
+fn computed_company(text: &str) -> &str {
+    let open = "<BRIDGECOMPANYGUID TYPE=\"String\">";
+    let start = text.find(open).expect("a computed company GUID") + open.len();
+    &text[start..start + text[start..].find('<').unwrap()]
+}
+
+/// Each centre of `text` with its mark, read for the capture's own company.
+fn payroll_marks(text: &str) -> Result<Vec<(String, CostCentrePayroll)>, NativeMastersError> {
+    let parsed = parse_native_masters(NativeMasterKind::CostCentres, text, computed_company(text))?;
+    Ok(parsed
+        .rows
+        .into_iter()
+        .map(|row| match row.detail {
+            NativeMasterDetail::CostCentre { payroll, .. } => (row.name, payroll),
+            other => panic!("not a cost centre: {other:?}"),
+        })
+        .collect())
+}
+
+#[test]
+fn the_cost_centre_request_is_byte_equal_to_both_measured_payroll_requests() {
+    for (company, measured) in [
+        (FEATURES_LAB, FEATURES_REQUEST),
+        (COST_KEY_LAB, COST_KEY_REQUEST),
+    ] {
+        let built = render_native_masters_request(
+            NativeMasterKind::CostCentres,
+            &ValidatedCompanyName::new(company).unwrap(),
+        );
+        assert_eq!(built, utf16le(measured), "{company}");
+    }
+    // The three books of 7 Oct 2026 were asked without the field, and with nothing else different.
+    let before = utf16le(include_bytes!(
+        "../tests/fixtures/masters_cost_centres_request.utf16le.xml"
+    ));
+    let now = render_native_masters_request(
+        NativeMasterKind::CostCentres,
+        &ValidatedCompanyName::new(LAB).unwrap(),
+    );
+    assert_ne!(now, before);
+    assert_eq!(now.replace(", FORPAYROLL</FETCH>", "</FETCH>"), before);
+}
+
+#[test]
+fn an_employee_and_its_group_read_as_payroll_and_the_other_books_centres_as_not() {
+    let marked = |names: &[&str], payroll: CostCentrePayroll| {
+        names
+            .iter()
+            .map(|name| ((*name).to_string(), payroll))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        payroll_marks(&features_centres()).unwrap(),
+        marked(
+            &["BFL EMPLOYEE ONE", "BFL STAFF"],
+            CostCentrePayroll::Payroll
+        )
+    );
+    assert_eq!(
+        payroll_marks(&cost_key_centres()).unwrap(),
+        marked(
+            &["CK North", "CK North East", "CK Retail", "CK South"],
+            CostCentrePayroll::NotPayroll
+        )
+    );
+}
+
+#[test]
+fn a_cost_centre_row_without_the_payroll_field_is_not_stated_never_not_payroll() {
+    // No captured answer to this request leaves the field out, so the row is a captured one with
+    // it removed; its neighbours keep the mark they carried.
+    let element = "<FORPAYROLL TYPE=\"Logical\">No</FORPAYROLL>";
+    let text = cost_key_centres();
+    assert_eq!(text.matches(element).count(), 4);
+    let marks = payroll_marks(&text.replacen(element, "", 1)).unwrap();
+    assert_eq!(
+        marks.iter().map(|(_, mark)| *mark).collect::<Vec<_>>(),
+        [
+            CostCentrePayroll::NotStated,
+            CostCentrePayroll::NotPayroll,
+            CostCentrePayroll::NotPayroll,
+            CostCentrePayroll::NotPayroll,
+        ]
+    );
+}
+
+#[test]
+fn a_payroll_mark_that_is_not_yes_or_no_or_is_repeated_is_refused() {
+    let element = "<FORPAYROLL TYPE=\"Logical\">Yes</FORPAYROLL>";
+    let text = features_centres();
+    assert_eq!(text.matches(element).count(), 2);
+    // Present and empty is a value that was not read, not a field Tally left out.
+    for value in [
+        "<FORPAYROLL TYPE=\"Logical\">Maybe</FORPAYROLL>",
+        "<FORPAYROLL TYPE=\"Logical\">yes</FORPAYROLL>",
+        "<FORPAYROLL TYPE=\"Logical\">1</FORPAYROLL>",
+        "<FORPAYROLL TYPE=\"Logical\"> </FORPAYROLL>",
+        "<FORPAYROLL TYPE=\"Logical\"></FORPAYROLL>",
+        "<FORPAYROLL TYPE=\"Logical\"/>",
+    ] {
+        let error = payroll_marks(&text.replacen(element, value, 1)).unwrap_err();
+        assert_eq!(
+            error,
+            NativeMastersError::RowFieldInvalid("for_payroll"),
+            "{value}"
+        );
+        assert_eq!(error.code(), "masters_row_field_invalid:for_payroll");
+    }
+    let repeated = text.replacen(element, &element.repeat(2), 1);
+    assert_eq!(
+        payroll_marks(&repeated),
+        Err(NativeMastersError::Malformed("masters_row_field_repeated"))
+    );
+}
+
+/// The field is read on a cost centre only: another kind that carried it, twice
+/// or with any value, reads as it did before the cost-centre request asked for it.
+#[test]
+fn a_payroll_element_on_a_row_of_another_kind_is_skipped_as_before() {
+    for kind in NativeMasterKind::ALL {
+        if kind == NativeMasterKind::CostCentres {
+            continue;
+        }
+        let close = format!("</{}>", String::from_utf8(kind.element().to_vec()).unwrap());
+        let with_field = edited(
+            kind,
+            &close,
+            &format!("<FORPAYROLL>Maybe</FORPAYROLL><FORPAYROLL/>{close}"),
+        );
+        let plain = parse(kind, &response(kind));
+        assert!(plain.is_ok(), "{kind:?}");
+        assert_eq!(parse(kind, &with_field), plain);
+    }
+}
+
+/// The largest captured cost-centre row, counted as the allowance counts it:
+/// the figure the doc of `fixed_chars` states, and that the allowance covers it.
+#[test]
+fn the_largest_captured_payroll_row_is_the_one_the_allowance_was_worked_from() {
+    let mut largest = 0;
+    for text in [features_centres(), cost_key_centres()] {
+        let mut rest = text.as_str();
+        while let Some(start) = rest.find("<COSTCENTRE NAME=") {
+            let close = "</COSTCENTRE>";
+            let end = start + rest[start..].find(close).unwrap() + close.len();
+            largest = largest.max(rest[start..end].encode_utf16().count());
+            rest = &rest[end..];
+        }
+    }
+    assert_eq!(largest, 692);
+    assert!(largest < NativeMasterKind::CostCentres.fixed_chars());
 }

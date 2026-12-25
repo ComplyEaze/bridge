@@ -37,6 +37,7 @@ use super::super::failure_code::{
     MasterJournalCode, MasterLedgerCode, MasterPostCode, ToolRequestCode,
 };
 use super::approval::{ApprovalBinding, HeldRequest};
+use super::changed_company::MASTER_COMPANY_CHANGED;
 use super::master_ledger::{
     append, append_intent, read_journal, remove_pre_image, write_pre_image, BatchState,
     BlockingBatch, ExclusiveAdmission, Journal, JournalBatch, MasterBatch, MasterClass,
@@ -53,7 +54,9 @@ use super::*;
 use crate::agent::agent_protocol::PostTool;
 use crate::agent::evidence_from_runtime_read;
 use crate::agent::read_profiles::{ledger_name_index_read, native_group_snapshot_read};
-use crate::agent::shown_cause;
+use crate::agent::{
+    company_differs_value, shown_cause, CompanyField, REMEDIATION_MIN_RESPONSE_BUDGET,
+};
 use crate::tally::approved_import::{
     ApprovedImportAdmissionError, BeforeDispatchError, PendingPostApproval, PostKind,
     UnderLockRefusal,
@@ -792,9 +795,7 @@ impl Server {
             };
             let (company, identity, identity_evidence) = self.verified_company(&guid).await?;
             accumulated = combine_evidence(accumulated.clone(), identity_evidence);
-            if !same_company(&company.name, &identity, &batch.company) {
-                return Err(MasterPostCode::CompanyIdentityMismatch.into());
-            }
+            self.refuse_changed_master_company(&company.name, &identity, &batch.company)?;
             // Rendered once. Its digest must be the batch's, so a record the
             // journal holds that no longer renders to its own digest is not sent.
             let request = MasterPostRequest::render(creates.clone(), &identity);
@@ -1186,11 +1187,8 @@ impl Server {
         let verified = match self.verified_company(&state.batch.company.guid).await {
             Ok((company, identity, identity_evidence)) => {
                 evidence = combine_evidence(evidence, identity_evidence);
-                if !same_company(&company.name, &identity, &state.batch.company) {
-                    Err(ToolFailure::from(MasterPostCode::CompanyIdentityMismatch))
-                } else {
-                    Ok(identity)
-                }
+                self.refuse_changed_master_company(&company.name, &identity, &state.batch.company)
+                    .map(|()| identity)
             }
             Err(failure) => Err(failure),
         };
@@ -1215,7 +1213,12 @@ impl Server {
                 company_guid: Some(state.batch.company.guid.clone()),
                 truncated: false,
             },
-            Err(failure) => Self::journal_report(state, evidence, Some(&failure.code)),
+            Err(failure) => {
+                let mut outcome = Self::journal_report(state, evidence, Some(&failure.code));
+                let error = &mut outcome.payload["result"]["verification"]["error"];
+                show_company_differs(error, &failure);
+                outcome
+            }
         }
     }
 
@@ -1304,12 +1307,63 @@ pub(super) fn journal_refusal(
     }
 }
 
-/// Whether the company verified now, named `name`, is the one `stored` records.
-fn same_company(name: &str, identity: &VerifiedCompanyIdentity, stored: &MasterCompany) -> bool {
-    name == stored.name
-        && identity.company_number() == stored.number
-        && identity.books_from_yyyymmdd() == stored.books_from
-        && identity.company_guid().eq_ignore_ascii_case(&stored.guid)
+/// The details of `stored` that the company verified now, named `name`, does not match: none
+/// when it is the same company.
+fn changed_company_fields(
+    name: &str,
+    identity: &VerifiedCompanyIdentity,
+    stored: &MasterCompany,
+) -> Vec<CompanyField> {
+    [
+        (CompanyField::Name, name != stored.name),
+        (
+            CompanyField::Guid,
+            !identity.company_guid().eq_ignore_ascii_case(&stored.guid),
+        ),
+        (
+            CompanyField::CompanyNumber,
+            identity.company_number() != stored.number,
+        ),
+        (
+            CompanyField::BooksFrom,
+            identity.books_from_yyyymmdd() != stored.books_from,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(field, differs)| differs.then_some(field))
+    .collect()
+}
+
+/// Writes which company details differ on `error`, when `failure` carries them.
+fn show_company_differs(error: &mut Value, failure: &ToolFailure) {
+    if let Some(detail) = &failure.read_detail {
+        if !detail.company_differs.is_empty() {
+            error["company_differs"] = company_differs_value(&detail.company_differs);
+        }
+    }
+}
+
+impl Server {
+    /// Refuses a saved batch whose company, `stored`, is not the one verified now. The cause and
+    /// the differing details are added only where the response has room for them, so a small
+    /// limit still returns the code.
+    fn refuse_changed_master_company(
+        &self,
+        name: &str,
+        identity: &VerifiedCompanyIdentity,
+        stored: &MasterCompany,
+    ) -> Result<(), ToolFailure> {
+        let differs = changed_company_fields(name, identity, stored);
+        if differs.is_empty() {
+            return Ok(());
+        }
+        let mut failure = ToolFailure::from(MasterPostCode::CompanyIdentityMismatch);
+        if self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET {
+            failure.cause = Some(MASTER_COMPANY_CHANGED);
+            failure = failure.with_company_differs(differs);
+        }
+        Err(failure)
+    }
 }
 
 /// A reader of one kind's journal in a data directory.
@@ -1663,12 +1717,13 @@ fn require_licensed_mode(profile: DateBoundaryProfile) -> Result<(), ToolFailure
 fn master_failure_outcome(
     batch_id: &str,
     company_guid: &str,
-    failure: ToolFailure,
+    mut failure: ToolFailure,
     accumulated: Evidence,
     attempted: Option<bool>,
 ) -> ToolOutcome {
     let mut evidence = failure
         .evidence
+        .take()
         .map(|item| combine_evidence(accumulated.clone(), *item))
         .unwrap_or(accumulated);
     evidence.state = "partial";
@@ -1681,16 +1736,24 @@ fn master_failure_outcome(
     if let Some(cause) = shown_cause(&failure.code, failure.cause, failure.unanswered) {
         error["cause"] = json!(cause);
     }
+    show_company_differs(&mut error, &failure);
     if let Some(after) = crate::endpoint_wire::wire_retry_after_s(&failure.code) {
         error["retry_after_s"] = json!(after);
     }
     match attempted {
         Some(false) => {
             // A kept refusal's step (#2516) comes first: the code's own step
-            // reads as if this call's box had been answered.
+            // reads as if this call's box had been answered. A changed
+            // company's step is its cause's too: the code has none (#2779).
             let kept = failure
                 .cause
-                .filter(|cause| *cause == crate::agent::APPROVAL_ANSWERED_EARLIER)
+                .filter(|cause| {
+                    [
+                        crate::agent::APPROVAL_ANSWERED_EARLIER,
+                        MASTER_COMPANY_CHANGED,
+                    ]
+                    .contains(cause)
+                })
                 .and_then(crate::agent::refusal_remediation);
             if let Some(next_step) =
                 kept.or_else(|| master_next_step(&failure.code))

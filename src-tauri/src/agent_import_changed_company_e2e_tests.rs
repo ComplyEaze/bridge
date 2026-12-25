@@ -190,6 +190,7 @@ async fn what_differs_is_dropped_only_below_the_step_budget() {
     for tool in ["verify_import", "post_import"] {
         let below = refused_within(Some(floor - 1), tool, false, split_sibling).await;
         assert_eq!(below.get("company_differs"), None, "{tool}: {below}");
+        assert_eq!(below.get("cause"), None, "{tool}: {below}");
         let at = refused_within(Some(floor), tool, false, split_sibling).await;
         assert_eq!(
             at["company_differs"],

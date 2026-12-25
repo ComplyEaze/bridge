@@ -648,6 +648,11 @@ mod post {
         let scripted = ScriptedApproval::approving();
         let outcome = run.post(&scripted, id(A)).await;
         assert_eq!(refused_code(&outcome), "company_identity_mismatch");
+        let failure = outcome.err().unwrap();
+        assert_eq!(failure.cause, Some(MASTER_COMPANY_CHANGED));
+        let mut error = json!({});
+        show_company_differs(&mut error, &failure);
+        assert_eq!(error, json!({"company_differs": ["name"]}));
         assert!(scripted.stock_items().is_empty());
         assert!(!run.server.post_approvals.holds(id(A)), "it is withdrawn");
         assert_eq!(run.records(), ["master_batch"]);
@@ -961,6 +966,65 @@ mod post {
             IDENTITY_READ,
             "the identity read alone"
         );
+    }
+
+    /// The refusal of an unsent batch as a caller gets it: the code, its cause,
+    /// what differs and the next step.
+    #[tokio::test]
+    async fn a_caller_is_told_what_differs_and_what_to_do_next() {
+        let mut run = posting(identity_answers(false), Redaction::None);
+        // The smallest limit that carries these details: the whole answer fits it.
+        run.server.settings.max_bytes = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
+        let batch = hand_edited(&shape_batch(A, &run.origin), |line| {
+            line["company"]["number"] = json!("999999");
+            line["company"]["books_from"] = json!("19990401");
+        });
+        record(run.dir(), &batch);
+        let call = (run.server).call_tool("post_stock_item", json!({"batch_id": id(A)}));
+        let response = SCRIPTED_APPROVAL
+            .scope(ScriptedApproval::approving(), call)
+            .await;
+        let error = &response["structuredContent"]["result"]["error"];
+        assert_eq!(error["code"], "company_identity_mismatch", "{response}");
+        assert_eq!(error["cause"], "master_company_changed");
+        assert_eq!(
+            error["company_differs"],
+            json!(["company_number", "books_from"])
+        );
+        assert_eq!(
+            error["remediation"],
+            crate::agent::refusal_remediation("master_company_changed").unwrap()
+        );
+        assert_eq!(run.records(), ["master_batch"]);
+        assert_eq!(sent(&run.finish()), IDENTITY_READ);
+    }
+
+    /// A sent batch whose recorded company is not the one verified now: it keeps
+    /// the step of a recorded send, names what differs, and reads nothing back.
+    #[tokio::test]
+    async fn a_sent_batch_of_another_company_names_what_differs() {
+        let mut run = posting(identity_answers(false), Redaction::None);
+        // The smallest limit that carries these details: the whole answer fits it.
+        run.server.settings.max_bytes = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
+        let batch = hand_edited(&shape_batch(A, &run.origin), |line| {
+            line["company"]["name"] = json!("Another Company");
+        });
+        record(run.dir(), &batch);
+        dispatch_open(run.dir(), &batch).await;
+        let call = (run.server).call_tool("post_stock_item", json!({"batch_id": id(A)}));
+        let response = SCRIPTED_APPROVAL
+            .scope(ScriptedApproval::approving(), call)
+            .await;
+        let result = &response["structuredContent"]["result"];
+        assert_eq!(result["attempt_recorded"], true, "{result}");
+        assert_eq!(result["verification"]["attempted"], false);
+        let error = &result["error"];
+        assert_eq!(error["code"], "company_identity_mismatch");
+        assert_eq!(error["company_differs"], json!(["name"]));
+        assert_eq!(error["next_step"], STOCK_NEXT_STEP);
+        assert_eq!(error.get("cause"), None, "{error}");
+        assert_eq!(run.records(), ["master_batch", "master_dispatch_intent"]);
+        assert_eq!(sent(&run.finish()), IDENTITY_READ);
     }
 
     /// The name appears in the book between the ask and the dispatch: the

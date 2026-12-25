@@ -15,7 +15,7 @@ Live captures of four master Collection requests, each with the request that was
   - Ledgers: 4 `LEDGER` rows. Each has `FORPAYROLL` `No` (`TYPE="Logical"`) and `PAYTYPE` `&#4; Not Applicable` (`TYPE="String"`). None has a `CALCULATIONTYPE` element.
   - Stock items: 11 `STOCKITEM` rows in each answer. Each row has the added list (`FULLPRICELIST.LIST` or `MULTICOMPONENTLIST.LIST`), holding five spaces of text and no attributes or child elements.
 - **Not established:** what any of these fields holds when its feature is on; whether an absent `CALCULATIONTYPE` means an unset field or a name this collection does not answer; other releases; a client book.
-- **No parser reads these files.** They are reference evidence only, named with a stated reason in `tests/captured_parse_record.rs`.
+- **One file here is parsed by a test in this crate:** `cost-centres-forpayroll.utf16le.xml`, by `tests/captured_parse_record.rs`. The others are reference evidence only, named with a stated reason in `tests/captured_parse_record.rs`.
 
 | file | bytes | sha256 | content |
 |---|---|---|---|

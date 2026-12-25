@@ -126,7 +126,7 @@ const TABLE: &[(&str, &str)] = &[
     ),
     (
         "render_native_masters_request/CostCentres",
-        "f07fc23794570bda459fa5f47cc428f28c223ded77ccd3645163b4513e491f39",
+        "4587c842aabfd1c7f923840e6f32be21c47a81766fca47c774890ceed43a4034",
     ),
     (
         "render_native_masters_request/CostCategories",

@@ -13,6 +13,7 @@ Ok(NativeMasters {
             ),
             detail: CostCentre {
                 category: "Business Line",
+                payroll: NotStated,
             },
         },
         NativeMasterRow {
@@ -25,6 +26,7 @@ Ok(NativeMasters {
             ),
             detail: CostCentre {
                 category: "Business Line",
+                payroll: NotStated,
             },
         },
     ],

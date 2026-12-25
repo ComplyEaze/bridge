@@ -546,11 +546,11 @@ fn paise(amount: &str) -> Option<i128> {
 }
 
 /// The largest voucher mark (an upper bound on the book's vouchers) a v0
-/// invoice is built or posted on. PARTIAL: one Sales invoice was built, posted
-/// and verified through `post_import` on one synthetic book at mark 29,900
-/// (protocol reference §9.16), so the bound is the round figure just above it.
-/// No Purchase or note has been posted on a book past 25,000, and no post on a
-/// book past 29,900; a lab post on a larger book moves it.
+/// invoice is built or posted on. PARTIAL: one Sales invoice and one Purchase
+/// were built, posted and verified through `post_import` on one synthetic book,
+/// at marks 29,900 and 29,901 (protocol reference §9.16), so the bound is the
+/// round figure just above them. No note has been posted on a book past 25,000,
+/// and nothing on a book past 29,901; a lab post on a larger book moves it.
 const INVOICE_MAX_VOUCHER_MARK: u64 = 30_000;
 
 /// Why a book is refused on its voucher mark, or `None` when the mark admits

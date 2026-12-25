@@ -4773,7 +4773,8 @@ With writing on:
   ComplyEaze Bridge writes the
   file; it does not send it. A Sales invoice, Credit Note, Debit Note or Purchase must be posted only by approval,
   never by importing its file. One Credit Note and one Debit Note have been posted to a real Tally and verified, on one
-  synthetic book from a source build (see the run record). Two Purchases have been, on two synthetic books from source builds.
+  synthetic book from a source build (see the run record). Two Purchases have been
+  posted and verified, on two synthetic books from source builds.
 - **Posts one saved Journal, Payment, Receipt, Contra, Sales invoice, Credit Note, Debit Note or Purchase per
   approval (notes and Purchase: added in release 0.9.0; two Purchases have been posted and verified end to end in a lab, from source builds), or a saved batch of 2 to 50 (no invoice) after one approval of its
   summary**, and only after you
@@ -5015,6 +5016,14 @@ guide and
   steps between calls. Not run: the 0.9.0 package, a busy book, a supplier in another state, unregistered or with a
   bill-wise ledger, Gold, other TallyPrime releases, and installing over 0.8.0. Record: `lab/2026-12-05-proof-rows`
   (commit `3524d7d8d`), folder `p2`.
+- A second GST Purchase, on 9 December 2026, on a larger synthetic book (`BRIDGE CORPUS DENSE`, voucher mark 29,901),
+  TallyPrime 7.2 Silver, by a source build with the voucher-mark bound raised to 35,000 for the run: `PU/25-26/0001`, for
+  supplier bill `SB/2526/0777` of 30 March 2026, was built and posted through `post_import` and read back
+  `posted_verified`. All 12 months of the bill's year were read under the supplier's ledger only, and the approval window
+  said so. The first post call took 65.8 seconds and the second, after the approval, 178.9 seconds. Two bills already
+  booked under that supplier's ledger, one keyed by hand and this one built again, were refused as
+  `purchase_supplier_bill_possibly_booked`. Not run: the 0.9.0 package, Claude Desktop as the caller, a note on this
+  book, and a copy under another ledger. Record: `lab/2026-12-06-cap-raise-rows` (commit `e2398049b`), folder `g`.
 - The bank-statement path through its fourth step, on a Mac, on 4 and 5 October
   2026, with that same CI-built 0.4.2 candidate (installed on 3 October; not the
   published file), against licensed TallyPrime Silver 7.1 holding the lab's own

@@ -1,0 +1,59 @@
+# fixture: tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml
+# parser: parse_native_masters(CostCentres, COST KEY LAB)
+# source: captured
+Ok(NativeMasters {
+    rows: [
+        NativeMasterRow {
+            name: "CK North",
+            guid: "ddf3a557-704c-4f61-ae8d-46a3380062a1-000000cf",
+            master_id: 207,
+            alter_id: 210,
+            parent: Some(
+                "�#4; Primary",
+            ),
+            detail: CostCentre {
+                category: "Primary Cost Category",
+                payroll: NotPayroll,
+            },
+        },
+        NativeMasterRow {
+            name: "CK North East",
+            guid: "ddf3a557-704c-4f61-ae8d-46a3380062a1-000000d0",
+            master_id: 208,
+            alter_id: 211,
+            parent: Some(
+                "CK North",
+            ),
+            detail: CostCentre {
+                category: "Primary Cost Category",
+                payroll: NotPayroll,
+            },
+        },
+        NativeMasterRow {
+            name: "CK Retail",
+            guid: "ddf3a557-704c-4f61-ae8d-46a3380062a1-000000d2",
+            master_id: 210,
+            alter_id: 213,
+            parent: Some(
+                "�#4; Primary",
+            ),
+            detail: CostCentre {
+                category: "CK Region",
+                payroll: NotPayroll,
+            },
+        },
+        NativeMasterRow {
+            name: "CK South",
+            guid: "ddf3a557-704c-4f61-ae8d-46a3380062a1-000000d1",
+            master_id: 209,
+            alter_id: 212,
+            parent: Some(
+                "�#4; Primary",
+            ),
+            detail: CostCentre {
+                category: "Primary Cost Category",
+                payroll: NotPayroll,
+            },
+        },
+    ],
+})

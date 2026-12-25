@@ -5,7 +5,10 @@
 //! Evidence: one synthetic book on one licensed `TallyPrime` 7.1 for the first
 //! four kinds and for stock items, and three synthetic books for cost centres
 //! (two for cost categories)
-//! (`tests/fixtures/MASTERS_CAPTURE_PROVENANCE.md`; PARTIAL). Every row of
+//! (`tests/fixtures/MASTERS_CAPTURE_PROVENANCE.md`; PARTIAL). Those three books
+//! were asked for cost centres without `FORPAYROLL`; the request with it was
+//! measured on two further synthetic books on 7.2 (§12a.35, `No` on every row,
+//! and §12a.36, `Yes` on an employee and its group; PARTIAL). Every row of
 //! every kind carried the computed `BRIDGECOMPANYGUID`; `NUMBERINGMETHOD`
 //! took `Default`, `Automatic` and `Manual`. How another release or a larger
 //! book answers is unmeasured.
@@ -129,7 +132,7 @@ impl NativeMasterKind {
                 "Bridge Master Cost Centres",
                 "No",
                 "CostCentre",
-                "NAME, PARENT, CATEGORY, GUID, MASTERID, ALTERID",
+                "NAME, PARENT, CATEGORY, GUID, MASTERID, ALTERID, FORPAYROLL",
             ),
             Self::CostCategories => (
                 "Bridge Master Cost Categories",
@@ -163,9 +166,12 @@ impl NativeMasterKind {
     }
 
     /// Characters of one row that do not grow with its names: 1,200, 800, 700
-    /// and 750 for voucher types, godowns, units and stock groups, and 800 and
+    /// and 750 for voucher types, godowns, units and stock groups, and 850 and
     /// 950 for cost centres and cost categories (their largest captured rows,
-    /// counted the same way, are 636 and 723 characters). The largest
+    /// counted the same way, are 692 and 723 characters). A cost centre's was
+    /// 800, over a largest captured row of 636, until its request asked for
+    /// `FORPAYROLL`; the 50 more are that element as captured with `Yes`, its
+    /// line break and indent included. The largest
     /// SHAPE LAB row, counted from its opening to its closing tag with the
     /// capture's line ends and its names included, is 900, 567, 474 and 524
     /// characters, so these carry headroom over that one synthetic book
@@ -200,7 +206,7 @@ impl NativeMasterKind {
             Self::Units => 700,
             Self::StockGroups => 750,
             Self::StockItems => 10_200,
-            Self::CostCentres => 800,
+            Self::CostCentres => 850,
             Self::CostCategories => 950,
         }
     }
@@ -323,6 +329,16 @@ pub enum NativeNumberingMethod {
     Unrecognised(String),
 }
 
+/// Tally's `FORPAYROLL` on a cost centre. `Payroll` is an employee or an
+/// employee group, and the field does not say which (§12a.36). A row without
+/// the field is `NotStated`: it is not evidence that the centre is not payroll.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CostCentrePayroll {
+    Payroll,
+    NotPayroll,
+    NotStated,
+}
+
 /// What a kind reports beyond the fields every row has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeMasterDetail {
@@ -339,8 +355,10 @@ pub enum NativeMasterDetail {
     /// The category a cost centre belongs to, as the text Tally sent. Every
     /// captured centre carried one (the default `Primary Cost Category` where
     /// none was chosen), so an absent or blank one is refused, not read as none.
+    /// The payroll mark is kept as Tally sent it or did not send it.
     CostCentre {
         category: String,
+        payroll: CostCentrePayroll,
     },
     /// A stock item's own dated HSN and GST lists, as Tally sent them. An
     /// empty list is the item's, not a statement about its stock group or the
@@ -423,6 +441,7 @@ impl NativeMastersError {
                 "allocate_non_revenue" => "masters_row_field_invalid:allocate_non_revenue",
                 "affects_stock" => "masters_row_field_invalid:affects_stock",
                 "category" => "masters_row_field_invalid:category",
+                "for_payroll" => "masters_row_field_invalid:for_payroll",
                 _ => "masters_row_field_invalid",
             },
             Self::DuplicateGuid => "masters_row_duplicate_guid",
@@ -448,8 +467,9 @@ impl std::error::Error for NativeMastersError {}
 
 /// The scalar children a row's fields are read from, by upper-case name. One
 /// occurrence each; a repeat refuses. `ORIGINALNAME`, `ALIAS` and `NAME` are
-/// read only to check them against the name bound.
-const ROW_FIELDS: [&str; 17] = [
+/// read only to check them against the name bound. `FORPAYROLL` is read on a
+/// cost centre only, the one kind whose request asks for it.
+const ROW_FIELDS: [&str; 18] = [
     "GUID",
     "PARENT",
     "BRIDGECOMPANYGUID",
@@ -467,6 +487,7 @@ const ROW_FIELDS: [&str; 17] = [
     "ALLOCATEREVENUE",
     "ALLOCATENONREVENUE",
     "AFFECTSSTOCK",
+    "FORPAYROLL",
 ];
 
 /// Parses one masters collection of `kind`, bound to `company_guid`.
@@ -653,7 +674,7 @@ fn parse_row(
                 refuse_error_element(&child_name)?;
                 if child_name == b"LANGUAGENAME.LIST" {
                     read_language_names(reader, &mut language_names)?;
-                } else if let Some(field) = row_field(&child_name) {
+                } else if let Some(field) = row_field(kind, &child_name) {
                     let text = read_text(reader, child.name())?;
                     if fields.insert(field, text).is_some() {
                         return Err(NativeMastersError::Malformed("masters_row_field_repeated"));
@@ -667,7 +688,7 @@ fn parse_row(
             Event::Empty(child) => {
                 let child_name = upper(child.name());
                 refuse_error_element(&child_name)?;
-                if let Some(field) = row_field(&child_name) {
+                if let Some(field) = row_field(kind, &child_name) {
                     if fields.insert(field, String::new()).is_some() {
                         return Err(NativeMastersError::Malformed("masters_row_field_repeated"));
                     }
@@ -753,6 +774,11 @@ fn parse_row(
                 .map(|text| text.trim().to_string())
                 .filter(|text| !text.is_empty())
                 .ok_or(NativeMastersError::RowFieldInvalid("category"))?,
+            payroll: match optional_yes_no(&mut fields, "FORPAYROLL", "for_payroll")? {
+                Some(true) => CostCentrePayroll::Payroll,
+                Some(false) => CostCentrePayroll::NotPayroll,
+                None => CostCentrePayroll::NotStated,
+            },
         },
         NativeMasterKind::CostCategories => NativeMasterDetail::CostCategory {
             allocates_revenue: required_yes_no(&mut fields, "ALLOCATEREVENUE", "allocate_revenue")?,
@@ -933,10 +959,11 @@ pub(crate) fn within_name_bound(name: &str) -> Result<(), NativeMastersError> {
     Ok(())
 }
 
-fn row_field(name: &[u8]) -> Option<&'static str> {
+fn row_field(kind: NativeMasterKind, name: &[u8]) -> Option<&'static str> {
     ROW_FIELDS
         .into_iter()
         .find(|field| field.as_bytes() == name)
+        .filter(|field| *field != "FORPAYROLL" || kind == NativeMasterKind::CostCentres)
 }
 
 fn parsed<T: std::str::FromStr>(

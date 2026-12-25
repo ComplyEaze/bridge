@@ -69,9 +69,26 @@ fn capture(kind: &str) -> String {
         "cost_centres_parity" => include_bytes!(
             "../crates/bridge-tally-protocol/tests/fixtures/masters_cost_centres_parity_flag_yes_live.utf16le.xml"
         ),
+        // A book with payroll: an employee group and its employee, both marked `Yes`.
+        "cost_centres_payroll" => include_bytes!(
+            "../crates/bridge-tally-protocol/tests/fixtures/native/master-feature-data/cost-centres-forpayroll.utf16le.xml"
+        ),
+        // A book without payroll: four centres, all marked `No`.
+        "cost_centres_not_payroll" => include_bytes!(
+            "../crates/bridge-tally-protocol/tests/fixtures/native/master-feature-fields/cost-centres-forpayroll.utf16le.xml"
+        ),
         _ => panic!("no capture for {kind}"),
     };
-    decode(bytes)
+    let text = decode(bytes);
+    // The payroll book's GUID is not a registered synthetic value, so it is read from the
+    // capture's first row and not written here.
+    let text = match text.split_once("<GUID TYPE=\"String\">") {
+        Some((_, row_guid)) if kind == "cost_centres_payroll" => {
+            text.replace(&row_guid[..36], GUID)
+        }
+        _ => text,
+    };
+    text.replace("ddf3a557-704c-4f61-ae8d-46a3380062a1", GUID)
         .replace(CAPTURE_GUID, GUID)
         .replace("7c0de000-0000-4000-8000-0000000000a1", GUID)
         .replace("de2e15f2-6d42-4715-b6e7-b7a95a68abe8", GUID)
@@ -503,6 +520,21 @@ fn the_tool_definition_admits_only_the_eight_kinds_and_states_the_size_limits() 
         "godown, stock-group, stock-item, cost-centre and cost-category names, their parents and a cost centre's category are masked"
     ));
     assert!(description.contains("configuration labels, not counterparties"));
+    // The payroll mark: what `yes` was seen on, that the two are not told apart, and that
+    // employee names are to be expected. An unsent mark has its own word.
+    for (place, text, apart) in [
+        ("the tool text", description, "not told apart here"),
+        ("README", flat.as_str(), "does not say which a row is"),
+    ] {
+        for said in [
+            "`not_stated` when Tally sent none",
+            "`yes` was seen on one employee and",
+            "xpect employee names in the answer",
+            apart,
+        ] {
+            assert!(text.contains(said), "{place}: {said}");
+        }
+    }
     assert!(description.contains("masters_voucher_types_empty"));
     // The series-level numbering, its refusals and what was measured.
     assert!(description.contains("`series_numbering`"));
@@ -970,6 +1002,10 @@ async fn cost_centres_read_end_to_end_with_their_category_although_the_setting_i
     let assembly = rows.iter().find(|row| row["name"] == "Assembly").unwrap();
     assert_eq!(assembly["category"], "Business Line");
     assert_eq!(assembly["parent"], "&#4; Primary");
+    // This book was read without the payroll field: its rows say so, and none says "no".
+    for row in rows {
+        assert_eq!(row["for_payroll"], "not_stated", "{row}");
+    }
     assert!(page["limitations"]
         .as_array()
         .unwrap()
@@ -1156,6 +1192,124 @@ async fn refused_cause(kind: &str, answer: String) -> (String, usize) {
         error(&refused)["cause"].as_str().unwrap().to_string(),
         one.requests(),
     )
+}
+
+#[tokio::test]
+async fn each_cost_centre_says_whether_tally_marks_it_as_payroll() {
+    for (book, expected) in [
+        (
+            "cost_centres_payroll",
+            vec![("BFL EMPLOYEE ONE", "yes"), ("BFL STAFF", "yes")],
+        ),
+        (
+            "cost_centres_not_payroll",
+            vec![
+                ("CK North", "no"),
+                ("CK North East", "no"),
+                ("CK Retail", "no"),
+                ("CK South", "no"),
+            ],
+        ),
+    ] {
+        let one = OneServer::spawn(first_page_plans(capture(book), 14));
+        let response = one.call(args("cost_centres", 0, 500, None)).await;
+        let page = result(&response);
+        let marks = page["masters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| (row["name"].as_str().unwrap(), &row["for_payroll"]))
+            .collect::<Vec<_>>();
+        let expected = expected
+            .into_iter()
+            .map(|(name, mark)| (name, json!(mark)))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            marks,
+            expected
+                .iter()
+                .map(|(name, mark)| (*name, mark))
+                .collect::<Vec<_>>(),
+            "{book}"
+        );
+        let said = page["limitations"].to_string();
+        assert!(
+            said.contains("Expect employee names in this answer"),
+            "{book}"
+        );
+        assert!(said.contains("which is not a `no`"), "{book}");
+        assert_eq!(one.requests(), FIRST_PAGE_REQUESTS, "{book}");
+    }
+}
+
+#[tokio::test]
+async fn one_cost_centre_without_a_payroll_mark_is_not_stated_beside_rows_that_are_no() {
+    let changed = capture("cost_centres_not_payroll").replacen(
+        "<FORPAYROLL TYPE=\"Logical\">No</FORPAYROLL>",
+        "",
+        1,
+    );
+    assert_ne!(changed, capture("cost_centres_not_payroll"));
+    let one = OneServer::spawn(first_page_plans(changed, 14));
+    let response = one.call(args("cost_centres", 0, 500, None)).await;
+    let marks = result(&response)["masters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["for_payroll"].clone())
+        .collect::<Vec<_>>();
+    assert_eq!(marks, ["not_stated", "no", "no", "no"]);
+}
+
+#[tokio::test]
+async fn a_payroll_mark_other_than_yes_or_no_is_refused_through_the_tool() {
+    let changed = capture("cost_centres_payroll").replacen(
+        "<FORPAYROLL TYPE=\"Logical\">Yes</FORPAYROLL>",
+        "<FORPAYROLL TYPE=\"Logical\">Maybe</FORPAYROLL>",
+        1,
+    );
+    assert_ne!(changed, capture("cost_centres_payroll"));
+    let (cause, requests) = refused_cause("cost_centres", changed).await;
+    assert_eq!(cause, "masters_row_field_invalid:for_payroll");
+    assert_eq!(requests, REFUSED_AT_ONCE);
+}
+
+#[tokio::test]
+async fn employee_names_are_masked_under_mask_parties_and_the_payroll_mark_is_not() {
+    let one = OneServer::spawn_with(
+        first_page_plans(capture("cost_centres_payroll"), 14),
+        Redaction::MaskParties,
+    );
+    let response = one.call(args("cost_centres", 0, 500, None)).await;
+    let page = result(&response);
+    assert_eq!(
+        names_and_parents(page),
+        [
+            (mask("BFL EMPLOYEE ONE"), json!(mask("BFL STAFF"))),
+            (mask("BFL STAFF"), json!("&#4; Primary")),
+        ]
+    );
+    for row in page["masters"].as_array().unwrap() {
+        assert_eq!(row["for_payroll"], "yes", "{row}");
+    }
+    assert!(!response.to_string().contains("BFL"));
+}
+
+#[tokio::test]
+async fn no_other_kind_carries_the_payroll_mark() {
+    for kind in ["godowns", "stock_groups", "cost_categories"] {
+        let one = OneServer::spawn(first_page_plans(capture(kind), 14));
+        let response = one.call(args(kind, 0, 500, None)).await;
+        let page = result(&response);
+        assert_ne!(page["total"], 0, "{kind}");
+        for row in page["masters"].as_array().unwrap() {
+            assert!(row.get("for_payroll").is_none(), "{kind}: {row}");
+        }
+        assert!(
+            !page["limitations"].to_string().contains("payroll"),
+            "{kind}"
+        );
+    }
 }
 
 #[tokio::test]

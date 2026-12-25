@@ -386,7 +386,7 @@ fn the_admission_edge_is_the_largest_mark_that_fits_and_the_next_refuses() {
         // 10,200 UTF-16 units against 4,373 measured), so the admitted mark is
         // the lowest of the kinds. The largest AlterID in the capture is 294.
         (NativeMasterKind::StockItems, 489),
-        (NativeMasterKind::CostCentres, 1_037),
+        (NativeMasterKind::CostCentres, 1_030),
         (NativeMasterKind::CostCategories, 1_264),
     ] {
         assert!(sized_before_the_read(kind), "{kind:?}");
@@ -650,7 +650,7 @@ fn counted_kind(kind: NativeMasterKind) -> CountedKind {
         ),
         NativeMasterKind::CostCentres => (
             "COSTCENTRE",
-            1_037,
+            1_030,
             "cost_centre_span",
             "cost_centre_census_slice_invalid",
         ),

@@ -510,7 +510,9 @@ impl HeldGroups {
 /// when a write through this server touches the company, or when the byte cap
 /// evicts them.
 pub(super) struct ListingSnapshot {
-    id: String,
+    /// Set only by [`ListingSnapshots::hold`], and only on a read it keeps: a read over the byte
+    /// cap has none, so no page names a snapshot that a later page could never be served from.
+    id: Option<String>,
     /// The whole observed identity: `extent` carries no company number, the one thing that can
     /// tell apart two companies sharing a GUID (reference §9.11b).
     identity: VerifiedCompanyIdentity,
@@ -546,7 +548,7 @@ impl ListingSnapshot {
             + frame.to_string().len()
             + groups.as_ref().map_or(0, |groups| groups.bytes);
         Self {
-            id: uuid::Uuid::new_v4().to_string(),
+            id: None,
             identity: identity.clone(),
             kind,
             extent,
@@ -577,14 +579,19 @@ impl ListingSnapshot {
         snapshot
     }
 
+    /// Leaves `id` out when nothing is held, so a client has no null to pass
+    /// back as `snapshot_id`, which would be refused.
     pub(super) fn describe(&self, reused: bool) -> Value {
-        json!({
-            "id": self.id,
+        let mut described = json!({
             "master_alter_id": self.extent.master_alter_id_high_water().map(|mark| mark.get()),
             "voucher_alter_id": self.extent.voucher_alter_id_high_water().map(|mark| mark.get()),
             "read_at": self.read_at,
             "reused": reused,
-        })
+        });
+        if let Some(id) = &self.id {
+            described["id"] = json!(id);
+        }
+        described
     }
 }
 
@@ -618,11 +625,12 @@ impl ListingSnapshots {
     }
 
     /// Holds a first page's read, replacing any earlier one for the same
-    /// company and kind, and evicting the oldest until the cap holds.
-    fn hold(&mut self, snapshot: Arc<ListingSnapshot>) {
+    /// company and kind, and evicting the oldest until the cap holds. A read
+    /// over the cap by itself is not held, and comes back without an id.
+    fn hold(&mut self, mut snapshot: ListingSnapshot) -> Arc<ListingSnapshot> {
         self.drop_kind(snapshot.identity.company_guid(), &snapshot.kind);
         if snapshot.bytes > self.max_bytes {
-            return;
+            return Arc::new(snapshot);
         }
         while self.held.iter().map(|held| held.bytes).sum::<usize>() + snapshot.bytes
             > self.max_bytes
@@ -636,7 +644,10 @@ impl ListingSnapshots {
                 .expect("a held snapshot while over the cap");
             self.held.remove(oldest);
         }
-        self.held.push(snapshot);
+        snapshot.id = Some(uuid::Uuid::new_v4().to_string());
+        let snapshot = Arc::new(snapshot);
+        self.held.push(snapshot.clone());
+        snapshot
     }
 
     /// Drops the snapshot of one company and kind, if one is held.
@@ -802,7 +813,7 @@ impl Server {
             .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
             .current(identity, kind);
         match (held, snapshot_id) {
-            (Some(held), Some(id)) if held.id == id => {
+            (Some(held), Some(id)) if held.id.as_deref() == Some(id) => {
                 if held.extent != extent {
                     return Err(snapshot_refusal("book_changed_since_first_page"));
                 }
@@ -814,17 +825,17 @@ impl Server {
         }
     }
 
-    /// Holds a first page's fresh read as its listing's snapshot.
+    /// Holds a first page's fresh read as its listing's snapshot, unless it is
+    /// over the byte cap: its later pages then read afresh.
     pub(super) fn hold_listing(
         &self,
         snapshot: ListingSnapshot,
     ) -> Result<Arc<ListingSnapshot>, ToolFailure> {
-        let snapshot = Arc::new(snapshot);
-        self.listings
+        Ok(self
+            .listings
             .lock()
             .map_err(|_| ListingSnapshotCode::StoreUnavailable)?
-            .hold(snapshot.clone());
-        Ok(snapshot)
+            .hold(snapshot))
     }
 
     /// Drops the held snapshot of one listing. A read that may end without

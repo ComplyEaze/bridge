@@ -11127,3 +11127,6 @@ async fn a_batch_whose_check_record_is_lost_after_its_step_keeps_a_pending_step_
 
 #[path = "agent_import_purchase_e2e_tests.rs"]
 mod purchase_e2e_tests;
+
+#[path = "agent_import_changed_company_e2e_tests.rs"]
+mod changed_company_e2e_tests;

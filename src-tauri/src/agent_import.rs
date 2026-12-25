@@ -41,6 +41,8 @@ mod cancel;
 mod cash_bank;
 #[path = "agent_cash_projection.rs"]
 mod cash_projection;
+#[path = "agent_import_changed_company.rs"]
+pub(in crate::agent) mod changed_company;
 use cash_bank::{CashBankState, LegRequirement, ObservedMasters};
 #[path = "agent_import_identity.rs"]
 mod identity;
@@ -2729,9 +2731,11 @@ impl Server {
         let mut accumulated =
             combine_evidence(opening_mode.evidence.clone(), identity_evidence.clone());
         let result: Result<ToolOutcome, ToolFailure> = async {
-            if line.company.as_ref() != Some(&import_company_tuple(&company)?) {
-                return Err("company_identity_mismatch".to_string().into());
-            }
+            changed_company::refuse_changed_company(
+                line.company.as_ref(),
+                &import_company_tuple(&company)?,
+                dispatched,
+            )?;
             let window = (&line.date_from, &line.date_to);
             let observed_read = self
                 .read_verification_window(

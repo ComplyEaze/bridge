@@ -961,9 +961,12 @@ impl Server {
             .map_err(|error| error.to_string())?;
             let (company, identity, identity_evidence) = self.verified_company(guid).await?;
             accumulated = combine_evidence(accumulated.clone(), identity_evidence);
-            if line.company.as_ref() != Some(&import_company_tuple(&company)?) {
-                return Err("company_identity_mismatch".to_string().into());
-            }
+            // A batch with an attempt on record was reconciled above, not posted.
+            super::changed_company::refuse_changed_company(
+                line.company.as_ref(),
+                &import_company_tuple(&company)?,
+                false,
+            )?;
             validate_dates(&payload, company.books_from.as_deref())?;
             let (catalogue, catalogue_identities, ledger_catalogue_request, evidence) = self
                 .read_import_ledger_catalogue(&identity, &company.name)
@@ -1723,6 +1726,11 @@ impl Server {
                     .read_detail
                     .as_ref()
                     .and_then(|detail| detail.supplier_bills.clone());
+                let company_differs = failure
+                    .read_detail
+                    .as_ref()
+                    .map(|detail| detail.company_differs.clone())
+                    .unwrap_or_default();
                 let mut outcome = post_failure_outcome(
                     batch_id,
                     guid,
@@ -1745,6 +1753,14 @@ impl Server {
                     if self.settings.max_bytes >= crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET {
                         outcome.payload["result"]["error"]["detail"] = json!(detail);
                     }
+                }
+                // Which of the batch's recorded company fields differ (#2776),
+                // under the key verify_import's refusal gives them.
+                if !company_differs.is_empty()
+                    && self.settings.max_bytes >= crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET
+                {
+                    outcome.payload["result"]["error"]["company_differs"] =
+                        crate::agent::company_differs_value(&company_differs);
                 }
                 // A second journal (#2233) refuses every post from this copy, so the
                 // message says what to do next, by what the check found, rather than

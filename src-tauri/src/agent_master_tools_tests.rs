@@ -1531,7 +1531,9 @@ async fn a_sent_batch_whose_company_was_renamed_is_not_read_back() {
     ]))
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let server = server_at(simulator.address(), directory.path());
+    // The smallest limit that carries these details: the whole answer fits it.
+    let floor = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
+    let server = server_capped(simulator.address(), directory.path(), floor);
     let sent_batch = dispatched_batch_in(directory.path(), LEDGER, GUID);
     let before = journal_bytes(directory.path());
     let response = posting(
@@ -1569,7 +1571,7 @@ async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity
     let expected_reads = plans.len();
     let simulator = SequenceSimulator::spawn(with_sentinel(plans)).unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let server = server_at(simulator.address(), directory.path());
+    let mut server = server_at(simulator.address(), directory.path());
     let (batch, args) = saved_batch(&server, LEDGER);
     let scripted = ScriptedApproval::held();
     let pending = posting(
@@ -1585,6 +1587,8 @@ async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity
     scripted.answer(true);
     until_answered(&server, &batch.batch_id).await;
     assert!(server.post_approvals.holds(&batch.batch_id));
+    // The smallest limit that carries these details: the whole answer fits it.
+    server.settings.max_bytes = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
     let refused = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
     let observed = sent(simulator);
     assert_eq!(

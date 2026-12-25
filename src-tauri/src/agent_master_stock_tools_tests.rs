@@ -972,7 +972,9 @@ mod post {
     /// what differs and the next step.
     #[tokio::test]
     async fn a_caller_is_told_what_differs_and_what_to_do_next() {
-        let run = posting(identity_answers(false), Redaction::None);
+        let mut run = posting(identity_answers(false), Redaction::None);
+        // The smallest limit that carries these details: the whole answer fits it.
+        run.server.settings.max_bytes = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
         let batch = hand_edited(&shape_batch(A, &run.origin), |line| {
             line["company"]["number"] = json!("999999");
             line["company"]["books_from"] = json!("19990401");
@@ -1001,14 +1003,19 @@ mod post {
     /// the step of a recorded send, names what differs, and reads nothing back.
     #[tokio::test]
     async fn a_sent_batch_of_another_company_names_what_differs() {
-        let run = posting(identity_answers(false), Redaction::None);
+        let mut run = posting(identity_answers(false), Redaction::None);
+        // The smallest limit that carries these details: the whole answer fits it.
+        run.server.settings.max_bytes = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
         let batch = hand_edited(&shape_batch(A, &run.origin), |line| {
             line["company"]["name"] = json!("Another Company");
         });
         record(run.dir(), &batch);
         dispatch_open(run.dir(), &batch).await;
-        let outcome = run.post(&ScriptedApproval::approving(), id(A)).await;
-        let result = outcome.expect("the answer").payload["result"].clone();
+        let call = (run.server).call_tool("post_stock_item", json!({"batch_id": id(A)}));
+        let response = SCRIPTED_APPROVAL
+            .scope(ScriptedApproval::approving(), call)
+            .await;
+        let result = &response["structuredContent"]["result"];
         assert_eq!(result["attempt_recorded"], true, "{result}");
         assert_eq!(result["verification"]["attempted"], false);
         let error = &result["error"];

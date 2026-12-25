@@ -349,6 +349,8 @@ mod post {
     use super::super::super::super::master_review::tests::{
         approved_shown_for, approved_stock_item_for, stock_approvals, taken_stock_approval,
     };
+    use super::super::super::tests::as_sent_to_the_caller;
+    use super::super::super::{empty_evidence, CompanyField, MASTER_COMPANY_CHANGED};
     use super::*;
     use crate::tally::approved_import::test_seam::{ScriptedApproval, SCRIPTED_APPROVAL};
     use std::time::Duration;
@@ -984,6 +986,7 @@ mod post {
         let response = SCRIPTED_APPROVAL
             .scope(ScriptedApproval::approving(), call)
             .await;
+        let response = as_sent_to_the_caller(response);
         let error = &response["structuredContent"]["result"]["error"];
         assert_eq!(error["code"], "company_identity_mismatch", "{response}");
         assert_eq!(error["cause"], "master_company_changed");
@@ -1015,6 +1018,7 @@ mod post {
         let response = SCRIPTED_APPROVAL
             .scope(ScriptedApproval::approving(), call)
             .await;
+        let response = as_sent_to_the_caller(response);
         let result = &response["structuredContent"]["result"];
         assert_eq!(result["attempt_recorded"], true, "{result}");
         assert_eq!(result["verification"]["attempted"], false);
@@ -1025,6 +1029,32 @@ mod post {
         assert_eq!(error.get("cause"), None, "{error}");
         assert_eq!(run.records(), ["master_batch", "master_dispatch_intent"]);
         assert_eq!(sent(&run.finish()), IDENTITY_READ);
+    }
+
+    /// Whether a send is recorded or not known, a changed company adds what
+    /// differs and nothing else: no cause, and the step of that state.
+    #[test]
+    fn a_changed_company_adds_only_what_differs_to_a_stock_send() {
+        for attempted in [Some(true), None] {
+            let mut failure = ToolFailure::from(MasterPostCode::CompanyIdentityMismatch);
+            failure.cause = Some(MASTER_COMPANY_CHANGED);
+            let failure = failure.with_company_differs(vec![CompanyField::Name]);
+            let outcome =
+                stock_sent_after(id(A), STOCK_GUID, empty_evidence(), &failure, attempted);
+            let mut error = outcome.payload["result"]["error"].clone();
+            let differs = error.as_object_mut().unwrap().remove("company_differs");
+            assert_eq!(differs, Some(json!(["name"])), "{attempted:?}");
+            let plain = stock_sent(
+                id(A),
+                STOCK_GUID,
+                empty_evidence(),
+                &failure.code,
+                attempted,
+            );
+            assert_eq!(error, plain.payload["result"]["error"], "{attempted:?}");
+            assert_eq!(error["next_step"], STOCK_NEXT_STEP, "{attempted:?}");
+            assert_eq!(error.get("cause"), None, "{attempted:?}");
+        }
     }
 
     /// The name appears in the book between the ask and the dispatch: the

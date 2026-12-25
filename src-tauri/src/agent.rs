@@ -938,6 +938,37 @@ struct ReadDetail {
     /// The days a window asked for against the most days the tool reads:
     /// two numbers, for a refusal that named the limit only in a schema.
     window_days: Option<(i64, i64)>,
+    /// Which recorded details of a saved batch's company differ from the company
+    /// verified now (#2776). Names of fields, never their values.
+    company_differs: Vec<CompanyField>,
+}
+
+/// A detail of the company a saved batch was built for (#2776).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CompanyField {
+    Name,
+    Guid,
+    CompanyNumber,
+    BooksFrom,
+}
+
+impl CompanyField {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Guid => "guid",
+            Self::CompanyNumber => "company_number",
+            Self::BooksFrom => "books_from",
+        }
+    }
+}
+
+/// `error.company_differs`, as every refusal that carries it writes it.
+fn company_differs_value(fields: &[CompanyField]) -> Value {
+    json!(fields
+        .iter()
+        .map(|field| field.as_str())
+        .collect::<Vec<_>>())
 }
 
 /// See [`ReadDetail::window_scope`]: whether the refusal is that of the read by the party's ledger
@@ -1003,6 +1034,14 @@ impl ToolFailure {
         self.read_detail
             .get_or_insert_with(Box::default)
             .window_days = Some((asked, at_most));
+        self
+    }
+
+    /// A saved batch refused because its company's recorded details changed: which ones.
+    fn with_company_differs(mut self, fields: Vec<CompanyField>) -> Self {
+        self.read_detail
+            .get_or_insert_with(Box::default)
+            .company_differs = fields;
         self
     }
 
@@ -1540,6 +1579,35 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              returned, and this answer is that one, returned once. Nothing was sent. If the \
              person still wants it, call the same tool again with the same batch_id: that call \
              asks them again in a new approval box.",
+        ),
+        // The three causes of a saved batch's `company_identity_mismatch` (#2776). The code
+        // itself has no step: the ledger and stock item tools raise it too.
+        agent_import::changed_company::SENT_BATCH_COMPANY_CHANGED => Some(
+            "The company open in Tally is not the one this batch was built for, or its details \
+             have changed since: company_differs names what differs. This batch already went to \
+             Tally, or may have, so do not build it again: that could enter the vouchers twice. \
+             After a year-end split, two books share one company GUID. If the book this batch was \
+             built for is another one, ask the person to open that book in Tally, with the other \
+             closed, then call verify_import with this same batch_id. If it is the same book with \
+             a changed detail, ComplyEaze Bridge cannot check this batch while that detail \
+             differs: ask the person to look for its vouchers in Tally by date and amount.",
+        ),
+        agent_import::changed_company::UNSENT_BATCH_COMPANY_CHANGED => Some(
+            "The company open in Tally is not the one this batch was built for, or its details \
+             have changed since: company_differs names what differs. ComplyEaze Bridge has no \
+             record of sending this batch, but a person may have imported its file in Tally. \
+             After a year-end split, two books share one company GUID. If the book this batch was \
+             built for is another one, ask the person to open that book in Tally, with the other \
+             closed, then call the same tool again with this batch_id. If it is the same book \
+             with a changed detail, this batch cannot be used while that detail differs: ask the \
+             person to check in Tally that its vouchers are not there, and only then build a new \
+             batch.",
+        ),
+        agent_import::changed_company::BATCH_COMPANY_NOT_RECORDED => Some(
+            "This batch was saved without its company's details, so ComplyEaze Bridge cannot \
+             match it to any open book, and trying again gives the same refusal. Do not build it \
+             again: that could enter the vouchers twice. Ask the person to look for its vouchers \
+             in Tally by date and amount and to decide what to do.",
         ),
         // Only `derive_statements` raises it, under `profit_and_loss` and `balance_sheet`.
         "statement_trial_balance_row_inconsistent" => Some(
@@ -3791,6 +3859,7 @@ impl Server {
                     failed_request,
                     set_aside,
                     window_days,
+                    company_differs,
                 ) = read_detail
                     .map(|detail| {
                         (
@@ -3803,6 +3872,7 @@ impl Server {
                             detail.failed_request,
                             detail.set_aside,
                             detail.window_days,
+                            detail.company_differs,
                         )
                     })
                     .unwrap_or_default();
@@ -3810,6 +3880,11 @@ impl Server {
                     if self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET {
                         error["window_days"] = json!({"asked": asked, "at_most": at_most});
                     }
+                }
+                if !company_differs.is_empty()
+                    && self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET
+                {
+                    error["company_differs"] = company_differs_value(&company_differs);
                 }
                 if let Some((ledger, rule)) = set_aside {
                     if self.settings.max_bytes >= REMEDIATION_MIN_RESPONSE_BUDGET {

@@ -990,8 +990,8 @@ mod post {
             json!(["company_number", "books_from"])
         );
         assert_eq!(
-            error["remediation"].as_str(),
-            crate::agent::refusal_remediation("master_company_changed")
+            error["remediation"],
+            crate::agent::refusal_remediation("master_company_changed").unwrap()
         );
         assert_eq!(run.records(), ["master_batch"]);
         assert_eq!(sent(&run.finish()), IDENTITY_READ);

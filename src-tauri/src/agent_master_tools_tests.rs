@@ -1600,8 +1600,8 @@ async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity
     assert_eq!(error["cause"], "master_company_changed", "{refused}");
     assert_eq!(error["company_differs"], json!(["name"]));
     assert_eq!(
-        error["next_step"].as_str(),
-        crate::agent::refusal_remediation("master_company_changed")
+        error["next_step"],
+        crate::agent::refusal_remediation("master_company_changed").unwrap()
     );
     assert_eq!(scripted.masters().len(), 1, "one dialog, asked once");
     assert!(
@@ -1635,7 +1635,8 @@ fn each_changed_company_detail_is_named() {
             .collect()
     };
     assert!(named(&stored).is_empty());
-    let edits: [(&str, fn(&mut MasterCompany)); 4] = [
+    type Edit = fn(&mut MasterCompany);
+    let edits: [(&str, Edit); 4] = [
         ("name", |company| company.name.push('x')),
         ("guid", |company| company.guid.push('x')),
         ("company_number", |company| company.number.push('1')),
@@ -1690,8 +1691,8 @@ fn a_changed_company_is_named_from_the_step_budget_up() {
     assert_eq!(shown(&at), json!({"company_differs": ["name"]}));
 }
 
-/// The step says what is known of a send, sends a person to the right book
-/// first, and speaks of no voucher.
+/// The step says what is known of a send, how to open the right book and when a
+/// new batch may be prepared, and speaks of no voucher.
 #[test]
 fn the_changed_company_step_is_worded_for_a_ledger_or_stock_item_batch() {
     let step = crate::agent::refusal_remediation(MASTER_COMPANY_CHANGED).unwrap();
@@ -5331,11 +5332,12 @@ fn the_busy_tally_step_is_given_only_when_nothing_was_sent() {
     assert_eq!(not_known["next_step"], NEXT_SEND_NOT_KNOWN);
 }
 
-/// Only the kept cause puts its step before the master tool's own (#2516). A
-/// refusal with any other cause that has a step of its own keeps the master
-/// step, so a later cause cannot change a master answer's step.
+/// Only the kept cause (#2516) and a changed company's (#2779) put their step
+/// before the master tool's own. A refusal with any other cause that has a step
+/// of its own keeps the master step, so a later cause cannot change a master
+/// answer's step.
 #[test]
-fn only_the_kept_cause_takes_the_place_of_the_master_step() {
+fn only_the_two_named_causes_take_the_place_of_the_master_step() {
     let next_step = |cause: &'static str| {
         let mut failure = ToolFailure::from("master_approval_declined".to_string());
         failure.cause = Some(cause);
@@ -5350,10 +5352,42 @@ fn only_the_kept_cause_takes_the_place_of_the_master_step() {
         next_step(other),
         master_next_step("master_approval_declined").unwrap()
     );
-    assert_eq!(
-        next_step(crate::agent::APPROVAL_ANSWERED_EARLIER),
-        crate::agent::refusal_remediation(crate::agent::APPROVAL_ANSWERED_EARLIER).unwrap()
-    );
+    for named in [
+        crate::agent::APPROVAL_ANSWERED_EARLIER,
+        MASTER_COMPANY_CHANGED,
+    ] {
+        assert_eq!(
+            next_step(named),
+            crate::agent::refusal_remediation(named).unwrap()
+        );
+    }
+}
+
+/// The changed company's step says no send is recorded and allows a new batch,
+/// so it is given only then. With a send recorded, or that not known, the step
+/// of that state stays, and what differs is still named.
+#[test]
+fn a_changed_company_never_replaces_the_step_of_a_send() {
+    let error = |attempted: Option<bool>| {
+        let mut failure = ToolFailure::from(MasterPostCode::CompanyIdentityMismatch);
+        failure.cause = Some(MASTER_COMPANY_CHANGED);
+        let failure = failure.with_company_differs(vec![CompanyField::Name]);
+        let outcome =
+            master_failure_outcome("bridge-batch", GUID, failure, empty_evidence(), attempted);
+        outcome.payload["result"]["error"].clone()
+    };
+    for (attempted, step) in [
+        (
+            Some(false),
+            crate::agent::refusal_remediation(MASTER_COMPANY_CHANGED).unwrap(),
+        ),
+        (Some(true), NEXT_UNCONFIRMED),
+        (None, NEXT_SEND_NOT_KNOWN),
+    ] {
+        let error = error(attempted);
+        assert_eq!(error["next_step"], step, "{attempted:?}");
+        assert_eq!(error["company_differs"], json!(["name"]), "{attempted:?}");
+    }
 }
 
 /// `tools/call post_ledger_creates` runs the master post, not the voucher

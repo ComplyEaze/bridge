@@ -5379,6 +5379,23 @@ fn only_the_two_named_causes_take_the_place_of_the_master_step() {
     }
 }
 
+/// Only a changed company's cause depends on whether a send is recorded. Any
+/// other named cause is given in all three states.
+#[test]
+fn any_other_named_cause_is_given_whatever_was_sent() {
+    let other = "statement_trial_balance_row_inconsistent";
+    for attempted in [Some(false), Some(true), None] {
+        let mut failure = ToolFailure::from("master_approval_declined".to_string());
+        failure.cause = Some(other);
+        let outcome =
+            master_failure_outcome("bridge-batch", GUID, failure, empty_evidence(), attempted);
+        assert_eq!(
+            outcome.payload["result"]["error"]["cause"], other,
+            "{attempted:?}"
+        );
+    }
+}
+
 /// The changed company's step says no send is recorded and allows a new batch,
 /// so it is given only then. With a send recorded, or that not known, the step
 /// of that state stays, no cause is given, and what differs is still named.

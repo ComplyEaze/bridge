@@ -530,6 +530,9 @@ base revision.
 <a id="12a35-payroll-price-list-and-bill-of-materials-field-names-on-master-collection-reads-of-two-synthetic-books-partial"></a>
 
 [12a.35 Payroll, price-list and bill-of-materials field names on master collection reads of two synthetic books (PARTIAL)](./TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md#12a35-payroll-price-list-and-bill-of-materials-field-names-on-master-collection-reads-of-two-synthetic-books-partial)
+<a id="12a36-payroll-price-list-and-bill-of-materials-data-on-master-collection-reads-of-one-synthetic-book-partial"></a>
+
+[12a.36 Payroll, price-list and bill-of-materials data on master collection reads of one synthetic book (PARTIAL)](./TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md#12a36-payroll-price-list-and-bill-of-materials-data-on-master-collection-reads-of-one-synthetic-book-partial)
 <a id="13-open-questions"></a>
 
 [13. Open questions](./TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md#13-open-questions)

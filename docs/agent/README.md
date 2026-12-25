@@ -510,8 +510,8 @@ and a cost centre's category are masked, as godown, stock-group and stock-item n
 ("Cost-centre allocations in voucher reads" below), not by this tool.
 
 Each cost centre says in `for_payroll` whether Tally marks it as payroll: `yes`, `no`, or
-`not_stated` when Tally sent none for that row, which is not a `no`. Any other value on one row
-refuses the whole list, as `masters_row_field_invalid:for_payroll`. Payroll employees and
+`not_stated` when Tally sent none for that row, which is not a `no`. Any other value on one row,
+an empty one included, refuses the whole list, as `masters_row_field_invalid:for_payroll`. Payroll employees and
 employee groups are cost centres in Tally: `yes` was seen on one employee and on its group.
 Bridge does not say which a row is, and whether Tally marks anything else `yes` is not measured.
 Expect employee names in the answer (masked under `mask_parties`, as every cost centre's name
@@ -519,7 +519,8 @@ is). PARTIAL: the mark was measured on two synthetic books on TallyPrime 7.2, by
 and then by this tool (22 December 2026), each value matched by GUID. One held an employee group
 and its employee, both `yes`; the other held four centres, all `no`. No row without the mark was
 seen there, and the three books named as evidence for the row shape below were read without
-asking for it (protocol reference §12a.35 and §12a.36).
+asking for it (protocol reference §12a.35 and §12a.36). The run by this tool is in
+`lab/2026-12-22-masters-spans` (commit `15c8d64c6`), folder `cap1224`.
 
 A `stock_items` row carries the item's own dated `hsn` and `gst` lists, each as Tally
 sent it, and `inherited_from_group_or_company: not_read`. Each list is an `observation`:

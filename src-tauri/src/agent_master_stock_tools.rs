@@ -49,7 +49,7 @@ use super::*;
 use crate::agent::failure_code::{
     create_render_refusal_code, draft_refusal_code, item_name_refusal_code, not_goods_refusal_code,
     sibling_refusal_code, stock_item_catalogue_refusal_code, FailureCode, ImportApprovalCode,
-    ImportFileCode, ImportPostCode, MasterLedgerCode, MasterPostCode, StockItemCreateCode,
+    ImportFileCode, ImportPostCode, MasterLedgerCode, StockItemCreateCode,
 };
 use crate::tally::agent_read_request::AgentReadRequest;
 use crate::tally::approved_import::ApprovedImport;
@@ -240,9 +240,7 @@ impl Server {
             };
             let (company, identity, identity_evidence) = self.verified_company(&guid).await?;
             accumulated = combine_evidence(accumulated.clone(), identity_evidence);
-            if !same_company(&company.name, &identity, batch.company()) {
-                return Err(MasterPostCode::CompanyIdentityMismatch.into());
-            }
+            self.refuse_changed_master_company(&company.name, &identity, batch.company())?;
             // The stored line was admitted only if it rebuilds.
             let stored = (batch.stored_writes()).map_err(|_| ImportPostCode::BatchChanged)?;
             let origin = self.master_preview_origin()?;
@@ -366,11 +364,11 @@ impl Server {
         let journal = self.read_kind_journal_shared(read_stock_item_journal).ok();
         match journal.map(|journal| journal.dispatched(batch_id)) {
             Some(false) => Err(failure),
-            attempted => Ok(Pass::Done(stock_sent(
+            attempted => Ok(Pass::Done(stock_sent_after(
                 batch_id,
                 &guid,
                 accumulated,
-                &failure.code,
+                &failure,
                 attempted,
             ))),
         }
@@ -488,13 +486,19 @@ impl Server {
         let identity = match self.verified_company(guid).await {
             Ok((company, identity, identity_evidence)) => {
                 evidence = combine_evidence(evidence.clone(), identity_evidence);
-                if !same_company(&company.name, &identity, state.batch.company()) {
-                    let code = MasterPostCode::CompanyIdentityMismatch.as_str();
-                    return stock_sent(batch_id, guid, evidence, code, Some(true));
+                let company = self.refuse_changed_master_company(
+                    &company.name,
+                    &identity,
+                    state.batch.company(),
+                );
+                if let Err(failure) = company {
+                    return stock_sent_after(batch_id, guid, evidence, &failure, Some(true));
                 }
                 identity
             }
-            Err(failure) => return stock_sent(batch_id, guid, evidence, &failure.code, Some(true)),
+            Err(failure) => {
+                return stock_sent_after(batch_id, guid, evidence, &failure, Some(true))
+            }
         };
         let verified = self.verify_stock_batch(journal, state, &identity, &Answer::Later, None);
         ToolOutcome {
@@ -717,6 +721,20 @@ fn stock_sent(
         company_guid: Some(guid.to_string()),
         truncated: false,
     }
+}
+
+/// [`stock_sent`] where `failure` stopped this call: with the company details that differ, when
+/// that is what stopped it.
+fn stock_sent_after(
+    batch_id: &str,
+    guid: &str,
+    evidence: Evidence,
+    failure: &ToolFailure,
+    attempted: Option<bool>,
+) -> ToolOutcome {
+    let mut outcome = stock_sent(batch_id, guid, evidence, &failure.code, attempted);
+    show_company_differs(&mut outcome.payload["result"]["error"], failure);
+    outcome
 }
 
 /// The answer to a stock item refused before the ask by what `view` shows of

@@ -1548,7 +1548,10 @@ async fn a_sent_batch_whose_company_was_renamed_is_not_read_back() {
     assert_eq!(answered["state"], "reconciliation_required", "{response}");
     assert_eq!(
         answered["verification"],
-        json!({"attempted": false, "error": {"code": "company_identity_mismatch"}})
+        json!({"attempted": false, "error": {
+            "code": "company_identity_mismatch",
+            "company_differs": ["name"],
+        }})
     );
     assert_eq!(answered["next_step"], verify::NEXT_LOAD_SAME_COMPANIES);
     assert_eq!(journal_bytes(directory.path()), before);
@@ -1593,6 +1596,13 @@ async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity
     assert_eq!(answered["attempt_recorded"], false);
     assert_eq!(answered["dispatch"]["state"], "not_dispatched");
     assert_eq!(answered["dispatch"]["resent"], false);
+    let error = &answered["error"];
+    assert_eq!(error["cause"], "master_company_changed", "{refused}");
+    assert_eq!(error["company_differs"], json!(["name"]));
+    assert_eq!(
+        error["next_step"].as_str(),
+        crate::agent::refusal_remediation("master_company_changed")
+    );
     assert_eq!(scripted.masters().len(), 1, "one dialog, asked once");
     assert!(
         !server.post_approvals.holds(&batch.batch_id),
@@ -1605,6 +1615,95 @@ async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity
     );
     assert!(!create_was_sent(&observed, &expected_request()));
     assert_eq!(record_types(directory.path()), ["master_batch"]);
+}
+
+/// Each detail of the recorded company is named when it alone differs, all of
+/// them in one order when all do, and the letter case of a GUID is no difference.
+#[test]
+fn each_changed_company_detail_is_named() {
+    let identity = identity();
+    let stored = MasterCompany {
+        guid: identity.company_guid().to_string(),
+        name: COMPANY.to_string(),
+        number: identity.company_number().to_string(),
+        books_from: identity.books_from_yyyymmdd().to_string(),
+    };
+    let named = |stored: &MasterCompany| -> Vec<&str> {
+        changed_company_fields(COMPANY, &identity, stored)
+            .into_iter()
+            .map(CompanyField::as_str)
+            .collect()
+    };
+    assert!(named(&stored).is_empty());
+    let edits: [(&str, fn(&mut MasterCompany)); 4] = [
+        ("name", |company| company.name.push('x')),
+        ("guid", |company| company.guid.push('x')),
+        ("company_number", |company| company.number.push('1')),
+        ("books_from", |company| company.books_from.push('1')),
+    ];
+    let mut all = stored.clone();
+    for (field, edit) in edits {
+        let mut one = stored.clone();
+        edit(&mut one);
+        assert_eq!(named(&one), [field]);
+        edit(&mut all);
+    }
+    assert_eq!(named(&all), edits.map(|(field, _)| field));
+    let mut upper = stored.clone();
+    upper.guid = upper.guid.to_uppercase();
+    assert_ne!(upper.guid, stored.guid);
+    assert!(named(&upper).is_empty());
+}
+
+/// Below the smallest limit that carries a step, the refusal of a ledger or
+/// stock item batch keeps its code and drops the cause and what differs; at it,
+/// both are there.
+#[test]
+fn a_changed_company_is_named_from_the_step_budget_up() {
+    let directory = tempfile::tempdir().unwrap();
+    let floor = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
+    let identity = identity();
+    let stored = MasterCompany {
+        guid: identity.company_guid().to_string(),
+        name: "Synthetic Other Lab".to_string(),
+        number: identity.company_number().to_string(),
+        books_from: identity.books_from_yyyymmdd().to_string(),
+    };
+    let refused = |max_bytes| {
+        server_capped(([127, 0, 0, 1], 9).into(), directory.path(), max_bytes)
+            .refuse_changed_master_company(COMPANY, &identity, &stored)
+            .err()
+            .unwrap()
+    };
+    let shown = |failure: &ToolFailure| {
+        let mut error = json!({});
+        show_company_differs(&mut error, failure);
+        error
+    };
+    let below = refused(floor - 1);
+    assert_eq!(below.code, "company_identity_mismatch");
+    assert_eq!(below.cause, None);
+    assert_eq!(shown(&below), json!({}));
+    let at = refused(floor);
+    assert_eq!(at.code, "company_identity_mismatch");
+    assert_eq!(at.cause, Some(MASTER_COMPANY_CHANGED));
+    assert_eq!(shown(&at), json!({"company_differs": ["name"]}));
+}
+
+/// The step says what is known of a send, sends a person to the right book
+/// first, and speaks of no voucher.
+#[test]
+fn the_changed_company_step_is_worded_for_a_ledger_or_stock_item_batch() {
+    let step = crate::agent::refusal_remediation(MASTER_COMPANY_CHANGED).unwrap();
+    for said in [
+        "has no record of sending this batch",
+        "company_differs names what differs",
+        "open that book in Tally",
+        "ask the person whether the open book is the right one, and only then prepare a new batch",
+    ] {
+        assert!(step.contains(said), "{said}: {step}");
+    }
+    assert!(!step.contains("voucher"), "{step}");
 }
 
 /// One row of the table of next steps: the step a path gives, the one it should

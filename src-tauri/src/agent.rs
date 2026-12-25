@@ -1580,8 +1580,9 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              person still wants it, call the same tool again with the same batch_id: that call \
              asks them again in a new approval box.",
         ),
-        // The three causes of a saved batch's `company_identity_mismatch` (#2776). The code
-        // itself has no step: the ledger and stock item tools raise it too.
+        // The causes of a saved batch's `company_identity_mismatch`: three of a voucher batch
+        // (#2776), then the one of a ledger or stock item batch (#2779). The code itself has no
+        // step.
         agent_import::changed_company::SENT_BATCH_COMPANY_CHANGED => Some(
             "The company open in Tally is not the one this batch was built for, or its details \
              have changed since: company_differs names what differs. This batch already went to \
@@ -1608,6 +1609,17 @@ fn refusal_remediation(code: &str) -> Option<&'static str> {
              match it to any open book, and trying again gives the same refusal. Do not build it \
              again: that could enter the vouchers twice. Ask the person to look for its vouchers \
              in Tally by date and amount and to decide what to do.",
+        ),
+        // Shown only where no send is recorded: a batch that was sent has its own next step.
+        agent_import::changed_company::MASTER_COMPANY_CHANGED => Some(
+            "ComplyEaze Bridge has no record of sending this batch. The company open in Tally is \
+             not the one it was prepared for, or its details have changed since: company_differs \
+             names what differs. After a year-end split, two books share one company GUID. If the \
+             book this batch was prepared for is another one, ask the person to open that book in \
+             Tally, with the other closed, then call the same tool again with this batch_id. If \
+             it is the same book with a changed detail, this batch cannot be used while that \
+             detail differs: ask the person whether the open book is the right one, and only then \
+             prepare a new batch.",
         ),
         // Only `derive_statements` raises it, under `profit_and_loss` and `balance_sheet`.
         "statement_trial_balance_row_inconsistent" => Some(

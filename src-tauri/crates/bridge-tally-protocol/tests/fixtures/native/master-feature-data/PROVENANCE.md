@@ -12,7 +12,7 @@ Live captures of six master Collection requests, each with the request that was 
 - **Marks:** the company marks (`ALTMSTID`, `ALTVCHID`, `LASTVOUCHERDATE`) were read before and after these reads and were byte-equal. Those answers, the wide Company and Ledger answers of the same row, and its three plain reads of cost centres, ledgers and stock items are not committed here.
 - **What the captures show:** each answer is `STATUS` 1 with one `COLLECTION` and no `LINEERROR`. The values are in §12a.36.
 - **Not established:** see the last bullet of §12a.36. Every value rests on one row of one kind.
-- **One answer here is parsed by a test in this crate:** `cost-centres-forpayroll.utf16le.xml`, by `src/native_masters_tests.rs`. The same tests compare the request Bridge writes with `cost-centres-forpayroll.request.utf16le.xml`. The others are reference evidence only, named with a stated reason in `tests/captured_parse_record.rs`.
+- **One answer here is parsed by a test in this crate:** `cost-centres-forpayroll.utf16le.xml`, by `src/native_masters_tests.rs`. The same tests compare the request Bridge writes with `cost-centres-forpayroll.request.utf16le.xml`. The other answers are reference evidence only, named with a stated reason in `tests/captured_parse_record.rs`.
 
 | file | bytes | sha256 | content |
 |---|---|---|---|

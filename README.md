@@ -192,8 +192,8 @@ ever saved, edited or deleted in the company, across all its years, so a company
 on hand. Below that, a month of the supplier bill's financial year with more than about 1,000 vouchers is searched for
 a copy of the bill under the supplier's own ledger only. A copy can be missed there, for example one under another
 ledger, and the approval window says so. The Purchase is still refused when such a month cannot be read that way
-either: the answer is too large or too slow, or the supplier's ledger name is one Bridge cannot send in that read
-(one with "&", "/", "-" or the word "and" in it, for example). Four known limits remain:
+either: the answer is too large or too slow, is a failure or fails Bridge's checks, or the supplier's ledger name is
+one Bridge cannot send in that read (one with "&", "/", "-" or the word "and" in it, for example). Four known limits remain:
 
 1. There is no undo. A wrong post must be corrected by hand in Tally.
 2. A company renamed to, or opened under, the target company's name just after Bridge's last check could still receive

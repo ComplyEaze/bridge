@@ -1296,7 +1296,8 @@ fn a_purchase_read_by_its_suppliers_ledger_only_is_built_with_the_month_and_the_
         "another ledger of the same supplier that carries no GSTIN",
         "an earlier one since renamed",
         "possibly booked, never as booked",
-        "not measured on a real Tally",
+        "Whether that read returned every voucher of the ledger is not checked",
+        "measured in one lab run, on one synthetic book",
     ] {
         assert!(
             PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING.contains(said),

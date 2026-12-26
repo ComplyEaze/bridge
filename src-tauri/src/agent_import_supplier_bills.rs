@@ -42,7 +42,8 @@
 //! the supplier's ledger by its party or a leg unless it is cancelled (else Tally did not honour
 //! the ledger), and is a voucher of the month's number read. That the answer holds every voucher
 //! of the supplier's ledger is not controlled: no read the plan makes counts them, so an answer
-//! with no row is believed. The narrower check is not measured on a real Tally.
+//! with no row is believed. The narrower check is PARTIAL: one synthetic book, one supplier, both
+//! copies it found under that supplier's own ledger (protocol reference §9.16).
 use crate::agent::read_profiles::CalendarMonth;
 use crate::agent::voucher_parse::parse_agent_rows;
 use crate::tally::approved_import::SupplierBillSend;

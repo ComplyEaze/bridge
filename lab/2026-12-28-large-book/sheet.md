@@ -43,7 +43,7 @@ On a Mac, `--lib` at `97c0fe1db` gave 5,819 passed, 5 failed, 9 ignored. The fiv
 1. `m0`: `python -I timed.py http://localhost:<port> m0 M-marks.xml`. Record V, M, bytes, sha256.
    - **GATE: V above 30,000 and at most 34,990.** 30,168 and M 211 were read on 5 November; other values inside the gate are not a stop. Outside it: STOP, since the row would prove nothing.
    - Every later comparison is with **this** m0.
-2. LOOK ONLY: F11 (is GST on?) and the list of GST registrations. Record each registration's state, type, GSTIN and effective date. Also record the company's HSN/SAC settings as the screen shows them: classification on or off, which master comes first, and the minimum code length. The build reads all three. Leave without saving. Then `m0c`, EXPECT byte-equal to m0. Which case is it?
+2. LOOK ONLY: F11 (is GST on?) and the list of GST registrations. Record each registration's state, type, GSTIN and effective date. Also record the company's HSN/SAC settings as the screen shows them: classification on or off, which master comes first, the minimum code length, and the date they apply from. The build reads all of these and ignores any row dated after the invoice. Then open the Day Book with its period set to 1-Dec-2026 only and record how many vouchers that day holds (the read-back's load depends on it). Leave every screen without saving, with Ctrl+Q. Then `m0c`, EXPECT byte-equal to m0. Which case is it?
    - **A.** One registration, Rajasthan, Regular, a GSTIN, in force on 1-Dec-2026. Skip LB.4.
    - **B.** GST on, and either no registration, or one with state Not Applicable and no GSTIN (what DENSE had). Do LB.4.
    - **C.** GST off. Do LB.4, turning GST on first.
@@ -71,7 +71,7 @@ Screenshot before saving. Save with Ctrl+A. On DENSE, Tally asked "Effective Dat
 `mkc`: EXPECT V equal to m0's and M above it. A changed V: STOP, then LB.10.
 
 ## LB.5 Five masters, keyed on Tally's screen
-Set the fields named and leave the rest as Tally fills them. Screenshot each before saving. Save with Ctrl+A. Any prompt not named here: press nothing, ask, then LB.10. (On DENSE there was no "Accept ?". Leaving the blank form that follows a save asked "Quit ?": answer Yes.)
+Set the fields named and leave the rest as Tally fills them. **At any "Effective Date" or "Applicable from" prompt, here or in a correction, enter 1-4-2026 and write down the date Tally offered.** Bridge ignores GST and HSN details dated after the invoice (1-Dec-2026), and Tally's own date on this book is later than that. On DENSE the rows were dated from the start of the books. Screenshot each before saving. Save with Ctrl+A. Any prompt not named here: press nothing, ask, then LB.10. (On DENSE there was no "Accept ?". Leaving the blank form that follows a save asked "Quit ?": answer Yes.)
 
 | master | settings |
 |---|---|
@@ -88,7 +88,7 @@ Set the fields named and leave the rest as Tally fills them. Screenshot each bef
 ## LB.6 Read the masters back
 Session `s1b`, stock exe, posting off, new empty `data-s1b`:
 - `masters`, kind `voucher_types`. EXPECT `BRIDGE Sales Manual`: Sales class, manual numbering, duplicates prevented.
-- `ledger_masters`, `group` `Sales Accounts`, `group_scope` `ancestry`, `fields` `compliance`, `include_gst_details` true. EXPECT `BRIDGE Sales Svc 5%`: IGST 5, CGST 2.50, SGST/UTGST 2.50. Without `include_gst_details` no rate is returned. The SAC and type of supply are never in this answer: take them from the full-resolution screen.
+- `ledger_masters`, `group` `Sales Accounts`, `group_scope` `ancestry`, `fields` `compliance`, `include_gst_details` true. EXPECT `BRIDGE Sales Svc 5%`: IGST 5, CGST 2.50, SGST/UTGST 2.50. Without `include_gst_details` no rate is returned. EXPECT `applicable_from` 20260401; any date after 20261201 is a wrong field. The SAC and type of supply are never in this answer: take them from the full-resolution screen.
 - The same for `Duties & Taxes`. EXPECT both tax ledgers, one CGST head, one SGST/UTGST head. Neither the percentage nor the rounding is in this answer (R2).
 - The same for `Sundry Debtors`. EXPECT `BRIDGE Walk-in`, Unregistered, no GSTIN. The bill-wise flag is not in the answer: take it from the screen.
 
@@ -118,7 +118,7 @@ End the session.
 **Do not call `gst_status` or `gst_uncertain_vouchers`.** This row does not test them, and `gst_status` stops at a mark of 25,000.
 
 ## LB.9 After
-`m2`: EXPECT V equal to m0's plus 1, and M equal to the baseline's. On screen, Day Book with its period set to 1-Dec-2026 only: one Sales voucher BR/26-27/0001, 105.00. Record how many vouchers that day holds: the read-back's load depends on it, and nobody has counted it. Screenshot, then Ctrl+Q. Open nothing for alteration.
+`m2`: EXPECT V equal to m0's plus 1, and M equal to the baseline's. On screen, Day Book with its period set to 1-Dec-2026 only: one Sales voucher BR/26-27/0001, 105.00. EXPECT one voucher more than LB.2 counted. Screenshot, then Ctrl+Q. Open nothing for alteration.
 
 ## LB.10 Restore (always, after any write)
 1. End this row's Bridge session. Shut the company. Count the folder.
@@ -143,7 +143,7 @@ At the raised build only (LB.8 step 1). End the session, make the one correction
 `invoice_sales_ledger_hsn_source_not_measured` is a finding about the company's or the ledger's HSN settings, recorded in LB.2: no further call, LB.10. If one correction was already spent in LB.6 on the same master, there is no second.
 
 ## Stop rules
-- **A send that Tally answers too slowly.** Bridge ends one request to Tally at 20 seconds. It shows as `import_dispatch_outcome_unknown` or `invoice_readback_failed` at the post, or a read-failure code at the build. At the post: **never call `post_import` again**; call `verify_import` once with the same company GUID and batch, record it, then LB.10. At the build: record it, then LB.10. This is a result of the row, not a fault in the lab.
+- **A send that Tally answers too slowly.** Bridge ends one request to Tally at 20 seconds. At the post it shows as the error code `import_dispatch_outcome_unknown`, or as `invoice_readback_failed` among the differences of an answer that is not `posted_verified`. At the build it shows as a read-failure code. At the post: **never call `post_import` again**; call `verify_import` once with the same company GUID and batch, record it, then LB.10. At the build: record it, then LB.10. This is a result of the row, not a fault in the lab.
 - `post_queue_read_failed` with cause `request_deadline_exceeded`: a read before the send was too slow and nothing was sent. Record it, take marks (EXPECT the baseline), no further call, LB.10. Also a result.
 - `invoice_book_too_many_vouchers` or `invoice_readback_book_too_large` from the raised build: STOP, then LB.10.
 - A tool call over 10 minutes: press nothing, end nothing, screenshot, ask.

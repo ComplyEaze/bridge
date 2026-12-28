@@ -1,0 +1,41 @@
+{
+ "tool": "build_import_xml",
+ "arguments": {
+  "company_guid": "2ba6df28-d1e3-4e81-b6d2-eb50f0a693ab",
+  "vouchers": [
+   {
+    "bridge_txn_id": "lab-1228-lb-si1",
+    "date": "20270331",
+    "voucher_type": "Sales",
+    "voucher_number": "BR/26-27/0001",
+    "narration": "Lab row LB sales invoice on a large book",
+    "invoice": {
+     "voucher_type_name": "BRIDGE Sales Manual",
+     "place_of_supply": "Rajasthan"
+    },
+    "entries": [
+     {
+      "ledger": "BRIDGE Walk-in",
+      "amount": "105.00",
+      "side": "Dr"
+     },
+     {
+      "ledger": "BRIDGE Sales Svc 5%",
+      "amount": "100.00",
+      "side": "Cr"
+     },
+     {
+      "ledger": "BRIDGE CGST 2.5%",
+      "amount": "2.50",
+      "side": "Cr"
+     },
+     {
+      "ledger": "BRIDGE SGST 2.5%",
+      "amount": "2.50",
+      "side": "Cr"
+     }
+    ]
+   }
+  ]
+ }
+}

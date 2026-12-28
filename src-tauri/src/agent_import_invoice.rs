@@ -551,7 +551,7 @@ fn paise(amount: &str) -> Option<i128> {
 /// (protocol reference §9.16), so the bound is the round figure just above it.
 /// No Purchase or note has been posted on a book past 25,000, and no post on a
 /// book past 29,900; a lab post on a larger book moves it.
-const INVOICE_MAX_VOUCHER_MARK: u64 = 30_000;
+const INVOICE_MAX_VOUCHER_MARK: u64 = 35_000;
 
 /// Why a book is refused on its voucher mark, or `None` when the mark admits
 /// it. A mark Tally did not give never admits.

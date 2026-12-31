@@ -1,3 +1,4 @@
+import React from "react";
 import { Cable, Check } from "lucide-react";
 
 export type TallyReadinessFlowProps = {
@@ -8,12 +9,48 @@ export type TallyReadinessFlowProps = {
   busy: boolean;
   settingsLocked: boolean;
   settingsLockMessage: string | null;
+  /// Text from `buildConnectionSummary`; copied only when the operator selects Copy summary.
+  connectionSummary: string;
   onHostChange: (value: string) => void;
   onPortChange: (value: number) => void;
   onCheck: () => void;
   onOpenCompanies: () => void;
   onOpenOverview: () => void;
 };
+
+// Keep the focused button mounted. A late result, even after the preview
+// changes back to its original text, cannot confirm a different revision.
+function CopySummary({ summary }: { summary: string }) {
+  const [state, setState] = React.useState<"idle" | "copying" | "copied" | "failed">("idle");
+  const revision = React.useRef(0);
+  React.useLayoutEffect(() => {
+    revision.current += 1;
+    setState((current) => current === "copying" ? current : "idle");
+  }, [summary]);
+
+  async function copy() {
+    if (state === "copying") return;
+    const started = revision.current;
+    setState("copying");
+    try {
+      await navigator.clipboard.writeText(summary);
+      setState(started === revision.current ? "copied" : "idle");
+    } catch {
+      setState(started === revision.current ? "failed" : "idle");
+    }
+  }
+  return (
+    <div className="copy-control">
+      <button className="secondary-action" type="button" aria-disabled={state === "copying"} onClick={() => void copy()}>
+        Copy summary
+      </button>
+      <span className={state === "failed" ? "copy-status copy-failed" : "copy-status"} role="status">
+        {state === "failed" ? "Copy failed. Select the text above and copy it manually."
+          : state === "copied" ? "Summary copied." : state === "copying" ? "Copying…" : ""}
+      </span>
+    </div>
+  );
+}
 
 export function TallyReadinessFlow({
   config,
@@ -23,6 +60,7 @@ export function TallyReadinessFlow({
   busy,
   settingsLocked,
   settingsLockMessage,
+  connectionSummary,
   onHostChange,
   onPortChange,
   onCheck,
@@ -67,6 +105,18 @@ export function TallyReadinessFlow({
           )}
         </div>
       </div>
+      <details className="diagnostic-disclosure tally-connection-summary">
+        <summary>Connection summary for support</summary>
+        <p>Review the text before you copy it. Nothing is sent to support.</p>
+        <textarea
+          aria-label="Connection summary text"
+          readOnly
+          rows={connectionSummary.split("\n").length + 1}
+          value={connectionSummary}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+        <CopySummary summary={connectionSummary} />
+      </details>
     </section>
   );
 }

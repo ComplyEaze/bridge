@@ -19,10 +19,12 @@ const SOURCES = [
   "src/OutstandingsEvidencePanel.tsx",
   "src/OutstandingsScreen.tsx",
   "src/SourceDraftScreen.tsx",
+  "src/TallyReadinessFlow.tsx",
   "src/main.tsx",
   "src/outstandings-copy.ts",
   "src/tally-capability-evidence.tsx",
   "src/tally-company-selection.ts",
+  "src/tally-connection-summary.ts",
   "src/tally-error-copy.ts",
 ];
 

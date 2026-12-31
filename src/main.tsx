@@ -45,6 +45,8 @@ import { usePersistedCompanyProfiles } from "./persisted-company-profiles";
 import { useTallyRuntimeSessions } from "./tally-runtime-sessions";
 import { formatIdentifier, formatRuntimeTime } from "./display-format";
 import { type OperatorError, TallyErrorNotice, toErrorMessage, toOperatorError } from "./tally-command-error";
+import { classifyTallyError } from "./tally-error-copy";
+import { buildConnectionSummary } from "./tally-connection-summary";
 import { type CapabilityProfile, CapabilityRows, PACK_LABELS } from "./tally-capability-evidence";
 import {
   type ConnectionStatus,
@@ -167,7 +169,17 @@ function App() {
   } = usePersistedCompanyProfiles(mergePersistedCompanyProfiles);
   const [voucherFrom, setVoucherFrom] = React.useState(currentFinancialYear.from);
   const [voucherTo, setVoucherTo] = React.useState(currentFinancialYear.to);
-  const [companyError, setCompanyError] = React.useState<OperatorError | null>(null);
+  // The same banner also reports fixture operations. Only a setup failure
+  // from the current probe belongs in the connection summary.
+  const [companyNotice, setCompanyNotice] = React.useState<{
+    error: OperatorError;
+    stage?: "verification" | "save" | "cleanup";
+    probe: ConnectionStatus | null;
+  } | null>(null);
+  const companyError = companyNotice?.error ?? null;
+  function setCompanyError(error: OperatorError | null, stage?: NonNullable<typeof companyNotice>["stage"]) {
+    setCompanyNotice(error === null ? null : { error, stage, probe: status });
+  }
   const [childTallyReadCount, setChildTallyReadCount] = React.useState(0);
   const [outstandingsExportNotice, setOutstandingsExportNotice] = React.useState<OutstandingsExportNoticeState | null>(null);
   const [fixtureStatus, setFixtureStatus] = React.useState<TallyWriteFixtureEnrollmentStatus | null>(null);
@@ -715,7 +727,7 @@ function App() {
       }
       void refreshPersistedCompanyProfiles();
     } catch (error) {
-      if (resultsVersion === tallyResultsVersion.current) setCompanyError(toOperatorError(error));
+      if (resultsVersion === tallyResultsVersion.current) setCompanyError(toOperatorError(error), "verification");
     } finally {
       setTallyAction(null);
       void refreshRuntime();
@@ -725,7 +737,7 @@ function App() {
   async function saveReviewedTallySetup() {
     const company = companies.find((candidate) => tallyCompanyKey(candidate) === selectedCompany);
     if (!reviewId || !reviewCommitmentSha256 || !company?.guid || !company.company_number || !company.books_from_yyyymmdd || !liveCompanyKeys.includes(tallyCompanyKey(company))) {
-      setCompanyError("Probe again and select a company with an observed name, number, GUID, and book opening date before saving.");
+      setCompanyError("Probe again and select a company with an observed name, number, GUID, and book opening date before saving.", "save");
       return;
     }
     const resultsVersion = tallyResultsVersion.current;
@@ -765,12 +777,12 @@ function App() {
       setReviewId(null);
       setReviewCommitmentSha256(null);
       if (saved.review_cleanup_warning) {
-        setCompanyError("The reviewed setup was saved, but its one-time in-memory review token could not be cleaned up. Restart ComplyEaze Bridge before probing or saving another scope.");
+        setCompanyError("The reviewed setup was saved, but its one-time in-memory review token could not be cleaned up. Restart ComplyEaze Bridge before probing or saving another scope.", "cleanup");
       }
       void refreshPersistedCompanyProfiles();
     } catch (error) {
       if (resultsVersion === tallyResultsVersion.current) {
-        setCompanyError(toOperatorError(error));
+        setCompanyError(toOperatorError(error), "save");
       }
     } finally {
       setTallyAction((current) => current === "save" ? null : current);
@@ -1084,6 +1096,24 @@ function App() {
       && selectedCompanyRecord?.canonical_endpoint === currentProbeCanonicalOrigin,
     companySaved: Boolean(selectedCompanyRecord?.mirror_company_id),
   }).companyReady;
+  const companyIssue = companyNotice?.stage && companyNotice.probe === status
+    ? { stage: companyNotice.stage, error: companyNotice.error }
+    : untrustedDiscoveryError !== null ? { stage: "discovery" as const, error: untrustedDiscoveryError } : null;
+  const connectionSummary = buildConnectionSummary({
+    endpointChecked: status !== null,
+    endpointReachable: Boolean(status?.reachable),
+    passportObserved: Boolean(passport),
+    canChooseCompany: currentProbeCompanyList.length > 0 || untrustedDiscoveredCompanies.length > 0,
+    companySelected: Boolean(selectedCompanyRecord),
+    companyOpenInTally: selectedCompanyLive
+      && selectedCompanyRecord?.canonical_endpoint === currentProbeCanonicalOrigin,
+    companySaved: Boolean(selectedCompanyRecord?.mirror_company_id),
+    checking: tallyAction === "probe",
+    companyActivity: tallyAction === "discover" || tallyAction === "bootstrap" || tallyAction === "save" ? tallyAction : null,
+    companyIssue,
+    settingsLocked: endpointSettingsLockMessage !== null,
+    lastError: status !== null ? null : dashboardError,
+  }, classifyTallyError).text;
   const sourceDraftCatalogScope = setupConnectionComplete
     && selectedCompanyLive
     && selectedCompanyRecord?.canonical_endpoint === currentProbeCanonicalOrigin
@@ -1789,6 +1819,7 @@ function App() {
               busy={tallyAction !== null}
               settingsLocked={endpointSettingsLockMessage !== null}
               settingsLockMessage={endpointSettingsLockMessage}
+              connectionSummary={connectionSummary}
               onHostChange={updateTallyHost}
               onPortChange={updateTallyPort}
               onCheck={checkTally}

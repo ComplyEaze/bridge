@@ -533,6 +533,9 @@ base revision.
 <a id="12a36-payroll-price-list-and-bill-of-materials-data-on-master-collection-reads-of-one-synthetic-book-partial"></a>
 
 [12a.36 Payroll, price-list and bill-of-materials data on master collection reads of one synthetic book (PARTIAL)](./TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md#12a36-payroll-price-list-and-bill-of-materials-data-on-master-collection-reads-of-one-synthetic-book-partial)
+<a id="12a37-four-gst-report-names-refused-by-the-built-in-report-request-and-gstr3b-answered-with-no-body-partial"></a>
+
+[12a.37 Four GST report names refused by the built-in report request, and GSTR3B answered with no body (PARTIAL)](./TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md#12a37-four-gst-report-names-refused-by-the-built-in-report-request-and-gstr3b-answered-with-no-body-partial)
 <a id="13-open-questions"></a>
 
 [13. Open questions](./TALLY_PROTOCOL_REFERENCE_MEASUREMENTS_AND_OPEN_QUESTIONS.md#13-open-questions)

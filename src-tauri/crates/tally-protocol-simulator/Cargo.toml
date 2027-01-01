@@ -14,5 +14,5 @@ workspace = true
 [dependencies]
 bridge-tally-core = { path = "../bridge-tally-core" }
 hex = "0.4"
-quick-xml = "0.42"
+quick-xml = "0.43"
 sha2 = "0.11"

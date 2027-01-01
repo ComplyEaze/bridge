@@ -1733,7 +1733,12 @@ fn master_failure_outcome(
         Some(true) => "The create may have been sent to Tally. Do not send this batch again: check the company's ledgers in Tally.",
         None => "Whether the create was sent to Tally is not known: the journal could not be read just now. Check the company's ledgers in Tally.",
     }});
-    if let Some(cause) = shown_cause(&failure.code, failure.cause, failure.unanswered) {
+    // A changed company's cause stands for its step, which says no send is
+    // recorded: it is shown only then, as a stock item's answer does.
+    let cause = failure
+        .cause
+        .filter(|cause| *cause != MASTER_COMPANY_CHANGED || attempted == Some(false));
+    if let Some(cause) = shown_cause(&failure.code, cause, failure.unanswered) {
         error["cause"] = json!(cause);
     }
     show_company_differs(&mut error, &failure);

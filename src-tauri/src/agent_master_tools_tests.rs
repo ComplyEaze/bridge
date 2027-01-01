@@ -1590,6 +1590,7 @@ async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity
     // The smallest limit that carries these details: the whole answer fits it.
     server.settings.max_bytes = crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET;
     let refused = posting(&scripted, server.call_tool("post_ledger_creates", args)).await;
+    let refused = as_sent_to_the_caller(refused);
     let observed = sent(simulator);
     assert_eq!(
         error_code(&refused),
@@ -1619,6 +1620,17 @@ async fn an_unsent_batch_whose_company_was_renamed_is_refused_after_the_identity
     );
     assert!(!create_was_sent(&observed, &expected_request()));
     assert_eq!(record_types(directory.path()), ["master_batch"]);
+}
+
+/// The answer as the caller gets it: in its JSON-RPC frame, within the same limit.
+pub(in crate::agent) fn as_sent_to_the_caller(answer: Value) -> Value {
+    let mut framed = json!({"jsonrpc": "2.0", "id": 1, "result": answer});
+    crate::agent::responses::enforce_jsonrpc_response_byte_cap(
+        &mut framed,
+        crate::agent::REMEDIATION_MIN_RESPONSE_BUDGET,
+    )
+    .expect("the framed answer fits the limit");
+    framed["result"].take()
 }
 
 /// Each detail of the recorded company is named when it alone differs, all of
@@ -5367,9 +5379,26 @@ fn only_the_two_named_causes_take_the_place_of_the_master_step() {
     }
 }
 
+/// Only a changed company's cause depends on whether a send is recorded. Any
+/// other named cause is given in all three states.
+#[test]
+fn any_other_named_cause_is_given_whatever_was_sent() {
+    let other = "statement_trial_balance_row_inconsistent";
+    for attempted in [Some(false), Some(true), None] {
+        let mut failure = ToolFailure::from("master_approval_declined".to_string());
+        failure.cause = Some(other);
+        let outcome =
+            master_failure_outcome("bridge-batch", GUID, failure, empty_evidence(), attempted);
+        assert_eq!(
+            outcome.payload["result"]["error"]["cause"], other,
+            "{attempted:?}"
+        );
+    }
+}
+
 /// The changed company's step says no send is recorded and allows a new batch,
 /// so it is given only then. With a send recorded, or that not known, the step
-/// of that state stays, and what differs is still named.
+/// of that state stays, no cause is given, and what differs is still named.
 #[test]
 fn a_changed_company_never_replaces_the_step_of_a_send() {
     let error = |attempted: Option<bool>| {
@@ -5380,16 +5409,22 @@ fn a_changed_company_never_replaces_the_step_of_a_send() {
             master_failure_outcome("bridge-batch", GUID, failure, empty_evidence(), attempted);
         outcome.payload["result"]["error"].clone()
     };
-    for (attempted, step) in [
+    for (attempted, step, cause) in [
         (
             Some(false),
             crate::agent::refusal_remediation(MASTER_COMPANY_CHANGED).unwrap(),
+            Some(MASTER_COMPANY_CHANGED),
         ),
-        (Some(true), NEXT_UNCONFIRMED),
-        (None, NEXT_SEND_NOT_KNOWN),
+        (Some(true), NEXT_UNCONFIRMED, None),
+        (None, NEXT_SEND_NOT_KNOWN, None),
     ] {
         let error = error(attempted);
         assert_eq!(error["next_step"], step, "{attempted:?}");
+        assert_eq!(
+            error.get("cause").and_then(Value::as_str),
+            cause,
+            "{attempted:?}"
+        );
         assert_eq!(error["company_differs"], json!(["name"]), "{attempted:?}");
     }
 }

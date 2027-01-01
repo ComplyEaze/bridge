@@ -17,7 +17,8 @@ pub(in crate::agent) const UNSENT_BATCH_COMPANY_CHANGED: &str = "unsent_batch_co
 /// The batch was saved without its company's details, so no open book can match it.
 pub(in crate::agent) const BATCH_COMPANY_NOT_RECORDED: &str = "batch_company_not_recorded";
 /// The cause of a saved ledger or stock item batch refused because the company verified now is
-/// not the one it records. It says nothing about a send: the answer that knows does (#2779).
+/// not the one it records. Its text says no send is on record, so an answer gives it only then
+/// (#2779).
 pub(in crate::agent) const MASTER_COMPANY_CHANGED: &str = "master_company_changed";
 
 /// Refuses a batch whose recorded company is not `current`. `dispatched` is

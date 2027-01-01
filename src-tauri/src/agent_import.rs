@@ -548,8 +548,8 @@ impl VoucherType {
 // 5 Dec 2026 the source build named above posted one Purchase end to end
 // through post_import on the pilot lab's book, read back posted_verified (lab branch
 // `lab/2026-12-05-proof-rows`, folder p2); its request is not pinned as a
-// fixture here. The size bound per voucher that refuses a busy
-// month before its read is sent is PARTIAL evidence, from one small book
+// fixture here. The size bound per voucher past which a busy
+// month is read by the supplier's ledger only is PARTIAL evidence, from one small book
 // (`SUPPLIER_BILL_WIRE_BYTES_PER_VOUCHER`). A Purchase is built only into a
 // type numbered Manual with duplicates prevented, from a supplier registered
 // Regular in the company's own state (CGST and State Tax, no IGST) whose
@@ -4422,7 +4422,7 @@ fn hsn_warnings_of(vouchers: &[ImportVoucher], warnings: &mut Value) -> Vec<Valu
 /// The warning a Purchase carries when a month of its supplier-bill check was
 /// read only for the vouchers touching the supplier's ledger (#628). What that
 /// read can miss is `agent_import_supplier_bills.rs`'s module text.
-const PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING: &str = "Supplier bill checked by the supplier's ledger only in some months. supplier_bill_ledger_only_months names each month (by its first day) that held too many vouchers to read whole: in it ComplyEaze Bridge read only the vouchers touching the supplier's ledger, so a copy of this bill there may be missed. A copy there under another ledger, tied to the supplier only by its GSTIN, is not found; nor is one under another ledger of the same supplier that carries no GSTIN, such as a second ledger kept for that supplier or an earlier one since renamed; nor one whose bill number is written another way and that only the bill date would show. A copy found there is refused as possibly booked, never as booked, since that read carries no bill date. Whether that read returned every voucher of the ledger is not checked, and it is not measured on a real Tally. Tell the user before posting and let them decide.";
+const PURCHASE_SUPPLIER_LEDGER_ONLY_WARNING: &str = "Supplier bill checked by the supplier's ledger only in some months. supplier_bill_ledger_only_months names each month (by its first day) that held too many vouchers to read whole: in it ComplyEaze Bridge read only the vouchers touching the supplier's ledger, so a copy of this bill there may be missed. A copy there under another ledger, tied to the supplier only by its GSTIN, is not found; nor is one under another ledger of the same supplier that carries no GSTIN, such as a second ledger kept for that supplier or an earlier one since renamed; nor one whose bill number is written another way and that only the bill date would show. A copy found there is refused as possibly booked, never as booked, since that read carries no bill date. Whether that read returned every voucher of the ledger is not checked; the read was measured in one lab run, on one synthetic book. Tell the user before posting and let them decide.";
 
 /// The ledger-only supplier-bill months of a saved batch's Purchase, as a
 /// result lists them, and the plain warning added to `warnings` when there is
@@ -4897,7 +4897,9 @@ fn live_evidence(vouchers: &[ImportVoucher]) -> Vec<Value> {
             // Note and one Purchase, each built by Bridge, through post_import
             // on one synthetic lab book and read each back verified (#2346,
             // #628); the run record names the lab branch. One post of each on
-            // one book, nothing wider.
+            // one book. A second Purchase was posted and verified on another
+            // synthetic book on 9 Dec 2026 (protocol reference §9.16); the
+            // value below still says one, which claims less than was seen.
             (
                 None,
                 Some(InvoiceClass::Purchase | InvoiceClass::CreditNote | InvoiceClass::DebitNote),
